@@ -34,7 +34,7 @@ jobs:
         key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
         path: target/release
     - name: Build cigen and its providers
-      run: cargo build --release --bin cigen -p cigen-provider-github -p cigen-provider-circleci
+      run: cargo build --release -p cigen -p cigen-provider-github -p cigen-provider-circleci
     - name: Prepare artifact bundle
       run: |
         set -e

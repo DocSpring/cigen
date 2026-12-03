@@ -17,7 +17,7 @@ steps:
 
   - run:
       name: Build cigen and its providers
-      command: cargo build --release --bin cigen -p cigen-provider-github -p cigen-provider-circleci
+      command: cargo build --release -p cigen -p cigen-provider-github -p cigen-provider-circleci
 
   - run:
       name: Prepare artifact bundle
