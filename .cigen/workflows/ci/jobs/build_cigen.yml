@@ -16,17 +16,17 @@ steps:
       key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
   - run:
-      name: Build cigen binary
-      command: cargo build --release --bin cigen
+      name: Build cigen and its providers
+      command: cargo build --release --bin cigen -p cigen-provider-github -p cigen-provider-circleci
 
   - run:
       name: Prepare artifact bundle
       command: |
         set -e
         mkdir -p .cigen/bin
-        cp target/release/cigen .cigen/bin/cigen
+        cp target/release/cigen target/release/cigen-provider-github target/release/cigen-provider-circleci .cigen/bin/
 
   - uses: actions/upload-artifact@v4
     with:
       name: cigen-bin
-      path: .cigen/bin/cigen
+      path: .cigen/bin

@@ -5,6 +5,12 @@ source_files:
 
 steps:
   - run:
+      name: Install protobuf compiler
+      command: |
+        set -e
+        apt-get update
+        apt-get install -y protobuf-compiler
+  - run:
       name: Build workspace
       command: cargo build --workspace --all-targets
   - run:

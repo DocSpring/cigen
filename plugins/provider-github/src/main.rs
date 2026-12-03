@@ -480,7 +480,6 @@ fn render_job(
 
     // Check what dependencies are actually needed
     let package_cache_steps = build_package_cache_steps(job);
-    let needs_protobuf = job_needs_protobuf(job);
     let has_download_step = has_builder && !is_builder_job;
     let needs_node_runtime = job_needs_node_runtime(
         job,
@@ -521,15 +520,6 @@ fn render_job(
         steps.push(Value::Mapping(node_step));
     }
 
-    // Protobuf (only when needed and not skipped)
-    if needs_protobuf {
-        let mut protobuf_step = install_protobuf_step();
-        if let Some(condition) = skip_condition {
-            apply_condition(&mut protobuf_step, condition);
-        }
-        steps.push(Value::Mapping(protobuf_step));
-    }
-
     // Package cache steps (only if not skipped)
     for mut cache_step in package_cache_steps.into_iter() {
         if let Some(condition) = skip_condition {
@@ -564,26 +554,6 @@ fn render_job(
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
 
     Ok(job_map)
-}
-
-/// Check if job needs protobuf compiler
-fn job_needs_protobuf(job: &JobDefinition) -> bool {
-    // Only needed for Rust projects that use tonic/prost (check for build.rs or proto files)
-    // For now, check if it's a Rust job that builds (has cargo build/test commands)
-    let is_rust_job = job.image.contains("rust") || job.packages.iter().any(|p| p == "rust");
-    if !is_rust_job {
-        return false;
-    }
-
-    // Check if any step runs cargo build or cargo test
-    for step in &job.steps {
-        if let Some(step::StepType::Run(run)) = &step.step_type
-            && (run.command.contains("cargo build") || run.command.contains("cargo test"))
-        {
-            return true;
-        }
-    }
-    false
 }
 
 /// Check if job needs Node runtime (for GitHub Actions that require it)
@@ -829,7 +799,7 @@ fn make_cigen_executable_step() -> Mapping {
     );
     step.insert(
         Value::String("run".into()),
-        Value::String("set -e\nmkdir -p .cigen/bin\nchmod +x .cigen/bin/cigen\n".into()),
+        Value::String("set -e\nmkdir -p .cigen/bin\nchmod +x .cigen/bin/*\n".into()),
     );
     step
 }
@@ -851,21 +821,6 @@ fn install_node_runtime_step() -> Mapping {
                 .into(),
         ),
     );
-    step
-}
-
-fn install_protobuf_step() -> Mapping {
-    let mut step = Mapping::new();
-    step.insert(
-        Value::String("name".into()),
-        Value::String("Install protobuf compiler".into()),
-    );
-    step.insert(
-        Value::String("if".into()),
-        Value::String("runner.os == 'Linux'".into()),
-    );
-    let script = "set -e\nif command -v sudo >/dev/null 2>&1; then\n  sudo apt-get update\n  sudo apt-get install -y protobuf-compiler\nelse\n  apt-get update\n  apt-get install -y protobuf-compiler\nfi\n";
-    step.insert(Value::String("run".into()), Value::String(script.into()));
     step
 }
 

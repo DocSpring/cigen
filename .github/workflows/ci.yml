@@ -24,17 +24,6 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-    - name: Install protobuf compiler
-      if: runner.os == 'Linux'
-      run: |
-        set -e
-        if command -v sudo >/dev/null 2>&1; then
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-        else
-          apt-get update
-          apt-get install -y protobuf-compiler
-        fi
     - name: Install build dependencies
       run: |
         set -e
@@ -44,17 +33,17 @@ jobs:
       with:
         key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
         path: target/release
-    - name: Build cigen binary
-      run: cargo build --release --bin cigen
+    - name: Build cigen and its providers
+      run: cargo build --release --bin cigen -p cigen-provider-github -p cigen-provider-circleci
     - name: Prepare artifact bundle
       run: |
         set -e
         mkdir -p .cigen/bin
-        cp target/release/cigen .cigen/bin/cigen
+        cp target/release/cigen target/release/cigen-provider-github target/release/cigen-provider-circleci .cigen/bin/
     - uses: actions/upload-artifact@v4
       with:
         name: cigen-bin
-        path: .cigen/bin/cigen
+        path: .cigen/bin
   clippy:
     runs-on: ubuntu-latest
     container:
@@ -74,7 +63,7 @@ jobs:
       run: |
         set -e
         mkdir -p .cigen/bin
-        chmod +x .cigen/bin/cigen
+        chmod +x .cigen/bin/*
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -105,6 +94,12 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+    - name: Install protobuf compiler
+      run: |
+        set -e
+        apt-get update
+        apt-get install -y protobuf-compiler
+      if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Install clippy
       run: rustup component add clippy
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
@@ -144,7 +139,7 @@ jobs:
       run: |
         set -e
         mkdir -p .cigen/bin
-        chmod +x .cigen/bin/cigen
+        chmod +x .cigen/bin/*
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -214,7 +209,7 @@ jobs:
       run: |
         set -e
         mkdir -p .cigen/bin
-        chmod +x .cigen/bin/cigen
+        chmod +x .cigen/bin/*
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -251,7 +246,7 @@ jobs:
       run: |
         set -e
         mkdir -p .cigen/bin
-        chmod +x .cigen/bin/cigen
+        chmod +x .cigen/bin/*
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -283,16 +278,11 @@ jobs:
           apt-get install -y nodejs npm protobuf-compiler
         fi
     - name: Install protobuf compiler
-      if: (runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true')
       run: |
         set -e
-        if command -v sudo >/dev/null 2>&1; then
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-        else
-          apt-get update
-          apt-get install -y protobuf-compiler
-        fi
+        apt-get update
+        apt-get install -y protobuf-compiler
+      if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Build workspace
       run: cargo build --workspace --all-targets
       if: steps.job_skip_cache.outputs.cache-hit != 'true'

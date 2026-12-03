@@ -21,7 +21,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     using job-status markers in the CircleCI cache.
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate --config .cigen`). Because
-  cigen's own CI tests the commit under review, its `build_cigen` job builds cigen from source first. Other repos use
+  cigen's own CI tests the commit under review, its `build_cigen` job builds cigen and the provider binaries from source first and shares them as an artifact. Other repos use
   released binaries.
 
 ## Tests
@@ -59,8 +59,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 9. `plugins/provider-*/src/main.rs` are 1,000 to 1,600 lines each, far over the project's 300-line guideline.
 10. The docs site in `docs/` describes features that don't exist and contains images from another project. It will be
     rewritten with the cigen.dev homepage.
-11. The GitHub skip flow runs `./.cigen/bin/cigen`, which only cigen's own CI provides (its `build_cigen` job). Any
-    other repo has nothing that installs it there yet. The plan is prebuilt binaries in base images.
+11. The GitHub skip flow runs `./.cigen/bin/cigen`, which only cigen's own CI provides. The provider treats a job
+    named `build_cigen` specially, by name: every other job gets `needs: build_cigen` and steps that download its
+    artifact. Any other repo has nothing that installs cigen there. The plan is prebuilt binaries in base images.
 12. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) downloads release assets that the v0.1.0
     release doesn't have, so it can't be built until the next release. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,

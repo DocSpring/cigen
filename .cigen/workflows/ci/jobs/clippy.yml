@@ -3,6 +3,12 @@ source_files: "@rust"
 
 steps:
   - run:
+      name: Install protobuf compiler
+      command: |
+        set -e
+        apt-get update
+        apt-get install -y protobuf-compiler
+  - run:
       name: Install clippy
       command: rustup component add clippy
   - run:
