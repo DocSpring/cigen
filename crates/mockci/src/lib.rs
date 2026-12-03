@@ -11,6 +11,7 @@ mod cache;
 mod db;
 mod event;
 pub mod expr;
+pub mod git;
 mod job;
 mod report;
 mod shell;

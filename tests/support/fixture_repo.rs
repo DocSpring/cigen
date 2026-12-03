@@ -2,7 +2,6 @@
 //! workflow and run it in mockci.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use tempfile::TempDir;
 
 pub struct FixtureRepo {
@@ -59,17 +58,7 @@ impl FixtureRepo {
     }
 
     fn git(&self, args: &[&str]) -> String {
-        let output = Command::new("git")
-            .args(args)
-            .current_dir(self.path())
-            .output()
-            .expect("run git");
-        assert!(
-            output.status.success(),
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).expect("git output is UTF-8")
+        // Never inherit GIT_DIR or GIT_INDEX_FILE from a git hook running these tests.
+        cigen_mockci::git::run(args, self.path()).expect("git")
     }
 }

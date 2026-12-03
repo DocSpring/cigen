@@ -11,7 +11,6 @@ use crate::workflow::{self, Workflow};
 use anyhow::{Context, Result, bail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use tempfile::TempDir;
 
 pub struct Simulator {
@@ -236,16 +235,6 @@ fn needs_context(needs: &[String], reports: &BTreeMap<String, JobReport>) -> Val
 }
 
 fn git_show(repo: &Path, sha: &str, path: &str) -> Result<String> {
-    let output = Command::new("git")
-        .args(["show", &format!("{sha}:{path}")])
-        .current_dir(repo)
-        .output()
-        .context("running git show")?;
-    if !output.status.success() {
-        bail!(
-            "can't read {path} at {sha}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    Ok(String::from_utf8(output.stdout)?)
+    crate::git::run(&["show", &format!("{sha}:{path}")], repo)
+        .with_context(|| format!("reading {path} at {sha}"))
 }

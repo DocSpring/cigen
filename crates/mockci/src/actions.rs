@@ -6,7 +6,6 @@ use crate::job::JobContext;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 pub struct ActionResult {
     pub success: bool,
@@ -129,10 +128,10 @@ fn required<'a>(with: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str
 fn checkout(ctx: &JobContext) -> Result<ActionResult> {
     let repo = ctx.sim.repo.to_string_lossy().into_owned();
     let workspace = ctx.workspace.to_string_lossy().into_owned();
-    git(&["clone", "--quiet", &repo, &workspace], None)?;
-    git(
+    crate::git::run(&["clone", "--quiet", &repo, &workspace], &ctx.sim.repo)?;
+    crate::git::run(
         &["checkout", "--quiet", "--detach", ctx.event.sha()],
-        Some(&ctx.workspace),
+        &ctx.workspace,
     )?;
     for (destination, source) in &ctx.sim.files {
         let target = ctx.workspace.join(destination);
@@ -259,23 +258,6 @@ fn download(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionR
         copy_tree(&source, &target)?;
     }
     Ok(ActionResult::ok(format!("downloaded artifact {name}")))
-}
-
-fn git(args: &[&str], cwd: Option<&Path>) -> Result<()> {
-    let mut command = Command::new("git");
-    command.args(args);
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
-    }
-    let output = command.output().context("running git")?;
-    if !output.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    Ok(())
 }
 
 fn make_executable(path: &Path) -> Result<()> {
