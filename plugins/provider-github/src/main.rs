@@ -629,7 +629,14 @@ fn determine_runner(image: &str) -> (Option<Value>, Option<Value>) {
         return (Some(Value::String(image.to_string())), None);
     }
 
-    if image.starts_with("ubuntu") || image.starts_with("macos") || image.starts_with("windows") {
+    // A runner label (`ubuntu-latest`, `macos-15`) never contains `:` or `/`; an image such as
+    // `ubuntu:24.04` does, and runs in a container on the default runner.
+    let is_runner_label = !image.contains(':') && !image.contains('/');
+    if is_runner_label
+        && (image.starts_with("ubuntu")
+            || image.starts_with("macos")
+            || image.starts_with("windows"))
+    {
         return (Some(Value::String(image.to_string())), None);
     }
 
@@ -1033,6 +1040,21 @@ fn make_diagnostic(workflow: &str, error: anyhow::Error) -> Diagnostic {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn runner_labels_become_runs_on_and_images_become_containers() {
+        let (runs_on, container) = determine_runner("ubuntu-24.04");
+        assert_eq!(runs_on, Some(Value::String("ubuntu-24.04".into())));
+        assert_eq!(container, None);
+
+        let (runs_on, container) = determine_runner("ubuntu:24.04");
+        assert_eq!(runs_on, Some(Value::String("ubuntu-latest".into())));
+        let container = container.expect("an image runs in a container");
+        assert_eq!(
+            container.get("image"),
+            Some(&Value::String("ubuntu:24.04".into()))
+        );
+    }
+
     use super::*;
 
     fn job_with_sources(id: &str, sources: &[&str]) -> JobDefinition {
