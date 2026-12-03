@@ -4,19 +4,13 @@ use std::path::{Path, PathBuf};
 #[allow(clippy::collapsible_if)]
 /// Generate CI configs from cigen.yml
 pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<()> {
-    // Find cigen.yml
-    let config_path = find_cigen_yml(file)?;
+    let config_path = match file {
+        Some(path) => PathBuf::from(path),
+        None => cigen::config::find(Path::new("."))?,
+    };
 
     println!("Loading config from: {}", config_path.display());
-
-    // Load and parse config (handle both single file and directory)
-    let config = if config_path.is_dir() {
-        cigen::loader::load_split_config(&config_path)?
-    } else {
-        let yaml = std::fs::read_to_string(&config_path)
-            .with_context(|| format!("Failed to read config file: {}", config_path.display()))?;
-        cigen::schema::CigenConfig::from_yaml(&yaml).context("Failed to parse cigen.yml")?
-    };
+    let config = cigen::config::load(&config_path)?;
 
     println!("Parsed config with {} job(s)", config.jobs.len());
 
@@ -76,55 +70,12 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
     Ok(())
 }
 
-/// The project a config belongs to: the directory holding `.cigen/` or `cigen.yml`.
+/// The project a config belongs to: the directory holding `cigen.yml` or `.cigen/`.
 fn project_root(config_path: &Path) -> PathBuf {
-    let in_cigen_dir = |path: &Path| path.file_name().is_some_and(|name| name == ".cigen");
-    let dir = if config_path.is_dir() {
-        config_path
-    } else {
-        config_path.parent().unwrap_or(Path::new(""))
-    };
-    let root = if in_cigen_dir(dir) {
-        dir.parent().unwrap_or(Path::new(""))
-    } else {
-        dir
-    };
-    if root.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        root.to_path_buf()
+    match config_path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
     }
-}
-
-/// Find cigen.yml in various locations
-fn find_cigen_yml(file: Option<String>) -> Result<PathBuf> {
-    if let Some(path) = file {
-        let p = PathBuf::from(path);
-        if p.exists() {
-            return Ok(p);
-        } else {
-            anyhow::bail!("Config file not found: {}", p.display());
-        }
-    }
-
-    // Try common locations
-    let candidates = vec![
-        PathBuf::from("cigen.yml"),
-        PathBuf::from(".cigen"), // directory with split config
-        PathBuf::from(".cigen/cigen.yml"),
-        PathBuf::from("cigen.yaml"),
-        PathBuf::from(".cigen/cigen.yaml"),
-    ];
-
-    for candidate in candidates {
-        if candidate.exists() {
-            return Ok(candidate);
-        }
-    }
-
-    anyhow::bail!(
-        "No cigen config found. Tried: cigen.yml, .cigen/, .cigen/cigen.yml, cigen.yaml, .cigen/cigen.yaml"
-    )
 }
 
 /// Determine where plugin binaries are located
@@ -170,15 +121,12 @@ mod tests {
 
     #[test]
     fn the_project_root_holds_the_config() {
-        let dir = tempfile::tempdir().unwrap();
-        let cigen_dir = dir.path().join(".cigen");
-        std::fs::create_dir_all(&cigen_dir).unwrap();
-        std::fs::write(cigen_dir.join("cigen.yml"), "").unwrap();
-        std::fs::write(dir.path().join("cigen.yml"), "").unwrap();
-
-        assert_eq!(project_root(&cigen_dir), dir.path());
-        assert_eq!(project_root(&cigen_dir.join("cigen.yml")), dir.path());
-        assert_eq!(project_root(&dir.path().join("cigen.yml")), dir.path());
+        assert_eq!(project_root(Path::new("/repo/.cigen")), Path::new("/repo"));
+        assert_eq!(
+            project_root(Path::new("/repo/cigen.yml")),
+            Path::new("/repo")
+        );
+        assert_eq!(project_root(Path::new(".cigen")), PathBuf::from("."));
         assert_eq!(project_root(Path::new("cigen.yml")), PathBuf::from("."));
     }
 }

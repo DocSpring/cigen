@@ -1,13 +1,14 @@
 image: ubuntu-latest
 
-requires:
+needs:
   - build
-
-environment:
-  name: github-pages
-  url: https://docspring.github.io/cigen/
 
 steps:
   - name: Deploy to GitHub Pages
     id: deployment
     uses: actions/deploy-pages@v4
+
+github:
+  environment:
+    name: github-pages
+    url: https://docspring.github.io/cigen/

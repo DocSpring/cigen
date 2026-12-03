@@ -22,9 +22,9 @@ pub struct HashArgs {
     #[arg(long = "job")]
     pub job: Option<String>,
 
-    /// Path to the cigen config directory or file (defaults to .cigen)
-    #[arg(long = "config", default_value = ".cigen")]
-    pub config: PathBuf,
+    /// The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+    #[arg(long = "config")]
+    pub config: Option<PathBuf>,
 
     /// Optional name for the output value (written to $GITHUB_OUTPUT when set)
     #[arg(long = "output")]
@@ -100,9 +100,12 @@ fn hash_patterns(args: &HashArgs) -> Result<()> {
 
 fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     let base_dir = canonicalize_path(&args.base_dir)?;
-    let config_path = resolve_path(&base_dir, &args.config);
+    let config_path = match &args.config {
+        Some(path) => resolve_path(&base_dir, path),
+        None => cigen::config::find(&base_dir)?,
+    };
 
-    let (config, config_root) = load_config(&config_path)?;
+    let config = cigen::config::load(&config_path)?;
     let job = config.jobs.get(job_id).with_context(|| {
         format!(
             "Job '{job_id}' not found in config at {}",
@@ -127,16 +130,12 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
 
     let mut entries: Vec<SourceEntry> = Vec::new();
 
-    for entry in &job.source_files {
+    for entry in &job.inputs {
         if let Some(group) = entry.strip_prefix('@') {
             entries.push(SourceEntry::Group(group.to_string()));
         } else {
             entries.push(SourceEntry::Pattern(entry.to_string()));
         }
-    }
-
-    for literal in extra_config_patterns(&base_dir, &config_root, &workflow_name, job_id) {
-        entries.push(SourceEntry::Pattern(literal));
     }
 
     let mut final_hasher = Sha256::new();
@@ -149,7 +148,15 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     final_hasher.update([0u8]);
     final_hasher.update(canonical_job.as_bytes());
 
-    let source_groups: BTreeMap<_, _> = config.source_file_groups.iter().collect();
+    // The workflow's settings (environment, provider blocks) can change what the job does.
+    let workflow_settings = config
+        .workflows
+        .get(&workflow_name)
+        .map(canonical_json)
+        .transpose()?
+        .unwrap_or_default();
+    final_hasher.update(b"\0workflow\0");
+    final_hasher.update(workflow_settings.as_bytes());
 
     for entry in entries {
         match entry {
@@ -162,12 +169,12 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
                 final_hasher.update(&digest);
             }
             SourceEntry::Group(name) => {
-                let patterns = source_groups.get(&name).with_context(|| {
-                    format!("Job '{job_id}' references unknown source file group '{name}'")
-                })?;
+                let patterns = config
+                    .input_group_patterns(&name)
+                    .with_context(|| format!("Job '{job_id}' uses `@{name}`"))?;
                 let digest = hash_group(
                     &name,
-                    patterns,
+                    &patterns,
                     &base_dir,
                     &mut file_hasher,
                     &mut pattern_cache,
@@ -334,47 +341,14 @@ fn glob_fallback(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
     Ok(results)
 }
 
-fn extra_config_patterns(
-    base_dir: &Path,
-    config_root: &Path,
-    workflow: &str,
-    job_id: &str,
-) -> Vec<String> {
-    let mut results = BTreeSet::new();
-
-    let candidates = [
-        config_root
-            .join("workflows")
-            .join(format!("{workflow}.yml")),
-        config_root
-            .join("workflows")
-            .join(format!("{workflow}.yaml")),
-        config_root
-            .join("workflows")
-            .join(workflow)
-            .join("jobs")
-            .join(format!("{job_id}.yml")),
-        config_root
-            .join("workflows")
-            .join(workflow)
-            .join("jobs")
-            .join(format!("{job_id}.yaml")),
-    ];
-
-    for candidate in candidates {
-        if let Ok(rel) = candidate.strip_prefix(base_dir) {
-            let rel_str = rel.to_string_lossy().replace('\\', "/");
-            results.insert(rel_str);
-        }
-    }
-
-    results.into_iter().collect()
+fn canonical_job_json(job: &cigen::schema::Job) -> Result<String> {
+    canonical_json(job)
 }
 
-fn canonical_job_json(job: &cigen::schema::Job) -> Result<String> {
-    let value = serde_json::to_value(job)?;
+fn canonical_json(value: &impl Serialize) -> Result<String> {
+    let value = serde_json::to_value(value)?;
     let canonical = canonicalize_json(value);
-    serde_json::to_string(&canonical).context("Failed to serialize canonical job JSON")
+    serde_json::to_string(&canonical).context("Failed to serialize canonical JSON")
 }
 
 fn canonicalize_json(value: JsonValue) -> JsonValue {
@@ -395,22 +369,6 @@ fn canonicalize_json(value: JsonValue) -> JsonValue {
             JsonValue::Array(items.into_iter().map(canonicalize_json).collect())
         }
         other => other,
-    }
-}
-
-fn load_config(path: &Path) -> Result<(cigen::schema::CigenConfig, PathBuf)> {
-    if path.is_dir() {
-        let config = cigen::loader::load_split_config(path)?;
-        Ok((config, path.to_path_buf()))
-    } else {
-        let yaml = fs::read_to_string(path)
-            .with_context(|| format!("Failed to read config file {}", path.display()))?;
-        let config = cigen::schema::CigenConfig::from_yaml(&yaml)?;
-        let root = path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."));
-        Ok((config, root))
     }
 }
 

@@ -1,21 +1,23 @@
 /// End-to-end test of the orchestrator workflow
 use cigen::orchestrator::WorkflowOrchestrator;
-use cigen::schema::CigenConfig;
 use std::path::PathBuf;
 
 #[tokio::test]
 async fn test_orchestrator_with_minimal_config() {
     // Create a minimal config
     let yaml = r#"
-jobs:
-  test:
-    packages:
-      - ruby
-    steps:
-      - run: bundle exec rspec
+provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        packages:
+          - ruby
+        steps:
+          - run: bundle exec rspec
 "#;
 
-    let config = CigenConfig::from_yaml(yaml).expect("Failed to parse config");
+    let config = cigen::config::from_str(yaml).expect("Failed to parse config");
 
     // Create orchestrator pointing to the built plugin
     let plugin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug");
@@ -33,11 +35,8 @@ jobs:
     let mut orchestrator = WorkflowOrchestrator::new(plugin_dir);
 
     // Execute the workflow with github provider
-    let mut test_config = config.clone();
-    test_config.providers = vec!["github".to_string()];
-
     let result = orchestrator
-        .execute(test_config)
+        .execute(config)
         .await
         .expect("Failed to execute workflow");
 
@@ -60,25 +59,28 @@ jobs:
         "Expected test command"
     );
 
-    println!("Generated workflow:\n{}", workflow);
+    println!("Generated workflow:\n{workflow}");
 }
 
 #[tokio::test]
 async fn test_orchestrator_with_matrix_config() {
     let yaml = r#"
-jobs:
-  test:
-    matrix:
-      ruby:
-        - "3.2"
-        - "3.3"
-    packages:
-      - ruby
-    steps:
-      - run: bundle exec rspec
+provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        matrix:
+          ruby:
+            - "3.2"
+            - "3.3"
+        packages:
+          - ruby
+        steps:
+          - run: bundle exec rspec
 "#;
 
-    let config = CigenConfig::from_yaml(yaml).expect("Failed to parse config");
+    let config = cigen::config::from_str(yaml).expect("Failed to parse config");
 
     let plugin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug");
     let plugin_path = plugin_dir.join("cigen-provider-github");
@@ -90,11 +92,8 @@ jobs:
 
     let mut orchestrator = WorkflowOrchestrator::new(plugin_dir);
 
-    let mut test_config = config.clone();
-    test_config.providers = vec!["github".to_string()];
-
     let result = orchestrator
-        .execute(test_config)
+        .execute(config)
         .await
         .expect("Failed to execute workflow");
 
@@ -104,5 +103,5 @@ jobs:
     // So we should still see the test job
     assert!(workflow.contains("jobs:"), "Expected jobs section");
 
-    println!("Generated workflow with matrix:\n{}", workflow);
+    println!("Generated workflow with matrix:\n{workflow}");
 }

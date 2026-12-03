@@ -1,6 +1,6 @@
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
-use serde_yaml::Value;
+use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
 use super::step::{Artifact, Step};
@@ -40,11 +40,13 @@ impl PackageSpec {
     }
 }
 
-/// Job definition
+/// A job, as written in a config. Unknown keys are errors; settings only one provider
+/// understands go in its `github:` or `circleci:` block.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Job {
-    /// Job dependencies
-    #[serde(default)]
+    /// Jobs that must finish first
+    #[serde(default, deserialize_with = "one_or_many")]
     pub needs: Vec<String>,
 
     /// Matrix build configuration
@@ -55,13 +57,13 @@ pub struct Job {
     #[serde(default, deserialize_with = "deserialize_packages")]
     pub packages: Vec<PackageSpec>,
 
-    /// Service containers
+    /// Service containers, by name from the top-level `services`
     #[serde(default)]
     pub services: Vec<String>,
 
     /// Environment variables
-    #[serde(default, alias = "env")]
-    pub environment: BTreeMap<String, String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
 
     /// Checkout configuration overrides (applied to the auto checkout step)
     #[serde(default)]
@@ -71,45 +73,48 @@ pub struct Job {
     #[serde(default)]
     pub steps: Vec<Step>,
 
-    /// Source files that trigger this job (for skip logic)
+    /// What the job's result depends on: globs, or `@group` references to `input_groups`
     #[serde(
         default,
-        deserialize_with = "deserialize_source_files",
+        deserialize_with = "one_or_many",
         skip_serializing_if = "Vec::is_empty"
     )]
-    pub source_files: Vec<String>,
+    pub inputs: Vec<String>,
 
-    /// Skip conditions
-    #[serde(default)]
-    pub skip_if: Option<SkipConditions>,
-
-    /// Trigger conditions
-    #[serde(default)]
-    pub trigger: Option<JobTrigger>,
-
-    /// Docker image or runner class (e.g. "rust:latest", "ubuntu-latest")
+    /// Docker image or runner label (e.g. "rust:latest", "ubuntu-latest")
     #[serde(default = "default_image")]
     pub image: String,
-
-    /// Runner class (deprecated, use image instead)
-    #[serde(default)]
-    pub runner: Option<String>,
 
     /// Artifacts to store
     #[serde(default)]
     pub artifacts: Vec<Artifact>,
 
-    /// Additional unspecified job fields to preserve pass-through metadata
-    #[serde(default, flatten)]
-    pub extra: BTreeMap<String, Value>,
+    /// Keys passed untouched to the GitHub Actions job
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<Mapping>,
 
-    /// Workflow this job belongs to (set by loader)
-    #[serde(default, skip_serializing)]
+    /// Keys passed untouched to the CircleCI job
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circleci: Option<Mapping>,
+
+    /// Workflow this job belongs to (set by the loader)
+    #[serde(skip)]
     pub workflow: Option<String>,
 
-    /// Stage this job belongs to (set by loader from directory structure)
-    #[serde(default, skip_serializing)]
+    /// Stage this job belongs to (set by the loader from its id)
+    #[serde(skip)]
     pub stage: Option<String>,
+}
+
+impl Job {
+    /// The job's block for one provider, if it has one.
+    pub fn provider_block(&self, provider: &str) -> Option<&Mapping> {
+        match provider {
+            "github" => self.github.as_ref(),
+            "circleci" => self.circleci.as_ref(),
+            _ => None,
+        }
+    }
 }
 
 fn deserialize_packages<'de, D>(deserializer: D) -> Result<Vec<PackageSpec>, D::Error>
@@ -143,21 +148,21 @@ fn value_to_package(value: Value) -> Result<PackageSpec, serde_yaml::Error> {
     }
 }
 
-fn deserialize_source_files<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+/// A string or a list of strings.
+fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: Deserializer<'de>,
 {
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum SourceFilesInput {
-        Single(String),
-        Multiple(Vec<String>),
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
     }
 
-    let value = Option::<SourceFilesInput>::deserialize(deserializer)?;
-    Ok(match value {
-        Some(SourceFilesInput::Single(pattern)) => vec![pattern],
-        Some(SourceFilesInput::Multiple(patterns)) => patterns,
+    Ok(match Option::<OneOrMany>::deserialize(deserializer)? {
+        Some(OneOrMany::One(value)) => vec![value],
+        Some(OneOrMany::Many(values)) => values,
         None => Vec::new(),
     })
 }
@@ -174,62 +179,6 @@ pub enum JobMatrix {
     Dimensions(BTreeMap<String, Vec<String>>),
     /// Explicit rows: [ { key: v1 }, { key: v2 } ]
     Explicit(Vec<BTreeMap<String, String>>),
-}
-
-// Deprecated: MatrixDimension was used inside BTreeMap
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(untagged)]
-pub enum MatrixDimension {
-    List(Vec<String>),
-}
-
-/// Skip conditions
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct SkipConditions {
-    /// Skip if these file patterns are unchanged
-    #[serde(default)]
-    pub paths_unmodified: Vec<String>,
-
-    /// Skip if these environment variables are set
-    #[serde(default)]
-    pub env: Vec<String>,
-
-    /// Skip on these branch patterns
-    #[serde(default)]
-    pub branch: Vec<String>,
-}
-
-/// Job trigger conditions
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(untagged)]
-pub enum JobTrigger {
-    /// Simple trigger type
-    Simple(SimpleTrigger),
-
-    /// Complex trigger with patterns
-    Complex(ComplexTrigger),
-}
-
-/// Simple trigger types
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum SimpleTrigger {
-    /// Manual workflow dispatch
-    Manual,
-    /// Scheduled (cron)
-    Scheduled,
-}
-
-/// Complex trigger with filters
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ComplexTrigger {
-    /// Git tag pattern
-    #[serde(default)]
-    pub tags: Option<String>,
-
-    /// Branch pattern
-    #[serde(default)]
-    pub branches: Option<String>,
 }
 
 #[cfg(test)]
@@ -315,46 +264,5 @@ services:
 
         let job: Job = serde_yaml::from_str(yaml).unwrap();
         assert_eq!(job.services, vec!["postgres:15", "redis:7"]);
-    }
-
-    #[test]
-    fn test_job_with_skip_conditions() {
-        let yaml = r#"
-skip_if:
-  paths_unmodified:
-    - app/**
-    - spec/**
-  env:
-    - SKIP_TESTS
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        let skip = job.skip_if.unwrap();
-        assert_eq!(skip.paths_unmodified, vec!["app/**", "spec/**"]);
-        assert_eq!(skip.env, vec!["SKIP_TESTS"]);
-    }
-
-    #[test]
-    fn test_job_with_simple_trigger() {
-        let yaml = "trigger: manual";
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(job.trigger, Some(JobTrigger::Simple(SimpleTrigger::Manual)));
-    }
-
-    #[test]
-    fn test_job_with_complex_trigger() {
-        let yaml = r#"
-trigger:
-  tags: v*
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        match job.trigger {
-            Some(JobTrigger::Complex(trigger)) => {
-                assert_eq!(trigger.tags.as_deref(), Some("v*"));
-            }
-            other => panic!("Unexpected trigger {:?}", other),
-        }
     }
 }

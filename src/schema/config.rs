@@ -1,128 +1,48 @@
 use anyhow::Context;
-use serde::{Deserialize, Serialize};
-use serde_yaml::{Mapping, Value};
+use serde_yaml::Mapping;
 use std::collections::BTreeMap;
 
 use super::command::CommandDefinition;
 use super::job::Job;
 use super::workflow::{WorkflowConditionKind, WorkflowConfig};
 
-/// Main cigen.yml configuration
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// A loaded config, flattened for generation: every job keyed by its id, with its workflow
+/// set. Built by `crate::config::load` from either layout.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct CigenConfig {
-    /// Project metadata
-    #[serde(default)]
-    pub project: Option<ProjectConfig>,
-
-    /// Providers to generate configs for
-    #[serde(default)]
+    /// Providers to generate for
     pub providers: Vec<String>,
 
-    /// Global packages available to all jobs
-    #[serde(default)]
-    pub packages: Vec<String>,
+    /// Named groups of inputs, referenced from jobs as `@name`
+    pub input_groups: BTreeMap<String, Vec<String>>,
 
-    /// Named source file groups (for skip logic)
-    #[serde(default)]
-    pub source_file_groups: BTreeMap<String, Vec<String>>,
+    /// Service containers jobs can name
+    pub services: Mapping,
 
-    /// Job definitions (required)
+    /// Every job, keyed by id
     pub jobs: BTreeMap<String, Job>,
 
-    /// Reusable command definitions
-    #[serde(default)]
+    /// Reusable commands
     pub commands: BTreeMap<String, CommandDefinition>,
 
-    /// Cache definitions (optional, overrides defaults)
-    #[serde(default)]
-    pub caches: BTreeMap<String, CacheDefinition>,
-
-    /// Runner definitions
-    #[serde(default)]
-    pub runners: BTreeMap<String, RunnerDefinition>,
-
-    /// Provider-specific configuration
-    #[serde(default)]
-    pub provider_config: BTreeMap<String, serde_yaml::Value>,
-
-    /// Workflow metadata (triggers, permissions, etc.) keyed by workflow id
-    #[serde(default)]
+    /// Workflow settings, keyed by workflow id
     pub workflows: BTreeMap<String, WorkflowConfig>,
 
-    /// Raw merged configuration (for provider-specific logic)
-    #[serde(skip)]
-    pub raw: Mapping,
-}
+    /// Top-level keys passed untouched to the GitHub provider
+    pub github: Option<Mapping>,
 
-/// Project configuration
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ProjectConfig {
-    /// Human-readable project name
-    pub name: String,
-
-    /// Project type for special handling
-    #[serde(default)]
-    pub r#type: Option<ProjectType>,
-
-    /// Default runner for all jobs
-    #[serde(default)]
-    pub default_runner: Option<String>,
-}
-
-/// Project type
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum ProjectType {
-    /// Turborepo monorepo
-    Turborepo,
-    /// Default/standard project
-    Default,
-}
-
-/// Cache definition
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct CacheDefinition {
-    /// Paths to cache
-    pub paths: Vec<String>,
-
-    /// Components for cache key
-    pub key_parts: Vec<String>,
-
-    /// Cache backend
-    #[serde(default = "default_cache_backend")]
-    pub backend: CacheBackend,
-}
-
-fn default_cache_backend() -> CacheBackend {
-    CacheBackend::Native
-}
-
-/// Cache backend
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum CacheBackend {
-    /// Provider's native caching
-    Native,
-    /// Redis-based cache
-    Redis,
-    /// S3-compatible storage
-    S3,
-}
-
-/// Runner definition
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct RunnerDefinition {
-    /// Provider-specific configuration
-    pub provider_config: BTreeMap<String, serde_yaml::Value>,
+    /// Top-level keys passed untouched to the CircleCI provider
+    pub circleci: Option<Mapping>,
 }
 
 impl CigenConfig {
-    /// Load configuration from YAML string
-    pub fn from_yaml(yaml: &str) -> anyhow::Result<Self> {
-        let mut config: CigenConfig = serde_yaml::from_str(yaml)?;
-        config.raw = extract_mapping(yaml)?;
-        config.validate()?;
-        Ok(config)
+    /// The top-level block for one provider, if there is one.
+    pub fn provider_block(&self, provider: &str) -> Option<&Mapping> {
+        match provider {
+            "github" => self.github.as_ref(),
+            "circleci" => self.circleci.as_ref(),
+            _ => None,
+        }
     }
 
     /// Validate the configuration
@@ -192,21 +112,52 @@ impl CigenConfig {
             }
         }
 
-        // TODO: Detect circular dependencies
-        // TODO: Validate provider names
-        // TODO: Validate runner references
-
         Ok(())
     }
 
-    /// Get all providers to generate for
-    pub fn get_providers(&self) -> Vec<&str> {
-        if self.providers.is_empty() {
-            // Default: all supported providers
-            vec!["github", "circleci", "buildkite"]
-        } else {
-            self.providers.iter().map(|s| s.as_str()).collect()
+    /// The glob patterns of an input group, with `@group` references expanded. Fails on an
+    /// unknown group or a cycle, so a reference can never be hashed as a literal pattern.
+    pub fn input_group_patterns(&self, name: &str) -> anyhow::Result<Vec<String>> {
+        let mut patterns = Vec::new();
+        self.expand_group(name, &mut Vec::new(), &mut patterns)?;
+        Ok(patterns)
+    }
+
+    fn expand_group(
+        &self,
+        name: &str,
+        stack: &mut Vec<String>,
+        out: &mut Vec<String>,
+    ) -> anyhow::Result<()> {
+        if stack.iter().any(|seen| seen == name) {
+            stack.push(name.to_string());
+            anyhow::bail!(
+                "Input groups reference each other in a cycle: {}",
+                stack.join(" -> ")
+            );
         }
+        let entries = self
+            .input_groups
+            .get(name)
+            .with_context(|| format!("There's no input group named `{name}`"))?;
+        stack.push(name.to_string());
+        for entry in entries {
+            match entry.strip_prefix('@') {
+                Some(inner) => self.expand_group(inner, stack, out)?,
+                None => {
+                    if !out.contains(entry) {
+                        out.push(entry.clone());
+                    }
+                }
+            }
+        }
+        stack.pop();
+        Ok(())
+    }
+
+    /// The providers to generate for.
+    pub fn get_providers(&self) -> Vec<&str> {
+        self.providers.iter().map(String::as_str).collect()
     }
 }
 
@@ -220,120 +171,5 @@ fn provider_supports_condition(provider: &str, kind: Option<WorkflowConditionKin
             false
         }
         _ => false,
-    }
-}
-
-fn extract_mapping(yaml: &str) -> anyhow::Result<Mapping> {
-    let value: Value = serde_yaml::from_str(yaml)?;
-    match value {
-        Value::Mapping(map) => Ok(map),
-        other => {
-            let mut map = Mapping::new();
-            map.insert(Value::String("root".into()), other);
-            Ok(map)
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_minimal_config() {
-        let yaml = r#"
-jobs:
-  test:
-    packages:
-      - ruby
-    steps:
-      - run: bundle exec rspec
-"#;
-
-        let config = CigenConfig::from_yaml(yaml).unwrap();
-        assert_eq!(config.jobs.len(), 1);
-        assert!(config.jobs.contains_key("test"));
-    }
-
-    #[test]
-    fn test_config_with_project() {
-        let yaml = r#"
-project:
-  name: myapp
-  type: turborepo
-
-jobs:
-  test:
-    packages:
-      - node
-"#;
-
-        let config = CigenConfig::from_yaml(yaml).unwrap();
-        assert_eq!(config.project.as_ref().unwrap().name, "myapp");
-        assert_eq!(
-            config.project.as_ref().unwrap().r#type,
-            Some(ProjectType::Turborepo)
-        );
-    }
-
-    #[test]
-    fn test_config_with_providers() {
-        let yaml = r#"
-providers:
-  - github
-  - circleci
-
-jobs:
-  test: {}
-"#;
-
-        let config = CigenConfig::from_yaml(yaml).unwrap();
-        assert_eq!(config.providers, vec!["github", "circleci"]);
-    }
-
-    #[test]
-    fn test_validation_missing_jobs() {
-        let yaml = "jobs: {}";
-        let result = CigenConfig::from_yaml(yaml);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("at least one job"));
-    }
-
-    #[test]
-    fn test_validation_unknown_job_reference() {
-        let yaml = r#"
-jobs:
-  test:
-    needs:
-      - nonexistent
-"#;
-
-        let result = CigenConfig::from_yaml(yaml);
-        assert!(result.is_err());
-        assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .contains("unknown job 'nonexistent'")
-        );
-    }
-
-    #[test]
-    fn test_validation_self_reference() {
-        let yaml = r#"
-jobs:
-  test:
-    needs:
-      - test
-"#;
-
-        let result = CigenConfig::from_yaml(yaml);
-        assert!(result.is_err());
-        assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .contains("cannot depend on itself")
-        );
     }
 }

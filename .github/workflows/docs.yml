@@ -95,12 +95,12 @@ jobs:
           const wait = require('./.github/wait-for-checks.js');
           await wait({ github, context, core, checks: ["test"] });
   deploy:
+    environment:
+      name: github-pages
+      url: https://docspring.github.io/cigen/
     runs-on: ubuntu-latest
     needs:
     - build
-    env:
-      name: github-pages
-      url: https://docspring.github.io/cigen/
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4

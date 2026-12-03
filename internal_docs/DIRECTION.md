@@ -54,6 +54,46 @@ Pluggable behind one trait, with the GitHub Actions cache as the zero-setup defa
   who wrote them (ref, commit, run link), never code. It fixes the GitHub cache's problems: visible across branches, no
   7-day eviction, batch lookup, and history that answers "why did this run?". The protocol is open so anyone can run
   their own.
+  Signed in, the account has a page showing recent records and usage, with **Purge all** (the next run starts fresh)
+  and purging by job, path or key prefix.
+
+## Config: one schema, two layouts
+
+Decided December 2026.
+
+- **One schema.** A config is one document. `cigen.yml` holds all of it; `.cigen/` is the same document split into
+  files, which the loader merges back into that shape before anything reads it: `config.yml` (and `config/*.yml`
+  fragments) for the top level, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings,
+  `workflows/<name>/jobs/<job>.yml` for jobs, `commands/<name>.yml` for commands. A repo with both layouts, or a key
+  defined in two files, is an error.
+- **Strict.** Unknown keys are errors that name the file, the key and the closest valid key. Keys for features that
+  were never built (`docker_build`, `architectures`, `resource_classes`, `vars`, `caches`, `output_path`, `dynamic`)
+  are errors too, until a module implements them.
+- **Escape hatches per provider.** Anything only one provider understands goes in a `github:` or `circleci:` block, at
+  the top level, in a workflow or in a job. When cigen generates for a provider, that provider's block is merged in as
+  if its keys were written beside it, untouched; other providers never see it. GitHub's `on:`, `permissions` and
+  `concurrency` live in the workflow's `github:` block; CircleCI's `resource_class`, `parallelism`, `parameters` and
+  `orbs` in `circleci:` blocks.
+- **Names.** `needs` for dependencies, `inputs` for what a job's result depends on (globs, or `@group` references),
+  top-level `input_groups`. `requires`, `source_files`, `source_file_groups`, `skip_if`, `trigger`, `runner` and the
+  `environment` alias for `env` are removed.
+
+```yaml
+# cigen.yml
+provider: github
+input_groups:
+  rust: ['src/**/*.rs', 'Cargo.toml', 'Cargo.lock']
+workflows:
+  ci:
+    github:
+      on: { pull_request: {}, push: { branches: [main] } }
+    jobs:
+      test:
+        image: rust:latest
+        inputs: ['@rust', 'tests/**']
+        steps:
+          - run: cargo test
+```
 
 ## Modules
 
@@ -79,7 +119,7 @@ An in-house, test-only CI simulator, so bugs like the constant skip-cache key ar
 
 1. Clean up (done December 2026): Woodpecker removed, skip key fixed, deterministic output, golden tests, truthful docs.
 2. The mock CI harness (first version done December 2026: [MOCK_CI.md](MOCK_CI.md)).
-3. One config format with automatically derived inputs and modules.
+3. One schema in two layouts (above), then automatically derived inputs, then modules.
 4. The planner job for GitHub Actions and the pass-record store trait (GitHub cache, Redis, S3, VisualCI).
 5. Agent tools: `plan`, `explain`, `expand`, the published schema, JSON errors.
 6. First users: cigen's own CI on GitHub Actions, then VisualCI on Blacksmith.

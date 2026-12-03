@@ -297,6 +297,7 @@ dependencies = [
  "serde_yaml",
  "sha2 0.10.9",
  "snapbox",
+ "strsim",
  "tempfile",
  "tokio",
  "tonic",

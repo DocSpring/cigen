@@ -148,12 +148,12 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
 
     fs::write(
         repo.join(".cigen/config.yml"),
-        "provider: github-actions\nsource_file_groups:\n  rust:\n    - \"src/**/*.rs\"\n    - \"Cargo.toml\"\nworkflows:\n  ci:\n    jobs:\n      - fmt\n",
+        "provider: github\ninput_groups:\n  rust:\n    - \"src/**/*.rs\"\n    - \"Cargo.toml\"\n",
     )?;
 
     fs::write(
         repo.join(".cigen/workflows/ci/jobs/fmt.yml"),
-        "image: rust:latest\nsource_files:\n  - \"@rust\"\nsteps:\n  - run:\n      name: Format\n      command: cargo fmt -- --check\n",
+        "image: rust:latest\ninputs:\n  - \"@rust\"\nsteps:\n  - run:\n      name: Format\n      command: cargo fmt -- --check\n",
     )?;
 
     git(&["add", "."])?;
@@ -209,7 +209,7 @@ fn generate_fails_when_no_provider_is_configured() -> Result<(), Box<dyn std::er
     let dir = tempdir()?;
     fs::write(
         dir.path().join("cigen.yml"),
-        "jobs:\n  test:\n    image: rust:latest\n    steps:\n      - run: cargo test\n",
+        "workflows:\n  ci:\n    jobs:\n      test:\n        image: rust:latest\n        steps:\n          - run: cargo test\n",
     )?;
     let output = tempdir()?;
 
@@ -220,7 +220,7 @@ fn generate_fails_when_no_provider_is_configured() -> Result<(), Box<dyn std::er
         .assert()
         .failure();
     let stderr = String::from_utf8(assert.get_output().stderr.clone())?;
-    assert!(stderr.contains("No CI provider configured"), "{stderr}");
+    assert!(stderr.contains("no CI provider configured"), "{stderr}");
     assert_eq!(
         fs::read_dir(output.path())?.count(),
         0,

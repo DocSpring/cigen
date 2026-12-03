@@ -18,8 +18,6 @@ use tempfile::tempdir;
 use walkdir::WalkDir;
 
 const FIXTURES: &[&str] = &[
-    "circleci_docker_build_layer_cache",
-    "circleci_docker_build_minimal",
     "circleci_node_simple_inline",
     "circleci_node_simple_split",
     "circleci_rails",
