@@ -1,0 +1,112 @@
+//! What a simulated run did, for tests to assert on.
+
+use crate::db::CacheEvent;
+use std::collections::BTreeMap;
+use std::fmt;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Success,
+    Failure,
+    Skipped,
+}
+
+impl Outcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Outcome::Success => "success",
+            Outcome::Failure => "failure",
+            Outcome::Skipped => "skipped",
+        }
+    }
+}
+
+impl fmt::Display for Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StepReport {
+    pub name: String,
+    pub id: Option<String>,
+    /// The result before `continue-on-error`.
+    pub outcome: Outcome,
+    /// The result after `continue-on-error`.
+    pub conclusion: Outcome,
+    pub log: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct JobReport {
+    pub id: String,
+    pub result: Outcome,
+    pub steps: Vec<StepReport>,
+    pub outputs: BTreeMap<String, String>,
+    pub cache_events: Vec<CacheEvent>,
+}
+
+impl JobReport {
+    pub fn step(&self, name: &str) -> &StepReport {
+        self.steps
+            .iter()
+            .find(|step| step.name == name)
+            .unwrap_or_else(|| panic!("job `{}` has no step named `{name}`\n{self}", self.id))
+    }
+
+    /// True when the named step ran (wasn't skipped by its `if`).
+    pub fn ran(&self, name: &str) -> bool {
+        self.step(name).outcome != Outcome::Skipped
+    }
+}
+
+impl fmt::Display for JobReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "job {}: {}", self.id, self.result)?;
+        for step in &self.steps {
+            writeln!(f, "  [{}] {}", step.conclusion, step.name)?;
+            for line in step.log.lines() {
+                writeln!(f, "      {line}")?;
+            }
+        }
+        for event in &self.cache_events {
+            writeln!(
+                f,
+                "  cache {} {} -> {} ({})",
+                event.action,
+                event.key,
+                event.result,
+                event.scope.as_deref().unwrap_or("-")
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RunReport {
+    pub run_id: i64,
+    /// False when the workflow's `on:` doesn't match the event; no jobs ran.
+    pub triggered: bool,
+    pub conclusion: Outcome,
+    pub jobs: BTreeMap<String, JobReport>,
+}
+
+impl RunReport {
+    pub fn job(&self, id: &str) -> &JobReport {
+        self.jobs
+            .get(id)
+            .unwrap_or_else(|| panic!("run has no job `{id}`\n{self}"))
+    }
+}
+
+impl fmt::Display for RunReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "run {}: {}", self.run_id, self.conclusion)?;
+        for job in self.jobs.values() {
+            write!(f, "{job}")?;
+        }
+        Ok(())
+    }
+}

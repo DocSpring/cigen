@@ -78,7 +78,7 @@ An in-house, test-only CI simulator, so bugs like the constant skip-cache key ar
 ## Order of work
 
 1. Clean up (done December 2026): Woodpecker removed, skip key fixed, deterministic output, golden tests, truthful docs.
-2. The mock CI harness.
+2. The mock CI harness (first version done December 2026: [MOCK_CI.md](MOCK_CI.md)).
 3. One config format with automatically derived inputs and modules.
 4. The planner job for GitHub Actions and the pass-record store trait (GitHub cache, Redis, S3, VisualCI).
 5. Agent tools: `plan`, `explain`, `expand`, the published schema, JSON errors.

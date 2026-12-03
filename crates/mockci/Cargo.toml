@@ -1,0 +1,18 @@
+[package]
+name = "cigen-mockci"
+version = "0.1.0"
+edition = "2024"
+description = "A test-only CI simulator for exercising cigen's generated workflows"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+globset = "0.4.22"
+hex = "0.4.3"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde_json.workspace = true
+serde_yaml = "0.9.34"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+walkdir = "2.5.1"

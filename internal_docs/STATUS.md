@@ -31,6 +31,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   byte with the output committed beside it (`<fixture>/.circleci/`). After an intended change, run
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff. It also checks that generation is
   deterministic and that split and inline configs generate the same files.
+- `tests/skip_scenarios.rs`: end-to-end skip tests. Each generates a GitHub workflow for a throwaway repository, runs
+  it in mockci (`crates/mockci`, a GitHub Actions simulator with a cache model; see [MOCK_CI.md](MOCK_CI.md)), changes
+  the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs, a
+  failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
+  reuse the pull request's.
 - Unit tests live beside the code; `tests/fixtures/schema/` holds parser inputs.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
   writes.
@@ -62,4 +67,4 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 ## Next
 
-The mock CI harness, then a single config format. See "Order of work" in DIRECTION.md.
+A single config format with automatically derived inputs. See "Order of work" in DIRECTION.md.

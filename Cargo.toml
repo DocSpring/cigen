@@ -1,6 +1,7 @@
 [workspace]
 members = [
     ".",
+    "crates/mockci",
     "plugins/provider-github",
     "plugins/provider-circleci",
 ]
@@ -53,6 +54,7 @@ hex = "0.4.3"
 [dev-dependencies]
 assert_cmd = "2.0.17"
 assert_fs = "1.1.3"
+cigen-mockci = { path = "crates/mockci" }
 insta = "1.43.1"
 predicates = "3.1.3"
 snapbox = "0.6.21"

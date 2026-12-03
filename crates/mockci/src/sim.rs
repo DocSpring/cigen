@@ -1,0 +1,251 @@
+//! The simulator: a repository, a cache service, an artifact store, a clock and a SQLite
+//! record that outlive single runs, so a test can run a workflow, change the repository or
+//! the clock, and run it again.
+
+use crate::db::Db;
+use crate::event::Event;
+use crate::expr::{self, Scope, Status, Value};
+use crate::job::{self, JobContext};
+use crate::report::{JobReport, Outcome, RunReport};
+use crate::workflow::{self, Workflow};
+use anyhow::{Context, Result, bail};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+
+pub struct Simulator {
+    pub(crate) repo: PathBuf,
+    pub(crate) db: Db,
+    pub(crate) cache_dir: PathBuf,
+    pub(crate) artifacts_dir: PathBuf,
+    runs_dir: PathBuf,
+    /// Seconds since the simulation started.
+    pub(crate) now: i64,
+    pub(crate) default_branch: String,
+    /// Files placed in the workspace after checkout, like tools baked into a runner image.
+    pub(crate) files: Vec<(String, PathBuf)>,
+    pub(crate) stubs: BTreeMap<String, BTreeMap<String, String>>,
+    pub(crate) secrets: BTreeMap<String, String>,
+    _state: TempDir,
+}
+
+impl Simulator {
+    /// A simulator for the git repository at `repo`. Its state lives in a temporary directory;
+    /// set `MOCKCI_KEEP=1` to keep it and print where it is.
+    pub fn new(repo: impl Into<PathBuf>) -> Result<Self> {
+        let mut state = tempfile::Builder::new().prefix("mockci-").tempdir()?;
+        if std::env::var_os("MOCKCI_KEEP").is_some() {
+            state.disable_cleanup(true);
+            eprintln!("mockci state: {}", state.path().display());
+        }
+        let db = Db::open(&state.path().join("mockci.sqlite"))?;
+        Ok(Self {
+            repo: repo.into(),
+            db,
+            cache_dir: state.path().join("cache"),
+            artifacts_dir: state.path().join("artifacts"),
+            runs_dir: state.path().join("runs"),
+            now: 0,
+            default_branch: "main".into(),
+            files: Vec::new(),
+            stubs: BTreeMap::new(),
+            secrets: BTreeMap::new(),
+            _state: state,
+        })
+    }
+
+    /// Places `source` at `destination` (relative to the workspace) after every checkout.
+    pub fn provide_file(&mut self, destination: &str, source: impl AsRef<Path>) -> &mut Self {
+        self.files
+            .push((destination.to_string(), source.as_ref().to_path_buf()));
+        self
+    }
+
+    /// Makes `uses: <name>@...` succeed without doing anything, with these outputs.
+    pub fn stub_action<'a>(
+        &mut self,
+        name: &str,
+        outputs: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> &mut Self {
+        let outputs = outputs
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        self.stubs.insert(name.to_string(), outputs);
+        self
+    }
+
+    pub fn secret(&mut self, name: &str, value: &str) -> &mut Self {
+        self.secrets.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    pub fn advance_days(&mut self, days: i64) -> &mut Self {
+        self.now += days * 24 * 60 * 60;
+        self
+    }
+
+    /// Runs the workflow at `workflow_path` as it is at the event's commit.
+    pub fn run(&mut self, workflow_path: &str, event: &Event) -> Result<RunReport> {
+        let text = git_show(&self.repo, event.sha(), workflow_path)?;
+        let workflow = workflow::parse(&text).with_context(|| format!("in {workflow_path}"))?;
+        let run_id = self.db.start_run(
+            workflow_path,
+            event.name(),
+            &event.git_ref(),
+            event.sha(),
+            self.now,
+        )?;
+        if !event.triggers(&workflow.on)? {
+            self.db.finish_run(run_id, "not-triggered")?;
+            return Ok(RunReport {
+                run_id,
+                triggered: false,
+                conclusion: Outcome::Skipped,
+                jobs: BTreeMap::new(),
+            });
+        }
+        let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
+        for id in job_order(&workflow)? {
+            let job = &workflow.jobs[&id];
+            let needs = needs_context(&job.needs, &reports);
+            let job_row = self.db.start_job(run_id, &id)?;
+            let report = if self.job_should_run(job, &needs, &reports)? {
+                let ctx = JobContext {
+                    sim: self,
+                    event,
+                    run_id,
+                    job_row,
+                    workspace: self
+                        .runs_dir
+                        .join(run_id.to_string())
+                        .join(&id)
+                        .join("workspace"),
+                    temp: self
+                        .runs_dir
+                        .join(run_id.to_string())
+                        .join(&id)
+                        .join("temp"),
+                };
+                job::run(&ctx, &workflow, job, &needs)?
+            } else {
+                JobReport {
+                    id: id.clone(),
+                    result: Outcome::Skipped,
+                    steps: Vec::new(),
+                    outputs: BTreeMap::new(),
+                    cache_events: Vec::new(),
+                }
+            };
+            for (position, step) in report.steps.iter().enumerate() {
+                self.db.record_step(
+                    job_row,
+                    position,
+                    &step.name,
+                    step.outcome.as_str(),
+                    step.conclusion.as_str(),
+                    &step.log,
+                )?;
+            }
+            self.db.finish_job(job_row, report.result.as_str())?;
+            reports.insert(id, report);
+        }
+        let conclusion = if reports.values().any(|job| job.result == Outcome::Failure) {
+            Outcome::Failure
+        } else {
+            Outcome::Success
+        };
+        self.db.finish_run(run_id, conclusion.as_str())?;
+        Ok(RunReport {
+            run_id,
+            triggered: true,
+            conclusion,
+            jobs: reports,
+        })
+    }
+
+    fn job_should_run(
+        &self,
+        job: &workflow::Job,
+        needs: &Value,
+        reports: &BTreeMap<String, JobReport>,
+    ) -> Result<bool> {
+        let all_succeeded = job
+            .needs
+            .iter()
+            .all(|need| reports[need].result == Outcome::Success);
+        let scope = Scope {
+            contexts: Value::object([
+                ("github", Value::object::<&str>([])),
+                ("needs", needs.clone()),
+                ("vars", Value::object::<&str>([])),
+                ("inputs", Value::object::<&str>([])),
+            ]),
+            status: if all_succeeded {
+                Status::Success
+            } else {
+                Status::Failure
+            },
+            workspace: None,
+        };
+        expr::evaluate_condition(job.condition.as_deref(), &scope)
+            .with_context(|| format!("in the `if` of job `{}`", job.id))
+    }
+}
+
+/// Jobs in dependency order, alphabetical among jobs that are ready at the same time.
+fn job_order(workflow: &Workflow) -> Result<Vec<String>> {
+    let mut done = BTreeSet::new();
+    let mut order = Vec::new();
+    while order.len() < workflow.jobs.len() {
+        let ready: Vec<String> = workflow
+            .jobs
+            .values()
+            .filter(|job| {
+                !done.contains(&job.id) && job.needs.iter().all(|need| done.contains(need))
+            })
+            .map(|job| job.id.clone())
+            .collect();
+        if ready.is_empty() {
+            bail!("the jobs' `needs` form a cycle");
+        }
+        for id in ready {
+            done.insert(id.clone());
+            order.push(id);
+        }
+    }
+    Ok(order)
+}
+
+fn needs_context(needs: &[String], reports: &BTreeMap<String, JobReport>) -> Value {
+    Value::object(needs.iter().map(|need| {
+        let report = &reports[need];
+        let outputs = report
+            .outputs
+            .iter()
+            .map(|(k, v)| (k.clone(), Value::string(v.clone())));
+        (
+            need.clone(),
+            Value::object([
+                ("result", Value::string(report.result.as_str())),
+                ("outputs", Value::object(outputs)),
+            ]),
+        )
+    }))
+}
+
+fn git_show(repo: &Path, sha: &str, path: &str) -> Result<String> {
+    let output = Command::new("git")
+        .args(["show", &format!("{sha}:{path}")])
+        .current_dir(repo)
+        .output()
+        .context("running git show")?;
+    if !output.status.success() {
+        bail!(
+            "can't read {path} at {sha}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}

@@ -6,6 +6,8 @@
 
 #![allow(dead_code)]
 
+pub mod fixture_repo;
+
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
