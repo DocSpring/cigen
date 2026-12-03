@@ -109,7 +109,7 @@ jobs:
       run: rustup component add clippy
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Clippy check
-      run: cargo clippy --all-targets --all-features -- -D warnings
+      run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Record job completion
       if: success() && steps.job_skip_cache.outputs.cache-hit != 'true'
@@ -179,7 +179,7 @@ jobs:
       run: rustup component add rustfmt
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Format check
-      run: cargo fmt -- --check
+      run: cargo fmt --all -- --check
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Record job completion
       if: success() && steps.job_skip_cache.outputs.cache-hit != 'true'
@@ -297,7 +297,7 @@ jobs:
       run: cargo build --workspace --all-targets
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Run tests
-      run: cargo test --all-features
+      run: cargo test --workspace --all-features
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Record job completion
       if: success() && steps.job_skip_cache.outputs.cache-hit != 'true'

@@ -9,4 +9,4 @@ steps:
       command: cargo build --workspace --all-targets
   - run:
       name: Run tests
-      command: cargo test --all-features
+      command: cargo test --workspace --all-features
