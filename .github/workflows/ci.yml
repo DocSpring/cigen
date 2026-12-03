@@ -42,8 +42,8 @@ jobs:
         apt-get install -y nodejs npm protobuf-compiler
     - uses: actions/cache@v4
       with:
-        path: target/release
         key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+        path: target/release
     - name: Build cigen binary
       run: cargo build --release --bin cigen
     - name: Prepare artifact bundle
@@ -92,8 +92,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .cigen/skip-cache/clippy
-        key: job-skip-${ runner.os }-clippy-${ steps.compute_hash.outputs.job_hash }
-        restore-keys: job-skip-${ runner.os }-clippy-
+        key: job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true'
@@ -163,8 +162,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .cigen/skip-cache/fmt
-        key: job-skip-${ runner.os }-fmt-${ steps.compute_hash.outputs.job_hash }
-        restore-keys: job-skip-${ runner.os }-fmt-
+        key: job-skip-${{ runner.os }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true'
@@ -226,12 +224,12 @@ jobs:
           apt-get install -y nodejs npm protobuf-compiler
         fi
     - name: Regenerate workflows
-      run: ./.cigen/bin/cigen generate --file .cigen
+      run: ./.cigen/bin/cigen generate --config .cigen
     - name: Check for uncommitted changes
       run: |
         if ! git diff --exit-code .github/workflows/; then
           echo "ERROR: Generated workflows are out of sync with .cigen config"
-          echo "Please run 'cargo run -- generate --file .cigen' and commit the changes"
+          echo "Please run 'cargo run -- generate --config .cigen' and commit the changes"
           exit 1
         fi
   test:
@@ -271,8 +269,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .cigen/skip-cache/test
-        key: job-skip-${ runner.os }-test-${ steps.compute_hash.outputs.job_hash }
-        restore-keys: job-skip-${ runner.os }-test-
+        key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true'

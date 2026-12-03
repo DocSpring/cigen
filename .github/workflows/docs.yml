@@ -35,8 +35,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .cigen/skip-cache/build
-        key: job-skip-${ runner.os }-build-${ steps.compute_hash.outputs.job_hash }
-        restore-keys: job-skip-${ runner.os }-build-
+        key: job-skip-${{ runner.os }}-build-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true'
@@ -134,8 +133,8 @@ jobs:
     needs:
     - build
     env:
-      url: https://docspring.github.io/cigen/
       name: github-pages
+      url: https://docspring.github.io/cigen/
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
