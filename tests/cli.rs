@@ -3,7 +3,6 @@ mod support;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::process::Command;
 use std::time::Duration;
 use tempfile::tempdir;
 use trycmd::TestCases;
@@ -124,7 +123,10 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     let repo = dir.path();
 
     let git = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
-        let status = Command::new("git").args(args).current_dir(repo).status()?;
+        let status = cigen_mockci::git::command()
+            .args(args)
+            .current_dir(repo)
+            .status()?;
         assert!(status.success(), "git {:?} failed", args);
         Ok(())
     };
@@ -155,7 +157,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     )?;
 
     git(&["add", "."])?;
-    let status = Command::new("git")
+    let status = cigen_mockci::git::command()
         .args(["commit", "-m", "initial"])
         .env("GIT_AUTHOR_NAME", "CI Agent")
         .env("GIT_AUTHOR_EMAIL", "ci@example.com")
