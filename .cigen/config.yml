@@ -16,10 +16,7 @@ source_file_groups:
     - "tests/**/*.rs"
     - "tests/**/*.yml"
     - "tests/**/*.trycmd"
-
-  examples:
-    - "examples/**/*.yml"
-    - "examples/**/*.yaml"
+    - "integration_tests/**/*"
 
   docs:
     - "*.md"

@@ -4,7 +4,7 @@ use std::fs;
 
 #[test]
 fn test_parse_minimal_example() {
-    let yaml = fs::read_to_string("examples/minimal/cigen.yml").unwrap();
+    let yaml = fs::read_to_string("tests/fixtures/schema/minimal.yml").unwrap();
     let config = CigenConfig::from_yaml(&yaml).unwrap();
 
     assert_eq!(config.jobs.len(), 1);
@@ -18,7 +18,7 @@ fn test_parse_minimal_example() {
 
 #[test]
 fn test_parse_rails_app_example() {
-    let yaml = fs::read_to_string("examples/rails-app/cigen.yml").unwrap();
+    let yaml = fs::read_to_string("tests/fixtures/schema/rails-app.yml").unwrap();
     let config = CigenConfig::from_yaml(&yaml).unwrap();
 
     assert!(config.project.is_some());
@@ -47,7 +47,7 @@ fn test_parse_rails_app_example() {
 
 #[test]
 fn test_parse_monorepo_example() {
-    let yaml = fs::read_to_string("examples/monorepo/cigen.yml").unwrap();
+    let yaml = fs::read_to_string("tests/fixtures/schema/monorepo.yml").unwrap();
     let config = CigenConfig::from_yaml(&yaml).unwrap();
 
     assert!(config.project.is_some());
@@ -65,7 +65,7 @@ fn test_parse_monorepo_example() {
 
 #[test]
 fn test_parse_multi_provider_example() {
-    let yaml = fs::read_to_string("examples/multi-provider/cigen.yml").unwrap();
+    let yaml = fs::read_to_string("tests/fixtures/schema/multi-provider.yml").unwrap();
     let config = CigenConfig::from_yaml(&yaml).unwrap();
 
     // Check providers
