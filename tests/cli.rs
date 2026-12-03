@@ -201,3 +201,28 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     assert_ne!(digest_one.trim(), digest_two.trim());
     Ok(())
 }
+
+#[test]
+fn generate_fails_when_no_provider_is_configured() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    fs::write(
+        dir.path().join("cigen.yml"),
+        "jobs:\n  test:\n    image: rust:latest\n    steps:\n      - run: cargo test\n",
+    )?;
+    let output = tempdir()?;
+
+    let assert = support::cigen()
+        .current_dir(dir.path())
+        .args(["generate", "--config", "cigen.yml", "--output"])
+        .arg(output.path())
+        .assert()
+        .failure();
+    let stderr = String::from_utf8(assert.get_output().stderr.clone())?;
+    assert!(stderr.contains("No CI provider configured"), "{stderr}");
+    assert_eq!(
+        fs::read_dir(output.path())?.count(),
+        0,
+        "nothing is written"
+    );
+    Ok(())
+}
