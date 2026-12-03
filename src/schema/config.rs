@@ -1,7 +1,7 @@
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::command::CommandDefinition;
 use super::job::Job;
@@ -24,30 +24,30 @@ pub struct CigenConfig {
 
     /// Named source file groups (for skip logic)
     #[serde(default)]
-    pub source_file_groups: HashMap<String, Vec<String>>,
+    pub source_file_groups: BTreeMap<String, Vec<String>>,
 
     /// Job definitions (required)
-    pub jobs: HashMap<String, Job>,
+    pub jobs: BTreeMap<String, Job>,
 
     /// Reusable command definitions
     #[serde(default)]
-    pub commands: HashMap<String, CommandDefinition>,
+    pub commands: BTreeMap<String, CommandDefinition>,
 
     /// Cache definitions (optional, overrides defaults)
     #[serde(default)]
-    pub caches: HashMap<String, CacheDefinition>,
+    pub caches: BTreeMap<String, CacheDefinition>,
 
     /// Runner definitions
     #[serde(default)]
-    pub runners: HashMap<String, RunnerDefinition>,
+    pub runners: BTreeMap<String, RunnerDefinition>,
 
     /// Provider-specific configuration
     #[serde(default)]
-    pub provider_config: HashMap<String, serde_yaml::Value>,
+    pub provider_config: BTreeMap<String, serde_yaml::Value>,
 
     /// Workflow metadata (triggers, permissions, etc.) keyed by workflow id
     #[serde(default)]
-    pub workflows: HashMap<String, WorkflowConfig>,
+    pub workflows: BTreeMap<String, WorkflowConfig>,
 
     /// Raw merged configuration (for provider-specific logic)
     #[serde(skip)]
@@ -113,7 +113,7 @@ pub enum CacheBackend {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RunnerDefinition {
     /// Provider-specific configuration
-    pub provider_config: HashMap<String, serde_yaml::Value>,
+    pub provider_config: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl CigenConfig {

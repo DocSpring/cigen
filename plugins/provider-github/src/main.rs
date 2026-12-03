@@ -2,7 +2,7 @@
 use anyhow::{Context, Result};
 use cigen::plugin::protocol::{diagnostic, plugin_server::Plugin, *};
 use serde_yaml::{Mapping, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use tonic::{Request, Response, Status};
 
 /// Plugin version and metadata
@@ -44,7 +44,7 @@ impl Plugin for GitHubProvider {
             ],
             requires: vec![],
             conflicts_with: vec!["provider:*".to_string()],
-            metadata: std::collections::HashMap::new(),
+            metadata: Default::default(),
         };
 
         Ok(Response::new(info))
@@ -60,7 +60,7 @@ impl Plugin for GitHubProvider {
         // Later, we could check for .github/workflows/ directory
         let result = DetectResult {
             signals: vec![],
-            facts: std::collections::HashMap::new(),
+            facts: Default::default(),
             confidence: 0.0,
             diagnostics: vec![],
         };
@@ -210,7 +210,7 @@ fn main() -> Result<()> {
         ],
         requires: vec![],
         conflicts_with: vec!["provider:*".to_string()],
-        metadata: std::collections::HashMap::new(),
+        metadata: Default::default(),
     };
 
     send_message(&info, &mut stdout().lock())?;
@@ -326,8 +326,8 @@ fn build_workflow_fragments(schema: &CigenSchema) -> (Vec<Fragment>, Vec<Diagnos
 fn parse_workflow_metadata(
     schema: &CigenSchema,
     diagnostics: &mut Vec<Diagnostic>,
-) -> HashMap<String, Mapping> {
-    let mut result = HashMap::new();
+) -> BTreeMap<String, Mapping> {
+    let mut result = BTreeMap::new();
     for workflow in &schema.workflows {
         match serde_yaml::from_str::<Value>(&workflow.yaml) {
             Ok(Value::Mapping(mapping)) => {
@@ -686,13 +686,10 @@ fn build_skip_flow(job_id: &str) -> SkipFlow {
     );
     cache_with.insert(
         Value::String("key".into()),
+        // `{{` and `}}` are escapes in format!, so a GitHub expression needs four braces.
         Value::String(format!(
-            "job-skip-${{ runner.os }}-{job_id}-${{ steps.compute_hash.outputs.job_hash }}"
+            "job-skip-${{{{ runner.os }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
         )),
-    );
-    cache_with.insert(
-        Value::String("restore-keys".into()),
-        Value::String(format!("job-skip-${{ runner.os }}-{job_id}-")),
     );
 
     let mut restore_step = Mapping::new();
@@ -1015,7 +1012,7 @@ fn is_node_action(module: &str) -> bool {
         || module.starts_with("actions/setup-node@")
 }
 
-fn map_from_string_map(map: &HashMap<String, String>) -> Value {
+fn map_from_string_map(map: &BTreeMap<String, String>) -> Value {
     let mut mapping = Mapping::new();
     for (key, value) in map {
         mapping.insert(Value::String(key.clone()), Value::String(value.clone()));
@@ -1074,5 +1071,27 @@ mod tests {
                 .iter()
                 .any(|name| name == "Download cigen binary" || name == "Prepare cigen binary")
         );
+    }
+
+    #[test]
+    fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
+        let flow = build_skip_flow("clippy");
+        let with = flow
+            .restore_step
+            .get(Value::String("with".into()))
+            .and_then(Value::as_mapping)
+            .expect("restore step has `with`");
+
+        let key = with
+            .get(Value::String("key".into()))
+            .and_then(Value::as_str)
+            .expect("restore step has a cache key");
+        assert_eq!(
+            key,
+            "job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
+        );
+
+        // A prefix match would restore another hash's marker; only an exact hit may skip.
+        assert!(with.get(Value::String("restore-keys".into())).is_none());
     }
 }

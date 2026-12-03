@@ -1,4 +1,5 @@
-use assert_cmd::prelude::*;
+mod support;
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -26,7 +27,7 @@ fn hash_subcommand_produces_deterministic_output() -> Result<(), Box<dyn std::er
     let file_path = dir.path().join("example.txt");
     std::fs::write(&file_path, "hello world")?;
 
-    let mut cmd = Command::cargo_bin("cigen")?;
+    let mut cmd = support::cigen();
     cmd.current_dir(dir.path())
         .args(["hash", "-p", "example.txt"]);
 
@@ -56,7 +57,7 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     fs::create_dir_all(dir.path().join(".cigen/cache"))?;
     fs::write(&file_path, "cached content")?;
 
-    let mut cmd = Command::cargo_bin("cigen")?;
+    let mut cmd = support::cigen();
     cmd.current_dir(dir.path()).args([
         "hash",
         "-p",
@@ -76,7 +77,7 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     assert!(entry.get("size").is_some());
 
     // Subsequent run with the same metadata should hit the cache and keep the same hash.
-    let mut second = Command::cargo_bin("cigen")?;
+    let mut second = support::cigen();
     second.current_dir(dir.path()).args([
         "hash",
         "-p",
@@ -106,7 +107,7 @@ fn hash_subcommand_writes_github_output_when_requested() -> Result<(), Box<dyn s
     fs::write(&file_path, "github output")?;
     let output_file = dir.path().join("output.txt");
 
-    let mut cmd = Command::cargo_bin("cigen")?;
+    let mut cmd = support::cigen();
     cmd.current_dir(dir.path())
         .args(["hash", "-p", "example.txt", "--output", "job_hash"]);
     cmd.env("GITHUB_OUTPUT", &output_file);
@@ -164,7 +165,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
         .status()?;
     assert!(status.success(), "initial commit failed");
 
-    let mut cmd = Command::cargo_bin("cigen")?;
+    let mut cmd = support::cigen();
     cmd.current_dir(repo).args([
         "hash",
         "--job",
@@ -185,7 +186,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     std::thread::sleep(Duration::from_secs(1));
     fs::write(repo.join("src/lib.rs"), "pub fn value() -> u8 { 2 }\n")?;
 
-    let mut second = Command::cargo_bin("cigen")?;
+    let mut second = support::cigen();
     second.current_dir(repo).args([
         "hash",
         "--job",

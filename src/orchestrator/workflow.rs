@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::plugin::manager::PluginManager;
@@ -33,7 +33,7 @@ impl WorkflowOrchestrator {
             .context("Failed to build dependency graph from job definitions")?;
 
         // 2. Reconstruct config with expanded jobs for the plugin
-        let mut expanded_jobs = HashMap::new();
+        let mut expanded_jobs = BTreeMap::new();
         for (instance_id, concrete_job) in dag.jobs() {
             let mut job = concrete_job.job.clone();
             // Ensure matrix is cleared so plugin doesn't try to expand it again
@@ -59,10 +59,10 @@ impl WorkflowOrchestrator {
         for plugin_id in &plugin_ids {
             // Send PlanRequest
             let plan_request = PlanRequest {
-                capabilities: vec![],  // TODO: Collect from all plugins
-                facts: HashMap::new(), // TODO: Implement detect phase
+                capabilities: vec![],      // TODO: Collect from all plugins
+                facts: Default::default(), // TODO: Implement detect phase
                 schema: Some(proto_schema.clone()),
-                flags: HashMap::new(),
+                flags: Default::default(),
                 repo: None, // TODO: Add repository snapshot
             };
 
@@ -82,9 +82,9 @@ impl WorkflowOrchestrator {
             let generate_request = GenerateRequest {
                 target: extract_provider_name(plugin_id),
                 graph: plan_result.resources,
-                work_signatures: HashMap::new(), // TODO: Compute work signatures
+                work_signatures: Default::default(), // TODO: Compute work signatures
                 schema: Some(proto_schema.clone()),
-                facts: HashMap::new(),
+                facts: Default::default(),
             };
 
             let generate_result = self
@@ -203,7 +203,7 @@ impl WorkflowOrchestrator {
 #[derive(Debug)]
 pub struct GenerationResult {
     /// Generated files (path -> content)
-    pub files: HashMap<String, String>,
+    pub files: BTreeMap<String, String>,
 }
 
 /// Fragment merge strategy
@@ -238,8 +238,8 @@ fn extract_provider_name(plugin_id: &str) -> String {
 }
 
 /// Merge fragments into final files
-fn merge_fragments(fragments: Vec<FileFragment>) -> Result<HashMap<String, String>> {
-    let mut files: HashMap<String, String> = HashMap::new();
+fn merge_fragments(fragments: Vec<FileFragment>) -> Result<BTreeMap<String, String>> {
+    let mut files: BTreeMap<String, String> = BTreeMap::new();
 
     for fragment in fragments {
         match fragment.merge_strategy {
@@ -311,13 +311,13 @@ mod tests {
             project: None,
             providers: vec!["github".to_string(), "circleci".to_string()],
             packages: vec![],
-            source_file_groups: HashMap::new(),
-            jobs: HashMap::new(),
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 
@@ -333,13 +333,13 @@ mod tests {
             project: None,
             providers: vec![], // Empty - should use defaults
             packages: vec![],
-            source_file_groups: HashMap::new(),
-            jobs: HashMap::new(),
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 

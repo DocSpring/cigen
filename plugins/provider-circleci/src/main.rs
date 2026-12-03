@@ -8,7 +8,7 @@ use cigen::plugin::protocol::{
     WorkflowConditionKind as ProtoWorkflowConditionKind,
 };
 use serde_yaml::{Mapping, Value};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::convert::TryFrom;
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -77,8 +77,8 @@ struct CircleciContext<'a> {
     schema: &'a CigenSchema,
     setup_options: SetupOptions,
     checkout: CheckoutConfig,
-    services: HashMap<String, ServiceDefinition>,
-    workflow_conditions: HashMap<String, Vec<WorkflowRunCondition>>,
+    services: BTreeMap<String, ServiceDefinition>,
+    workflow_conditions: BTreeMap<String, Vec<WorkflowRunCondition>>,
     raw_config: Value,
 }
 
@@ -116,7 +116,7 @@ fn main() -> Result<()> {
         capabilities: vec!["provider:circleci".to_string()],
         requires: vec![],
         conflicts_with: vec!["provider:*".to_string()],
-        metadata: HashMap::new(),
+        metadata: BTreeMap::new(),
     };
 
     send_message(&info, &mut stdout).context("Failed to send PluginInfo")?;
@@ -270,8 +270,8 @@ fn validate_config_content(content: &str) -> Result<()> {
 
 fn extract_workflow_conditions(
     schema: &CigenSchema,
-) -> Result<HashMap<String, Vec<WorkflowRunCondition>>> {
-    let mut map = HashMap::new();
+) -> Result<BTreeMap<String, Vec<WorkflowRunCondition>>> {
+    let mut map = BTreeMap::new();
     for workflow in &schema.workflows {
         let mut conditions = Vec::new();
         for proto_cond in &workflow.run_when {
@@ -322,7 +322,7 @@ fn generate_setup_config(context: &CircleciContext) -> Result<Value> {
     }
 
     let mut all_variants = Vec::new();
-    let mut grouped_jobs: HashMap<String, Vec<&JobDefinition>> = HashMap::new();
+    let mut grouped_jobs: BTreeMap<String, Vec<&JobDefinition>> = BTreeMap::new();
 
     for job in &context.schema.jobs {
         let wf = if job.workflow.is_empty() {
@@ -385,7 +385,7 @@ fn generate_main_config(context: &CircleciContext) -> Result<Value> {
         root.insert(Value::String("commands".into()), Value::Mapping(commands));
     }
 
-    let mut grouped_jobs: HashMap<String, Vec<&JobDefinition>> = HashMap::new();
+    let mut grouped_jobs: BTreeMap<String, Vec<&JobDefinition>> = BTreeMap::new();
     for job in &context.schema.jobs {
         let wf = if job.workflow.is_empty() {
             "ci"
@@ -396,7 +396,7 @@ fn generate_main_config(context: &CircleciContext) -> Result<Value> {
     }
 
     let mut all_variants = Vec::new();
-    let mut workflow_variants_map: HashMap<String, Vec<JobVariant>> = HashMap::new();
+    let mut workflow_variants_map: BTreeMap<String, Vec<JobVariant>> = BTreeMap::new();
 
     for wf_id in grouped_jobs.keys() {
         let variants = collect_job_variants_for_workflow(context, wf_id)?;
@@ -1375,8 +1375,8 @@ fn build_checkout_invocation(config: &CheckoutConfig) -> Value {
     Value::Mapping(wrapper)
 }
 
-fn extract_services(raw_config: &Value) -> HashMap<String, ServiceDefinition> {
-    let mut services = HashMap::new();
+fn extract_services(raw_config: &Value) -> BTreeMap<String, ServiceDefinition> {
+    let mut services = BTreeMap::new();
 
     let Value::Mapping(root) = raw_config else {
         return services;

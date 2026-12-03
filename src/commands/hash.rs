@@ -4,7 +4,7 @@ use globwalk::{FileType, GlobWalkerBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{self, Map as JsonMap, Value as JsonValue};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -123,7 +123,7 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     };
 
     let mut file_hasher = FileHasher::new(persistent_cache.as_mut());
-    let mut pattern_cache: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut pattern_cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
     let mut entries: Vec<SourceEntry> = Vec::new();
 
@@ -200,7 +200,7 @@ fn hash_group(
     patterns: &[String],
     base_dir: &Path,
     file_hasher: &mut FileHasher,
-    pattern_cache: &mut HashMap<String, Vec<u8>>,
+    pattern_cache: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<u8>> {
     let mut hasher = Sha256::new();
     hasher.update(name.as_bytes());
@@ -228,7 +228,7 @@ fn hash_pattern(
     pattern: &str,
     base_dir: &Path,
     file_hasher: &mut FileHasher,
-    pattern_cache: &mut HashMap<String, Vec<u8>>,
+    pattern_cache: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<u8>> {
     if let Some(existing) = pattern_cache.get(pattern) {
         return Ok(existing.clone());
@@ -427,7 +427,7 @@ fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
 }
 
 fn collect_files(base_dir: &Path, patterns: &[String]) -> Result<Vec<PathBuf>> {
-    let mut unique = HashSet::new();
+    let mut unique = BTreeSet::new();
 
     let walker = GlobWalkerBuilder::from_patterns(base_dir, patterns)
         .file_type(FileType::FILE)
@@ -474,14 +474,14 @@ enum SourceEntry {
 }
 
 struct FileHasher<'a> {
-    cache: HashMap<PathBuf, Vec<u8>>,
+    cache: BTreeMap<PathBuf, Vec<u8>>,
     persistent: Option<&'a mut HashCache>,
 }
 
 impl<'a> FileHasher<'a> {
     fn new(persistent: Option<&'a mut HashCache>) -> Self {
         Self {
-            cache: HashMap::new(),
+            cache: BTreeMap::new(),
             persistent,
         }
     }
@@ -530,7 +530,7 @@ impl<'a> FileHasher<'a> {
 struct HashCache {
     #[serde(skip)]
     path: Option<PathBuf>,
-    entries: HashMap<String, CacheEntry>,
+    entries: BTreeMap<String, CacheEntry>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -554,7 +554,7 @@ impl HashCache {
             serde_json::from_reader(BufReader::new(file))
                 .with_context(|| format!("Failed to parse cache file {}", path.display()))?
         } else {
-            HashMap::new()
+            BTreeMap::new()
         };
 
         Ok(Self {

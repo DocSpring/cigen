@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::plugin::protocol::{
     self, CacheDefinition, CigenSchema, CommandDefinition as ProtoCommandDefinition,
@@ -15,7 +15,7 @@ pub fn config_to_proto(config: &schema::CigenConfig) -> CigenSchema {
     CigenSchema {
         version: "1".to_string(),
         project: config.project.as_ref().map(project_to_proto),
-        variables: HashMap::new(), // TODO: Add variable support
+        variables: BTreeMap::new(), // TODO: Add variable support
         jobs: config
             .jobs
             .iter()
@@ -116,14 +116,14 @@ fn job_to_proto(id: &str, job: &schema::Job) -> JobDefinition {
             Vec::new(),
         ),
         Some(JobMatrix::Explicit(rows)) => (
-            HashMap::new(),
+            BTreeMap::new(),
             rows.iter()
                 .map(|row| MatrixRow {
-                    values: row.clone(),
+                    values: row.clone().into_iter().collect(),
                 })
                 .collect(),
         ),
-        None => (HashMap::new(), Vec::new()),
+        None => (BTreeMap::new(), Vec::new()),
     };
 
     JobDefinition {
@@ -135,7 +135,7 @@ fn job_to_proto(id: &str, job: &schema::Job) -> JobDefinition {
         steps: job.steps.iter().map(step_to_proto).collect(),
         skip_if: job.skip_if.as_ref().map(skip_config_to_proto),
         runner: job.runner.clone().unwrap_or_default(),
-        env: job.environment.clone(),
+        env: job.environment.clone().into_iter().collect(),
         image: job.image.clone(),
         workflow: job.workflow.clone().unwrap_or_else(|| "ci".to_string()),
         checkout: job
@@ -214,7 +214,7 @@ fn step_to_proto(step: &schema::Step) -> Step {
             step_type: Some(protocol::step::StepType::Run(RunStep {
                 name: String::new(),
                 command: run.clone(),
-                env: HashMap::new(),
+                env: BTreeMap::new(),
                 r#if: String::new(),
             })),
         },
@@ -222,7 +222,7 @@ fn step_to_proto(step: &schema::Step) -> Step {
             step_type: Some(protocol::step::StepType::Run(RunStep {
                 name: run.name.clone().unwrap_or_default(),
                 command: run.command.clone(),
-                env: run.env.clone(),
+                env: run.env.clone().into_iter().collect(),
                 r#if: run.condition.clone().unwrap_or_default(),
             })),
         },
@@ -336,8 +336,8 @@ fn serialize_value(value: &Value) -> String {
     }
 }
 
-fn mapping_to_string_map(mapping: &serde_yaml::Mapping) -> HashMap<String, String> {
-    let mut result = HashMap::new();
+fn mapping_to_string_map(mapping: &serde_yaml::Mapping) -> BTreeMap<String, String> {
+    let mut result = BTreeMap::new();
     for (key, value) in mapping {
         if let Some(key_str) = key.as_str() {
             result.insert(key_str.to_string(), serialize_value(value));
@@ -349,10 +349,10 @@ fn mapping_to_string_map(mapping: &serde_yaml::Mapping) -> HashMap<String, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
 
     fn create_simple_config() -> schema::CigenConfig {
-        let mut jobs = HashMap::new();
+        let mut jobs = BTreeMap::new();
         jobs.insert(
             "test".to_string(),
             schema::Job {
@@ -360,7 +360,7 @@ mod tests {
                 matrix: None, // Updated for Option<JobMatrix>
                 packages: vec![schema::PackageSpec::from_name("ruby".to_string())],
                 services: vec![],
-                environment: HashMap::new(),
+                environment: BTreeMap::new(),
                 checkout: None,
                 steps: vec![schema::Step::SimpleRun {
                     run: "bundle exec rspec".to_string(),
@@ -371,7 +371,7 @@ mod tests {
                 image: "ubuntu-latest".to_string(),
                 runner: None,
                 artifacts: vec![],
-                extra: HashMap::new(),
+                extra: BTreeMap::new(),
                 workflow: None,
                 stage: None,
             },
@@ -381,13 +381,13 @@ mod tests {
             project: None,
             providers: vec![],
             packages: vec![],
-            source_file_groups: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         }
     }

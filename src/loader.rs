@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_yaml::{Mapping, Value};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -13,7 +13,7 @@ struct RootMetadata {
     provider: Option<String>,
     providers: Option<Vec<String>>,
     #[serde(default)]
-    source_file_groups: HashMap<String, Vec<String>>,
+    source_file_groups: BTreeMap<String, Vec<String>>,
 }
 
 /// Load split config from .cigen/ directory
@@ -41,12 +41,12 @@ pub fn load_split_config(config_dir: &Path) -> Result<CigenConfig> {
         providers,
         packages: vec![],
         source_file_groups: metadata.source_file_groups,
-        jobs: HashMap::new(),
-        commands: HashMap::new(),
-        caches: HashMap::new(),
-        runners: HashMap::new(),
-        provider_config: HashMap::new(),
-        workflows: HashMap::new(),
+        jobs: BTreeMap::new(),
+        commands: BTreeMap::new(),
+        caches: BTreeMap::new(),
+        runners: BTreeMap::new(),
+        provider_config: BTreeMap::new(),
+        workflows: BTreeMap::new(),
         raw: raw_mapping,
     };
 
@@ -232,7 +232,7 @@ fn load_jobs_and_workflows(config_dir: &Path, config: &mut CigenConfig) -> Resul
     Ok(())
 }
 
-fn resolve_job_dependencies(jobs: &mut HashMap<String, Job>) {
+fn resolve_job_dependencies(jobs: &mut BTreeMap<String, Job>) {
     let job_keys: Vec<String> = jobs.keys().cloned().collect();
 
     for (job_id, job) in jobs.iter_mut() {
