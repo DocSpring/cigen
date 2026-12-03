@@ -1,0 +1,67 @@
+//! Shared helpers for integration tests that run the `cigen` binary.
+//!
+//! `cigen generate` spawns provider plugins as separate binaries. `cargo test` only builds the
+//! binaries of the package under test, so a clean checkout has no provider binaries yet. These
+//! helpers build them once per test process and point the CLI at them.
+
+#![allow(dead_code)]
+
+pub mod fixture_repo;
+
+use assert_cmd::Command;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+const PROVIDER_PACKAGES: &[&str] = &["cigen-provider-github", "cigen-provider-circleci"];
+
+pub fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The directory holding the provider binaries, built on first use.
+pub fn plugin_dir() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(build_providers)
+}
+
+/// A `cigen` command that finds freshly built provider binaries.
+pub fn cigen() -> Command {
+    let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
+    cmd.env("CIGEN_PLUGIN_DIR", plugin_dir());
+    // `cigen hash` runs git. Inside a git hook, inherited GIT_DIR and GIT_INDEX_FILE would
+    // point it at this repository instead of the test's.
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            cmd.env_remove(name);
+        }
+    }
+    cmd
+}
+
+fn build_providers() -> PathBuf {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let mut build = std::process::Command::new(cargo);
+    build.arg("build").current_dir(repo_root());
+    for package in PROVIDER_PACKAGES {
+        build.args(["-p", package]);
+    }
+
+    let status = build
+        .status()
+        .expect("failed to run cargo build for the provider plugins");
+    assert!(status.success(), "building the provider plugins failed");
+
+    let dir = assert_cmd::cargo::cargo_bin("cigen")
+        .parent()
+        .expect("cigen binary has a parent directory")
+        .to_path_buf();
+    for package in PROVIDER_PACKAGES {
+        let binary = dir.join(package);
+        assert!(
+            binary.exists(),
+            "expected provider binary at {}",
+            binary.display()
+        );
+    }
+    dir
+}

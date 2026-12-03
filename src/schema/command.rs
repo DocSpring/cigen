@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::step::Step;
 
@@ -13,7 +13,7 @@ pub struct CommandDefinition {
 
     /// Parameters accepted by the command
     #[serde(default)]
-    pub parameters: HashMap<String, CommandParameter>,
+    pub parameters: BTreeMap<String, CommandParameter>,
 
     /// Steps executed by the command
     #[serde(default)]
@@ -21,7 +21,7 @@ pub struct CommandDefinition {
 
     /// Preserve any additional metadata
     #[serde(default, flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Parameter definition inside a command

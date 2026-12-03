@@ -3,7 +3,6 @@ target
 node_modules
 docs
 docspring
-.nx
 .circleci
 .cursor
 .vscode

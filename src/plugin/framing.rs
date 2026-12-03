@@ -82,14 +82,14 @@ pub fn receive_message<M: Message + Default, R: Read>(reader: &mut R) -> Result<
 mod tests {
     use super::*;
     use crate::plugin::protocol::Hello;
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
 
     #[test]
     fn test_send_receive_round_trip() {
         let original = Hello {
             core_protocol: 1,
             core_version: "0.2.0".to_string(),
-            env: HashMap::new(),
+            env: BTreeMap::new(),
         };
 
         // Encode to buffer
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn test_message_with_data() {
-        let mut env = HashMap::new();
+        let mut env = BTreeMap::new();
         env.insert("PATH".to_string(), "/usr/bin".to_string());
         env.insert("HOME".to_string(), "/home/user".to_string());
 
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn test_message_size_limit() {
         // Create a message that's too large
-        let mut huge_env = HashMap::new();
+        let mut huge_env = BTreeMap::new();
         for i in 0..1_000_000 {
             huge_env.insert(format!("KEY_{i}"), "x".repeat(100));
         }

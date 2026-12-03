@@ -7,4 +7,4 @@ steps:
       command: rustup component add rustfmt
   - run:
       name: Format check
-      command: cargo fmt -- --check
+      command: cargo fmt --all -- --check

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::plugin::manager::PluginManager;
@@ -33,7 +33,7 @@ impl WorkflowOrchestrator {
             .context("Failed to build dependency graph from job definitions")?;
 
         // 2. Reconstruct config with expanded jobs for the plugin
-        let mut expanded_jobs = HashMap::new();
+        let mut expanded_jobs = BTreeMap::new();
         for (instance_id, concrete_job) in dag.jobs() {
             let mut job = concrete_job.job.clone();
             // Ensure matrix is cleared so plugin doesn't try to expand it again
@@ -49,7 +49,7 @@ impl WorkflowOrchestrator {
         let proto_schema = config_to_proto(&config);
 
         // 4. Detect which plugins are needed
-        let providers = self.detect_providers(&config);
+        let providers = self.detect_providers(&config)?;
 
         // 5. Spawn plugins
         let plugin_ids = self.spawn_plugins(&providers).await?;
@@ -59,10 +59,10 @@ impl WorkflowOrchestrator {
         for plugin_id in &plugin_ids {
             // Send PlanRequest
             let plan_request = PlanRequest {
-                capabilities: vec![],  // TODO: Collect from all plugins
-                facts: HashMap::new(), // TODO: Implement detect phase
+                capabilities: vec![],      // TODO: Collect from all plugins
+                facts: Default::default(), // TODO: Implement detect phase
                 schema: Some(proto_schema.clone()),
-                flags: HashMap::new(),
+                flags: Default::default(),
                 repo: None, // TODO: Add repository snapshot
             };
 
@@ -82,9 +82,9 @@ impl WorkflowOrchestrator {
             let generate_request = GenerateRequest {
                 target: extract_provider_name(plugin_id),
                 graph: plan_result.resources,
-                work_signatures: HashMap::new(), // TODO: Compute work signatures
+                work_signatures: Default::default(), // TODO: Compute work signatures
                 schema: Some(proto_schema.clone()),
-                facts: HashMap::new(),
+                facts: Default::default(),
             };
 
             let generate_result = self
@@ -144,18 +144,16 @@ impl WorkflowOrchestrator {
         Ok(GenerationResult { files })
     }
 
-    /// Detect which providers are needed from the configuration
-    fn detect_providers(&self, config: &CigenConfig) -> Vec<String> {
-        if !config.providers.is_empty() {
-            return config.providers.clone();
+    /// The providers the configuration targets. A config must name them: generating for
+    /// whichever plugin binaries happen to be installed would silently produce extra output.
+    fn detect_providers(&self, config: &CigenConfig) -> Result<Vec<String>> {
+        if config.providers.is_empty() {
+            bail!(
+                "No CI provider configured. Add `provider: github` or `provider: circleci` to \
+                 .cigen/config.yml (or `providers: [github]` to a single-file cigen.yml)."
+            );
         }
-
-        let mut providers = self.available_providers();
-        if providers.is_empty() {
-            // Fallback to GitHub provider to match legacy behaviour
-            providers.push("github".to_string());
-        }
-        providers
+        Ok(config.providers.clone())
     }
 
     /// Spawn all provider plugins
@@ -165,8 +163,11 @@ impl WorkflowOrchestrator {
         for provider in providers {
             let plugin_path = self.plugin_dir.join(format!("cigen-provider-{provider}"));
 
-            if !plugin_path.exists() {
-                bail!("Plugin binary not found: {}", plugin_path.display());
+            if !plugin_path.is_file() {
+                bail!(
+                    "No plugin for provider '{provider}': expected an executable at {}",
+                    plugin_path.display()
+                );
             }
 
             let plugin_id = self
@@ -182,28 +183,11 @@ impl WorkflowOrchestrator {
     }
 }
 
-impl WorkflowOrchestrator {
-    fn available_providers(&self) -> Vec<String> {
-        let mut providers = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(&self.plugin_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if let Some(file_name) = path.file_name().and_then(|s| s.to_str())
-                    && let Some(stripped) = file_name.strip_prefix("cigen-provider-")
-                {
-                    providers.push(stripped.to_string());
-                }
-            }
-        }
-        providers
-    }
-}
-
 /// Result of configuration generation
 #[derive(Debug)]
 pub struct GenerationResult {
     /// Generated files (path -> content)
-    pub files: HashMap<String, String>,
+    pub files: BTreeMap<String, String>,
 }
 
 /// Fragment merge strategy
@@ -238,8 +222,8 @@ fn extract_provider_name(plugin_id: &str) -> String {
 }
 
 /// Merge fragments into final files
-fn merge_fragments(fragments: Vec<FileFragment>) -> Result<HashMap<String, String>> {
-    let mut files: HashMap<String, String> = HashMap::new();
+fn merge_fragments(fragments: Vec<FileFragment>) -> Result<BTreeMap<String, String>> {
+    let mut files: BTreeMap<String, String> = BTreeMap::new();
 
     for fragment in fragments {
         match fragment.merge_strategy {
@@ -311,41 +295,41 @@ mod tests {
             project: None,
             providers: vec!["github".to_string(), "circleci".to_string()],
             packages: vec![],
-            source_file_groups: HashMap::new(),
-            jobs: HashMap::new(),
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 
         let orchestrator = WorkflowOrchestrator::new(PathBuf::from("plugins"));
-        let providers = orchestrator.detect_providers(&config);
+        let providers = orchestrator.detect_providers(&config).unwrap();
 
         assert_eq!(providers, vec!["github", "circleci"]);
     }
 
     #[test]
-    fn test_detect_providers_defaults() {
+    fn test_detect_providers_requires_a_provider() {
         let config = CigenConfig {
             project: None,
-            providers: vec![], // Empty - should use defaults
+            providers: vec![],
             packages: vec![],
-            source_file_groups: HashMap::new(),
-            jobs: HashMap::new(),
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 
         let orchestrator = WorkflowOrchestrator::new(PathBuf::from("plugins"));
-        let providers = orchestrator.detect_providers(&config);
+        let error = orchestrator.detect_providers(&config).unwrap_err();
 
-        assert_eq!(providers, vec!["github"]);
+        assert!(error.to_string().contains("No CI provider configured"));
     }
 }

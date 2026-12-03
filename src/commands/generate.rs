@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[allow(clippy::collapsible_if)]
 /// Generate CI configs from cigen.yml
@@ -33,9 +33,10 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
     let result = runtime.block_on(orchestrator.execute(config))?;
 
     // Write output files
+    // Without --output, files go in the project the config belongs to, wherever cigen runs.
     let output_dir = output
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
+        .unwrap_or_else(|| project_root(&config_path));
 
     println!("\nGenerated {} file(s):", result.files.len());
     for (path, content) in &result.files {
@@ -73,6 +74,26 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
     println!("\n✨ Done!");
 
     Ok(())
+}
+
+/// The project a config belongs to: the directory holding `.cigen/` or `cigen.yml`.
+fn project_root(config_path: &Path) -> PathBuf {
+    let in_cigen_dir = |path: &Path| path.file_name().is_some_and(|name| name == ".cigen");
+    let dir = if config_path.is_dir() {
+        config_path
+    } else {
+        config_path.parent().unwrap_or(Path::new(""))
+    };
+    let root = if in_cigen_dir(dir) {
+        dir.parent().unwrap_or(Path::new(""))
+    } else {
+        dir
+    };
+    if root.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        root.to_path_buf()
+    }
 }
 
 /// Find cigen.yml in various locations
@@ -140,4 +161,24 @@ fn determine_plugin_dir() -> PathBuf {
         .ok()
         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_root;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn the_project_root_holds_the_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let cigen_dir = dir.path().join(".cigen");
+        std::fs::create_dir_all(&cigen_dir).unwrap();
+        std::fs::write(cigen_dir.join("cigen.yml"), "").unwrap();
+        std::fs::write(dir.path().join("cigen.yml"), "").unwrap();
+
+        assert_eq!(project_root(&cigen_dir), dir.path());
+        assert_eq!(project_root(&cigen_dir.join("cigen.yml")), dir.path());
+        assert_eq!(project_root(&dir.path().join("cigen.yml")), dir.path());
+        assert_eq!(project_root(Path::new("cigen.yml")), PathBuf::from("."));
+    }
 }

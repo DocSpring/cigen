@@ -1,7 +1,7 @@
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::step::{Artifact, Step};
 
@@ -25,7 +25,7 @@ pub struct PackageSpec {
 
     /// Preserve any additional keys for provider-specific behaviour
     #[serde(default, flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: BTreeMap<String, Value>,
 }
 
 impl PackageSpec {
@@ -35,7 +35,7 @@ impl PackageSpec {
             manager: None,
             path: None,
             version: None,
-            extra: HashMap::new(),
+            extra: BTreeMap::new(),
         }
     }
 }
@@ -61,11 +61,11 @@ pub struct Job {
 
     /// Environment variables
     #[serde(default, alias = "env")]
-    pub environment: HashMap<String, String>,
+    pub environment: BTreeMap<String, String>,
 
     /// Checkout configuration overrides (applied to the auto checkout step)
     #[serde(default)]
-    pub checkout: Option<HashMap<String, Value>>,
+    pub checkout: Option<BTreeMap<String, Value>>,
 
     /// Job steps
     #[serde(default)]
@@ -101,7 +101,7 @@ pub struct Job {
 
     /// Additional unspecified job fields to preserve pass-through metadata
     #[serde(default, flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: BTreeMap<String, Value>,
 
     /// Workflow this job belongs to (set by loader)
     #[serde(default, skip_serializing)]
@@ -171,12 +171,12 @@ fn default_image() -> String {
 #[serde(untagged)]
 pub enum JobMatrix {
     /// Standard Cartesian dimensions: { key: [v1, v2] }
-    Dimensions(HashMap<String, Vec<String>>),
+    Dimensions(BTreeMap<String, Vec<String>>),
     /// Explicit rows: [ { key: v1 }, { key: v2 } ]
-    Explicit(Vec<HashMap<String, String>>),
+    Explicit(Vec<BTreeMap<String, String>>),
 }
 
-// Deprecated: MatrixDimension was used inside HashMap
+// Deprecated: MatrixDimension was used inside BTreeMap
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
 pub enum MatrixDimension {

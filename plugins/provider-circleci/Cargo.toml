@@ -17,8 +17,6 @@ tonic-prost = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
 serde_json = { workspace = true }
-thiserror = "2.0.12"
-yaml-spanned = "0.0.3"
 
 [dependencies.cigen]
 path = "../../"

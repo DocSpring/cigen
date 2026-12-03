@@ -24,17 +24,6 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-    - name: Install protobuf compiler
-      if: runner.os == 'Linux'
-      run: |
-        set -e
-        if command -v sudo >/dev/null 2>&1; then
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-        else
-          apt-get update
-          apt-get install -y protobuf-compiler
-        fi
     - name: Install build dependencies
       run: |
         set -e
@@ -42,19 +31,19 @@ jobs:
         apt-get install -y nodejs npm protobuf-compiler
     - uses: actions/cache@v4
       with:
-        path: target/release
         key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-    - name: Build cigen binary
-      run: cargo build --release --bin cigen
+        path: target/release
+    - name: Build cigen and its providers
+      run: cargo build --release -p cigen -p cigen-provider-github -p cigen-provider-circleci
     - name: Prepare artifact bundle
       run: |
         set -e
         mkdir -p .cigen/bin
-        cp target/release/cigen .cigen/bin/cigen
+        cp target/release/cigen target/release/cigen-provider-github target/release/cigen-provider-circleci .cigen/bin/
     - uses: actions/upload-artifact@v4
       with:
         name: cigen-bin
-        path: .cigen/bin/cigen
+        path: .cigen/bin
   clippy:
     runs-on: ubuntu-latest
     container:
@@ -74,7 +63,7 @@ jobs:
       run: |
         set -e
         mkdir -p .cigen/bin
-        chmod +x .cigen/bin/cigen
+        chmod +x .cigen/bin/*
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -92,8 +81,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .cigen/skip-cache/clippy
-        key: job-skip-${ runner.os }-clippy-${ steps.compute_hash.outputs.job_hash }
-        restore-keys: job-skip-${ runner.os }-clippy-
+        key: job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true'
@@ -106,11 +94,17 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+    - name: Install protobuf compiler
+      run: |
+        set -e
+        apt-get update
+        apt-get install -y protobuf-compiler
+      if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Install clippy
       run: rustup component add clippy
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Clippy check
-      run: cargo clippy --all-targets --all-features -- -D warnings
+      run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Record job completion
       if: success() && steps.job_skip_cache.outputs.cache-hit != 'true'
@@ -145,7 +139,7 @@ jobs:
       run: |
         set -e
         mkdir -p .cigen/bin
-        chmod +x .cigen/bin/cigen
+        chmod +x .cigen/bin/*
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -163,8 +157,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .cigen/skip-cache/fmt
-        key: job-skip-${ runner.os }-fmt-${ steps.compute_hash.outputs.job_hash }
-        restore-keys: job-skip-${ runner.os }-fmt-
+        key: job-skip-${{ runner.os }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true'
@@ -181,7 +174,7 @@ jobs:
       run: rustup component add rustfmt
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Format check
-      run: cargo fmt -- --check
+      run: cargo fmt --all -- --check
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Record job completion
       if: success() && steps.job_skip_cache.outputs.cache-hit != 'true'
@@ -216,7 +209,7 @@ jobs:
       run: |
         set -e
         mkdir -p .cigen/bin
-        chmod +x .cigen/bin/cigen
+        chmod +x .cigen/bin/*
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -226,12 +219,14 @@ jobs:
           apt-get install -y nodejs npm protobuf-compiler
         fi
     - name: Regenerate workflows
-      run: ./.cigen/bin/cigen generate --file .cigen
+      run: ./.cigen/bin/cigen generate --config .cigen
     - name: Check for uncommitted changes
       run: |
+        # The checkout belongs to another user inside the container; git refuses it otherwise.
+        git config --global --add safe.directory "$PWD"
         if ! git diff --exit-code .github/workflows/; then
           echo "ERROR: Generated workflows are out of sync with .cigen config"
-          echo "Please run 'cargo run -- generate --file .cigen' and commit the changes"
+          echo "Please run 'cargo run -- generate --config .cigen' and commit the changes"
           exit 1
         fi
   test:
@@ -253,7 +248,7 @@ jobs:
       run: |
         set -e
         mkdir -p .cigen/bin
-        chmod +x .cigen/bin/cigen
+        chmod +x .cigen/bin/*
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -271,8 +266,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: .cigen/skip-cache/test
-        key: job-skip-${ runner.os }-test-${ steps.compute_hash.outputs.job_hash }
-        restore-keys: job-skip-${ runner.os }-test-
+        key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true'
@@ -286,21 +280,16 @@ jobs:
           apt-get install -y nodejs npm protobuf-compiler
         fi
     - name: Install protobuf compiler
-      if: (runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true')
       run: |
         set -e
-        if command -v sudo >/dev/null 2>&1; then
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-        else
-          apt-get update
-          apt-get install -y protobuf-compiler
-        fi
+        apt-get update
+        apt-get install -y protobuf-compiler
+      if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Build workspace
       run: cargo build --workspace --all-targets
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Run tests
-      run: cargo test --all-features
+      run: cargo test --workspace --all-features
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Record job completion
       if: success() && steps.job_skip_cache.outputs.cache-hit != 'true'

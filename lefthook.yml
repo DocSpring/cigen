@@ -57,10 +57,10 @@ pre-commit:
       stage_fixed: true
     clippy:
       glob: "*.rs"
-      run: cargo clippy --all-targets --all-features -- -D warnings
+      run: cargo clippy --workspace --all-targets --all-features -- -D warnings
     test:
       glob: "*.rs"
-      run: cargo test
+      run: cargo test --workspace
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
       run: |

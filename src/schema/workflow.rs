@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StageDefinition {
@@ -28,7 +28,7 @@ pub struct WorkflowConfig {
     #[serde(default = "default_stage_prefix_separator")]
     pub stage_prefix_separator: String,
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: BTreeMap<String, Value>,
     #[serde(skip)]
     pub raw: Value,
 }
@@ -50,7 +50,7 @@ impl Default for WorkflowConfig {
             stage_prefix: false,
             default_stage_prefix: false,
             stage_prefix_separator: default_stage_prefix_separator(),
-            extra: HashMap::new(),
+            extra: BTreeMap::new(),
             raw: Value::Mapping(Mapping::new()),
         }
     }
@@ -74,7 +74,7 @@ pub struct WorkflowCondition {
     pub expression: Option<String>,
     pub equals: Option<Value>,
     #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: BTreeMap<String, Value>,
 }
 
 impl WorkflowCondition {

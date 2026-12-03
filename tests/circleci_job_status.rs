@@ -1,12 +1,12 @@
 #![allow(clippy::needless_borrows_for_generic_args)]
 
-use assert_cmd::prelude::*;
+mod support;
+
 use cigen::loader::load_split_config;
 use serde_yaml::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use tempfile::tempdir;
 
 fn repo_root() -> PathBuf {
@@ -33,7 +33,7 @@ fn jobs_with_sources(config_dir: &Path, workflow: &str) -> (HashSet<String>, Has
 }
 
 fn run_generate(config_dir: &Path, output_dir: &Path) {
-    let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
+    let mut cmd = support::cigen();
     cmd.arg("generate")
         .arg("--config")
         .arg(config_dir)
@@ -158,38 +158,6 @@ fn is_named_run_step(step: &Value, expected_name: &str) -> bool {
 fn circleci_job_status_steps_for_rails_fixture() {
     let root = repo_root();
     let config_dir = root.join("integration_tests/circleci_rails/.cigen");
-    let (with_sources, without_sources) = jobs_with_sources(&config_dir, "main");
-
-    let output = tempdir().expect("failed to create tempdir");
-    run_generate(&config_dir, output.path());
-
-    let jobs = load_jobs_map(&output.path().join(".circleci/main.yml"));
-
-    for job_id in &with_sources {
-        let sanitized_id = job_id.replace(['/', '\\'], "_");
-        let job_value = jobs.get(&sanitized_id).unwrap_or_else(|| {
-            panic!("expected job {sanitized_id} (from {job_id}) in generated main.yml");
-        });
-        assert_has_job_status_steps(job_id, job_value);
-    }
-
-    for job_id in &without_sources {
-        let sanitized_id = job_id.replace(['/', '\\'], "_");
-        if let Some(job_value) = jobs.get(&sanitized_id) {
-            assert_absent_job_status_steps(job_id, job_value);
-        }
-    }
-}
-
-#[test]
-fn circleci_job_status_steps_for_docspring_config() {
-    let root = repo_root();
-    let config_dir = root.join("docspring/.cigen");
-    if !config_dir.exists() {
-        eprintln!("docspring/.cigen not found – skipping docspring job status test");
-        return;
-    }
-
     let (with_sources, without_sources) = jobs_with_sources(&config_dir, "main");
 
     let output = tempdir().expect("failed to create tempdir");

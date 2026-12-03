@@ -2,12 +2,17 @@ image: rust:latest
 source_files:
   - "@rust"
   - "@tests"
-  - "@examples"
 
 steps:
+  - run:
+      name: Install protobuf compiler
+      command: |
+        set -e
+        apt-get update
+        apt-get install -y protobuf-compiler
   - run:
       name: Build workspace
       command: cargo build --workspace --all-targets
   - run:
       name: Run tests
-      command: cargo test --all-features
+      command: cargo test --workspace --all-features

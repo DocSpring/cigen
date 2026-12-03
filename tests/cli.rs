@@ -1,8 +1,8 @@
-use assert_cmd::prelude::*;
+mod support;
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::process::Command;
 use std::time::Duration;
 use tempfile::tempdir;
 use trycmd::TestCases;
@@ -26,7 +26,7 @@ fn hash_subcommand_produces_deterministic_output() -> Result<(), Box<dyn std::er
     let file_path = dir.path().join("example.txt");
     std::fs::write(&file_path, "hello world")?;
 
-    let mut cmd = Command::cargo_bin("cigen")?;
+    let mut cmd = support::cigen();
     cmd.current_dir(dir.path())
         .args(["hash", "-p", "example.txt"]);
 
@@ -56,7 +56,7 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     fs::create_dir_all(dir.path().join(".cigen/cache"))?;
     fs::write(&file_path, "cached content")?;
 
-    let mut cmd = Command::cargo_bin("cigen")?;
+    let mut cmd = support::cigen();
     cmd.current_dir(dir.path()).args([
         "hash",
         "-p",
@@ -76,7 +76,7 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     assert!(entry.get("size").is_some());
 
     // Subsequent run with the same metadata should hit the cache and keep the same hash.
-    let mut second = Command::cargo_bin("cigen")?;
+    let mut second = support::cigen();
     second.current_dir(dir.path()).args([
         "hash",
         "-p",
@@ -106,7 +106,7 @@ fn hash_subcommand_writes_github_output_when_requested() -> Result<(), Box<dyn s
     fs::write(&file_path, "github output")?;
     let output_file = dir.path().join("output.txt");
 
-    let mut cmd = Command::cargo_bin("cigen")?;
+    let mut cmd = support::cigen();
     cmd.current_dir(dir.path())
         .args(["hash", "-p", "example.txt", "--output", "job_hash"]);
     cmd.env("GITHUB_OUTPUT", &output_file);
@@ -123,7 +123,10 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     let repo = dir.path();
 
     let git = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
-        let status = Command::new("git").args(args).current_dir(repo).status()?;
+        let status = cigen_mockci::git::command()
+            .args(args)
+            .current_dir(repo)
+            .status()?;
         assert!(status.success(), "git {:?} failed", args);
         Ok(())
     };
@@ -154,7 +157,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     )?;
 
     git(&["add", "."])?;
-    let status = Command::new("git")
+    let status = cigen_mockci::git::command()
         .args(["commit", "-m", "initial"])
         .env("GIT_AUTHOR_NAME", "CI Agent")
         .env("GIT_AUTHOR_EMAIL", "ci@example.com")
@@ -164,7 +167,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
         .status()?;
     assert!(status.success(), "initial commit failed");
 
-    let mut cmd = Command::cargo_bin("cigen")?;
+    let mut cmd = support::cigen();
     cmd.current_dir(repo).args([
         "hash",
         "--job",
@@ -185,7 +188,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     std::thread::sleep(Duration::from_secs(1));
     fs::write(repo.join("src/lib.rs"), "pub fn value() -> u8 { 2 }\n")?;
 
-    let mut second = Command::cargo_bin("cigen")?;
+    let mut second = support::cigen();
     second.current_dir(repo).args([
         "hash",
         "--job",
@@ -198,5 +201,57 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     let digest_two = String::from_utf8(second.assert().success().get_output().stdout.clone())?;
 
     assert_ne!(digest_one.trim(), digest_two.trim());
+    Ok(())
+}
+
+#[test]
+fn generate_fails_when_no_provider_is_configured() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    fs::write(
+        dir.path().join("cigen.yml"),
+        "jobs:\n  test:\n    image: rust:latest\n    steps:\n      - run: cargo test\n",
+    )?;
+    let output = tempdir()?;
+
+    let assert = support::cigen()
+        .current_dir(dir.path())
+        .args(["generate", "--config", "cigen.yml", "--output"])
+        .arg(output.path())
+        .assert()
+        .failure();
+    let stderr = String::from_utf8(assert.get_output().stderr.clone())?;
+    assert!(stderr.contains("No CI provider configured"), "{stderr}");
+    assert_eq!(
+        fs::read_dir(output.path())?.count(),
+        0,
+        "nothing is written"
+    );
+    Ok(())
+}
+
+#[test]
+fn generate_writes_into_the_configs_project_from_any_directory()
+-> Result<(), Box<dyn std::error::Error>> {
+    let project = tempdir()?;
+    let elsewhere = tempdir()?;
+    fs::create_dir_all(project.path().join(".cigen/workflows/ci/jobs"))?;
+    fs::write(
+        project.path().join(".cigen/config.yml"),
+        "provider: github\n",
+    )?;
+    fs::write(
+        project.path().join(".cigen/workflows/ci/jobs/test.yml"),
+        "image: rust:latest\nsteps:\n  - run:\n      name: Test\n      command: cargo test\n",
+    )?;
+
+    support::cigen()
+        .current_dir(elsewhere.path())
+        .args(["generate", "--config"])
+        .arg(project.path().join(".cigen"))
+        .assert()
+        .success();
+
+    assert!(project.path().join(".github/workflows/ci.yml").is_file());
+    assert!(!elsewhere.path().join(".github").exists());
     Ok(())
 }

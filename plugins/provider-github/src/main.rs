@@ -2,7 +2,7 @@
 use anyhow::{Context, Result};
 use cigen::plugin::protocol::{diagnostic, plugin_server::Plugin, *};
 use serde_yaml::{Mapping, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use tonic::{Request, Response, Status};
 
 /// Plugin version and metadata
@@ -44,7 +44,7 @@ impl Plugin for GitHubProvider {
             ],
             requires: vec![],
             conflicts_with: vec!["provider:*".to_string()],
-            metadata: std::collections::HashMap::new(),
+            metadata: Default::default(),
         };
 
         Ok(Response::new(info))
@@ -60,7 +60,7 @@ impl Plugin for GitHubProvider {
         // Later, we could check for .github/workflows/ directory
         let result = DetectResult {
             signals: vec![],
-            facts: std::collections::HashMap::new(),
+            facts: Default::default(),
             confidence: 0.0,
             diagnostics: vec![],
         };
@@ -210,7 +210,7 @@ fn main() -> Result<()> {
         ],
         requires: vec![],
         conflicts_with: vec!["provider:*".to_string()],
-        metadata: std::collections::HashMap::new(),
+        metadata: Default::default(),
     };
 
     send_message(&info, &mut stdout().lock())?;
@@ -326,8 +326,8 @@ fn build_workflow_fragments(schema: &CigenSchema) -> (Vec<Fragment>, Vec<Diagnos
 fn parse_workflow_metadata(
     schema: &CigenSchema,
     diagnostics: &mut Vec<Diagnostic>,
-) -> HashMap<String, Mapping> {
-    let mut result = HashMap::new();
+) -> BTreeMap<String, Mapping> {
+    let mut result = BTreeMap::new();
     for workflow in &schema.workflows {
         match serde_yaml::from_str::<Value>(&workflow.yaml) {
             Ok(Value::Mapping(mapping)) => {
@@ -480,7 +480,6 @@ fn render_job(
 
     // Check what dependencies are actually needed
     let package_cache_steps = build_package_cache_steps(job);
-    let needs_protobuf = job_needs_protobuf(job);
     let has_download_step = has_builder && !is_builder_job;
     let needs_node_runtime = job_needs_node_runtime(
         job,
@@ -521,15 +520,6 @@ fn render_job(
         steps.push(Value::Mapping(node_step));
     }
 
-    // Protobuf (only when needed and not skipped)
-    if needs_protobuf {
-        let mut protobuf_step = install_protobuf_step();
-        if let Some(condition) = skip_condition {
-            apply_condition(&mut protobuf_step, condition);
-        }
-        steps.push(Value::Mapping(protobuf_step));
-    }
-
     // Package cache steps (only if not skipped)
     for mut cache_step in package_cache_steps.into_iter() {
         if let Some(condition) = skip_condition {
@@ -564,26 +554,6 @@ fn render_job(
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
 
     Ok(job_map)
-}
-
-/// Check if job needs protobuf compiler
-fn job_needs_protobuf(job: &JobDefinition) -> bool {
-    // Only needed for Rust projects that use tonic/prost (check for build.rs or proto files)
-    // For now, check if it's a Rust job that builds (has cargo build/test commands)
-    let is_rust_job = job.image.contains("rust") || job.packages.iter().any(|p| p == "rust");
-    if !is_rust_job {
-        return false;
-    }
-
-    // Check if any step runs cargo build or cargo test
-    for step in &job.steps {
-        if let Some(step::StepType::Run(run)) = &step.step_type
-            && (run.command.contains("cargo build") || run.command.contains("cargo test"))
-        {
-            return true;
-        }
-    }
-    false
 }
 
 /// Check if job needs Node runtime (for GitHub Actions that require it)
@@ -629,7 +599,14 @@ fn determine_runner(image: &str) -> (Option<Value>, Option<Value>) {
         return (Some(Value::String(image.to_string())), None);
     }
 
-    if image.starts_with("ubuntu") || image.starts_with("macos") || image.starts_with("windows") {
+    // A runner label (`ubuntu-latest`, `macos-15`) never contains `:` or `/`; an image such as
+    // `ubuntu:24.04` does, and runs in a container on the default runner.
+    let is_runner_label = !image.contains(':') && !image.contains('/');
+    if is_runner_label
+        && (image.starts_with("ubuntu")
+            || image.starts_with("macos")
+            || image.starts_with("windows"))
+    {
         return (Some(Value::String(image.to_string())), None);
     }
 
@@ -686,13 +663,10 @@ fn build_skip_flow(job_id: &str) -> SkipFlow {
     );
     cache_with.insert(
         Value::String("key".into()),
+        // `{{` and `}}` are escapes in format!, so a GitHub expression needs four braces.
         Value::String(format!(
-            "job-skip-${{ runner.os }}-{job_id}-${{ steps.compute_hash.outputs.job_hash }}"
+            "job-skip-${{{{ runner.os }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
         )),
-    );
-    cache_with.insert(
-        Value::String("restore-keys".into()),
-        Value::String(format!("job-skip-${{ runner.os }}-{job_id}-")),
     );
 
     let mut restore_step = Mapping::new();
@@ -825,7 +799,7 @@ fn make_cigen_executable_step() -> Mapping {
     );
     step.insert(
         Value::String("run".into()),
-        Value::String("set -e\nmkdir -p .cigen/bin\nchmod +x .cigen/bin/cigen\n".into()),
+        Value::String("set -e\nmkdir -p .cigen/bin\nchmod +x .cigen/bin/*\n".into()),
     );
     step
 }
@@ -847,21 +821,6 @@ fn install_node_runtime_step() -> Mapping {
                 .into(),
         ),
     );
-    step
-}
-
-fn install_protobuf_step() -> Mapping {
-    let mut step = Mapping::new();
-    step.insert(
-        Value::String("name".into()),
-        Value::String("Install protobuf compiler".into()),
-    );
-    step.insert(
-        Value::String("if".into()),
-        Value::String("runner.os == 'Linux'".into()),
-    );
-    let script = "set -e\nif command -v sudo >/dev/null 2>&1; then\n  sudo apt-get update\n  sudo apt-get install -y protobuf-compiler\nelse\n  apt-get update\n  apt-get install -y protobuf-compiler\nfi\n";
-    step.insert(Value::String("run".into()), Value::String(script.into()));
     step
 }
 
@@ -1015,7 +974,7 @@ fn is_node_action(module: &str) -> bool {
         || module.starts_with("actions/setup-node@")
 }
 
-fn map_from_string_map(map: &HashMap<String, String>) -> Value {
+fn map_from_string_map(map: &BTreeMap<String, String>) -> Value {
     let mut mapping = Mapping::new();
     for (key, value) in map {
         mapping.insert(Value::String(key.clone()), Value::String(value.clone()));
@@ -1036,6 +995,21 @@ fn make_diagnostic(workflow: &str, error: anyhow::Error) -> Diagnostic {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn runner_labels_become_runs_on_and_images_become_containers() {
+        let (runs_on, container) = determine_runner("ubuntu-24.04");
+        assert_eq!(runs_on, Some(Value::String("ubuntu-24.04".into())));
+        assert_eq!(container, None);
+
+        let (runs_on, container) = determine_runner("ubuntu:24.04");
+        assert_eq!(runs_on, Some(Value::String("ubuntu-latest".into())));
+        let container = container.expect("an image runs in a container");
+        assert_eq!(
+            container.get("image"),
+            Some(&Value::String("ubuntu:24.04".into()))
+        );
+    }
+
     use super::*;
 
     fn job_with_sources(id: &str, sources: &[&str]) -> JobDefinition {
@@ -1074,5 +1048,27 @@ mod tests {
                 .iter()
                 .any(|name| name == "Download cigen binary" || name == "Prepare cigen binary")
         );
+    }
+
+    #[test]
+    fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
+        let flow = build_skip_flow("clippy");
+        let with = flow
+            .restore_step
+            .get(Value::String("with".into()))
+            .and_then(Value::as_mapping)
+            .expect("restore step has `with`");
+
+        let key = with
+            .get(Value::String("key".into()))
+            .and_then(Value::as_str)
+            .expect("restore step has a cache key");
+        assert_eq!(
+            key,
+            "job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
+        );
+
+        // A prefix match would restore another hash's marker; only an exact hit may skip.
+        assert!(with.get(Value::String("restore-keys".into())).is_none());
     }
 }

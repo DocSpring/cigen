@@ -11,7 +11,8 @@ module.exports = async function waitForChecks({
 }) {
   const owner = context.repo.owner;
   const repo = context.repo.repo;
-  const ref = context.sha;
+  // On pull requests context.sha is the merge commit, but check runs belong to the head commit.
+  const ref = context.payload.pull_request?.head?.sha ?? context.sha;
   const desiredChecks =
     Array.isArray(checks) && checks.length > 0 ? checks : ["test"];
   const checkSet = new Set(desiredChecks);

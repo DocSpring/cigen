@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Job step
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -39,7 +39,7 @@ pub struct RunStepOptions {
 
     /// Environment variables for this step
     #[serde(default)]
-    pub env: HashMap<String, String>,
+    pub env: BTreeMap<String, String>,
 
     /// Conditional execution
     #[serde(default, rename = "if")]
@@ -54,7 +54,7 @@ pub struct UsesStep {
 
     /// Module parameters
     #[serde(default)]
-    pub with: HashMap<String, serde_yaml::Value>,
+    pub with: BTreeMap<String, serde_yaml::Value>,
 
     /// Conditional execution
     #[serde(default, rename = "if")]
@@ -88,7 +88,7 @@ pub struct RestoreCacheDefinition {
     pub restore_keys: Vec<String>,
 
     #[serde(default, flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// save_cache step options
@@ -104,7 +104,7 @@ pub struct SaveCacheDefinition {
     pub paths: Vec<String>,
 
     #[serde(default, flatten)]
-    pub extra: HashMap<String, Value>,
+    pub extra: BTreeMap<String, Value>,
 }
 
 #[cfg(test)]

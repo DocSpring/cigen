@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 use petgraph::algo::{is_cyclic_directed, toposort};
 use petgraph::graph::{DiGraph, NodeIndex};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::schema::{CigenConfig, Job, JobMatrix, WorkflowConfig};
 
@@ -15,7 +15,7 @@ pub struct ConcreteJob {
     /// Stage this instance belongs to
     pub stage: String,
     /// Matrix variable values for this instance (empty for non-matrix jobs)
-    pub matrix_values: HashMap<String, String>,
+    pub matrix_values: BTreeMap<String, String>,
     /// The job definition
     pub job: Job,
 }
@@ -26,17 +26,17 @@ pub struct JobDAG {
     /// The directed graph of job dependencies
     graph: DiGraph<String, ()>,
     /// Map from instance ID to graph node index
-    node_map: HashMap<String, NodeIndex>,
+    node_map: BTreeMap<String, NodeIndex>,
     /// Map from instance ID to concrete job
-    jobs: HashMap<String, ConcreteJob>,
+    jobs: BTreeMap<String, ConcreteJob>,
 }
 
 impl JobDAG {
     /// Build a DAG from cigen configuration
     pub fn build(config: &CigenConfig) -> Result<Self> {
         let mut graph = DiGraph::new();
-        let mut node_map = HashMap::new();
-        let mut jobs = HashMap::new();
+        let mut node_map = BTreeMap::new();
+        let mut jobs = BTreeMap::new();
 
         // 1. Expand matrix jobs into concrete instances
         for (job_id, job) in &config.jobs {
@@ -73,7 +73,7 @@ impl JobDAG {
                 .get(workflow_name)
                 .unwrap_or(&default_config);
 
-            let mut new_needs = HashSet::new();
+            let mut new_needs = BTreeSet::new();
 
             // 2a. Explicit Dependencies
             for needed_job_id in &concrete_job.job.needs {
@@ -174,7 +174,7 @@ impl JobDAG {
     }
 
     /// Get all concrete job instances
-    pub fn jobs(&self) -> &HashMap<String, ConcreteJob> {
+    pub fn jobs(&self) -> &BTreeMap<String, ConcreteJob> {
         &self.jobs
     }
 
@@ -271,7 +271,7 @@ fn expand_matrix_job(
                 job_id: job_id.to_string(),
                 instance_id,
                 stage,
-                matrix_values: HashMap::new(),
+                matrix_values: BTreeMap::new(),
                 job: job.clone(),
             }])
         }
@@ -355,7 +355,7 @@ fn expand_matrix_job(
 
             let mut instances = Vec::new();
             for combination in combinations {
-                let matrix_values: HashMap<String, String> =
+                let matrix_values: BTreeMap<String, String> =
                     combination.clone().into_iter().collect();
                 let stage = matrix_values
                     .get("stage")
@@ -429,7 +429,7 @@ fn should_prefix(stage: &str, config: &WorkflowConfig) -> bool {
 }
 
 /// Perform matrix variable substitution in a string.
-fn substitute_matrix_in_string(input: &str, matrix: &HashMap<String, String>) -> String {
+fn substitute_matrix_in_string(input: &str, matrix: &BTreeMap<String, String>) -> String {
     let mut result = input.to_string();
     for (key, value) in matrix {
         let pattern = format!("${{{{ matrix.{} }}}}", key);
@@ -469,7 +469,7 @@ mod tests {
             matrix: None, // Updated for Option<JobMatrix>
             packages: vec![],
             services: vec![],
-            environment: HashMap::new(),
+            environment: BTreeMap::new(),
             checkout: None,
             steps: vec![],
             source_files: vec![],
@@ -478,7 +478,7 @@ mod tests {
             image: "ubuntu-latest".to_string(),
             runner: None,
             artifacts: vec![],
-            extra: HashMap::new(),
+            extra: BTreeMap::new(),
             workflow: None,
             stage: None,
         }
@@ -486,20 +486,20 @@ mod tests {
 
     #[test]
     fn test_single_job_no_dependencies() {
-        let mut jobs = HashMap::new();
+        let mut jobs = BTreeMap::new();
         jobs.insert("test".to_string(), create_simple_job());
 
         let config = CigenConfig {
             project: None,
             providers: vec![],
             packages: vec![],
-            source_file_groups: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 
@@ -511,7 +511,7 @@ mod tests {
 
     #[test]
     fn test_simple_dependency_chain() {
-        let mut jobs = HashMap::new();
+        let mut jobs = BTreeMap::new();
         jobs.insert("setup".to_string(), create_simple_job());
 
         let mut test = create_simple_job();
@@ -526,13 +526,13 @@ mod tests {
             project: None,
             providers: vec![],
             packages: vec![],
-            source_file_groups: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn test_matrix_expansion_dimensions() {
         let mut job = create_simple_job();
-        job.matrix = Some(JobMatrix::Dimensions(HashMap::from([
+        job.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([
             (
                 "ruby".to_string(),
                 vec!["3.2".to_string(), "3.3".to_string()],
@@ -578,8 +578,8 @@ mod tests {
     fn test_matrix_expansion_explicit() {
         let mut job = create_simple_job();
         job.matrix = Some(JobMatrix::Explicit(vec![
-            HashMap::from([("env".to_string(), "production".to_string())]),
-            HashMap::from([("env".to_string(), "staging".to_string())]),
+            BTreeMap::from([("env".to_string(), "production".to_string())]),
+            BTreeMap::from([("env".to_string(), "staging".to_string())]),
         ]));
 
         let instances = expand_matrix_job("test", &job, &WorkflowConfig::default()).unwrap();
@@ -595,12 +595,12 @@ mod tests {
         let setup = create_simple_job();
         let mut test = create_simple_job();
         test.needs = vec!["setup".to_string()];
-        test.matrix = Some(JobMatrix::Dimensions(HashMap::from([(
+        test.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([(
             "ruby".to_string(),
             vec!["3.2".to_string(), "3.3".to_string()],
         )])));
 
-        let mut jobs = HashMap::new();
+        let mut jobs = BTreeMap::new();
         jobs.insert("setup".to_string(), setup);
         jobs.insert("test".to_string(), test);
 
@@ -608,13 +608,13 @@ mod tests {
             project: None,
             providers: vec![],
             packages: vec![],
-            source_file_groups: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 
@@ -642,7 +642,7 @@ mod tests {
         let mut job_c = create_simple_job();
         job_c.needs = vec!["a".to_string()];
 
-        let mut jobs = HashMap::new();
+        let mut jobs = BTreeMap::new();
         jobs.insert("a".to_string(), job_a);
         jobs.insert("b".to_string(), job_b);
         jobs.insert("c".to_string(), job_c);
@@ -651,13 +651,13 @@ mod tests {
             project: None,
             providers: vec![],
             packages: vec![],
-            source_file_groups: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 
@@ -676,20 +676,20 @@ mod tests {
         let mut job = create_simple_job();
         job.needs = vec!["nonexistent".to_string()];
 
-        let mut jobs = HashMap::new();
+        let mut jobs = BTreeMap::new();
         jobs.insert("test".to_string(), job);
 
         let config = CigenConfig {
             project: None,
             providers: vec![],
             packages: vec![],
-            source_file_groups: HashMap::new(),
+            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: HashMap::new(),
-            caches: HashMap::new(),
-            runners: HashMap::new(),
-            provider_config: HashMap::new(),
-            workflows: HashMap::new(),
+            commands: BTreeMap::new(),
+            caches: BTreeMap::new(),
+            runners: BTreeMap::new(),
+            provider_config: BTreeMap::new(),
+            workflows: BTreeMap::new(),
             raw: Default::default(),
         };
 

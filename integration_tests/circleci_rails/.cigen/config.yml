@@ -25,7 +25,7 @@ resource_classes:
     large: large
     xlarge: xlarge
     medium: medium
-    self_hosted: docspring/ci-runner
+    self_hosted: example/ci-runner
   arm64:
     large: arm.large
     medium: arm.medium

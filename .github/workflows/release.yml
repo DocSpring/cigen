@@ -2,12 +2,14 @@
 # Source: .cigen/workflows/
 # Regenerate with: cargo run -- --config .cigen generate
 #
-name: RELEASE
 on:
-  pull_request: {}
   push:
-    branches:
-    - main
+    tags:
+    - v*
+  workflow_dispatch: {}
+permissions:
+  contents: write
+name: RELEASE
 jobs:
   docker_image:
     permissions:
@@ -179,11 +181,11 @@ jobs:
         EOF
     - uses: softprops/action-gh-release@v2
       with:
-        prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
         body_path: changelog.md
+        draft: false
         files: |-
           artifacts/**/*.tar.gz
           artifacts/**/*.sha256
         name: CIGen v${{ env.RELEASE_VERSION }}
-        draft: false
+        prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
         tag_name: ${{ env.RELEASE_TAG }}
