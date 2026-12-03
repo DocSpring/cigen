@@ -1,7 +1,6 @@
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StageDefinition {
@@ -10,14 +9,12 @@ pub struct StageDefinition {
     pub needs: Vec<String>,
 }
 
+/// A workflow's settings: everything about a workflow except its jobs.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(deny_unknown_fields)]
 pub struct WorkflowConfig {
-    pub dynamic: bool,
-    pub output_path: Option<String>,
-    pub output_filename: Option<String>,
-    pub setup: bool,
-    pub checkout: Option<Value>,
+    /// Conditions that decide whether the workflow runs
+    #[serde(default)]
     pub run_when: Vec<WorkflowCondition>,
     #[serde(default)]
     pub stages: Vec<StageDefinition>,
@@ -27,10 +24,12 @@ pub struct WorkflowConfig {
     pub default_stage_prefix: bool,
     #[serde(default = "default_stage_prefix_separator")]
     pub stage_prefix_separator: String,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
-    #[serde(skip)]
-    pub raw: Value,
+    /// Keys passed untouched to the GitHub Actions workflow (`on`, `permissions`, ...)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<Mapping>,
+    /// Keys passed untouched to the CircleCI workflow
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub circleci: Option<Mapping>,
 }
 
 fn default_stage_prefix_separator() -> String {
@@ -40,32 +39,30 @@ fn default_stage_prefix_separator() -> String {
 impl Default for WorkflowConfig {
     fn default() -> Self {
         Self {
-            dynamic: false,
-            output_path: None,
-            output_filename: None,
-            setup: false,
-            checkout: None,
             run_when: Vec::new(),
             stages: Vec::new(),
             stage_prefix: false,
             default_stage_prefix: false,
             stage_prefix_separator: default_stage_prefix_separator(),
-            extra: BTreeMap::new(),
-            raw: Value::Mapping(Mapping::new()),
+            github: None,
+            circleci: None,
         }
     }
 }
 
 impl WorkflowConfig {
-    pub fn from_value(value: Value) -> Result<Self> {
-        let mut config: WorkflowConfig = serde_yaml::from_value(value.clone())?;
-        config.raw = value;
-        Ok(config)
+    /// The workflow's block for one provider, if it has one.
+    pub fn provider_block(&self, provider: &str) -> Option<&Mapping> {
+        match provider {
+            "github" => self.github.as_ref(),
+            "circleci" => self.circleci.as_ref(),
+            _ => None,
+        }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct WorkflowCondition {
     pub provider: Option<String>,
     pub parameter: Option<String>,
@@ -73,8 +70,6 @@ pub struct WorkflowCondition {
     pub env: Option<String>,
     pub expression: Option<String>,
     pub equals: Option<Value>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
 }
 
 impl WorkflowCondition {

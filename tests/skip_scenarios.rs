@@ -15,11 +15,11 @@ fn fixture() -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
-        "provider: github\nsource_file_groups:\n  app:\n    - \"src/**/*\"\n",
+        "provider: github\ninput_groups:\n  app:\n    - \"src/**/*\"\n",
     )
     .write(
         ".cigen/workflows/ci/jobs/test.yml",
-        "image: rust:latest\nsource_files: \"@app\"\nsteps:\n  - run:\n      name: Run tests\n      command: sh src/test.sh\n",
+        "image: rust:latest\ninputs: \"@app\"\nsteps:\n  - run:\n      name: Run tests\n      command: sh src/test.sh\n",
     )
     .write("src/test.sh", "echo testing\n")
     .write("README.md", "# fixture\n")
@@ -101,7 +101,7 @@ fn changing_the_job_definition_runs() {
 
     repo.write(
         ".cigen/workflows/ci/jobs/test.yml",
-        "image: rust:latest\nsource_files: \"@app\"\nsteps:\n  - run:\n      name: Run tests\n      command: sh src/test.sh --verbose\n",
+        "image: rust:latest\ninputs: \"@app\"\nsteps:\n  - run:\n      name: Run tests\n      command: sh src/test.sh --verbose\n",
     )
     .generate();
     let changed = repo.commit("change the test command");

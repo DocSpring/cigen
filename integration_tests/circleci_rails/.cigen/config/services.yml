@@ -1,10 +1,3 @@
-docker:
-  default_auth: docker_hub
-  auth:
-    docker_hub:
-      username: $DOCKERHUB_USERNAME
-      password: $DOCKERHUB_TOKEN
-
 services:
   postgres:
     image: cimg/postgres:{{ postgres_version }}

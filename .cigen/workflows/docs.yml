@@ -1,15 +1,14 @@
-on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - ".github/workflows/docs.yml"
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
+github:
+  on:
+    push:
+      branches: [main]
+      paths:
+        - "docs/**"
+        - ".github/workflows/docs.yml"
+  permissions:
+    contents: read
+    pages: write
+    id-token: write
+  concurrency:
+    group: "pages"
+    cancel-in-progress: false

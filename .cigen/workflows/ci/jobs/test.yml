@@ -1,5 +1,5 @@
 image: rust:latest
-source_files:
+inputs:
   - "@rust"
   - "@tests"
 

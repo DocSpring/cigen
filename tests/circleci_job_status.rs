@@ -2,7 +2,6 @@
 
 mod support;
 
-use cigen::loader::load_split_config;
 use serde_yaml::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -14,7 +13,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn jobs_with_sources(config_dir: &Path, workflow: &str) -> (HashSet<String>, HashSet<String>) {
-    let config = load_split_config(config_dir).expect("failed to load config");
+    let config = cigen::config::load(config_dir).expect("failed to load config");
     let mut with_sources = HashSet::new();
     let mut without_sources = HashSet::new();
 
@@ -22,7 +21,7 @@ fn jobs_with_sources(config_dir: &Path, workflow: &str) -> (HashSet<String>, Has
         if job.workflow.as_deref() != Some(workflow) {
             continue;
         }
-        if job.source_files.is_empty() {
+        if job.inputs.is_empty() {
             without_sources.insert(id.clone());
         } else {
             with_sources.insert(id.clone());

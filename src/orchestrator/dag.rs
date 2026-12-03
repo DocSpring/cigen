@@ -289,11 +289,7 @@ fn expand_matrix_job(
                     base_clean_name.clone()
                 };
 
-                let suffix = if let Some(s) = row
-                    .get("job_name_suffix")
-                    .map(|s| s.as_str())
-                    .or_else(|| job.extra.get("job_name_suffix").and_then(|v| v.as_str()))
-                {
+                let suffix = if let Some(s) = row.get("job_name_suffix").map(|s| s.as_str()) {
                     if s.is_empty() {
                         String::new()
                     } else {
@@ -368,10 +364,8 @@ fn expand_matrix_job(
                     base_clean_name.clone()
                 };
 
-                let suffix = if let Some(s) = matrix_values
-                    .get("job_name_suffix")
-                    .map(|s| s.as_str())
-                    .or_else(|| job.extra.get("job_name_suffix").and_then(|v| v.as_str()))
+                let suffix = if let Some(s) =
+                    matrix_values.get("job_name_suffix").map(|s| s.as_str())
                 {
                     if s.is_empty() {
                         String::new()
@@ -464,24 +458,7 @@ mod tests {
     use super::*;
 
     fn create_simple_job() -> Job {
-        Job {
-            needs: vec![],
-            matrix: None, // Updated for Option<JobMatrix>
-            packages: vec![],
-            services: vec![],
-            environment: BTreeMap::new(),
-            checkout: None,
-            steps: vec![],
-            source_files: vec![],
-            skip_if: None,
-            trigger: None,
-            image: "ubuntu-latest".to_string(),
-            runner: None,
-            artifacts: vec![],
-            extra: BTreeMap::new(),
-            workflow: None,
-            stage: None,
-        }
+        serde_yaml::from_str("{}").expect("an empty job parses")
     }
 
     #[test]
@@ -490,17 +467,8 @@ mod tests {
         jobs.insert("test".to_string(), create_simple_job());
 
         let config = CigenConfig {
-            project: None,
-            providers: vec![],
-            packages: vec![],
-            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: BTreeMap::new(),
-            caches: BTreeMap::new(),
-            runners: BTreeMap::new(),
-            provider_config: BTreeMap::new(),
-            workflows: BTreeMap::new(),
-            raw: Default::default(),
+            ..CigenConfig::default()
         };
 
         let dag = JobDAG::build(&config).unwrap();
@@ -523,17 +491,8 @@ mod tests {
         jobs.insert("deploy".to_string(), deploy);
 
         let config = CigenConfig {
-            project: None,
-            providers: vec![],
-            packages: vec![],
-            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: BTreeMap::new(),
-            caches: BTreeMap::new(),
-            runners: BTreeMap::new(),
-            provider_config: BTreeMap::new(),
-            workflows: BTreeMap::new(),
-            raw: Default::default(),
+            ..CigenConfig::default()
         };
 
         let dag = JobDAG::build(&config).unwrap();
@@ -605,17 +564,8 @@ mod tests {
         jobs.insert("test".to_string(), test);
 
         let config = CigenConfig {
-            project: None,
-            providers: vec![],
-            packages: vec![],
-            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: BTreeMap::new(),
-            caches: BTreeMap::new(),
-            runners: BTreeMap::new(),
-            provider_config: BTreeMap::new(),
-            workflows: BTreeMap::new(),
-            raw: Default::default(),
+            ..CigenConfig::default()
         };
 
         let dag = JobDAG::build(&config).unwrap();
@@ -648,17 +598,8 @@ mod tests {
         jobs.insert("c".to_string(), job_c);
 
         let config = CigenConfig {
-            project: None,
-            providers: vec![],
-            packages: vec![],
-            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: BTreeMap::new(),
-            caches: BTreeMap::new(),
-            runners: BTreeMap::new(),
-            provider_config: BTreeMap::new(),
-            workflows: BTreeMap::new(),
-            raw: Default::default(),
+            ..CigenConfig::default()
         };
 
         let result = JobDAG::build(&config);
@@ -680,17 +621,8 @@ mod tests {
         jobs.insert("test".to_string(), job);
 
         let config = CigenConfig {
-            project: None,
-            providers: vec![],
-            packages: vec![],
-            source_file_groups: BTreeMap::new(),
             jobs,
-            commands: BTreeMap::new(),
-            caches: BTreeMap::new(),
-            runners: BTreeMap::new(),
-            provider_config: BTreeMap::new(),
-            workflows: BTreeMap::new(),
-            raw: Default::default(),
+            ..CigenConfig::default()
         };
 
         let result = JobDAG::build(&config);

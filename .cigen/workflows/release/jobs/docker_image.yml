@@ -1,10 +1,7 @@
 image: ubuntu-latest
 
-requires:
+needs:
   - release_create
-
-permissions:
-  contents: read
 
 env:
   DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -44,3 +41,7 @@ steps:
           -t docspringcom/cigen:"${VERSION}" \
           -t docspringcom/cigen:latest \
           --push .
+
+github:
+  permissions:
+    contents: read

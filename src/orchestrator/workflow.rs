@@ -45,10 +45,7 @@ impl WorkflowOrchestrator {
         }
         config.jobs = expanded_jobs;
 
-        // 3. Convert config to protobuf
-        let proto_schema = config_to_proto(&config);
-
-        // 4. Detect which plugins are needed
+        // 3. Detect which plugins are needed
         let providers = self.detect_providers(&config)?;
 
         // 5. Spawn plugins
@@ -56,7 +53,9 @@ impl WorkflowOrchestrator {
 
         // 6. For each plugin, execute plan → generate workflow
         let mut all_fragments = Vec::new();
-        for plugin_id in &plugin_ids {
+        for (provider, plugin_id) in providers.iter().zip(&plugin_ids) {
+            // Each provider gets its own conversion, with only its own provider blocks.
+            let proto_schema = config_to_proto(&config, provider);
             // Send PlanRequest
             let plan_request = PlanRequest {
                 capabilities: vec![],      // TODO: Collect from all plugins
@@ -148,10 +147,7 @@ impl WorkflowOrchestrator {
     /// whichever plugin binaries happen to be installed would silently produce extra output.
     fn detect_providers(&self, config: &CigenConfig) -> Result<Vec<String>> {
         if config.providers.is_empty() {
-            bail!(
-                "No CI provider configured. Add `provider: github` or `provider: circleci` to \
-                 .cigen/config.yml (or `providers: [github]` to a single-file cigen.yml)."
-            );
+            bail!("No CI provider configured. Add `provider: github` or `provider: circleci`.");
         }
         Ok(config.providers.clone())
     }
@@ -292,17 +288,8 @@ mod tests {
     #[test]
     fn test_detect_providers() {
         let config = CigenConfig {
-            project: None,
             providers: vec!["github".to_string(), "circleci".to_string()],
-            packages: vec![],
-            source_file_groups: BTreeMap::new(),
-            jobs: BTreeMap::new(),
-            commands: BTreeMap::new(),
-            caches: BTreeMap::new(),
-            runners: BTreeMap::new(),
-            provider_config: BTreeMap::new(),
-            workflows: BTreeMap::new(),
-            raw: Default::default(),
+            ..CigenConfig::default()
         };
 
         let orchestrator = WorkflowOrchestrator::new(PathBuf::from("plugins"));
@@ -313,19 +300,7 @@ mod tests {
 
     #[test]
     fn test_detect_providers_requires_a_provider() {
-        let config = CigenConfig {
-            project: None,
-            providers: vec![],
-            packages: vec![],
-            source_file_groups: BTreeMap::new(),
-            jobs: BTreeMap::new(),
-            commands: BTreeMap::new(),
-            caches: BTreeMap::new(),
-            runners: BTreeMap::new(),
-            provider_config: BTreeMap::new(),
-            workflows: BTreeMap::new(),
-            raw: Default::default(),
-        };
+        let config = CigenConfig::default();
 
         let orchestrator = WorkflowOrchestrator::new(PathBuf::from("plugins"));
         let error = orchestrator.detect_providers(&config).unwrap_err();

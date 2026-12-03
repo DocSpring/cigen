@@ -1,8 +1,8 @@
-on:
-  push:
-    tags:
-      - "v*" # Version tags like v1.2.3
-  workflow_dispatch: {}
-
-permissions:
-  contents: write
+github:
+  on:
+    push:
+      tags:
+        - "v*" # Version tags like v1.2.3
+    workflow_dispatch: {}
+  permissions:
+    contents: write

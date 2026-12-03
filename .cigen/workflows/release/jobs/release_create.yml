@@ -1,6 +1,6 @@
 image: ubuntu-latest
 
-requires:
+needs:
   - release_build
 
 checkout:

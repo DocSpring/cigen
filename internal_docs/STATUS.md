@@ -6,16 +6,28 @@ What the code does today, checked against the code in December 2026. Where cigen
 ## What works
 
 - **CLI** (`src/main.rs`): `cigen generate [--config <dir|file>] [--output <dir>]` and `cigen hash` (file-pattern and
-  per-job hashes, with a file-hash cache and GitHub output support). Without `--output`, generated files go in the
+  per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support). Without `--output`, generated files go in the
   project that holds the config, wherever cigen runs. There is no `validate` command.
-- **Config loading** (`src/loader.rs`, `src/schema/`): a split `.cigen/` directory (`config.yml`, `config/*.yml`
-  fragments merged in, a workflow's settings (`on:`, `permissions`, `concurrency`) in `workflows/<name>.yml` or
-  `workflows/<name>/config.yml` but not both, `workflows/<name>/jobs/*.yml`, `commands/*.yml`) or a single
-  `cigen.yml`. A config must name its provider (`provider:` in `.cigen/config.yml`, `providers:` in `cigen.yml`).
+- **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
+  `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
+  `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
+  `workflows/<name>/jobs/**/*.yml` for its jobs, where nested directories make ids like `build/compile`). Having both
+  layouts is an error, and so is a key defined in two files. Both layouts load to the same config and hash the same.
+  - The top level, workflow settings and jobs are strict: an unknown key is an error that names its file and path and
+    says what to write instead (a close match, a renamed key such as `requires` → `needs`, or a provider-only key
+    to move into a `github:` or `circleci:` block). Commands, steps and package specs still accept unknown keys.
+  - A config must name its provider (`provider: github`, `provider: circleci`, or a list).
+  - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
+    groups; cycles and unknown groups are errors), `services`, `commands`, `workflows.<name>.jobs`.
+  - Provider blocks are passed through unchanged: a job's `github:` or `circleci:` block becomes that provider's job
+    extras, a workflow's becomes its workflow settings (`on`, `permissions`, `concurrency`), and the top-level block
+    goes into the provider's raw config.
+  - Job ids are unique across workflows. In a nested job, `needs: [compile]` names a sibling (`build/compile`) when one
+    exists.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
-  - `plugins/provider-github`: GitHub Actions workflows. Jobs with `source_files` get a skip flow: `cigen hash`
+  - `plugins/provider-github`: GitHub Actions workflows. Jobs with `inputs` get a skip flow: `cigen hash`
     computes the job hash, an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb, which skips whole jobs
@@ -38,37 +50,38 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs, a
   failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
-- Unit tests live beside the code; `tests/fixtures/schema/` holds parser inputs.
+- `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
+  two files, unknown and provider-only keys, duplicate job ids and input group cycles.
+- Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
   writes.
 
 ## Known problems
 
-1. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
+1. **False-skip risk:** a job's hash covers its own definition, its workflow's settings and its `inputs`, but not the
+   bodies of the commands it uses, the scripts its steps call, toolchain pins or the services it references. Changing
+   one of those doesn't make the job run. Automatic inputs (next in DIRECTION.md) fix it.
+2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
    The planner job in DIRECTION.md replaces it.
-2. Markers in the GitHub Actions cache inherit its limits: scoped by branch (a pull request's pass is invisible to
+3. Markers in the GitHub Actions cache inherit its limits: scoped by branch (a pull request's pass is invisible to
    `main`), evicted after 7 days unused, one lookup per job.
-3. A job's `environment:` is treated as environment variables, so a GitHub deployment environment (`name`, `url`) is
-   emitted under `env:` and lost. Seen in `.github/workflows/docs.yml`.
-4. `output_path` and `dynamic` in `.cigen/config.yml` are parsed and never used.
-5. Templating was removed in the October 2025 plugin rewrite, so `{{ ... }}` in commands passes through literally (see
+4. Templating was removed in the October 2025 plugin rewrite, so `{{ ... }}` in commands passes through literally (see
    the `set_env` command in the `circleci_rails` fixture output).
-6. The two config formats use different keys for the same things (`needs` and `requires`, `skip_if` and
-   `source_files`).
-7. The JSON schemas in `schemas/v1/` aren't used for validation by the CLI; unknown keys are accepted silently.
-8. The plugin directory falls back to the compile-time `CARGO_MANIFEST_DIR`, a development path baked into the binary.
-9. `plugins/provider-*/src/main.rs` are 1,000 to 1,600 lines each, far over the project's 300-line guideline.
-10. The docs site in `docs/` describes features that don't exist and contains images from another project. It will be
-    rewritten with the cigen.dev homepage.
-11. The GitHub skip flow runs `./.cigen/bin/cigen`, which only cigen's own CI provides. The provider treats a job
-    named `build_cigen` specially, by name: every other job gets `needs: build_cigen` and steps that download its
-    artifact. Any other repo has nothing that installs cigen there. The plan is prebuilt binaries in base images.
-12. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) downloads release assets that the v0.1.0
+5. The JSON schemas in `schemas/v1/` describe the old config format and aren't used by the CLI. They should be
+   generated from the schema types.
+6. The plugin directory falls back to the compile-time `CARGO_MANIFEST_DIR`, a development path baked into the binary.
+7. `plugins/provider-*/src/main.rs` are 1,000 to 1,600 lines each, far over the project's 300-line guideline.
+8. The docs site in `docs/` and the README describe the old config keys and features that don't exist, and the site
+   contains images from another project. They will be rewritten with the cigen.dev homepage.
+9. The GitHub skip flow runs `./.cigen/bin/cigen`, which only cigen's own CI provides. The provider treats a job
+   named `build_cigen` specially, by name: every other job gets `needs: build_cigen` and steps that download its
+   artifact. Any other repo has nothing that installs cigen there. The plan is prebuilt binaries in base images.
+10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) downloads release assets that the v0.1.0
     release doesn't have, so it can't be built until the next release. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
     because the runner provides Node to container jobs.
-13. The GitHub provider drops the `name:` of `uses:` steps (the docs workflow's `Setup Node.js` step has no name).
+11. The GitHub provider drops the `name:` of `uses:` steps (the docs workflow's `Setup Node.js` step has no name).
 
 ## Next
 
-A single config format with automatically derived inputs. See "Order of work" in DIRECTION.md.
+Automatically derived inputs, then modules. See "Order of work" in DIRECTION.md.

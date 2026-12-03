@@ -1,5 +1,5 @@
 # File groups for cache keys (artifacts and job status)
-source_file_groups:
+input_groups:
   bundler:
     - Gemfile
     - Gemfile.lock
@@ -18,7 +18,7 @@ source_file_groups:
     - .ruby-version
     - Gemfile
   rspec:
-    - (rails)
+    - "@rails"
     - spec/
   ruby:
     - "**/*.rb"
