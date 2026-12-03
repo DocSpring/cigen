@@ -28,6 +28,8 @@ pub struct Job {
     pub outputs: BTreeMap<String, String>,
     pub shell: Option<String>,
     pub continue_on_error: bool,
+    /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
+    pub has_matrix: bool,
     pub steps: Vec<Step>,
 }
 
@@ -144,11 +146,9 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         bail!("job is not a mapping");
     };
     check_keys(map, JOB_KEYS, "job")?;
-    if let Some(strategy) = map.get("strategy")
-        && strategy.get("matrix").is_some()
-    {
-        bail!("matrix jobs aren't supported by mockci yet");
-    }
+    let has_matrix = map
+        .get("strategy")
+        .is_some_and(|strategy| strategy.get("matrix").is_some());
     let runs_on = optional_scalar(map, "runs-on")?.context("job has no `runs-on`")?;
     check_runner_label(&runs_on)?;
     let container = match map.get("container") {
@@ -185,6 +185,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         outputs: string_map(map, "outputs")?,
         shell,
         continue_on_error: optional_bool(map, "continue-on-error")?,
+        has_matrix,
         steps,
     })
 }

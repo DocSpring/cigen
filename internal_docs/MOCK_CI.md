@@ -40,7 +40,8 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 - an `if:` with text outside `${{ }}`, which GitHub treats as an always-true string;
 - unknown inputs to the actions it simulates;
 - any other action, unless the test stubs it with `Simulator::stub_action`;
-- matrices, `paths` trigger filters, negated branch patterns and glob cache paths, which it doesn't model yet.
+- running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
+  branch patterns and glob cache paths, which it doesn't model yet.
 
 ## Writing a scenario
 
@@ -54,6 +55,8 @@ sim.provide_file(".cigen/bin/cigen", env!("CARGO_BIN_EXE_cigen"));
 let run = sim.run(".github/workflows/ci.yml", &Event::Push { branch: "main".into(), sha })?;
 assert!(run.job("test").ran("Run tests"), "{run}");
 ```
+
+`cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.
 

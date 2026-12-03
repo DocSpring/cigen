@@ -183,3 +183,23 @@ fn feature_branch_pushes_do_not_trigger_the_workflow() {
     };
     assert!(!sim.run(WORKFLOW, &event).unwrap().triggered);
 }
+
+/// cigen's own generated workflows pass mockci's strict parser: no unknown keys, real runner
+/// labels, valid `needs` and conditions.
+#[test]
+fn cigens_own_workflows_are_well_formed() {
+    let dir = support::repo_root().join(".github/workflows");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "yml") {
+            cigen_mockci::workflow::load(&path).unwrap_or_else(|error| panic!("{error:#}"));
+            checked += 1;
+        }
+    }
+    assert!(
+        checked >= 3,
+        "expected cigen's workflows in {}",
+        dir.display()
+    );
+}

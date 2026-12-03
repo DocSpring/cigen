@@ -105,6 +105,9 @@ impl Simulator {
                 jobs: BTreeMap::new(),
             });
         }
+        if let Some(job) = workflow.jobs.values().find(|job| job.has_matrix) {
+            bail!("job `{}` uses a matrix, which mockci can't run yet", job.id);
+        }
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
         for id in job_order(&workflow)? {
             let job = &workflow.jobs[&id];
