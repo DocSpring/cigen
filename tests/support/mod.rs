@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 pub mod fixture_repo;
+pub mod skip;
 
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};

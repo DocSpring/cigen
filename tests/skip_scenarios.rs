@@ -4,12 +4,9 @@
 
 mod support;
 
-use cigen_mockci::{Event, Outcome, RunReport, Simulator};
+use cigen_mockci::{Event, Outcome};
 use support::fixture_repo::FixtureRepo;
-
-const WORKFLOW: &str = ".github/workflows/ci.yml";
-const TEST_STEP: &str = "Run tests";
-const SKIP_STEP: &str = "Skip job (cached)";
+use support::skip::{TEST_STEP, WORKFLOW, push, simulator, tests_ran};
 
 fn fixture() -> FixtureRepo {
     let repo = FixtureRepo::new();
@@ -25,28 +22,6 @@ fn fixture() -> FixtureRepo {
     .write("README.md", "# fixture\n")
     .generate();
     repo
-}
-
-/// A simulator for `repo` with the cigen binary in place, as a prebuilt image would have it.
-fn simulator(repo: &FixtureRepo) -> Simulator {
-    let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.provide_file(".cigen/bin/cigen", env!("CARGO_BIN_EXE_cigen"));
-    sim
-}
-
-fn push(sha: &str) -> Event {
-    Event::Push {
-        branch: "main".into(),
-        sha: sha.into(),
-    }
-}
-
-/// True when the test job did its work; false when it skipped. Fails on anything else.
-fn tests_ran(run: &RunReport) -> bool {
-    let job = run.job("test");
-    assert_eq!(job.result, Outcome::Success, "{run}");
-    assert_ne!(job.ran(TEST_STEP), job.ran(SKIP_STEP), "{run}");
-    job.ran(TEST_STEP)
 }
 
 #[test]
