@@ -228,3 +228,30 @@ fn generate_fails_when_no_provider_is_configured() -> Result<(), Box<dyn std::er
     );
     Ok(())
 }
+
+#[test]
+fn generate_writes_into_the_configs_project_from_any_directory()
+-> Result<(), Box<dyn std::error::Error>> {
+    let project = tempdir()?;
+    let elsewhere = tempdir()?;
+    fs::create_dir_all(project.path().join(".cigen/workflows/ci/jobs"))?;
+    fs::write(
+        project.path().join(".cigen/config.yml"),
+        "provider: github\n",
+    )?;
+    fs::write(
+        project.path().join(".cigen/workflows/ci/jobs/test.yml"),
+        "image: rust:latest\nsteps:\n  - run:\n      name: Test\n      command: cargo test\n",
+    )?;
+
+    support::cigen()
+        .current_dir(elsewhere.path())
+        .args(["generate", "--config"])
+        .arg(project.path().join(".cigen"))
+        .assert()
+        .success();
+
+    assert!(project.path().join(".github/workflows/ci.yml").is_file());
+    assert!(!elsewhere.path().join(".github").exists());
+    Ok(())
+}

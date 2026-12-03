@@ -6,7 +6,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 ## What works
 
 - **CLI** (`src/main.rs`): `cigen generate [--config <dir|file>] [--output <dir>]` and `cigen hash` (file-pattern and
-  per-job hashes, with a file-hash cache and GitHub output support). There is no `validate` command.
+  per-job hashes, with a file-hash cache and GitHub output support). Without `--output`, generated files go in the
+  project that holds the config, wherever cigen runs. There is no `validate` command.
 - **Config loading** (`src/loader.rs`, `src/schema/`): a split `.cigen/` directory (`config.yml`, `config/*.yml`
   fragments merged in, `workflows/<name>/config.yml`, `workflows/<name>/jobs/*.yml`, `commands/*.yml`) or a single
   `cigen.yml`. A config must name its provider (`provider:` in `.cigen/config.yml`, `providers:` in `cigen.yml`).
