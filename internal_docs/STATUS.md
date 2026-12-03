@@ -24,6 +24,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     goes into the provider's raw config.
   - Job ids are unique across workflows. In a nested job, `needs: [compile]` names a sibling (`build/compile`) when one
     exists.
+- **Derived inputs** (`src/inputs.rs`): `cigen hash --job` adds, on top of a job's `inputs`, the commands it uses
+  (through other commands too), the services it names, the top-level provider blocks, every project file its steps
+  name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root toolchain
+  pins, lockfiles and `package.json` `packageManager`. Each rule includes too much rather than too little.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
@@ -52,15 +56,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   reuse the pull request's.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
+- `tests/derived_inputs.rs`: changing a script a step runs or a toolchain pin makes the job run in mockci, and
+  changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
+  `packageManager` pin changes the job's hash; an unused command or service doesn't.
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
   writes.
 
 ## Known problems
 
-1. **False-skip risk:** a job's hash covers its own definition, its workflow's settings and its `inputs`, but not the
-   bodies of the commands it uses, the scripts its steps call, toolchain pins or the services it references. Changing
-   one of those doesn't make the job run. Automatic inputs (next in DIRECTION.md) fix it.
+1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
+   steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
+   moving image tag (`rust:latest`) isn't resolved to a digest. Toolchain pins and lockfiles go into every job, so a
+   `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
    The planner job in DIRECTION.md replaces it.
 3. Markers in the GitHub Actions cache inherit its limits: scoped by branch (a pull request's pass is invisible to
@@ -81,7 +89,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
     because the runner provides Node to container jobs.
 11. The GitHub provider drops the `name:` of `uses:` steps (the docs workflow's `Setup Node.js` step has no name).
+12. The GitHub provider silently drops steps it doesn't recognise, including steps that use a command (`- setup_db`),
+    and ignores `services` and the top-level `github:` block. The CircleCI provider handles all three.
 
 ## Next
 
-Automatically derived inputs, then modules. See "Order of work" in DIRECTION.md.
+Modules, which contribute the inputs each toolchain knows about. See "Order of work" in DIRECTION.md.

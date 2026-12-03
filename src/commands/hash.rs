@@ -2,7 +2,6 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use globwalk::{FileType, GlobWalkerBuilder};
 use serde::{Deserialize, Serialize};
-use serde_json::{self, Map as JsonMap, Value as JsonValue};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -144,7 +143,7 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     final_hasher.update([0u8]);
     final_hasher.update(workflow_name.as_bytes());
 
-    let canonical_job = canonical_job_json(job)?;
+    let canonical_job = cigen::inputs::canonical_json(job)?;
     final_hasher.update([0u8]);
     final_hasher.update(canonical_job.as_bytes());
 
@@ -152,11 +151,28 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     let workflow_settings = config
         .workflows
         .get(&workflow_name)
-        .map(canonical_json)
+        .map(cigen::inputs::canonical_json)
         .transpose()?
         .unwrap_or_default();
     final_hasher.update(b"\0workflow\0");
     final_hasher.update(workflow_settings.as_bytes());
+
+    // What the job depends on beyond its declared inputs: commands, services, provider blocks,
+    // files its steps name and toolchain pins (see `cigen::inputs`).
+    let derived = cigen::inputs::derive(&config, job_id, &base_dir)?;
+    for (label, json) in &derived.config {
+        final_hasher.update(b"\0derived\0");
+        final_hasher.update(label.as_bytes());
+        final_hasher.update([0u8]);
+        final_hasher.update(json.as_bytes());
+    }
+    for rel in &derived.files {
+        let digest = file_hasher.hash_file(&base_dir.join(rel), Path::new(rel))?;
+        final_hasher.update(b"\0file\0");
+        final_hasher.update(rel.as_bytes());
+        final_hasher.update([0u8]);
+        final_hasher.update(&digest);
+    }
 
     for entry in entries {
         match entry {
@@ -339,37 +355,6 @@ fn glob_fallback(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
     }
 
     Ok(results)
-}
-
-fn canonical_job_json(job: &cigen::schema::Job) -> Result<String> {
-    canonical_json(job)
-}
-
-fn canonical_json(value: &impl Serialize) -> Result<String> {
-    let value = serde_json::to_value(value)?;
-    let canonical = canonicalize_json(value);
-    serde_json::to_string(&canonical).context("Failed to serialize canonical JSON")
-}
-
-fn canonicalize_json(value: JsonValue) -> JsonValue {
-    match value {
-        JsonValue::Object(map) => {
-            let mut entries: Vec<(String, JsonValue)> = map
-                .into_iter()
-                .map(|(k, v)| (k, canonicalize_json(v)))
-                .collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            let mut new_map = JsonMap::new();
-            for (k, v) in entries {
-                new_map.insert(k, v);
-            }
-            JsonValue::Object(new_map)
-        }
-        JsonValue::Array(items) => {
-            JsonValue::Array(items.into_iter().map(canonicalize_json).collect())
-        }
-        other => other,
-    }
 }
 
 fn canonicalize_path(path: &Path) -> Result<PathBuf> {
