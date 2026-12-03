@@ -2,12 +2,14 @@
 # Source: .cigen/workflows/
 # Regenerate with: cargo run -- --config .cigen generate
 #
-name: RELEASE
 on:
-  pull_request: {}
   push:
-    branches:
-    - main
+    tags:
+    - v*
+  workflow_dispatch: {}
+permissions:
+  contents: write
+name: RELEASE
 jobs:
   docker_image:
     permissions:

@@ -1,11 +1,13 @@
 use anyhow::{Context, Result};
+mod workflow_config;
+
 use serde::Deserialize;
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::schema::{CigenConfig, CommandDefinition, Job, WorkflowConfig};
+use crate::schema::{CigenConfig, CommandDefinition, Job};
 
 /// Root config metadata fields used by the loader
 #[derive(Debug, Default, Deserialize)]
@@ -142,10 +144,13 @@ fn load_jobs_and_workflows(config_dir: &Path, config: &mut CigenConfig) -> Resul
         return Ok(());
     }
 
-    for workflow_entry in fs::read_dir(&workflows_dir)? {
-        let workflow_entry = workflow_entry?;
-        let workflow_path = workflow_entry.path();
+    // Sorted, so the result never depends on the order the filesystem lists entries in.
+    let mut workflow_paths = fs::read_dir(&workflows_dir)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    workflow_paths.sort();
 
+    for workflow_path in workflow_paths {
         if workflow_path.is_dir() {
             let workflow_name = workflow_path
                 .file_name()
@@ -153,7 +158,7 @@ fn load_jobs_and_workflows(config_dir: &Path, config: &mut CigenConfig) -> Resul
                 .context("Invalid workflow directory name")?;
 
             let workflow_id = workflow_name.to_string();
-            let workflow_config = load_workflow_config(&workflow_path)?;
+            let workflow_config = workflow_config::load(&workflows_dir, workflow_name)?;
             config
                 .workflows
                 .insert(workflow_id.clone(), workflow_config.clone());
@@ -220,11 +225,11 @@ fn load_jobs_and_workflows(config_dir: &Path, config: &mut CigenConfig) -> Resul
                 .and_then(|s| s.to_str())
                 .context("Invalid workflow filename")?
                 .to_string();
-
-            let contents = fs::read_to_string(&workflow_path)?;
-            let value: Value = serde_yaml::from_str(&contents)
-                .with_context(|| format!("Failed to parse {}", workflow_path.display()))?;
-            let workflow_config = WorkflowConfig::from_value(value)?;
+            // A workflow with a jobs directory is loaded with it, settings included.
+            if workflows_dir.join(&workflow_name).is_dir() {
+                continue;
+            }
+            let workflow_config = workflow_config::load(&workflows_dir, &workflow_name)?;
             config.workflows.insert(workflow_name, workflow_config);
         }
     }
@@ -253,21 +258,6 @@ fn resolve_job_dependencies(jobs: &mut BTreeMap<String, Job>) {
             }
         }
     }
-}
-
-fn load_workflow_config(workflow_path: &Path) -> Result<WorkflowConfig> {
-    for candidate in ["config.yml", "config.yaml"] {
-        let candidate_path = workflow_path.join(candidate);
-        if candidate_path.exists() {
-            let contents = fs::read_to_string(&candidate_path)
-                .with_context(|| format!("Failed to read {}", candidate_path.display()))?;
-            let value: Value = serde_yaml::from_str(&contents)
-                .with_context(|| format!("Failed to parse {}", candidate_path.display()))?;
-            return WorkflowConfig::from_value(value);
-        }
-    }
-
-    Ok(WorkflowConfig::default())
 }
 
 fn migrate_requires_to_needs(job: &mut Job) {

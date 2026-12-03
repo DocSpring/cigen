@@ -9,7 +9,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   per-job hashes, with a file-hash cache and GitHub output support). Without `--output`, generated files go in the
   project that holds the config, wherever cigen runs. There is no `validate` command.
 - **Config loading** (`src/loader.rs`, `src/schema/`): a split `.cigen/` directory (`config.yml`, `config/*.yml`
-  fragments merged in, `workflows/<name>/config.yml`, `workflows/<name>/jobs/*.yml`, `commands/*.yml`) or a single
+  fragments merged in, a workflow's settings (`on:`, `permissions`, `concurrency`) in `workflows/<name>.yml` or
+  `workflows/<name>/config.yml` but not both, `workflows/<name>/jobs/*.yml`, `commands/*.yml`) or a single
   `cigen.yml`. A config must name its provider (`provider:` in `.cigen/config.yml`, `providers:` in `cigen.yml`).
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
@@ -66,6 +67,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     release doesn't have, so it can't be built until the next release. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
     because the runner provides Node to container jobs.
+13. The GitHub provider drops the `name:` of `uses:` steps (the docs workflow's `Setup Node.js` step has no name).
 
 ## Next
 
