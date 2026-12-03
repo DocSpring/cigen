@@ -53,6 +53,12 @@ What the code does today, checked against the code in December 2026. Where cigen
 9. `plugins/provider-*/src/main.rs` are 1,000 to 1,600 lines each, far over the project's 300-line guideline.
 10. The docs site in `docs/` describes features that don't exist and contains images from another project. It will be
     rewritten with the cigen.dev homepage.
+11. The GitHub skip flow runs `./.cigen/bin/cigen`, which only cigen's own CI provides (its `build_cigen` job). Any
+    other repo has nothing that installs it there yet. The plan is prebuilt binaries in base images.
+12. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) downloads release assets that the v0.1.0
+    release doesn't have, so it can't be built until the next release. With act's default image, jobs in a
+    `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
+    because the runner provides Node to container jobs.
 
 ## Next
 
