@@ -52,8 +52,7 @@ enum Commands {
         #[command(flatten)]
         args: commands::ExpandArgs,
     },
-    /// Plan a setup job: hash jobs, then write the config to continue with, without the jobs
-    /// that already passed
+    /// Show what the GitHub planner would do with each job, or run a CI planner's steps
     Plan {
         #[command(flatten)]
         args: Box<commands::PlanArgs>,

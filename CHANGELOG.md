@@ -52,6 +52,12 @@ Each release's section is its GitHub release notes.
   job. With several planned workflows, each gate is `cigen_gate_<workflow>`. Jobs without inputs, with a GitHub matrix
   or whose `if` calls `failure()`, `always()` or `cancelled()` aren't planned; the first two make every job they need
   run. See [Skipping: the planner](https://cigen.dev/docs/skipping/#the-planner).
+- `cigen plan`, run locally with none of a CI planner's options, prints what the GitHub planner would do with each job:
+  its hash and the key the planner looks up, which jobs that need it would make it run, or why it runs anyway. It reads
+  no pass store, so it never says a job skips. `--workflow` picks one workflow and `--format json` prints it as data.
+  It warns when its keys may not be CI's: outside a git repository, or with tracked files edited or deleted since the
+  last commit.
+  See [`cigen plan`: locally](https://cigen.dev/docs/cli/#locally).
 - Every run step cigen generates on GitHub, and every run step a module adds there, says `shell: bash`. GitHub runs a
   step without one with PowerShell on Windows runners; this is the first step towards skipping there (#45), which still
   needs a Windows release. A job with a `container:` is the exception: its steps say no `shell:`, so they run with `sh`
