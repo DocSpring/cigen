@@ -20,16 +20,8 @@ pub use oidc::{AUDIENCE, github_oidc_token, request_oidc_token};
 use anyhow::Result;
 use std::collections::BTreeMap;
 
-/// The events that run the code of the ref they're on, so they may record. Every other event
-/// (`pull_request_target`, `workflow_run`, `issue_comment`, …) runs a trusted branch's workflow
-/// on input it doesn't control, so it may skip on a pass but never records one.
-pub const RECORDING_EVENTS: &[&str] = &[
-    "push",
-    "pull_request",
-    "merge_group",
-    "workflow_dispatch",
-    "schedule",
-];
+/// The events that may record passes: those that run the code of the ref they're on.
+pub use crate::github_events::RECORDING_EVENTS;
 
 /// The run asking: what a record says about who wrote it. A store that authenticates the run
 /// (the HTTP store, with an OIDC token) decides the scope from the token, never from this.

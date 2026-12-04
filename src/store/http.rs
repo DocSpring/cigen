@@ -10,7 +10,8 @@
 //! job runs: a store that's down or doesn't answer in time, a redirect (never followed), any
 //! status but 2xx (whatever its body says), a body that isn't the protocol's JSON, a pass for a
 //! key nobody asked about, the same key twice, and a scope other than `trusted` or `ref`. There
-//! are no retries. A record fails the same ways; a 429 or `"recorded": false` is the store
+//! are no retries. A token goes only over HTTPS or plain HTTP to this machine, never to a URL
+//! with user info, and plain HTTP ignores the environment's proxy. A record fails the same ways; a 429 or `"recorded": false` is the store
 //! saying it won't keep the pass (over quota), which is `Recorded::No`, not an error.
 
 use super::{PassKey, PassRecord, PassStore, Recorded, RunIdentity};
@@ -62,30 +63,41 @@ pub struct HttpStore {
 }
 
 /// An agent that follows no redirects, so a store can't send a request, or its token, to
-/// another server, and gives up after `timeout`.
-pub(super) fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
+/// another server, and gives up after `timeout`. `direct` ignores `HTTP_PROXY` and `ALL_PROXY`,
+/// for plain HTTP to this machine, so a proxy never sees what goes over it unencrypted.
+pub(super) fn agent(timeout: Duration, direct: bool) -> ureq::Agent {
+    let mut config = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .max_redirects(0)
-        .http_status_as_error(false)
-        .build()
-        .into()
+        .http_status_as_error(false);
+    if direct {
+        config = config.proxy(None);
+    }
+    config.build().into()
 }
 
 /// Whether `url` may carry a token: HTTPS, or plain HTTP to this machine.
 pub(super) fn may_carry_token(url: &str) -> bool {
-    if url.starts_with("https://") {
-        return true;
-    }
-    let Some(rest) = url.strip_prefix("http://") else {
+    let Ok(uri) = url.parse::<ureq::http::Uri>() else {
         return false;
     };
-    let host = rest.split(['/', '?']).next().unwrap_or_default();
-    let host = match host.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or_default(),
-        None => host.rsplit_once(':').map_or(host, |(host, _)| host),
+    let Some(authority) = uri.authority() else {
+        return false;
     };
-    matches!(host, "localhost" | "127.0.0.1" | "::1")
+    // `http://localhost@evil.com` is a request to evil.com.
+    if authority.as_str().contains('@') {
+        return false;
+    }
+    match uri.scheme_str() {
+        Some("https") => true,
+        Some("http") => is_this_machine(authority.host()),
+        _ => false,
+    }
+}
+
+/// Whether `host`, as a URI spells it, is this machine.
+fn is_this_machine(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1")
 }
 
 impl HttpStore {
@@ -109,13 +121,15 @@ impl HttpStore {
     /// POSTs `body` to `<base>/<path>`, taking at most `timeout`: the status and parsed body.
     fn post(&self, path: &str, body: &Value, timeout: Duration) -> Result<(u16, Value)> {
         let url = format!("{}/{path}", self.base);
-        let mut request = agent(timeout)
+        let direct = url.starts_with("http://");
+        let mut request = agent(timeout, direct)
             .post(&url)
             .header("Content-Type", "application/json");
         if let Auth::Token(token) = &self.auth {
             ensure!(
                 may_carry_token(&url),
-                "the store's URL `{}` isn't HTTPS, so cigen won't send it the run's token",
+                "the store's URL `{}` can't carry the run's token: it must be HTTPS, or plain HTTP to \
+                 localhost, 127.0.0.1 or [::1], with no user info",
                 self.base
             );
             request = request.header("Authorization", &format!("Bearer {token}"));
@@ -167,9 +181,14 @@ impl HttpStore {
             if !asked.contains(&key) {
                 bail!("the store answered with a pass for `{key}`, which nobody asked about");
             }
-            if found.insert(key.clone(), record).is_some() {
+            if found.contains_key(&key) {
                 bail!("the store answered with two passes for `{key}`");
             }
+            // A tokenless lookup reads trusted passes only: a store that sends another is wrong.
+            if matches!(self.auth, Auth::Anonymous { .. }) && record.scope != "trusted" {
+                continue;
+            }
+            found.insert(key, record);
         }
         Ok(found)
     }
@@ -260,12 +279,18 @@ impl PassStore for HttpStore {
             (200..300).contains(&status),
             "the store answered the record of `{key}` with {status}"
         );
-        match &answer["recorded"] {
-            Value::Bool(true) | Value::Null => Ok(Recorded::Yes),
-            Value::Bool(false) => Ok(Recorded::No(
+        // No body, or an object without `recorded`, means it was kept.
+        let recorded = match &answer {
+            Value::Null => None,
+            Value::Object(object) => object.get("recorded"),
+            other => bail!("the store answered the record with `{other}`, not an object"),
+        };
+        match recorded {
+            None | Some(Value::Bool(true)) => Ok(Recorded::Yes),
+            Some(Value::Bool(false)) => Ok(Recorded::No(
                 "the store didn't keep it (`\"recorded\": false`: over its quota)".into(),
             )),
-            other => bail!("the store's `recorded` is `{other}`, not true or false"),
+            Some(other) => bail!("the store's `recorded` is `{other}`, not true or false"),
         }
     }
 }

@@ -25,7 +25,7 @@ pub fn github_oidc_token(timeout: Duration) -> Result<Option<String>> {
 pub fn request_oidc_token(url: &str, request_token: &str, timeout: Duration) -> Result<String> {
     let separator = if url.contains('?') { '&' } else { '?' };
     let url = format!("{url}{separator}audience={AUDIENCE}");
-    let mut response = super::http::agent(timeout)
+    let mut response = super::http::agent(timeout, false)
         .get(&url)
         .header("Authorization", &format!("bearer {request_token}"))
         .call()
