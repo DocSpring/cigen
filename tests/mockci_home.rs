@@ -58,3 +58,26 @@ fn a_home_path_cannot_reach_outside_home() {
         );
     }
 }
+
+#[test]
+fn a_rerun_attempt_starts_with_an_empty_home() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        WORKFLOW,
+        "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Mark\n        run: |\n          if [ -e ~/marker ]; then echo \"home kept: $(cat ~/marker)\"; else echo empty home; fi\n          echo \"$GITHUB_RUN_ATTEMPT\" > ~/marker\n          exit 1\n",
+    );
+    let sha = repo.commit("initial");
+    let mut sim = Simulator::new(repo.path()).unwrap();
+
+    let first = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(
+        first.job("test").step("Mark").log.contains("empty home"),
+        "{first}"
+    );
+    let second = sim.rerun_failed(&first).unwrap();
+    let log = &second.job("test").step("Mark").log;
+    assert!(
+        log.contains("empty home"),
+        "a re-run gets a fresh runner, so attempt 1's HOME is gone\n{second}"
+    );
+}
