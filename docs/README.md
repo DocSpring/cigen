@@ -13,8 +13,10 @@ pnpm --dir docs build    # writes docs/dist
   fails if a page is missing there or listed but missing.
 - **Case studies** are Markdown in `src/content/case-studies/`, one per converted project, served at
   `/case-studies/<name>/`. A study with `draft: true` is built by the dev server only, so `pnpm --dir docs build` never
-  publishes it. `bootstrap.md` is the first, and the template for the rest: what the project's CI runs, the whole
-  config, the replay estimate with its method and assumptions, what the conversion found, and what modules would change.
+  publishes it. The `/case-studies/` index is built only once a study is published, and each study gets an article card
+  and JSON-LD like the other pages. `bootstrap.md` is the first, and the template for the rest: what the project's CI
+  runs, the whole config, the replay estimate with its method and assumptions, what the conversion found, and what
+  modules would change.
 - **Every page is also served as Markdown** at `/docs/<page>.md`, and `/llms.txt`, `/llms-full.txt` and `/install.md`
   are generated from the same files (`src/pages/`).
 - **`/install.sh`** is the repository's root `install.sh`, copied at build time (`src/lib/install-script.mjs`). Never add
@@ -26,8 +28,8 @@ pnpm --dir docs build    # writes docs/dist
 - **The homepage** is `src/pages/index.astro`, with its content in `src/lib/home.ts`. Design tokens are in
   `src/styles/tokens.css`; colours and fonts are always referenced through them.
 - **Base path.** The site defaults to `https://cigen.dev/`. `CIGEN_SITE_URL` and `CIGEN_SITE_BASE` build it for another
-  address (the workflow sets them for `https://docspring.github.io/cigen/` until the domain points at Pages). Write
-  links in Markdown as `/docs/...`; the build adds the base.
+  address, such as a fork's Pages site under `/<repo>/`. Write links in Markdown as `/docs/...`; the build adds the
+  base.
 - **Search and social cards.** `src/layouts/Base.astro` writes each page's canonical URL, Open Graph and Twitter tags
   and any JSON-LD it's given (`src/lib/seo.ts` builds SoftwareApplication, BreadcrumbList and Article objects). Every
   page gets a generated 1200×630 card at `/og/<path>.png` (`src/pages/og/`, drawn by `src/lib/og-card.ts` with

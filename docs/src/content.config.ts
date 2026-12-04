@@ -18,7 +18,7 @@ const caseStudies = defineCollection({
     description: z.string(),
     /** The project, as `owner/name`. */
     project: z.string(),
-    repository: z.string().url(),
+    repository: z.url(),
     /** The full commit the conversion was written against. */
     commit: z.string().regex(/^[0-9a-f]{40}$/),
     studied: z.coerce.date(),
