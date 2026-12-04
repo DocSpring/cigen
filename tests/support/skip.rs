@@ -11,7 +11,8 @@ pub const SKIP_STEP: &str = "Skip job (cached)";
 /// A simulator for `repo` whose runner downloads cigen from a local copy of its release.
 pub fn simulator(repo: &FixtureRepo) -> Simulator {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.runner_env("CIGEN_RELEASE_URL", &super::release::release_url());
+    sim.runner_env("CIGEN_RELEASE_URL", &super::release::release_url())
+        .runner_env("CIGEN_RUST_DIST_URL", &super::rust_dist_url());
     sim
 }
 

@@ -40,6 +40,12 @@ pub struct ReplayArgs {
     #[arg(long, value_name = "FILE")]
     pub durations: Option<PathBuf>,
 
+    /// Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for
+    /// replaying offline. By default each resolves as of the commit's date from
+    /// static.rust-lang.org, as CI resolves it when hashing. Overstates skips
+    #[arg(long)]
+    pub no_resolve: bool,
+
     /// List every commit with the jobs it ran and skipped (text output)
     #[arg(long)]
     pub commits: bool,
@@ -68,6 +74,7 @@ pub fn replay_command(args: ReplayArgs) -> Result<()> {
         expiry_days: (!args.no_expiry).then_some(GITHUB_EXPIRY_DAYS),
         workflows: args.workflows,
         durations,
+        resolve_channels: !args.no_resolve,
     };
     eprintln!("Replaying history (an estimate; see `cigen replay --help`)...");
     let report = replay(&options)?;

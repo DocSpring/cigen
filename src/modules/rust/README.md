@@ -24,10 +24,14 @@ jobs:
 
 The toolchain file is the one rustup reads: the nearest `rust-toolchain` or `rust-toolchain.toml` in `path` or a
 directory above it, up to the project root. Two files in one directory, or a file and `toolchain:`, are an error.
+The file must name a `channel`: without one, rustup uses whatever default toolchain the runner has, which nothing can
+hash, so a file with only `components` (or a custom `path` toolchain) is an error. `rustup toolchain install` keeps a
+channel the runner already has, so the step updates it too: after a stable release the job builds with the release
+its hash covers (for an exact version the update does nothing).
 
 In a [`matrix:` job](/docs/jobs/#matrix), `toolchain: '${{ matrix.rust }}'` gives each instance its own toolchain.
 Each value is checked like a literal one, and each instance's hash covers its own, so changing one entry reruns only
-that entry.
+that entry. A floating value resolves per instance, so a new stable release reruns only the `stable` instance.
 
 ## What it adds to a job
 
@@ -38,6 +42,7 @@ Both providers get a run step that installs the toolchain (GitHub's runners and 
 - name: Install Rust toolchain
   run: |
     rustup toolchain install
+    rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
     rustup component add clippy
 
 # Without one
@@ -64,6 +69,11 @@ root, and rustup the nearest toolchain file, so the module adds `Cargo.toml`, `C
 project root, to the hash of every job that uses it. It also adds the same files at any depth under `path`, since a
 step can `cd` into a nested workspace (a fuzz crate) that reads its own lockfile, config and toolchain file, and the
 toolchain file it found. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
+
+A toolchain that moves (`stable`, `beta`, `nightly`, or a version without its patch, such as `1.80`), from `toolchain:`
+or the toolchain file, is resolved when the job is hashed: cigen fetches what the channel points to now from
+`static.rust-lang.org` and hashes that, so a new Rust release reruns the job. An exact toolchain (`1.80.1`,
+`nightly-2026-12-01`) isn't fetched. If the fetch fails, the job runs.
 
 ## Pinned actions
 
