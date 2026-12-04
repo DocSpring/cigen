@@ -13,7 +13,7 @@ pub fn call(name: &str, args: &[Value], scope: &Scope) -> Result<Value> {
         "success" => Value::Bool(scope.status == Status::Success),
         "failure" => Value::Bool(scope.status == Status::Failure),
         "always" => Value::Bool(true),
-        "cancelled" => Value::Bool(false),
+        "cancelled" => Value::Bool(scope.cancelled),
         "contains" => {
             let [search, item] = two(name, args)?;
             Value::Bool(match search {

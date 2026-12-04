@@ -32,12 +32,12 @@ what to write instead.
 - Skipping on GitHub Actions, using markers in the GitHub Actions cache.
 - Skipping on CircleCI, from 0.2.1 (unreleased, on `main`): a setup workflow continues with only the jobs that need to
   run.
+- The planner on GitHub Actions, from 0.2.1 (unreleased, on `main`): with [`skip: planner`](/docs/skipping/#the-planner),
+  jobs that already passed never start a runner, and `cigen_gate` is the one required check.
 - Deterministic output: generating twice gives the same bytes.
 
 ## Not built yet
 
-- **A planner job**, so that a skipped job never starts a runner. Today a skipped GitHub job still starts, checks out
-  and stops early.
 - **Hosted pass records on VisualCI**, visible across branches and never evicted.
 
 The [roadmap](/docs/roadmap/) has the order of work.

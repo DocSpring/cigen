@@ -22,6 +22,19 @@ impl Simulator {
     /// "Re-run failed jobs": the next attempt of `previous`'s run, running its failed jobs and
     /// the jobs that depend on them, and keeping the rest.
     pub fn rerun_failed(&mut self, previous: &RunReport) -> Result<RunReport> {
+        // GitHub's docs don't say whether "re-run failed jobs" re-runs cancelled ones, so mockci
+        // doesn't guess.
+        if let Some(job) = previous
+            .jobs
+            .values()
+            .find(|job| job.result == Outcome::Cancelled)
+        {
+            bail!(
+                "job `{}` of run {} was cancelled, and mockci doesn't model \"re-run failed jobs\" over cancelled jobs",
+                job.id,
+                previous.run_id
+            );
+        }
         let failed: BTreeSet<String> = previous
             .jobs
             .values()
