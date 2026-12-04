@@ -27,32 +27,55 @@ fn known_move(key: &str) -> Option<&'static str> {
     })
 }
 
-/// Rewrites a serde error message, adding advice when it's about an unknown key.
-pub fn explain(message: &str) -> String {
+/// Splits a serde error message into what's wrong and, for an unknown key, what to write
+/// instead. Also returns the unknown key, if it was one.
+pub fn explain(message: &str) -> Explained {
     let Some(key) = unknown_field(message) else {
-        return message.to_string();
+        return Explained {
+            message: message.to_string(),
+            suggestion: None,
+            key: None,
+        };
     };
-    if let Some(advice) = known_move(&key) {
-        return format!("unknown key `{key}`: {advice}");
+    let suggestion = known_move(&key).map(str::to_string).or_else(|| {
+        let expected = expected_fields(message);
+        let candidates: Vec<&str> = expected.iter().map(String::as_str).collect();
+        match closest(&key, &candidates) {
+            Some(candidate) => Some(format!("did you mean `{candidate}`?")),
+            None if expected.is_empty() => None,
+            None => Some(format!(
+                "valid keys here: {}",
+                expected
+                    .iter()
+                    .map(|k| format!("`{k}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    });
+    Explained {
+        message: format!("unknown key `{key}`"),
+        suggestion,
+        key: Some(key),
     }
-    let expected = expected_fields(message);
-    let closest = expected
+}
+
+/// A serde error, explained.
+pub struct Explained {
+    pub message: String,
+    pub suggestion: Option<String>,
+    /// The unknown key the error is about
+    pub key: Option<String>,
+}
+
+/// The candidate closest to `word`, if one is close enough to be a likely typo.
+pub fn closest<'a>(word: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    candidates
         .iter()
-        .map(|candidate| (strsim::jaro_winkler(&key, candidate), candidate))
+        .map(|candidate| (strsim::jaro_winkler(word, candidate), *candidate))
         .filter(|(score, _)| *score > 0.8)
-        .max_by(|a, b| a.0.total_cmp(&b.0));
-    match closest {
-        Some((_, candidate)) => format!("unknown key `{key}`: did you mean `{candidate}`?"),
-        None if expected.is_empty() => format!("unknown key `{key}`"),
-        None => format!(
-            "unknown key `{key}` (valid keys: {})",
-            expected
-                .iter()
-                .map(|k| format!("`{k}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, candidate)| candidate)
 }
 
 fn unknown_field(message: &str) -> Option<String> {
@@ -81,26 +104,30 @@ mod tests {
 
     #[test]
     fn suggests_the_closest_key() {
-        let message = "unknown field `stpes`, expected one of `steps`, `image`, `needs`";
+        let explained = explain("unknown field `stpes`, expected one of `steps`, `image`, `needs`");
+        assert_eq!(explained.message, "unknown key `stpes`");
+        assert_eq!(explained.key.as_deref(), Some("stpes"));
         assert_eq!(
-            explain(message),
-            "unknown key `stpes`: did you mean `steps`?"
+            explained.suggestion.as_deref(),
+            Some("did you mean `steps`?")
         );
     }
 
     #[test]
     fn points_renamed_and_provider_keys_at_their_new_home() {
-        let message = "unknown field `requires`, expected one of `needs`";
+        let explained = explain("unknown field `requires`, expected one of `needs`");
         assert_eq!(
-            explain(message),
-            "unknown key `requires`: `requires` is now `needs`."
+            explained.suggestion.as_deref(),
+            Some("`requires` is now `needs`.")
         );
-        let message = "unknown field `resource_class`, expected one of `needs`";
-        assert!(explain(message).contains("`circleci:` block"));
+        let explained = explain("unknown field `resource_class`, expected one of `needs`");
+        assert!(explained.suggestion.unwrap().contains("`circleci:` block"));
     }
 
     #[test]
     fn leaves_other_errors_alone() {
-        assert_eq!(explain("invalid type: string"), "invalid type: string");
+        let explained = explain("invalid type: string");
+        assert_eq!(explained.message, "invalid type: string");
+        assert!(explained.suggestion.is_none() && explained.key.is_none());
     }
 }

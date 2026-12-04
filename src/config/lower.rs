@@ -1,21 +1,26 @@
 //! Checking a config document against the schema and flattening it into a `CigenConfig`.
 
+use super::error::{ConfigError, ConfigErrors};
 use super::layout::Document;
 use super::suggest;
 use crate::schema::{CigenConfig, CommandDefinition, ConfigDocument, Job, WorkflowConfig};
-use anyhow::{Context, Result, anyhow, bail};
 use serde::de::DeserializeOwned;
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PROVIDERS: &[&str] = &["github", "circleci"];
 
-pub fn lower(document: &Document) -> Result<CigenConfig> {
-    let top: ConfigDocument = parse(Value::Mapping(document.root.clone()), |key| {
-        document.describe(&key_path(&[], key))
-    })?;
+/// Checks the document and flattens it. Each command, workflow and job is checked on its own,
+/// so one bad job doesn't hide the problems in the others; checks across jobs (`needs`, input
+/// groups) run on the jobs that parsed.
+pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
+    let top: ConfigDocument = parse(Value::Mapping(document.root.clone()), document, &[])?;
+    let mut errors = Vec::new();
     let mut config = CigenConfig {
-        providers: providers(top.provider.as_ref(), document)?,
+        providers: providers(top.provider.as_ref(), document).unwrap_or_else(|error| {
+            errors.push(error);
+            Vec::new()
+        }),
         input_groups: top.input_groups,
         services: top.services,
         github: top.github,
@@ -24,114 +29,180 @@ pub fn lower(document: &Document) -> Result<CigenConfig> {
     };
 
     for (name, value) in &top.commands {
-        let name = name_of(name)?;
-        let command: CommandDefinition = parse(value.clone(), |key| {
-            document.describe(&key_path(&["commands", &name], key))
-        })?;
-        config.commands.insert(name, command);
+        let Some(name) = name_of(name, document, &["commands"], &mut errors) else {
+            continue;
+        };
+        match parse::<CommandDefinition>(value.clone(), document, &["commands", &name]) {
+            Ok(command) => {
+                config.commands.insert(name, command);
+            }
+            Err(error) => errors.push(error),
+        }
     }
 
+    // Jobs that failed to parse: other jobs may still name them in `needs`.
+    let mut broken = BTreeSet::new();
     for (name, value) in &top.workflows {
-        let name = name_of(name)?;
+        let Some(name) = name_of(name, document, &["workflows"], &mut errors) else {
+            continue;
+        };
         let Value::Mapping(mut settings) = value.clone() else {
-            bail!(
-                "{} must be a mapping",
-                document.describe(&["workflows", &name])
+            errors.push(
+                document
+                    .error_at(&["workflows", &name], "a workflow must be a mapping")
+                    .suggest("Give it `jobs:` and any workflow settings."),
             );
+            continue;
         };
         let jobs = match settings.remove("jobs") {
             None | Some(Value::Null) => Mapping::new(),
             Some(Value::Mapping(jobs)) => jobs,
-            Some(_) => bail!(
-                "{} must be a mapping of job ids to jobs",
-                document.describe(&["workflows", &name, "jobs"])
-            ),
-        };
-        let workflow: WorkflowConfig = parse(Value::Mapping(settings), |key| {
-            document.describe(&key_path(&["workflows", &name], key))
-        })?;
-        config.workflows.insert(name.clone(), workflow);
-
-        for (id, value) in jobs {
-            let id = name_of(&id)?;
-            let at = ["workflows", name.as_str(), "jobs", id.as_str()];
-            let mut job: Job = parse(value, |key| document.describe(&key_path(&at, key)))?;
-            job.workflow = Some(name.clone());
-            job.stage = Some(match id.split_once('/') {
-                Some((stage, _)) => stage.to_string(),
-                None => "default".to_string(),
-            });
-            if let Some(existing) = config.jobs.get(&id) {
-                bail!(
-                    "Job id `{id}` is used in workflow `{}` and workflow `{name}`. Job ids must be unique \
-                     across workflows; rename one ({}).",
-                    existing.workflow.as_deref().unwrap_or_default(),
-                    document.describe(&at)
-                );
+            Some(_) => {
+                errors.push(document.error_at(
+                    &["workflows", &name, "jobs"],
+                    "`jobs` must be a mapping of job ids to jobs",
+                ));
+                Mapping::new()
             }
-            config.jobs.insert(id, job);
+        };
+        match parse::<WorkflowConfig>(Value::Mapping(settings), document, &["workflows", &name]) {
+            Ok(workflow) => {
+                config.workflows.insert(name.clone(), workflow);
+            }
+            Err(error) => errors.push(error),
+        }
+
+        let jobs_path = ["workflows", name.as_str(), "jobs"];
+        for (id, value) in jobs {
+            let Some(id) = name_of(&id, document, &jobs_path, &mut errors) else {
+                continue;
+            };
+            let at = ["workflows", name.as_str(), "jobs", id.as_str()];
+            if let Some(existing) = config.jobs.get(&id) {
+                let other = existing.workflow.as_deref().unwrap_or_default();
+                errors.push(
+                    document
+                        .error_at(
+                            &at,
+                            format!(
+                                "job id `{id}` is used in workflow `{other}` and workflow `{name}`"
+                            ),
+                        )
+                        .suggest("Job ids must be unique across workflows: rename one."),
+                );
+                continue;
+            }
+            match parse::<Job>(value, document, &at) {
+                Ok(mut job) => {
+                    job.workflow = Some(name.clone());
+                    job.stage = Some(match id.split_once('/') {
+                        Some((stage, _)) => stage.to_string(),
+                        None => "default".to_string(),
+                    });
+                    config.jobs.insert(id, job);
+                }
+                Err(error) => {
+                    errors.push(error);
+                    broken.insert(id);
+                }
+            }
         }
     }
 
-    resolve_sibling_needs(&mut config.jobs);
-    check_input_groups(&config)?;
-    config.validate()?;
-    Ok(config)
+    resolve_sibling_needs(&mut config.jobs, &broken);
+    errors.extend(check_input_groups(&config));
+    errors.extend(config.validate(&broken));
+    let errors: Vec<ConfigError> = errors
+        .into_iter()
+        .map(|error| locate(error, document))
+        .collect();
+    if errors.is_empty() {
+        Ok(config)
+    } else {
+        Err(ConfigErrors(errors))
+    }
 }
 
-/// Deserializes `value`, turning unknown-key errors into advice and naming where it was.
+/// Fills in the file an error is in from its key path, when the error didn't say.
+fn locate(error: ConfigError, document: &Document) -> ConfigError {
+    if error.file.is_some() {
+        return error;
+    }
+    let path: Vec<&str> = error.path.iter().map(String::as_str).collect();
+    let file = document.source(&path).to_path_buf();
+    error.in_file(&file)
+}
+
+/// Deserializes the value at `at`, turning unknown-key errors into advice.
 fn parse<T: DeserializeOwned>(
     value: Value,
-    describe: impl Fn(Option<&str>) -> String,
-) -> Result<T> {
+    document: &Document,
+    at: &[&str],
+) -> Result<T, ConfigError> {
     serde_yaml::from_value(value).map_err(|error| {
-        let message = error.to_string();
-        let key = message
-            .split("unknown field `")
-            .nth(1)
-            .and_then(|rest| rest.split('`').next());
-        anyhow!("{}: {}", describe(key), suggest::explain(&message))
+        let explained = suggest::explain(&error.to_string());
+        let mut path = at.to_vec();
+        path.extend(explained.key.as_deref());
+        let error = document.error_at(&path, explained.message);
+        match explained.suggestion {
+            Some(suggestion) => error.suggest(suggestion),
+            None => error,
+        }
     })
 }
 
-fn key_path<'a>(base: &[&'a str], key: Option<&'a str>) -> Vec<&'a str> {
-    let mut path = base.to_vec();
-    path.extend(key);
-    path
+fn name_of(
+    key: &Value,
+    document: &Document,
+    parent: &[&str],
+    errors: &mut Vec<ConfigError>,
+) -> Option<String> {
+    let name = key.as_str().map(str::to_string);
+    if name.is_none() {
+        errors.push(
+            document
+                .error_at(parent, format!("names must be strings, found {key:?}"))
+                .suggest("Quote the name."),
+        );
+    }
+    name
 }
 
-fn name_of(key: &Value) -> Result<String> {
-    key.as_str()
-        .map(str::to_string)
-        .with_context(|| format!("names must be strings, found {key:?}"))
-}
-
-fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>> {
+fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>, ConfigError> {
+    let list_error = || {
+        document
+            .error_at(
+                &["provider"],
+                "`provider` must be a name or a list of names",
+            )
+            .suggest(format!(
+                "Write `provider: github` (cigen supports: {}).",
+                PROVIDERS.join(", ")
+            ))
+    };
     let names: Vec<String> = match value {
-        None => bail!(
-            "{}: no CI provider configured. Add `provider: github` or `provider: circleci`.",
-            document.source(&[]).display()
-        ),
+        None => {
+            return Err(document
+                .error_at(&[] as &[&str], "no CI provider configured")
+                .suggest("Add `provider: github` or `provider: circleci`."));
+        }
         Some(Value::String(name)) => vec![name.clone()],
         Some(Value::Sequence(items)) => items
             .iter()
             .map(|item| item.as_str().map(str::to_string))
             .collect::<Option<_>>()
-            .context("`provider` must be a name or a list of names")?,
-        Some(_) => bail!("`provider` must be a name or a list of names"),
+            .ok_or_else(list_error)?,
+        Some(_) => return Err(list_error()),
     };
     for name in &names {
         if !PROVIDERS.contains(&name.as_str()) {
-            let hint = if name == "github-actions" {
-                " Use `github`."
-            } else {
-                ""
+            let suggestion = match suggest::closest(name, PROVIDERS) {
+                Some(close) => format!("Use `{close}`."),
+                None => format!("cigen supports: {}.", PROVIDERS.join(", ")),
             };
-            bail!(
-                "{}: unknown provider `{name}` (cigen supports: {}).{hint}",
-                document.describe(&["provider"]),
-                PROVIDERS.join(", ")
-            );
+            return Err(document
+                .error_at(&["provider"], format!("unknown provider `{name}`"))
+                .suggest(suggestion));
         }
     }
     Ok(names)
@@ -139,8 +210,8 @@ fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>> 
 
 /// A job in a nested directory can name a sibling without its directory: `needs: [compile]`
 /// in `build/test` means `build/compile` when that exists.
-fn resolve_sibling_needs(jobs: &mut BTreeMap<String, Job>) {
-    let ids: Vec<String> = jobs.keys().cloned().collect();
+fn resolve_sibling_needs(jobs: &mut BTreeMap<String, Job>, broken: &BTreeSet<String>) {
+    let ids: Vec<String> = jobs.keys().chain(broken).cloned().collect();
     for (id, job) in jobs.iter_mut() {
         let Some((dir, _)) = id.rsplit_once('/') else {
             continue;
@@ -154,20 +225,37 @@ fn resolve_sibling_needs(jobs: &mut BTreeMap<String, Job>) {
     }
 }
 
-fn check_input_groups(config: &CigenConfig) -> Result<()> {
+fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
     for name in config.input_groups.keys() {
-        config.input_group_patterns(name)?;
+        if let Err(error) = config.input_group_patterns(name) {
+            errors.push(ConfigError::new(error.to_string()).at(&["input_groups", name]));
+        }
     }
+    let groups: Vec<&str> = config.input_groups.keys().map(String::as_str).collect();
     for (id, job) in &config.jobs {
+        let workflow = job.workflow.as_deref().unwrap_or_default();
         for group in job
             .inputs
             .iter()
             .filter_map(|entry| entry.strip_prefix('@'))
         {
-            config
-                .input_group_patterns(group)
-                .with_context(|| format!("Job `{id}` uses `@{group}`"))?;
+            if config.input_groups.contains_key(group) {
+                continue;
+            }
+            let error =
+                ConfigError::new(format!("job `{id}` uses `@{group}`, which isn't defined")).at(&[
+                    "workflows",
+                    workflow,
+                    "jobs",
+                    id,
+                    "inputs",
+                ]);
+            errors.push(match suggest::closest(group, &groups) {
+                Some(close) => error.suggest(format!("did you mean `@{close}`?")),
+                None => error.suggest(format!("Define `{group}` under `input_groups`.")),
+            });
         }
     }
-    Ok(())
+    errors
 }

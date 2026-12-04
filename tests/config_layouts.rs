@@ -145,7 +145,9 @@ fn having_both_layouts_is_an_error() {
     write(&dir.path().join("cigen.yml"), SINGLE_FILE);
     write_split(dir.path());
     for result in [
-        cigen::config::find(dir.path()).map(|_| ()),
+        cigen::config::find(dir.path())
+            .map(|_| ())
+            .map_err(cigen::config::ConfigErrors::from),
         cigen::config::load(&dir.path().join("cigen.yml")).map(|_| ()),
         cigen::config::load(&dir.path().join(".cigen")).map(|_| ()),
     ] {
@@ -222,7 +224,7 @@ fn job_ids_are_unique_across_workflows() {
     let error = load_error(
         "provider: github\nworkflows:\n  ci:\n    jobs:\n      test: {}\n  nightly:\n    jobs:\n      test: {}\n",
     );
-    assert!(error.contains("Job id `test`"), "{error}");
+    assert!(error.contains("job id `test`"), "{error}");
 }
 
 #[test]
