@@ -55,7 +55,7 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   dropped the keys it didn't model.
 - Modules: a job's `modules:` list adds steps and inputs from a registered module. A mistake in one (an unknown module or
   parameter, or a module's own complaint, such as no `Cargo.toml` at its `path`) is a config error that `cigen validate`
-  reports with the rest. There are three modules:
+  reports with the rest. There are four modules:
   - `rust` installs the toolchain, caches cargo's downloads and `target/`, and makes the Cargo files and toolchain pins
     inputs. With `path:`, those include the workspace's `Cargo.toml`, `Cargo.lock`, toolchain pins and
     `.cargo/config.toml` in every folder above `path`, since cargo reads them too.
@@ -65,6 +65,10 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   - `playwright` (GitHub Actions only, listed after `node`) installs the browsers for the installed Playwright version,
     with a cache. On Linux it installs their system packages from a `.deb` cache that only `save_branch` (`main`)
     saves.
+  - `services` runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept connections,
+    and sets the variables a job connects with (`PGHOST`, `REDIS_URL`, `DATABASE_URL` and the rest; MySQL gets
+    `~/.my.cnf`). A version or image change reruns the job. A job's `services:` must name top-level services, so a job
+    that wants a module's service lists the module too.
 - With `stage_prefix` on, a job needs the instances of a job in its own stage when there are any, and every instance in
   the other stages otherwise.
 - Matrix job names are valid on both GitHub and CircleCI: other characters become `_` (`1.90` gives `test-1_90`), and
