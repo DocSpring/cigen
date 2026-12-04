@@ -352,16 +352,20 @@ The ceiling is low because most commits change code. Of the 100 commits, 78 touc
 `Cargo.lock`, and every job builds the whole workspace. Only 14 changed nothing a build reads: docs, `.github/`,
 `pkg/` and scripts.
 
-The table counts `test` once per commit, but GitHub runs it 18 times. Each skip saves 15 entry runs (the three
-Windows entries can't skip yet; see below), so its 13 skips are 195 of the 1,800 entry runs, and several of those are
-slow cross builds under emulation.
+The table counts `test` once per commit, but GitHub runs it 18 times. In CI each entry has its own hash and skips on
+its own, but every entry hashes the same inputs, so when every run passes they skip together. Each skip saves 15 entry
+runs (the three Windows entries can't skip yet; see below), so its 13 skips are 195 of the 1,800 entry runs, and
+several of those are slow cross builds under emulation.
 
 ### What the estimate assumes
 
+- **Every commit is a push of its own.** CI runs only on the last commit of a push, so a branch that receives several
+  commits at once would skip less than the replay says. That holds for ripgrep: 99 of the 100 commits have their own
+  push run of the ci workflow. The other came in the same push as the commit after it.
 - **Every run passed.** A real failure means the next commit runs the job again, so real CI would skip a little less.
 - **One branch.** Only `master`'s first-parent history is replayed. Pull requests aren't modelled.
-- **Triggers aren't modelled.** The nightly schedule isn't replayed. See the next section for why skipping it would be
-  wrong anyway.
+- **Pushes only.** Replay reads the workflow's `on`: `ci` runs on every push to `master`, so it counts. Its nightly
+  schedule isn't replayed. See the next section for why skipping it would be wrong anyway.
 - **A pass expires after 7 days unused**, as GitHub's cache evicts it, measured by commit dates. This matters for
   ripgrep: with expiry turned off (`--no-expiry`), 94 runs skip (15.7%). In the summer months a commit came every week
   or two, so passes expired between commits.

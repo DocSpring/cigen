@@ -334,13 +334,18 @@ and 12 `package.json` or the lockfile, and docs depends on all of those while li
 
 ### What the estimate assumes
 
+- **Every commit is a push of its own.** CI runs only on the last commit of a push, so a branch that receives several
+  commits at once would skip less than the replay says. That holds for Bootstrap: all 100 commits are pull requests
+  squash-merged on GitHub, and each one has its own push run of the JS Tests workflow.
 - **Every run passed.** A real failure means the next commit runs the job again, so real CI would skip a little less.
 - **One branch.** Only `main`'s first-parent history is replayed. Pull requests aren't modelled; in CI they can reuse
   the passes `main` records, so this undercounts their skips.
-- **Triggers aren't modelled.** Every workflow is replayed on every commit. That matches Bootstrap here: all seven run
-  on every push to `main`.
+- **Only workflows that run on every push count.** Replay reads each workflow's `on` and leaves out any with path
+  filters, tags only or other branches. None of the seven is left out: each runs on every push to `main`.
 - **A pass expires after 7 days unused**, as GitHub's cache evicts it, measured by commit dates. Turning expiry off
-  gives the same numbers: Bootstrap commits often enough that a pass is never idle for 7 days.
+  gives the same numbers: Bootstrap commits often enough that a pass is never idle for 7 days. GitHub's cache also has a
+  size limit per repository (10 GB by default), and a repository that fills it loses markers sooner; the replay doesn't
+  model that, so it would overstate the skips there.
 - **No minutes.** Without each job's average duration there's no figure for time saved.
 
 To run it yourself, clone Bootstrap, save the config above as `cigen.yml` outside the clone, and run:
