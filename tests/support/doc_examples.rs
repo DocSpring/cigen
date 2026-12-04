@@ -11,9 +11,9 @@
 //! A second line `# error: <text>` says the config must fail to generate, with `<text>` in the
 //! error.
 //!
-//! A block in another language with a title, such as ```` ```toml title="Cargo.toml" ````, is a
-//! project file: it's written into every example on its page (a module needs its project's
-//! `Cargo.toml` or `package.json`).
+//! A block with a title, such as ```` ```toml title="Cargo.toml" ```` or
+//! ```` ```yaml title="pnpm-lock.yaml" ````, is a project file: it's written into every example
+//! on its page (a module needs its project's `Cargo.toml` or `package.json`).
 
 use std::path::{Path, PathBuf};
 
@@ -41,7 +41,7 @@ pub struct PageExamples {
 struct Block {
     line: usize,
     text: String,
-    /// A non-YAML block's `title="<path>"`: a project file.
+    /// A block's `title="<path>"`: a project file.
     file: Option<String>,
 }
 
@@ -68,7 +68,7 @@ fn yaml_blocks(markdown: &str) -> Vec<Block> {
                 if let Some(info) = trimmed.strip_prefix("```") {
                     let lang = info.split_whitespace().next().unwrap_or("");
                     let yaml = lang == "yaml" || lang == "yml";
-                    let file = if yaml { None } else { fence_title(info) };
+                    let file = fence_title(info);
                     // Other untitled fences are tracked only so their contents are skipped.
                     current = Some(Block {
                         line: if yaml || file.is_some() { index + 1 } else { 0 },
