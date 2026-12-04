@@ -22,6 +22,9 @@ pub enum AlwaysRuns {
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
     NoInputs,
+    /// A step runs from a directory cigen can't place (an expression or a variable), so it
+    /// can't tell which files the step uses.
+    UnplacedDirectory,
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -30,6 +33,9 @@ impl fmt::Display for AlwaysRuns {
             Self::UnsupportedProvider => "only GitHub and CircleCI skip jobs",
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
+            Self::UnplacedDirectory => {
+                "a step runs from a directory cigen can't place (an expression or a variable)"
+            }
         })
     }
 }
@@ -54,7 +60,12 @@ pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(
     if job.inputs.is_empty() {
         return Err(AlwaysRuns::NoInputs);
     }
-    Ok(())
+    // Skipping on what cigen could follow, when a step may run files it couldn't, risks a false
+    // skip.
+    match crate::inputs::unplaced_directories(config, job_id) {
+        Ok(unplaced) if unplaced.is_empty() => Ok(()),
+        _ => Err(AlwaysRuns::UnplacedDirectory),
+    }
 }
 
 #[cfg(test)]

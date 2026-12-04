@@ -168,7 +168,7 @@ fn job_to_proto(
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
-        skip_flow: crate::skip_flow::skip_flow(config, id, provider).is_ok(),
+        skip_flow: skip_flow(config, id, provider),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
         matrix_entry: if job.matrix_entry.is_empty() {
             String::new()
@@ -351,6 +351,24 @@ fn mapping_to_string_map(mapping: &serde_yaml::Mapping) -> BTreeMap<String, Stri
         }
     }
     result
+}
+
+/// Whether the job gets a skip flow. One that would but for a directory cigen can't place
+/// gets a warning, since it loses its skipping silently otherwise.
+fn skip_flow(config: &schema::CigenConfig, id: &str, provider: &str) -> bool {
+    match crate::skip_flow::skip_flow(config, id, provider) {
+        Ok(()) => true,
+        Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
+            let unplaced = crate::inputs::unplaced_directories(config, id).unwrap_or_default();
+            let unplaced: Vec<String> = unplaced.iter().map(|dir| format!("`{dir}`")).collect();
+            eprintln!(
+                "warning: job `{id}` always runs: a step runs from {}, which cigen can't place, so it can't tell which files the step uses. Write the directory as a project path (or `${{{{ github.workspace }}}}/<path>`) to let it skip.",
+                unplaced.join(", ")
+            );
+            false
+        }
+        Err(_) => false,
+    }
 }
 
 #[cfg(test)]

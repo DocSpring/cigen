@@ -22,6 +22,7 @@ mod oidc;
 mod permissions;
 mod report;
 mod rerun;
+mod run_defaults;
 pub mod services;
 mod shell;
 mod sim;

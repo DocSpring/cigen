@@ -11,8 +11,10 @@
 //!   from every directory the step may start in: its `working-directory` (GitHub) or
 //!   `working_directory` (a CircleCI run step), GitHub's `defaults.run.working-directory` (the
 //!   job's, its workflow's or the top-level `github:` block's), and each directory a `cd` or
-//!   `pushd` in the step names. A directory given by an expression or a variable can't be
-//!   followed. A local action (`uses: ./path`) brings every file in its directory. Files those
+//!   `pushd` in the step names (each from wherever the step may be by then). The workspace written
+//!   as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or CircleCI's `~/project` counts as the
+//!   root. A job with a directory cigen can't place (another expression or variable) always runs
+//!   (`crate::skip_flow`). A local action (`uses: ./path`) brings every file in its directory. Files those
 //!   files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
@@ -23,15 +25,15 @@
 
 mod packages;
 mod paths;
+mod steps;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 pub(crate) use paths::project_path;
-use paths::{cd_targets, default_working_directory, directory, resolve, words};
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -134,28 +136,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.config.sort();
 
     let mut files = BTreeSet::new();
-    let mut steps = vec![serde_json::to_value(&job.steps)?];
-    for name in &commands {
-        steps.push(serde_json::to_value(&config.commands[name].steps)?);
-    }
-    // Where a step starts when it doesn't say: the root, and any default working directory.
-    let workflow = job
-        .workflow
-        .as_ref()
-        .and_then(|name| config.workflows.get(name));
-    let mut dirs = vec![String::new()];
-    dirs.extend(
-        [
-            job.github.as_ref(),
-            workflow.and_then(|workflow| workflow.github.as_ref()),
-            config.github.as_ref(),
-        ]
-        .into_iter()
-        .filter_map(default_working_directory),
-    );
-    for value in &steps {
-        files_named(value, project_root, &dirs, &mut files)?;
-    }
+    let mut walk = steps::Walk::new(Some(project_root));
+    walk.job(config, job, &commands)?;
+    files.extend(walk.files);
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         if project_root.join(pin).is_file() {
             files.insert((*pin).to_string());
@@ -163,6 +146,17 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.files = files.into_iter().collect();
     Ok(derived)
+}
+
+/// Directories `job_id`'s steps name that cigen can't place (an expression, a variable), so it
+/// can't tell which files they reach: the job must always run.
+pub fn unplaced_directories(config: &CigenConfig, job_id: &str) -> Result<BTreeSet<String>> {
+    let Some(job) = config.jobs.get(job_id) else {
+        return Ok(BTreeSet::new());
+    };
+    let mut walk = steps::Walk::new(None);
+    walk.job(config, job, &commands_used(config, job)?)?;
+    Ok(walk.unplaced)
 }
 
 /// Commands the job's steps use, directly or through other commands. A step uses a command by
@@ -197,80 +191,6 @@ fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
         }
         _ => {}
     }
-}
-
-/// Adds every file in the project that a string in `value` names, from the root or any of
-/// `dirs` (project directories, `""` for the root) or the directories a step in it starts in.
-fn files_named(
-    value: &Value,
-    root: &Path,
-    dirs: &[String],
-    files: &mut BTreeSet<String>,
-) -> Result<()> {
-    match value {
-        Value::String(text) => {
-            let mut starts = dirs.to_vec();
-            for target in cd_targets(text) {
-                for dir in dirs {
-                    starts.extend(directory(dir, target));
-                }
-            }
-            for word in words(text) {
-                for dir in &starts {
-                    let Some(relative) = resolve(dir, word) else {
-                        continue;
-                    };
-                    if root.join(&relative).is_file() {
-                        files.insert(relative);
-                    }
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                files_named(item, root, dirs, files)?;
-            }
-        }
-        Value::Object(map) => {
-            local_action(map, root, files)?;
-            // A step's own working directory, from wherever it could start.
-            let mut dirs = dirs.to_vec();
-            for key in ["working-directory", "working_directory"] {
-                if let Some(Value::String(own)) = map.get(key) {
-                    let found: Vec<String> =
-                        dirs.iter().filter_map(|dir| directory(dir, own)).collect();
-                    dirs.extend(found);
-                }
-            }
-            for item in map.values() {
-                files_named(item, root, &dirs, files)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-/// `uses: ./path/to/action` depends on every file in the action's directory.
-fn local_action(map: &Map<String, Value>, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
-    let Some(Value::String(uses)) = map.get("uses") else {
-        return Ok(());
-    };
-    let Some(relative) = uses.strip_prefix("./").and_then(project_path) else {
-        return Ok(());
-    };
-    let dir = root.join(&relative);
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
-        let entry = entry?;
-        if entry.file_type().is_file() {
-            let path = entry.path().strip_prefix(root)?;
-            files.insert(path.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    Ok(())
 }
 
 /// JSON with object keys sorted, so equal values always hash the same.

@@ -180,11 +180,7 @@ fn run_step(
         let mut env = state.defaults.clone();
         env.extend(state.env.clone());
         env.extend(step_env);
-        let cwd = match step
-            .working_directory
-            .as_ref()
-            .or(job.working_directory.as_ref())
-        {
+        let cwd = match crate::run_defaults::working_directory(job, step) {
             Some(dir) => ctx.workspace.join(expr::interpolate(dir, &scope)?),
             None => ctx.workspace.clone(),
         };

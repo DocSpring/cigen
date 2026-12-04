@@ -140,7 +140,7 @@ pub fn parse(text: &str) -> Result<Workflow> {
     };
     let workflow_id_token = grants_id_token(root.get("permissions"))?.unwrap_or(false);
     let (default_shell, default_directory) =
-        run_defaults(&root).context("in the workflow's `defaults`")?;
+        crate::run_defaults::parse(&root).context("in the workflow's `defaults`")?;
     let mut jobs = BTreeMap::new();
     for (id, job) in jobs_map {
         let id = scalar(id).context("job ids must be strings")?;
@@ -169,29 +169,6 @@ pub fn parse(text: &str) -> Result<Workflow> {
         env: string_map(&root, "env")?,
         jobs,
     })
-}
-
-/// `defaults.run`'s `shell` and `working-directory` in a workflow or a job. Any other key is an
-/// error, so a default mockci would ignore can't pass silently.
-fn run_defaults(map: &Mapping) -> Result<(Option<String>, Option<String>)> {
-    let Some(defaults) = map.get("defaults") else {
-        return Ok((None, None));
-    };
-    let Yaml::Mapping(defaults) = defaults else {
-        bail!("`defaults` must be a mapping");
-    };
-    check_keys(defaults, &["run"], "defaults")?;
-    let Some(run) = defaults.get("run") else {
-        return Ok((None, None));
-    };
-    let Yaml::Mapping(run) = run else {
-        bail!("`defaults.run` must be a mapping");
-    };
-    check_keys(run, &["shell", "working-directory"], "defaults.run")?;
-    Ok((
-        optional_scalar(run, "shell")?,
-        optional_scalar(run, "working-directory")?,
-    ))
 }
 
 fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
@@ -224,7 +201,8 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
             parse_step(index, step).with_context(|| format!("in step {}", index + 1))
         })
         .collect::<Result<Vec<_>>>()?;
-    let (shell, working_directory) = run_defaults(map).context("in the job's `defaults`")?;
+    let (shell, working_directory) =
+        crate::run_defaults::parse(map).context("in the job's `defaults`")?;
     let name = optional_scalar(map, "name")?;
     if name.as_deref().is_some_and(|name| name.contains("${{")) {
         bail!("mockci doesn't evaluate expressions in a job's `name` yet");

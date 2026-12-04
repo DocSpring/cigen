@@ -12,15 +12,22 @@ use support::skip::{WORKFLOW, push, simulator, tests_ran};
 /// indented under `steps:`), with `extra` added to the job's config. `top` goes at the top of
 /// the config.
 fn fixture(top: &str, extra: &str, step: &str) -> FixtureRepo {
+    fixture_in(top, "", extra, step, SCRIPT)
+}
+
+const SCRIPT: &str = "tools/check.sh";
+
+/// The fixture with `workflow` added to the workflow's config and the script at `script`.
+fn fixture_in(top: &str, workflow: &str, extra: &str, step: &str, script: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
         &format!(
-            "provider: github\n{top}workflows:\n  ci:\n    jobs:\n      test:\n        \
+            "provider: github\n{top}workflows:\n  ci:\n{workflow}    jobs:\n      test:\n        \
              image: rust:latest\n        inputs: ['src/**']\n{extra}        steps:\n{step}"
         ),
     )
-    .write("tools/check.sh", "echo checking\n")
+    .write(script, "echo checking\n")
     .write("tools/sub/README.md", "a directory below tools\n")
     .write("src/lib.rs", "pub fn one() {}\n")
     .generate();
@@ -29,16 +36,20 @@ fn fixture(top: &str, extra: &str, step: &str) -> FixtureRepo {
 
 /// Runs the job, runs it again (it skips), edits the script, and asserts the job runs.
 fn editing_the_script_reruns(repo: &FixtureRepo) {
+    editing_reruns(repo, SCRIPT);
+}
+
+fn editing_reruns(repo: &FixtureRepo, script: &str) {
     let mut sim = simulator(repo);
     let first = repo.commit("initial");
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
 
-    repo.write("tools/check.sh", "echo checking harder\n");
+    repo.write(script, "echo checking harder\n");
     let changed = repo.commit("change the script");
     assert!(
         tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()),
-        "editing tools/check.sh left the job skipping"
+        "editing {script} left the job skipping"
     );
 }
 
@@ -88,6 +99,102 @@ fn the_top_level_default_working_directory() {
         "",
         "          - run: { name: Run tests, command: sh check.sh }\n",
     ));
+}
+
+/// A `cd` from where an earlier `cd` went: `cd a && cd b` reaches `a/b`.
+#[test]
+fn a_cd_after_a_cd() {
+    let step = "          - run: { name: Run tests, command: cd tools && cd sub && sh x.sh }\n";
+    editing_reruns(
+        &fixture_in("", "", "", step, "tools/sub/x.sh"),
+        "tools/sub/x.sh",
+    );
+}
+
+#[test]
+fn a_cd_after_a_cd_on_separate_lines() {
+    let step = "          - run:\n              name: Run tests\n              command: |\n                \
+                cd tools\n                cd sub\n                sh x.sh\n";
+    editing_reruns(
+        &fixture_in("", "", "", step, "tools/sub/x.sh"),
+        "tools/sub/x.sh",
+    );
+}
+
+#[test]
+fn a_cd_back_up_after_a_cd() {
+    let step =
+        "          - run: { name: Run tests, command: cd tools/sub && cd .. && sh check.sh }\n";
+    editing_the_script_reruns(&fixture("", "", step));
+}
+
+#[test]
+fn a_cd_with_a_flag() {
+    editing_the_script_reruns(&fixture(
+        "",
+        "",
+        "          - run: { name: Run tests, command: cd -P tools && sh check.sh }\n",
+    ));
+}
+
+/// The workspace written as an expression or a variable is the project root.
+#[test]
+fn the_workspace_as_an_expression_or_a_variable() {
+    editing_the_script_reruns(&fixture(
+        "",
+        "",
+        "          - name: Run tests\n            run: sh ./check.sh\n            \
+         working-directory: ${{ github.workspace }}/tools\n",
+    ));
+    editing_the_script_reruns(&fixture(
+        "",
+        "",
+        "          - run:\n              name: Run tests\n              command: cd \"$GITHUB_WORKSPACE/tools\" && sh check.sh\n",
+    ));
+    editing_the_script_reruns(&fixture(
+        "",
+        "",
+        "          - run:\n              name: Run tests\n              command: sh \"${GITHUB_WORKSPACE}/tools/check.sh\"\n",
+    ));
+}
+
+#[test]
+fn the_workflows_default_working_directory() {
+    editing_the_script_reruns(&fixture_in(
+        "",
+        "    github:\n      defaults:\n        run:\n          working-directory: tools\n",
+        "",
+        "          - run: { name: Run tests, command: sh check.sh }\n",
+        SCRIPT,
+    ));
+}
+
+/// A directory cigen can't place could hold any file, so the job never skips.
+#[test]
+fn a_directory_cigen_cant_place_always_runs() {
+    let repo = fixture(
+        "",
+        "        env:\n          DIR: tools\n",
+        "          - run:\n              name: Run tests\n              command: cd \"$DIR\" && sh check.sh\n",
+    );
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(!workflow.contains("cigen hash"), "{workflow}");
+    let generate = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate", "--config", ".cigen"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&generate.stderr);
+    assert!(
+        stderr.contains("job `test` always runs: a step runs from `$DIR`"),
+        "{stderr}"
+    );
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    for _ in 0..2 {
+        let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
+        assert!(run.job("test").ran("Run tests"), "{run}");
+    }
 }
 
 /// `cigen hash --job test` in a repository holding `files`.
