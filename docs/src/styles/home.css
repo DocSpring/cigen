@@ -33,6 +33,19 @@
   margin-top: var(--space-lg);
 }
 
+.hero__prompt-label {
+  margin-top: var(--space-lg);
+}
+
+.hero__prompt-label + .hero__cmd {
+  margin-top: var(--space-xs);
+}
+
+.hero__prompt code,
+.close__cmd code {
+  white-space: normal;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
