@@ -50,7 +50,10 @@ fn bash_steps(job: &mut Mapping) {
     let Some(serde_yaml::Value::Sequence(steps)) = job.get_mut("steps") else {
         return;
     };
-    for step in steps.iter_mut().filter_map(serde_yaml::Value::as_mapping_mut) {
+    for step in steps
+        .iter_mut()
+        .filter_map(serde_yaml::Value::as_mapping_mut)
+    {
         if step.contains_key("run") {
             step.insert("shell".into(), "bash".into());
         }
