@@ -331,7 +331,7 @@ jobs:
       run: |
         set -e
         apt-get update
-        apt-get install -y protobuf-compiler
+        apt-get install -y protobuf-compiler jq
     - name: Build workspace
       run: cargo build --workspace --all-targets
     - name: Run tests

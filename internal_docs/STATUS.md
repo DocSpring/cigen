@@ -288,7 +288,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`), and continues with the config from
-    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
+    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter), passing the pipeline's
+    parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
+    `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
+    fails the step loudly (it's one argument to `jq`), so the pipeline doesn't continue. A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job
@@ -395,6 +398,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
+- `tests/circleci_continuation_parameters.rs`: pipeline parameters reach the continued pipeline unchanged: strings
+  holding a double quote, a newline, a backslash or JSON, an empty string, a boolean, an integer and an enum; a value
+  holding a line that could end its heredoc arrives intact and runs nothing; a parameter name that can't be quoted
+  safely is a generate error.
 - `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
   `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
@@ -667,7 +674,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
     needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
-    `nodejs.org/dist/index.json`, with the same limits (and known problem 34). Moving image tags aren't resolved
+    `nodejs.org/dist/index.json`, with the same limits (and known problem 36). Moving image tags aren't resolved
     (known problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
@@ -678,7 +685,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     job is written (its `${{ matrix.* }}` inputs unexpanded), so two instances got one hash. The setup job's hash
     didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
     false skip.
-34. On GitHub, a loose Node version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest release in
+34. Resolved (PR #125): the setup job built the continuation's parameters JSON by putting each string value inside
+    quotes, so a value holding `"` or a newline made the JSON invalid and the pipeline never continued, and a backslash
+    arrived as a JSON escape (`a\tb` as a tab). Each value is now read from a quoted heredoc (ended by a line holding `<< pipeline.id >>`) and written with
+    `jq`; not
+    through `environment:`, where CircleCI sets an empty value to `<nil>`.
+35. On CircleCI, a job that uses an orb's command (`node/install`) skips like any other, but the orb's commands aren't
+    in the generated config, so whether they use a pipeline value can't be seen: a latent false skip. The design
+    (DIRECTION.md, "Pipeline values on CircleCI") makes such a job always run, with a per-orb opt-in for a pinned orb.
+36. On GitHub, a loose Node version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest release in
     nodejs.org's index, but `actions/setup-node` installs the newest one in its own manifest (the module sets
     `check-latest: true`, so not an older one in the runner's tool cache), and that manifest lags nodejs.org by hours.
     A job that runs in that window passes on an older Node than its hash names, and then keeps skipping on the newer
