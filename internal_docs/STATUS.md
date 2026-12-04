@@ -112,7 +112,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
   staying in one directory, `**/` is zero or more directories, and a glob that matches a directory matches everything
   under it. In git that's `git ls-files -z -- ':(glob)<glob>' ':(glob)<glob>/**'` (tracked files only); outside git
-  the same globs are applied to the files on disk with `globset`. Any other git error fails the command.
+  the same globs are applied to the files on disk with `globset`. Any other git error fails the command. A path is
+  matched, hashed and used as a cache key as git writes it, with `/` (`pathspec::slash`), so on Windows a file a
+  directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
+  same way there.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
   tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
@@ -366,7 +369,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/glob_inputs.rs`: what a glob matches, inside git and outside it (the two must agree): `**/*.md` includes root
   files, `docs/**/*.md` includes `docs/a.md`, `*.md` matches at any depth, `/*.md` only at the root, `docs/*.md` only
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
-  changes a file and checks whether the hash changes.
+  changes a file and checks whether the hash changes. The same tree hashes the same in git and outside it; the
+  `windows` job in cigen's own CI runs these tests and the library's on `windows-latest`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other

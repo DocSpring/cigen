@@ -355,7 +355,9 @@ jobs:
         dir="$RUNNER_TEMP/protoc"
         mkdir -p "$dir"
         curl -fsSL --retry 3 "$url" -o "$dir/protoc.zip"
-        actual=$(sha256sum "$dir/protoc.zip" | cut -d ' ' -f 1)
+        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp), sha256sum puts a
+        # `\` before the hash.
+        actual=$(sha256sum < "$dir/protoc.zip" | cut -d ' ' -f 1)
         if [ "$actual" != "$expected" ]; then
           echo "protoc archive doesn't match its pinned checksum (got $actual)" >&2
           exit 1
