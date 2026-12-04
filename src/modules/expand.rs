@@ -34,7 +34,7 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
         .jobs
         .get(job_id)
         .with_context(|| format!("Job '{job_id}' not found"))?;
-    let loaded = load_all(job_id, job, project_root)?;
+    let loaded = load_all(config, job_id, job, project_root)?;
     let mut result = JobModules::default();
     let mut inputs = BTreeSet::new();
     for (position, (name, module)) in loaded.iter().enumerate() {
@@ -77,11 +77,12 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
         .collect();
     for id in ids {
         let digest = for_job(config, &id, project_root)?.digest;
-        let job = config.jobs.get_mut(&id).expect("listed above");
         let mut before = Vec::new();
         let mut after = Vec::new();
         let mut services = Vec::new();
-        for (name, module) in load_all(&id, job, project_root)? {
+        let loaded = load_all(config, &id, &config.jobs[&id], project_root)?;
+        let job = config.jobs.get_mut(&id).expect("listed above");
+        for (name, module) in loaded {
             let Expansion {
                 before: steps_before,
                 after: steps_after,
@@ -101,7 +102,13 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
     Ok(())
 }
 
-fn load_all(job_id: &str, job: &Job, root: &Path) -> Result<Vec<(String, Box<dyn Module>)>> {
+fn load_all(
+    config: &CigenConfig,
+    job_id: &str,
+    job: &Job,
+    root: &Path,
+) -> Result<Vec<(String, Box<dyn Module>)>> {
+    let hashed = crate::skip_flow::skip_flow(config, job_id, "github").is_ok();
     let mut loaded: Vec<(String, Box<dyn Module>)> = Vec::new();
     let mut seen = BTreeSet::new();
     for module in &job.modules {
@@ -118,6 +125,7 @@ fn load_all(job_id: &str, job: &Job, root: &Path) -> Result<Vec<(String, Box<dyn
             root,
             image: &job.image,
             job: job_id,
+            hashed,
         };
         let configured =
             load(module, &job_context).with_context(|| context(job_id, &module.name))?;

@@ -20,6 +20,8 @@ Each release's section is its GitHub release notes.
 - In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
   on: the run steps modules add on GitHub now say `shell: bash` (except in a container job), and a job's hash covers
   its modules' steps for every provider the config names.
+- A job that uses the `node` module gets a new hash once, on CircleCI too: its generated `setup-node` now reads the
+  release the hash step resolved, and a job's hash covers its modules' steps for every provider the config names.
 
 ### Skipping
 
@@ -65,8 +67,9 @@ Each release's section is its GitHub release notes.
 - A loose Node version in the `node` module is resolved on GitHub too, from `nodejs.org/dist/index.json`
   (`CIGEN_NODE_DIST_URL` for a mirror): a new Node release that the version takes in reruns the jobs that use it. If
   the index can't be fetched, or no release satisfies the version, the job runs with a warning. Replay resolves it as
-  of each commit's date. The module sets `check-latest: true` on `actions/setup-node` for a loose version, so the job
-  installs the newest release rather than an older Node in the runner's tool cache.
+  of each commit's date. `actions/setup-node` installs the release the hash step resolved (from nodejs.org when its own
+  manifest doesn't list it yet), and a planned job installs the release its plan hashed, so a job runs on the Node its
+  hash names. When the version couldn't be resolved, setup-node gets it as written, with `check-latest: true`.
 - With a toolchain file, the `rust` module's install step also runs `rustup update` on the file's channel:
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
@@ -85,8 +88,12 @@ Each release's section is its GitHub release notes.
 - On CircleCI, each instance of a cigen `matrix:` job skips on its own: its hash step and the setup job's `cigen plan`
   both pass its entry (`--matrix`; `cigen plan --matrix <name>=<entry>`), so changing one entry's value or inputs reruns
   only that instance. Instances used to run on every commit.
-- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
-  cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
+- On CircleCI, a job that uses pipeline values (`<< pipeline.parameters.suite >>`) skips per value: its hash step, its
+  recorder and the setup job pass each value it uses, and those of the jobs it needs, to `cigen hash --pipeline-value`,
+  read from a heredoc the value can't end. A job using `pipeline.id` or `pipeline.number` always runs, and so does a job
+  running an orb's command unless the orb is listed in `circleci: { orbs_without_pipeline_values: [...] }` and pinned to
+  an exact version; a job that needs one of these always runs too. CircleCI's cache is shared by every branch, so anyone
+  who can push can still write a pass that `main` will trust.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
   never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
