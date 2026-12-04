@@ -283,7 +283,7 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 
 ### Migration from the per-job flow
 
-1. Hash `needs` (done in PR #30) and add `cigen hash --expect`.
+1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).
 2. `cigen plan` locally, read-only, with reasons. This is also the first agent tool in order-of-work item 5.
 3. Generate the planner, the job conditions and the gate behind `skip: planner`. Jobs lose their in-job lookup and
    early exit and keep the record step. Keys move to the new format, so the first run after upgrading runs every job.

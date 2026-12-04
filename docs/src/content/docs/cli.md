@@ -90,15 +90,16 @@ cigen hash --job test
 cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 ```
 
-| Option                   | What it does                                                                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `--job <id>`             | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).    |
-| `-p`, `--pattern <glob>` | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`. |
-| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                        |
-| `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                 |
-| `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                            |
-| `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                         |
-| `--matrix <json>`        | The job's matrix entry (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. Each entry gets its own hash.                  |
+| Option                   | What it does                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--job <id>`             | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).     |
+| `-p`, `--pattern <glob>` | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`.  |
+| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                         |
+| `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                  |
+| `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                             |
+| `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                          |
+| `--matrix <json>`        | The job's matrix entry (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. Each entry gets its own hash.                   |
+| `--expect <hash>`        | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation (a cigen bug) and still prints its own. |
 
 Patterns that match no files hash to the word `empty`.
 

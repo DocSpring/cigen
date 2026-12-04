@@ -118,6 +118,8 @@ Options:
           The job's matrix entry as JSON (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. It goes into the hash, so each entry has its own hash and pass marker
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --expect <EXPECT>
+          The hash the planner computed for this job. A different hash is a cigen bug: it prints a warning annotation and carries on with the hash it computed. Empty means no plan
   -h, --help
           Print help
 
