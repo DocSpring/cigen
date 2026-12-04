@@ -307,8 +307,9 @@ skip-when-a-need-failed rule.
 - Built: the reference store (`crates/passstore`) with down, slow, garbage, wrong-key, error and quota modes, and OIDC
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
 - Built: fork pull requests (no secrets, no OIDC token; `Simulator::fork_pull_requests`) and the store's tokenless
-  read of a public repository's trusted passes. Still to come: a fork's read-only `GITHUB_TOKEN`, `pull_request_target`
-  runs in mockci, and environments with deployment-branch rules.
+  read of a public repository's trusted passes. Still to come: a fork's read-only `GITHUB_TOKEN`, the fork-specific
+  behaviour of `pull_request_target` (the base branch's workflow, with secrets, checking out the fork's head), and
+  environments with deployment-branch rules.
 - Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
   fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.

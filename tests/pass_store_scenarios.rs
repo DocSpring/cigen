@@ -221,6 +221,7 @@ jobs:
           echo "token=${ACTIONS_ID_TOKEN_REQUEST_URL:-none}"
           echo "secret=${KEY:-none}"
           echo "repository=$GITHUB_REPOSITORY_ID"
+          echo "context=${{ github.repository_id }}/${{ github.repository_owner_id }}"
 "#,
     );
     let sha_env = repo.commit("env");
@@ -234,6 +235,10 @@ jobs:
     assert!(fork.contains("secret=none"), "{fork}");
     assert!(
         fork.contains(&format!("repository={REPOSITORY_ID}")),
+        "{fork}"
+    );
+    assert!(
+        fork.contains(&format!("context={REPOSITORY_ID}/7")),
         "{fork}"
     );
     let main = show(&push(&sha_env));

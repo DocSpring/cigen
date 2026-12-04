@@ -27,7 +27,7 @@ impl Simulator {
             bail!("job `{}` uses a matrix, which mockci can't run yet", job.id);
         }
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        let github = event.github_context("", run_id, attempt);
+        let github = event.github_context("", run_id, attempt, self.repository_ids);
         let interrupt = self.interrupt.take();
         if let Some(interrupt) = interrupt
             .as_ref()

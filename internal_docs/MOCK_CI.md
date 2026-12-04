@@ -91,8 +91,12 @@ what GitHub would do with it.
   error, never a silent "no token".
 - **Fork pull requests:** after `Simulator::fork_pull_requests(true)`, `pull_request` runs come from a fork, as GitHub
   runs them for a contributor without write access: `secrets.*` is empty and no job gets an OIDC token request, even
-  with `id-token: write`. Pushes and other events are unchanged. Every job sees `GITHUB_REPOSITORY_ID` (the first of
-  `Simulator::repository_ids`). There's no `GITHUB_TOKEN`, so its read-only permissions aren't modelled.
+  with `id-token: write`. Pushes and other events are unchanged; as on GitHub, `pull_request_target` and `workflow_run`
+  for a fork's pull request keep secrets and tokens, since they run the base branch's workflow. Every job sees
+  `GITHUB_REPOSITORY_ID` and `${{ github.repository_id }}` (and `github.repository_owner_id`), from
+  `Simulator::repository_ids`. Not modelled: the fork's read-only `GITHUB_TOKEN` (there's no `GITHUB_TOKEN`),
+  `pull_request_review` and `pull_request_review_comment` from forks, and a private repository's "send secrets to
+  workflows from fork pull requests" setting.
 - **A reference pass store** (`crates/passstore`, package `cigen-passstore`, test-only): an HTTP server on a random
   localhost port speaking the protocol in DIRECTION.md (`POST /v1/lookup`, `POST /v1/record`). It's also the OIDC
   provider (`store.oidc()`), so it knows every token's claims and decides scopes from them, never from a request's body:
@@ -107,6 +111,7 @@ what GitHub would do with it.
   `OverQuota` (records get 429) or `NotRecorded` (records get `{"recorded": false}`); the token endpoint keeps working.
   A lookup without a token, as a fork's job sends, names its `repository_id` in the body: once `set_public` lists that
   repository, it gets the repository's trusted passes and nothing else; otherwise, and for any tokenless record, a 401.
+  A malformed `Authorization` header is refused, never read as no token.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`

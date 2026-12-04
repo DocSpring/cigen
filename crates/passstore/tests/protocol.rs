@@ -4,7 +4,7 @@
 mod common;
 
 use cigen_passstore::{RECORDING_EVENTS, Scope};
-use common::{KEY, claims, lookup, record, send, send_anonymous, store, token};
+use common::{KEY, claims, lookup, record, send, send_anonymous, send_authorization, store, token};
 use serde_json::json;
 
 fn scopes(store: &cigen_passstore::PassStore) -> Vec<Scope> {
@@ -175,6 +175,8 @@ fn a_tokenless_lookup_reads_a_public_repositorys_trusted_passes_only() {
         "cigen",
     );
     assert_eq!(record(&store, &pr, other), 201);
+    // The same key in the pull request's own scope too.
+    assert_eq!(record(&store, &pr, KEY), 201);
 
     let body = json!({ "keys": [KEY, other], "repository_id": 1 }).to_string();
     let (status, _) = send_anonymous(store.url(), "/v1/lookup", &body);
@@ -191,6 +193,7 @@ fn a_tokenless_lookup_reads_a_public_repositorys_trusted_passes_only() {
         .map(|pass| pass["key"].as_str().unwrap())
         .collect();
     assert_eq!(keys, [KEY], "trusted passes only, never a pull request's");
+    assert_eq!(answer["passed"][0]["scope"], "trusted");
 
     let (status, _) = send_anonymous(
         store.url(),
@@ -204,6 +207,11 @@ fn a_tokenless_lookup_reads_a_public_repositorys_trusted_passes_only() {
         &json!({ "keys": [KEY], "repository_id": 2 }).to_string(),
     );
     assert_eq!(status, 401, "another repository isn't public");
+    // A malformed `Authorization` header isn't "no token": it's refused.
+    for malformed in ["Basic abc", "Bearer", "token"] {
+        let (status, _) = send_authorization(store.url(), "/v1/lookup", Some(malformed), &body);
+        assert_eq!(status, 401, "{malformed}");
+    }
     let record_body = json!({ "key": other, "job": "lint", "repository_id": 1 }).to_string();
     assert_eq!(
         send_anonymous(store.url(), "/v1/record", &record_body).0,

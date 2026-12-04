@@ -107,7 +107,10 @@ impl State {
         let path = request.path().to_string();
         match (request.method.as_str(), path.as_str()) {
             ("GET", path) if path.starts_with("/_oidc/") => self.tokens.mint(request, &path[7..]),
-            ("POST", "/v1/lookup") if request.bearer().is_none() => self.anonymous_lookup(request),
+            // No `Authorization` header at all: a malformed one is refused like a bad token.
+            ("POST", "/v1/lookup") if !request.has_header("authorization") => {
+                self.anonymous_lookup(request)
+            }
             ("POST", "/v1/lookup") => self.authorized(request, Self::lookup),
             ("POST", "/v1/record") => self.authorized(request, Self::record),
             _ => Response::error(404, "no such endpoint"),
@@ -169,7 +172,7 @@ impl State {
     }
 
     fn lookup(&mut self, claims: &OidcClaims, own: Scope, body: &Value) -> Response {
-        self.passes_for(claims.repository_id, &[own, Scope::Trusted], &body.clone())
+        self.passes_for(claims.repository_id, &[own, Scope::Trusted], body)
     }
 
     /// The passes for `body`'s keys in `repository`, looking in `scopes` in order.
