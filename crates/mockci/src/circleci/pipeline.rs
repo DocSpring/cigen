@@ -41,7 +41,8 @@ impl Simulator {
         )
         .with_context(|| format!("reading {CONFIG_PATH} at {}", event.sha()))?;
         let config = config::parse(&text).with_context(|| format!("in {CONFIG_PATH}"))?;
-        let (values, resolved) = pipeline_values(&config, &parameters, event)?;
+        let id = super::env::pipeline_id();
+        let (values, resolved) = pipeline_values(&config, &parameters, event, &id)?;
         let mut report = PipelineReport {
             setup: None,
             workflows: BTreeMap::new(),
@@ -64,7 +65,7 @@ impl Simulator {
                 parameters,
             }) => {
                 let config = config::parse(&text).context("in the continued config")?;
-                let (values, resolved) = pipeline_values(&config, &parameters, event)?;
+                let (values, resolved) = pipeline_values(&config, &parameters, event, &id)?;
                 report.parameters = resolved;
                 report.workflows = self.run_workflows(&config, &values, event, None)?;
             }
@@ -188,7 +189,7 @@ impl Simulator {
                     }
                     let template_env = env.clone();
                     for (key, value) in &job.environment {
-                        env.insert(key.clone(), params::substitute(value, values)?);
+                        env.insert(key.clone(), params::substitute_env(value, values)?);
                     }
                     let mut run = JobRun {
                         sim: self,
@@ -243,5 +244,6 @@ fn status(report: &JobReport) -> &'static str {
         Outcome::Success => "success",
         Outcome::Failure => "failed",
         Outcome::Skipped => "not_run",
+        Outcome::Cancelled => "canceled",
     }
 }

@@ -81,3 +81,25 @@ fn the_install_jobs_steps_say_shell_bash() {
         .unwrap_or_else(|| panic!("{steps:?}"));
     assert_eq!(prepare["shell"].as_str(), Some("bash"), "{prepare:?}");
 }
+
+/// A planned job's own steps (its hash check, `Mark the job passed`) say `shell: bash` too:
+/// mockci refuses a Windows step that would get PowerShell, so the job couldn't run otherwise.
+#[test]
+fn a_planned_windows_job_runs_and_then_skips() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      test:\n        \
+         image: windows-latest\n        inputs: ['src/**']\n        steps:\n          - run:\n              \
+         name: Run tests\n              command: sh src/test.sh\n              shell: bash\n",
+    )
+    .write("src/test.sh", "echo testing\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    let first = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(first.job("test").ran("Mark the job passed"), "{first}");
+    assert!(first.job("cigen_gate").ran("Record test"), "{first}");
+    let again = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(again.job("test").steps.is_empty(), "{again}");
+}

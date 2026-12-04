@@ -45,8 +45,9 @@ useful escape hatch.
 
 ## The planner and pass-record stores
 
-Designed December 2026; not built. Today each job checks its own marker after it starts (STATUS, "What works"). This
-replaces that with a plan made once, before any job starts.
+Designed December 2026. The GitHub planner is built behind `skip: planner` (PR #90; STATUS, "What works"), and
+cigen's own CI runs on it; the pass-record stores aren't built. Without the planner, each job checks its own marker
+after it starts. The planner replaces that with a plan made once, before any job starts.
 
 A job that runs GitHub's own matrix (`github: { strategy }`) runs once per entry with one definition, so its pass
 records must be per entry (STATUS known problem 23). The plan has one output per job, so until the planner can
@@ -77,7 +78,7 @@ test:
     - checkout, install cigen
     - run: cigen hash --job test --expect ${{ needs.cigen_plan.outputs.test_hash }} --github-output
     - the job's own steps
-    - record the pass under the hash the job computed (only reached if every step passed)
+    - output the hash it computed, for the gate to record
 cigen_gate:
   needs: [build, test] # every job in the workflow, not cigen_plan
   if: ${{ always() }}
@@ -283,11 +284,14 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 
 ### Migration from the per-job flow
 
-1. Hash `needs` (done in PR #30) and add `cigen hash --expect`.
+1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).
 2. `cigen plan` locally, read-only, with reasons. This is also the first agent tool in order-of-work item 5.
-3. Generate the planner, the job conditions and the gate behind `skip: planner`. Jobs lose their in-job lookup and
-   early exit and keep the record step. Keys move to the new format, so the first run after upgrading runs every job.
-   Once cigen's own CI runs green on it, `planner` becomes the default and `in_job` the opt-out.
+3. Generate the planner, the job conditions and the gate behind `skip: planner` (done in PR #90, with cigen's own CI
+   switched to it). Jobs lose their in-job lookup, early exit and record step: the gate records each planned job that
+   succeeded, under the hash the job output, because the Actions cache's entry version hashes the compression method
+   (zstd or gzip, by what the runner has), so only a save from the planner's kind of runner (`ubuntu-latest`) matches
+   its lookup. Keys move to the new format, so the first run after upgrading runs every job. Once cigen's own CI has
+   run green on it for a while, `planner` becomes the default and `in_job` the opt-out.
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
    implements the same protocol.
 5. S3/R2, then Redis.
@@ -304,9 +308,11 @@ skip-when-a-need-failed rule.
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
 - Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target` runs in mockci, and
   environments with deployment-branch rules.
-- Scenarios: a build input change makes the dependent test run; a dependency of a running job isn't skipped; store
-  down, a crashed planner and a cancelled planner each run everything and end green; a pull request can't make `main`
-  skip; a fork reads but never writes; "re-run all jobs" runs everything.
+- Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
+  job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
+  fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
+- Still to come: a cancelled planner or job (mockci doesn't model cancellation), store-down scenarios once a store
+  client exists, a pull request that can't make `main` skip under a store, and a fork that reads but never writes.
 
 ## Config: one schema, two layouts
 
@@ -826,15 +832,19 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
   test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. cigen's own `*.sh`
   files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
-- **Path separators.** `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
+- **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
+  match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
+  matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). Git for Windows
+  reads `\` in a pathspec as a separator, so escapes reach git as classes (`\[` as `[[]`, `pathspec::git_glob`).
+  `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
   gives `\` on Windows. A path compared with a glob or put into a digest is made `/` first, so the same file matches
   the same globs and hashes the same whichever way it was listed. A glob that silently matches nothing there would be a
   false skip.
 - **Case.** Windows paths are case-insensitive and Git for Windows sets `core.ignorecase`, but glob matching stays
   case-sensitive, as on Linux, so both hash the same file list. The false skip it leaves is a build that names a file
   in another case than git's (`include_str!("README.MD")` for `README.md`): an explicit input in the build's spelling
-  matches nothing, which is already an error. Two tracked paths that differ only in case can't both be checked out on
-  Windows; cigen warns about them.
+  matches nothing, and cigen doesn't report that (`cigen explain` shows "(no files)"). Two tracked paths that differ
+  only in case can't both be checked out on Windows; cigen doesn't warn about them yet.
 - **Symlinks.** With symlinks enabled, a tracked link checks out as a link, and cigen hashes it as on Linux (its text,
   where it resolves and what it reaches). A runner that can't make links checks it out as a file holding the link's
   text, which is also what the build reads there, so hashing the file's content stays right. Directory links and
@@ -867,7 +877,8 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    job), and the install step extracts from inside its directory, as GNU tar reads `D:\...` as a remote host. `sha256sum` must read the archive from stdin
    there: given a path with `\` in it (`RUNNER_TEMP` is `D:\a\_temp`), it puts a `\` before the hash, as the
    `windows` job's protoc check found.
-6. Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
+6. The `windows` job stops waiting for `build_cigen` (it downloads the Linux binary it never runs, about two minutes).
+   Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
    setup.md, the case studies, STATUS known problems).
 
 ## Pipeline values on CircleCI
@@ -902,40 +913,43 @@ a name it doesn't know) keeps the job always running, as today. Two cases stay a
 its own digest, inside the hasher's one per-job computation (`JobHasher::compute`), whether it's hashed as the job
 being run or as a need of another. A dependent's hash then changes when its need's value does, through the composition
 it already has, and the setup job's plan and the job agree by construction, since both run that same code. For that,
-`cigen hash` needs the values of the job's needs too, so it takes the same per-job form as `cigen plan`
-(`--pipeline-value JOB=NAME`), and the hashing step's environment carries the values of the job and every job it needs,
-transitively. The tests assert that a dependent reruns when only its need's value changes.
+`cigen hash` needs the values of the job's needs too: the hash step passes `--uses-pipeline-value JOB=NAME` for the job
+and every job it needs, transitively, and a `--pipeline-value NAME=VALUE` for each value those use. A use naming a job
+the config doesn't have is an error, since ignoring it would hash that job without its value. The tests assert that a dependent reruns when only its need's value changes.
 
-**Getting the value to `cigen hash` unchanged.** The value never passes through a shell. The step that hashes (the
-job's own hash step, a recorder's, and the setup job's `Hash jobs` step) gets one environment variable per value:
+**Getting the value to `cigen hash` unchanged.** The value never passes through `environment:`, where CircleCI sets an
+empty value to `<nil>` (so `""` and a literal `<nil>` would hash alike), and never sits inside a shell string. The step
+that hashes (the job's own hash step, a recorder's, and the setup job's `Hash jobs` step) reads each value from a quoted
+heredoc, as the setup job's parameters step does (#125), and passes it as one argument. The heredoc ends with a line
+holding `<< pipeline.id >>`, made when the pipeline is triggered, so a value can't end it early and run the rest as
+shell:
 
-```yaml
-# generated: .circleci/main.yml (fragment)
-- run:
-    name: Hash job
-    environment:
-      CIGEN_PIPELINE_VALUE_PARAMETERS_SUITE: << pipeline.parameters.suite >>
-    command: cigen hash --job test --pipeline-value test=pipeline.parameters.suite ...
+```sh
+# generated: the hash step's command (fragment)
+v0=$(cat \<<'CIGEN_PARAMETER_VALUE_END_<< pipeline.id >>'
+<< pipeline.parameters.suite >>
+CIGEN_PARAMETER_VALUE_END_<< pipeline.id >>
+printf .)
+v0=${v0%.}
+v0=${v0%?}
+cigen hash --job test --pipeline-value "pipeline.parameters.suite=$v0" \
+  --uses-pipeline-value build=pipeline.parameters.suite ...
 ```
 
-`--pipeline-value JOB=NAME`, on both `cigen hash` and `cigen plan` (like `--matrix JOB=ENTRY`), reads the variable named
-after `NAME` (`CIGEN_PIPELINE_VALUE_` and the rest of the name upper-cased, every character but a letter or digit
-becoming `_`; two names that map to the same variable are a generate error). A variable set to the empty string is the
-value `""`. An unset variable is an error for that job: `cigen hash` fails, so the job runs as any job that can't hash
-does, and `cigen plan` counts the job (and every job that needs it) as unhashable and keeps it, so the setup job never
-skips on a value it couldn't read. The values go into the job's digest as their own section (`\0pipeline\0`, then each
-name and its length-prefixed value, sorted by name), and the matrix entry is mixed in on top, so no matrix entry can
-collide with a pipeline value.
+`cigen hash`, `cigen plan` and `cigen explain` take `--pipeline-value NAME=VALUE` (the first `=` ends the name; the value
+is the rest, whatever it holds) and `--uses-pipeline-value JOB=NAME` (by config id; built in the core, PR "pipeline
+values core"). A value a job uses that no `--pipeline-value` gives is an error for that job: `cigen hash` fails, so the
+job runs as any job that can't hash does, and `cigen plan` counts the job, and every job that needs it, as unhashable and
+keeps it, so the setup job never skips on a value it couldn't read. An empty value is a value, unlike none at all. The
+values go into the job's digest as their own section (`\0pipeline\0`, then each name and its length-prefixed value,
+sorted by name), and the matrix entry is mixed in on top, so no matrix entry can collide with a pipeline value.
 
 **The value's exact text** doesn't have to be predicted, only equal in both places. The setup job and the job see the
 value compiled by CircleCI from the same text, so a boolean is `true` in both, a parameter left unset is its default in
-both, and spaces, quotes and newlines reach both variables alike. What can break that equality is the continuation:
-the setup job passes the parameters on to the continued pipeline as JSON built by putting each string value inside
-quotes (`build_continuation_step`). A value holding `"` or a newline makes that JSON invalid, so the pipeline doesn't
-continue, and one holding a backslash can arrive changed (`a\tb` becomes a tab). That's a bug today, with or without
-this proposal; with it, a changed value only makes hashes differ, so the job runs. It's fixed first, as its own PR, by
-escaping values for JSON (CircleCI can't, so the setup job builds the JSON from environment variables with `jq`), and
-is a STATUS known problem until then.
+both, and spaces, quotes and newlines reach both heredocs alike. What could break that equality is the continuation,
+which passes the parameters on to the continued pipeline: #125 writes their JSON with `jq` from the same heredocs, so
+each value arrives unchanged (before it, a value holding `"` or a newline stopped the pipeline continuing, and a
+backslash could arrive changed).
 
 **`pipeline.git.branch`** is hashed like any other value. Pass keys are scoped by branch, but a branch also looks up
 `main`'s passes, and a job that uses the branch name may behave differently there.

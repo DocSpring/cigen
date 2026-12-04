@@ -4,13 +4,11 @@
 
 use crate::db::Db;
 use crate::event::Event;
-use crate::expr::{self, Scope, Status, Value};
-use crate::graph::{job_order, needs_context};
-use crate::job::{self, JobContext};
+use crate::interrupt::{Interrupt, Interruption};
 use crate::oidc::OidcProvider;
-use crate::report::{JobReport, Outcome, RunOrigin, RunReport};
+use crate::report::{Outcome, RunOrigin, RunReport};
 use crate::workflow::{self, Workflow};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -38,6 +36,8 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
+    /// Where the next run is cancelled or times out.
+    pub(crate) interrupt: Option<Interrupt>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
     _state: TempDir,
@@ -70,6 +70,7 @@ impl Simulator {
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
+            interrupt: None,
             keep,
             _state: state,
         })
@@ -144,6 +145,37 @@ impl Simulator {
         self
     }
 
+    /// Cancels the next run (or re-run) when job `job` reaches the step named `step`, as
+    /// someone pressing "Cancel workflow" would. That step stops, the job's later steps run only
+    /// if their `if` holds with `cancelled()` true, and the job ends `cancelled`. Jobs that
+    /// haven't started run only if their `if` holds with `cancelled()` true (`always()`,
+    /// `cancelled()`); every other one ends `cancelled` without running. Jobs that already
+    /// finished keep their results. Observed on GitHub: see MOCK_CI.md. It applies to the next
+    /// run only.
+    pub fn cancel_during(&mut self, job: &str, step: &str) -> &mut Self {
+        self.interrupt(job, step, Interruption::Cancel)
+    }
+
+    /// Times the next run (or re-run) out when job `job` reaches the step named `step`: the
+    /// step's own `timeout-minutes` runs out if it has one, else the job's, and the run fails
+    /// if neither sets one. A step that times out fails (`continue-on-error` applies). A job that
+    /// times out ends `cancelled`, its later steps running only with `always()` or `cancelled()`,
+    /// but the run isn't cancelled: jobs that need it are skipped unless their `if` has
+    /// `always()` or `!cancelled()`, and the run concludes `failure`. Observed on GitHub: see
+    /// MOCK_CI.md.
+    pub fn time_out_during(&mut self, job: &str, step: &str) -> &mut Self {
+        self.interrupt(job, step, Interruption::TimeOut)
+    }
+
+    fn interrupt(&mut self, job: &str, step: &str, kind: Interruption) -> &mut Self {
+        self.interrupt = Some(Interrupt {
+            job: job.to_string(),
+            step: step.to_string(),
+            kind,
+        });
+        self
+    }
+
     pub fn advance_days(&mut self, days: i64) -> &mut Self {
         self.now += days * 24 * 60 * 60;
         self
@@ -181,123 +213,6 @@ impl Simulator {
     pub(crate) fn workflow_at(&self, workflow_path: &str, event: &Event) -> Result<Workflow> {
         let text = git_show(&self.repo, event.sha(), workflow_path)?;
         workflow::parse(&text).with_context(|| format!("in {workflow_path}"))
-    }
-
-    /// Runs one attempt of a triggered run. Jobs in `kept` aren't run again: their results and
-    /// outputs carry over, as for the jobs a "re-run failed jobs" leaves alone.
-    pub(crate) fn run_attempt(
-        &mut self,
-        workflow: &Workflow,
-        origin: RunOrigin,
-        run_id: i64,
-        attempt: u32,
-        kept: &BTreeMap<String, JobReport>,
-    ) -> Result<RunReport> {
-        let event = &origin.event;
-        if let Some(job) = workflow.jobs.values().find(|job| job.has_matrix) {
-            bail!("job `{}` uses a matrix, which mockci can't run yet", job.id);
-        }
-        let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        let github = event.github_context("", run_id, attempt);
-        for id in job_order(workflow)? {
-            if let Some(report) = kept.get(&id) {
-                reports.insert(id, report.clone());
-                continue;
-            }
-            let job = &workflow.jobs[&id];
-            let needs = needs_context(&job.needs, &reports);
-            let job_row = self.db.start_job(run_id, attempt, &id)?;
-            let report = if self.job_should_run(job, &needs, &reports, &github)? {
-                let ctx = JobContext {
-                    sim: self,
-                    event,
-                    workflow_path: &origin.workflow,
-                    run_id,
-                    attempt,
-                    job_row,
-                    workspace: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("workspace"),
-                    temp: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("temp"),
-                    home: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("home"),
-                };
-                job::run(&ctx, workflow, job, &needs)?
-            } else {
-                JobReport {
-                    id: id.clone(),
-                    name: job.check_name(),
-                    result: Outcome::Skipped,
-                    steps: Vec::new(),
-                    outputs: BTreeMap::new(),
-                    cache_events: Vec::new(),
-                }
-            };
-            for (position, step) in report.steps.iter().enumerate() {
-                self.db.record_step(
-                    job_row,
-                    position,
-                    &step.name,
-                    step.outcome.as_str(),
-                    step.conclusion.as_str(),
-                    &step.log,
-                )?;
-            }
-            self.db.finish_job(job_row, report.result.as_str())?;
-            reports.insert(id, report);
-        }
-        let conclusion = if reports.values().any(|job| job.result == Outcome::Failure) {
-            Outcome::Failure
-        } else {
-            Outcome::Success
-        };
-        self.db.finish_run(run_id, conclusion.as_str())?;
-        Ok(RunReport {
-            run_id,
-            attempt,
-            triggered: true,
-            conclusion,
-            jobs: reports,
-            origin: Some(origin),
-        })
-    }
-
-    fn job_should_run(
-        &self,
-        job: &workflow::Job,
-        needs: &Value,
-        reports: &BTreeMap<String, JobReport>,
-        github: &Value,
-    ) -> Result<bool> {
-        let all_succeeded = job
-            .needs
-            .iter()
-            .all(|need| reports[need].result == Outcome::Success);
-        let scope = Scope {
-            contexts: Value::object([
-                ("github", github.clone()),
-                ("needs", needs.clone()),
-                ("vars", Value::object::<&str>([])),
-                ("inputs", Value::object::<&str>([])),
-            ]),
-            status: if all_succeeded {
-                Status::Success
-            } else {
-                Status::Failure
-            },
-            workspace: None,
-        };
-        expr::evaluate_condition(job.condition.as_deref(), &scope)
-            .with_context(|| format!("in the `if` of job `{}`", job.id))
     }
 }
 

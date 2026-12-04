@@ -6,7 +6,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 ## What works
 
 - **CLI** (`src/main.rs`): `cigen generate [--config <dir|file>] [--output <dir>]` and `cigen hash` (file-pattern and
-  per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support). Without `--output`, generated files go in the
+  per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support; `--expect <hash>` prints a warning annotation when a job's hash
+  differs from the planner's, and a planned job passes the planner's hash to it). Without `--output`, generated files go in the
   project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
   the config and exits non-zero with every problem it found; `--format json` prints
   `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
@@ -22,8 +23,39 @@ What the code does today, checked against the code in December 2026. Where cigen
   generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
   job that runs GitHub's matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
+  `hash`, `plan` and `explain` take `--pipeline-value NAME=VALUE` and `--uses-pipeline-value JOB=NAME`
+  (`src/hashing/pipeline.rs`): each CircleCI pipeline value a job uses goes into that job's own digest, so the jobs that
+  need it change with it too, and a value a job uses that wasn't given makes it unhashable. The CircleCI provider doesn't
+  pass them yet: a job that uses pipeline values still always runs (DIRECTION.md, "Pipeline values on CircleCI").
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
+  `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
+  steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
+  the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
+  (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest`; its run steps and the gate's say
+  `shell: bash`, so a workflow's `defaults.run.shell` can't change them) hashes the planned jobs, looks each
+  up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
+  each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
+  everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
+  `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
+  condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
+  and `cigen_gate` (on `ubuntu-latest`, `if: always()`, needing every job but `cigen_plan`) fails on
+  `cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')` (a cancel turns jobs
+  that hadn't started into `cancelled`, as observed on GitHub), and records and saves the pass of each planned job
+  that succeeded and output `cigen_passed=true` (a failed job with job-level `continue-on-error` reports `success`),
+  under the hash the job output, on the recording triggers only. With several planned workflows each gate is
+  `cigen_gate_<workflow>`. The gate saves rather
+  than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
+  has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
+  and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
+  options differ from its own, and the `cigen_install` job; the planner runs every job those need. It also leaves out
+  a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
+  its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
+  planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
+  skipped a need. Each instance of a
+  cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
+  job resolve a floating Rust channel separately, so a release between the two (or a fetch only one of them could
+  make) gives the job a different hash: it warns (`--expect`), runs, and records under its own hash. (PR #90.)
   `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
   config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
   left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
@@ -78,7 +110,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     or parsed as YAML stops loading at that file.
   - A config must name its provider (`provider: github`, `provider: circleci`, or a list).
   - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
-    groups; cycles and unknown groups are errors), `services` (a job's `services:` must name a top-level service,
+    groups; cycles and unknown groups are errors; a `\` that doesn't escape a glob metacharacter, a `\\`, and a
+    glob with a `\` that matches no files are errors, `pathspec::check_separators` and `check_matched` (also checked when
+    the config loads, `config/input_matches.rs`), as `docs\guide` or `src\*.rs` would match nothing), `services` (a job's `services:` must name a top-level service,
     checked before modules expand, with a hint when another job's module adds that name), `commands`,
     `workflows.<name>.jobs`, a job's `modules`. `packages` is an error that says to use `modules`.
   - Provider blocks are passed through unchanged: a job's `github:` or `circleci:` block becomes that provider's job
@@ -253,7 +287,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`), and continues with the config from
-    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
+    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter), passing the pipeline's
+    parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
+    `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
+    fails the step loudly (it's one argument to `jq`), so the pipeline doesn't continue. A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job
@@ -272,6 +309,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
     Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
+    The shallow checkout (`shallow_checkout.yml`, with `checkout: { shallow: true }`) checks out `$CIRCLE_SHA1` or
+    fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A fork
+    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`).
     A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
     error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
@@ -294,7 +334,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with the next release after 0.2.0. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
-  provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step.
+  provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
+  workflow has `skip: planner` (`.cigen/workflows/ci.yml`): `cigen_plan` waits for `build_cigen` and plans `fmt`,
+  `clippy` and `test`, and `cigen_gate` should be the branch's one required check. The docs workflow's `ci_gate` waits
+  for the `cigen_gate` check, since `test` can now be skipped.
 
 ## Tests
 
@@ -309,6 +352,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/cigen_pipeline_values.rs`: `--pipeline-value` and `--uses-pipeline-value` on `cigen hash`, `plan` and `explain`:
+  a value a job uses changes its hash and the same value gives the same one (an empty value differs from none; quotes,
+  newlines, backslashes, `=` and `<nil>` are distinct values), a job that needs it changes with it, a job using none is
+  unchanged, a missing value is an error, and `plan` writes `cigen hash`'s hashes and keeps a job with a missing value and
+  the jobs that need it; a use naming no job in the config (an instance's name, a run name, a typo) and a value given
+  twice are errors, and a job that needs a cigen `matrix:` job using a value changes with it.
 - `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
   gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
   running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none
@@ -319,6 +368,22 @@ What the code does today, checked against the code in December 2026. Where cigen
   report a match without downloading; "re-run all jobs" and "re-run failed jobs" make the next attempt (failed jobs and
   their dependents run again, the rest keep their outputs and artifacts); the checks report shows what branch
   protection sees, and today's in-job flow reports a skipped job's check as a success, never "skipped".
+- `tests/planner_scenarios.rs`: the generated planner in mockci. A job that passed gets no runner and the gate stays
+  green; a change runs its jobs, every job that needs them and every job they need; a lookup that fails runs the job; a
+  planner that crashes while hashing or deciding, or never runs, runs everything green; the gate fails on a failed job
+  and is never skipped; "re-run all jobs" runs everything and "re-run failed jobs" records the job that passed the
+  second time; a `schedule` run does every job and records it; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; each cigen `matrix:` instance skips on its own pass; and no job
+  ever prints `--expect`'s warning. `tests/planner_failures.rs`: unplanned jobs after planned ones (directly and
+  through another) run when the planner crashes; a failure hidden by job-level `continue-on-error` is never recorded
+  and runs again; a job with its own `failure()` keeps it and doesn't run its needs; a job whose `if:` uses
+  `success()` runs when its inputs change though its needs were planned away; a cancelled job, or a cancel
+  during the planner, fails the gate and runs again; a planned job that times out fails the gate and runs again; a needed job that times out skips its
+  dependents, fails the gate and records only the jobs that passed; a time-out hidden by job-level `continue-on-error`
+  passes the gate but is never recorded; a planner that times out runs everything green; two planned workflows name their gates. `tests/mockci_cancel.rs`
+  replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow, and
+  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows.
+  `tests/planner_hashes.rs` runs each golden fixture's generated
+  planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
   test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
@@ -336,6 +401,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
+- `tests/circleci_continuation_parameters.rs`: pipeline parameters reach the continued pipeline unchanged: strings
+  holding a double quote, a newline, a backslash or JSON, an empty string, a boolean, an integer and an enum; a value
+  holding a line that could end its heredoc arrives intact and runs nothing; a parameter name that can't be quoted
+  safely is a generate error.
 - `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
   `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
@@ -508,8 +577,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    as words; only the `rust` module's channel is resolved (known problem 31). Patches in a folder of the project's own
    (outside `patches/` and `.yarn/patches/`) aren't added. Toolchain pins and lockfiles go into every job, so a
    `yarn.lock` change reruns Rust jobs.
-2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
-   The planner job in DIRECTION.md replaces it.
+2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
+   still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix always
+   runs under the planner (each entry checks its own pass in the job), and the planner costs a runner on the critical
+   path.
 3. Markers in the GitHub Actions cache inherit its limits: scoped by branch (a pull request's pass is invisible to
    `main`), evicted after 7 days unused or sooner once the repository's cache passes its size limit (10 GB by default;
    oldest first), one lookup per job. `cigen replay` models the 7 days but not the limit.
@@ -611,6 +682,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     job is written (its `${{ matrix.* }}` inputs unexpanded), so two instances got one hash. The setup job's hash
     didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
     false skip.
+34. Resolved (PR #125): the setup job built the continuation's parameters JSON by putting each string value inside
+    quotes, so a value holding `"` or a newline made the JSON invalid and the pipeline never continued, and a backslash
+    arrived as a JSON escape (`a\tb` as a tab). Each value is now read from a quoted heredoc (ended by a line holding `<< pipeline.id >>`) and written with
+    `jq`; not
+    through `environment:`, where CircleCI sets an empty value to `<nil>`.
+35. On CircleCI, a job that uses an orb's command (`node/install`) skips like any other, but the orb's commands aren't
+    in the generated config, so whether they use a pipeline value can't be seen: a latent false skip. The design
+    (DIRECTION.md, "Pipeline values on CircleCI") makes such a job always run, with a per-orb opt-in for a pinned orb.
 
 ## Next
 

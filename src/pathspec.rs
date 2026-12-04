@@ -28,12 +28,82 @@ pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
     };
     files.sort();
     files.dedup();
+    check_matched(pattern, &files)?;
     Ok(files)
+}
+
+/// The error for a glob globset can't parse, with the `/` hint when it has a `\`.
+fn invalid_glob(pattern: &str) -> String {
+    if pattern.contains('\\') {
+        format!(
+            "`{pattern}` isn't a valid glob: if `\\` is a Windows separator, separate directories \
+             with `/` (`{}`)",
+            with_slashes(pattern)
+        )
+    } else {
+        format!("`{pattern}` isn't a valid glob")
+    }
+}
+
+/// `pattern` with each run of `\` made one `/`: the spelling an error suggests.
+fn with_slashes(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    for c in pattern.chars() {
+        if c != '\\' {
+            out.push(c);
+        } else if !out.ends_with('/') {
+            out.push('/');
+        }
+    }
+    out
+}
+
+/// Refuses a pattern with a `\` that matches no files. `\*`, `\?`, `\[` and the rest are
+/// escapes, but `src\*.rs` or `docs\[guide]` is far more often a Windows path than a literal
+/// `*`, and as an escape it matches nothing: a false skip. A real escape names a file that
+/// exists (`docs/\[x\].md`).
+pub fn check_matched(pattern: &str, files: &[PathBuf]) -> Result<()> {
+    if pattern.contains('\\') && files.is_empty() {
+        bail!(
+            "`{pattern}` has a `\\` and matches no files: it looks like a Windows path, so \
+             separate directories with `/` (`{}`)",
+            with_slashes(pattern)
+        );
+    }
+    Ok(())
+}
+
+/// Refuses a `\` that doesn't escape a glob metacharacter (`\*`, `\?`, `\[`, `\]`, `\{`, `\}`).
+/// In a glob `\` escapes the next character, so `docs\guide` (a Windows path) is `docsguide`
+/// and silently matches nothing: a false skip. `\**` is refused too (it's `docs\**` with
+/// Windows' separator), and so is `\\`, a literal `\`, which no file on Windows can have. An
+/// escape that matches nothing is refused by `check_matched`.
+pub fn check_separators(pattern: &str) -> Result<()> {
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            continue;
+        }
+        let escapes = match chars.next() {
+            Some('*') => chars.peek() != Some(&'*'),
+            Some('?' | '[' | ']' | '{' | '}') => true,
+            _ => false,
+        };
+        if !escapes {
+            bail!(
+                "`{pattern}` has a `\\`, which escapes the next character in a glob: separate \
+                 directories with `/`, on Windows too (`{}`)",
+                with_slashes(pattern)
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The root-relative globs `pattern` stands for: the files it matches, and everything under
 /// the directories it matches.
 fn globs(pattern: &str) -> Result<[String; 2]> {
+    check_separators(pattern)?;
     // A separator at the start anchors the glob, as in gitignore; `./x` counts as one.
     let (anchored, rest) = match pattern.strip_prefix("./").or(pattern.strip_prefix('/')) {
         Some(rest) => (true, rest),
@@ -52,6 +122,30 @@ fn globs(pattern: &str) -> Result<[String; 2]> {
     Ok([glob, under])
 }
 
+/// `glob` as git reads it: each escape (`\*`, `\[`) as a one-character class (`[*]`, `[[]`),
+/// and `\{`/`\}` as the plain brace, which git's globs don't treat specially. Git for Windows
+/// reads `\` in a pathspec as a directory separator, so a `\` passed through would mean
+/// something else there; a class means the same on every platform, as globset's escape does.
+fn git_glob(glob: &str) -> String {
+    let mut out = String::with_capacity(glob.len());
+    let mut chars = glob.chars();
+    while let Some(c) = chars.next() {
+        match (c, c == '\\') {
+            (_, true) => match chars.next() {
+                Some(brace @ ('{' | '}')) => out.push(brace),
+                Some(escaped) => {
+                    out.push('[');
+                    out.push(escaped);
+                    out.push(']');
+                }
+                None => out.push('\\'),
+            },
+            (other, false) => out.push(other),
+        }
+    }
+    out
+}
+
 /// `git ls-files` with glob magic, or `None` when `base_dir` isn't in a git repository.
 fn tracked_files(
     base_dir: &Path,
@@ -60,7 +154,7 @@ fn tracked_files(
 ) -> Result<Option<Vec<PathBuf>>> {
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-z", "--"])
-        .args(globs.iter().map(|glob| format!(":(glob){glob}")))
+        .args(globs.iter().map(|glob| format!(":(glob){}", git_glob(glob))))
         // Untranslated, so "not a git repository" can be recognised.
         .env("LC_ALL", "C")
         .output()
@@ -153,12 +247,10 @@ fn files_on_disk(base_dir: &Path, pattern: &str, globs: &[String; 2]) -> Result<
                 .literal_separator(true)
                 .backslash_escape(true)
                 .build()
-                .with_context(|| format!("`{pattern}` isn't a valid glob"))?,
+                .with_context(|| invalid_glob(pattern))?,
         );
     }
-    let set = set
-        .build()
-        .with_context(|| format!("`{pattern}` isn't a valid glob"))?;
+    let set = set.build().with_context(|| invalid_glob(pattern))?;
     let mut files = Vec::new();
     for entry in walkdir::WalkDir::new(base_dir)
         .into_iter()
@@ -183,8 +275,44 @@ fn files_on_disk(base_dir: &Path, pattern: &str, globs: &[String; 2]) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{globs, slash};
+    use super::{check_separators, globs, slash};
     use std::path::Path;
+
+    #[test]
+    fn a_windows_separator_is_refused_and_an_escape_is_not() {
+        for pattern in [
+            r"docs\guide",
+            r"docs\**",
+            r"docs/guide\b.md",
+            r"src\",
+            r"docs\\guide",
+            r"docs/guide\\",
+        ] {
+            let error = check_separators(pattern).unwrap_err().to_string();
+            assert!(
+                error.contains("separate directories with `/`"),
+                "{pattern}: {error}"
+            );
+            assert!(globs(pattern).is_err(), "{pattern}");
+        }
+        assert!(
+            check_separators(r"docs\guide")
+                .unwrap_err()
+                .to_string()
+                .contains("(`docs/guide`)")
+        );
+        for pattern in [r"a\*.md", r"a\?", r"\[x\]", r"\{a\}", "docs/**"] {
+            check_separators(pattern).unwrap_or_else(|error| panic!("{pattern}: {error}"));
+        }
+    }
+
+    #[test]
+    fn escapes_reach_git_as_classes() {
+        assert_eq!(super::git_glob(r"docs/\[x\].md"), "docs/[[]x[]].md");
+        assert_eq!(super::git_glob(r"a\*b\?"), "a[*]b[?]");
+        assert_eq!(super::git_glob(r"\{a\}"), "{a}");
+        assert_eq!(super::git_glob("docs/**"), "docs/**");
+    }
 
     #[test]
     fn slash_joins_components_with_slashes() {
