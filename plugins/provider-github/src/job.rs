@@ -7,6 +7,7 @@ use crate::setup::{
 use crate::skip::build_skip_flow;
 use crate::steps::{apply_condition, convert_run_step, convert_uses_step, step_requires_node};
 use crate::yaml::{map_from_string_map, parse_yaml_value};
+use anyhow::Context;
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
@@ -141,11 +142,12 @@ pub(crate) fn render_job(
     }
 
     // PHASE 4: User-defined steps (only if not skipped)
-    for step in &job.steps {
+    for (index, step) in job.steps.iter().enumerate() {
         if let Some(step_type) = &step.step_type {
+            let context = || format!("job '{}', step {}", job.id, index + 1);
             let mut rendered = match step_type {
-                step::StepType::Run(run) => convert_run_step(run),
-                step::StepType::Uses(uses) => convert_uses_step(uses),
+                step::StepType::Run(run) => convert_run_step(run).with_context(context)?,
+                step::StepType::Uses(uses) => convert_uses_step(uses).with_context(context)?,
                 step::StepType::RestoreCache(_) | step::StepType::SaveCache(_) => {
                     continue;
                 }

@@ -175,6 +175,7 @@ commands:
         description: JSON array of pathspec objects with pathspec and update_command fields
     steps:
     - run:
+        name: Commit and push changed files
         command: |
           # Skip for arm64 builds - only run on amd64
           if [ "$CIRCLE_NODE_INDEX" != "0" ] && [ "$(uname -m)" = "aarch64" ]; then
@@ -211,6 +212,7 @@ commands:
     description: Configure git user for CI operations
     steps:
     - run:
+        name: Configure git user
         command: |
           git config --global user.email "ci@cigen.dev"
           git config --global user.name "CIGen"
@@ -223,6 +225,7 @@ commands:
         default: test
     steps:
     - run:
+        name: Set environment variables and /etc/hosts
         command: |
           echo "export RAILS_ENV=\"<< parameters.env >>\"" >> "${BASH_ENV}"
           echo "export RACK_ENV=\"<< parameters.env >>\"" >> "${BASH_ENV}"
@@ -233,6 +236,7 @@ commands:
     description: Setup Test Database
     steps:
     - run:
+        name: Setup Test Database
         command: |
           # rake db:test:prepare is too slow, do it with plain SQL
           psql -U app -d "$DATABASE_URL" < db/structure.sql

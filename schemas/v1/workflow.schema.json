@@ -311,8 +311,54 @@
       },
       "additionalProperties": true
     },
+    "RunCommand": {
+      "description": "The value of `run:`",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/RunStepOptions"
+        }
+      ]
+    },
+    "RunStep": {
+      "description": "A run step: `- name: Test` / `run: cargo test`, or `- run: { name: Test, command: cargo test }`",
+      "type": "object",
+      "properties": {
+        "env": {
+          "description": "Environment variables for this step",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "if": {
+          "description": "Conditional execution",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Step name (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "description": "The command, or a mapping with the command and its options",
+          "$ref": "#/$defs/RunCommand"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "run"
+      ]
+    },
     "RunStepOptions": {
-      "description": "Run step options (for complex run steps)",
+      "description": "Run step options (for `run: { name, command }`)",
       "type": "object",
       "properties": {
         "command": {
@@ -324,26 +370,24 @@
           "type": "object",
           "additionalProperties": {
             "type": "string"
-          },
-          "default": {}
+          }
         },
         "if": {
           "description": "Conditional execution",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "name": {
           "description": "Step name (optional)",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         }
       },
+      "additionalProperties": true,
       "required": [
         "command"
       ]
@@ -395,35 +439,15 @@
       ]
     },
     "Step": {
-      "description": "Job step",
+      "description": "Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are\npassed to the provider untouched, never dropped.",
       "anyOf": [
         {
-          "description": "Uses a module",
+          "description": "Uses a module or action",
           "$ref": "#/$defs/UsesStep"
         },
         {
-          "description": "Simple run command",
-          "type": "object",
-          "properties": {
-            "run": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "run"
-          ]
-        },
-        {
-          "description": "Run step with options (matches { run: { name, command } })",
-          "type": "object",
-          "properties": {
-            "run": {
-              "$ref": "#/$defs/RunStepOptions"
-            }
-          },
-          "required": [
-            "run"
-          ]
+          "description": "Runs a command: `run: <command>` or `run: { name, command }`, with optional keys beside it",
+          "$ref": "#/$defs/RunStep"
         },
         {
           "description": "CircleCI restore_cache step",
@@ -450,7 +474,7 @@
           ]
         },
         {
-          "description": "Any other step type - preserved as raw YAML value"
+          "description": "Any other step type (a command, or a provider-specific step) - preserved as raw YAML value"
         }
       ]
     },
@@ -466,6 +490,13 @@
           ],
           "default": null
         },
+        "name": {
+          "description": "Step name (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "uses": {
           "description": "Module reference with version (e.g., docker/build@>=1.1)",
           "type": "string"
@@ -477,6 +508,7 @@
           "default": {}
         }
       },
+      "additionalProperties": true,
       "required": [
         "uses"
       ]

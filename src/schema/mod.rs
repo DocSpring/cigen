@@ -13,6 +13,7 @@ pub use config::CigenConfig;
 pub use document::{ConfigDocument, WorkflowDocument};
 pub use job::{Job, JobMatrix, PackageSpec};
 pub use step::{
-    Artifact, RestoreCacheDefinition, RunStepOptions, SaveCacheDefinition, Step, UsesStep,
+    Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
+    Step, UsesStep,
 };
 pub use workflow::{StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig};

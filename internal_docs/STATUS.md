@@ -15,7 +15,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   layouts is an error, and so is a key defined in two files. Both layouts load to the same config and hash the same.
   - The top level, workflow settings and jobs are strict: an unknown key is an error that names its file and path and
     says what to write instead (a close match, a renamed key such as `requires` → `needs`, or a provider-only key
-    to move into a `github:` or `circleci:` block). Commands, steps and package specs still accept unknown keys.
+    to move into a `github:` or `circleci:` block). Commands and package specs still accept unknown keys.
+  - Steps keep every key they're given. Keys cigen doesn't model (`id`, `shell`, `continue-on-error`, CircleCI's
+    `when`) are hashed and passed to the provider untouched; a key can sit beside `run:` or inside it. The GitHub
+    provider fails on a key a GitHub step can't have, naming the job and step.
   - A config must name its provider (`provider: github`, `provider: circleci`, or a list).
   - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
     groups; cycles and unknown groups are errors), `services`, `commands`, `workflows.<name>.jobs`.
@@ -57,8 +60,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   deterministic and that split and inline configs generate the same files.
 - `tests/skip_scenarios.rs`: end-to-end skip tests. Each generates a GitHub workflow for a throwaway repository, runs
   it in mockci (`crates/mockci`, a GitHub Actions simulator with a cache model; see [MOCK_CI.md](MOCK_CI.md)), changes
-  the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs, a
-  failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
+  the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
+  does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
@@ -95,7 +98,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     release doesn't have, so it can't be built until the next release. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
     because the runner provides Node to container jobs.
-11. The GitHub provider drops the `name:` of `uses:` steps (the docs workflow's `Setup Node.js` step has no name).
+11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
+    and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).
 12. The GitHub provider silently drops steps it doesn't recognise, including steps that use a command (`- setup_db`),
     and ignores `services` and the top-level `github:` block. The CircleCI provider handles all three.
 13. CircleCI skipping can't run end to end. The CircleCI provider's setup job runs `cigen generate main`, which the

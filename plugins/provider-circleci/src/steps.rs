@@ -23,6 +23,7 @@ pub(crate) fn convert_step(step: &Step) -> Result<Value> {
             command,
             env,
             r#if,
+            extra,
         }) => {
             let mut run_map = Mapping::new();
             if !name.is_empty() {
@@ -41,6 +42,9 @@ pub(crate) fn convert_step(step: &Step) -> Result<Value> {
             }
             if !r#if.is_empty() {
                 run_map.insert(Value::String("if".into()), Value::String(r#if.clone()));
+            }
+            for (key, value) in extra {
+                run_map.insert(Value::String(key.clone()), parse_yaml_value(value)?);
             }
             let mut wrapper = Mapping::new();
             wrapper.insert(Value::String("run".into()), Value::Mapping(run_map));
