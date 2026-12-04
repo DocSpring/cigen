@@ -87,8 +87,8 @@ Options:
       --no-expiry         Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
       --durations <FILE>  A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
       --commits           List every commit with the jobs it ran and skipped (text output)
-  -v, --verbose...        Enable verbose output (use -vv for debug output)
       --format <FORMAT>   Output format [default: text] [possible values: text, json]
+  -v, --verbose...        Enable verbose output (use -vv for debug output)
   -h, --help              Print help
 
 ```
@@ -114,10 +114,10 @@ Options:
           Optional cache file path to persist per-file hashes
       --modules-digest <MODULES_DIGEST>
           The digest of the job's module expansions when its CI config was generated. It goes into the hash, so the hash covers the steps that config runs
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --matrix <MATRIX>
           The job's matrix entry as JSON (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. It goes into the hash, so each entry has its own hash and pass marker
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
   -h, --help
           Print help
 

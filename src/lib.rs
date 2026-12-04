@@ -8,5 +8,5 @@ pub mod pathspec;
 pub mod plugin;
 pub mod replay;
 pub mod schema;
-pub mod yaml11;
 pub mod skip_flow;
+pub mod yaml11;
