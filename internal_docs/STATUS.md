@@ -150,6 +150,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   input or a needed job changes, and for a matrix entry.
 - `tests/expand.rs`: expanding every config in the repository gives a `cigen.yml` that loads to the same config and
   expands to itself; the JSON form is the same document; an invalid config isn't expanded.
+- `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
+  config (text, JSON and `generate`'s matching errors), and `validate`, `explain`, `hash --job` and `expand` on a
+  small project. Refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage` and review the diff.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.

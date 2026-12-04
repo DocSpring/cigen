@@ -1,4 +1,100 @@
+The commands and their options.
+
+```console
 $ cigen --help
-? status = 0
-A CLI tool that generates CI pipeline configurations from templates
+A CLI tool that generates CI pipeline configurations
+
 Usage: cigen [OPTIONS] [COMMAND]
+
+Commands:
+  generate  Generate CI configuration (default command)
+  hash      Compute hashes for file patterns or jobs
+  explain   Show what a job's hash covers: its inputs, the files they match, and the hash
+  expand    Print the whole config as one cigen.yml document, the way the loader sees it
+  validate  Check the config and list every problem in it
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+  -v, --verbose...  Enable verbose output (use -vv for debug output)
+  -h, --help        Print help
+  -V, --version     Print version
+
+```
+
+```console
+$ cigen validate --help
+Check the config and list every problem in it
+
+Usage: cigen validate [OPTIONS]
+
+Options:
+  -c, --config <CONFIG>  The config: a cigen.yml file or a .cigen/ directory (found in the current directory by default)
+      --format <FORMAT>  Output format [default: text] [possible values: text, json]
+  -v, --verbose...       Enable verbose output (use -vv for debug output)
+  -h, --help             Print help
+
+```
+
+```console
+$ cigen explain --help
+Show what a job's hash covers: its inputs, the files they match, and the hash
+
+Usage: cigen explain [OPTIONS] <JOB>
+
+Arguments:
+  <JOB>  The job's id
+
+Options:
+  -c, --config <CONFIG>      The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+      --base-dir <BASE_DIR>  The project root, where input patterns and step paths are looked up [default: .]
+      --format <FORMAT>      Output format [default: text] [possible values: text, json]
+  -v, --verbose...           Enable verbose output (use -vv for debug output)
+  -h, --help                 Print help
+
+```
+
+```console
+$ cigen expand --help
+Print the whole config as one cigen.yml document, the way the loader sees it
+
+Usage: cigen expand [OPTIONS]
+
+Options:
+  -c, --config <CONFIG>  The config: a cigen.yml file or a .cigen/ directory (found in the current directory by default)
+      --format <FORMAT>  Output format. YAML output is a cigen.yml that loads to the same config (comments aren't kept) [default: yaml] [possible values: yaml, json]
+  -v, --verbose...       Enable verbose output (use -vv for debug output)
+  -h, --help             Print help
+
+```
+
+```console
+$ cigen hash --help
+Compute hashes for file patterns or jobs
+
+Usage: cigen hash [OPTIONS]
+
+Options:
+  -p, --pattern <PATTERNS>    Glob patterns to include when computing the hash (relative to --base-dir)
+      --job <JOB>             Optional job identifier to hash using the loaded cigen config
+      --config <CONFIG>       The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+      --output <OUTPUT_NAME>  Optional name for the output value (written to $GITHUB_OUTPUT when set)
+      --base-dir <BASE_DIR>   Base directory the patterns are evaluated relative to (defaults to current dir) [default: .]
+      --cache <CACHE_PATH>    Optional cache file path to persist per-file hashes
+  -v, --verbose...            Enable verbose output (use -vv for debug output)
+  -h, --help                  Print help
+
+```
+
+```console
+$ cigen generate --help
+Generate CI configuration (default command)
+
+Usage: cigen generate [OPTIONS]
+
+Options:
+  -c, --config <CONFIG>  Path to .cigen directory or cigen.yml file
+  -o, --output <OUTPUT>  Output directory for generated files (default: .)
+  -v, --verbose...       Enable verbose output (use -vv for debug output)
+  -h, --help             Print help
+
+```

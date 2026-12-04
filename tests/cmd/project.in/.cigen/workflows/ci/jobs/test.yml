@@ -1,0 +1,5 @@
+image: rust:latest
+inputs: ["@rust"]
+steps:
+  - setup
+  - run: sh scripts/check.sh
