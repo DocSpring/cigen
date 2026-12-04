@@ -12,7 +12,9 @@ pub use value::Value;
 
 use anyhow::{Context, Result, bail};
 
-/// Replaces every `${{ expr }}` in `text` with the expression's string value.
+/// Replaces every `${{ expr }}` in `text` with the expression's string value. Status functions
+/// are refused, as GitHub refuses the whole workflow file for one outside an `if:`
+/// ("Unrecognized function: 'cancelled'").
 pub fn interpolate(text: &str, scope: &Scope) -> Result<String> {
     let mut out = String::new();
     let mut rest = text;
@@ -22,6 +24,11 @@ pub fn interpolate(text: &str, scope: &Scope) -> Result<String> {
         let end = closing_braces(after).with_context(|| format!("unclosed `${{{{` in `{text}`"))?;
         let source = &after[..end];
         let expr = parser::parse(source)?;
+        if eval::uses_status_function(&expr) {
+            bail!(
+                "`${{{{{source}}}}}` calls a status function, which GitHub allows only in `if:`: it rejects the workflow file"
+            );
+        }
         let value = eval::evaluate(&expr, scope)
             .with_context(|| format!("evaluating `${{{{{source}}}}}`"))?;
         out.push_str(&value.to_interpolated_string());
@@ -29,6 +36,25 @@ pub fn interpolate(text: &str, scope: &Scope) -> Result<String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// Checks the `${{ }}` expressions in `text` (anything but an `if:`) as GitHub does before it
+/// runs a workflow: none may call a status function. An expression mockci can't parse is left
+/// for when it's evaluated.
+pub fn check_interpolation(text: &str) -> Result<()> {
+    let mut rest = text;
+    while let Some(start) = rest.find("${{") {
+        let after = &rest[start + 3..];
+        let end = closing_braces(after).with_context(|| format!("unclosed `${{{{` in `{text}`"))?;
+        let source = &after[..end];
+        if parser::parse(source).is_ok_and(|expr| eval::uses_status_function(&expr)) {
+            bail!(
+                "`${{{{{source}}}}}` calls a status function, which GitHub allows only in `if:`: it rejects the workflow file"
+            );
+        }
+        rest = &after[end + 2..];
+    }
+    Ok(())
 }
 
 /// Evaluates an `if:` condition. As on GitHub, the `${{ }}` wrapper is optional, and a
@@ -99,6 +125,7 @@ mod tests {
         Scope {
             contexts,
             status: Status::Success,
+            cancelled: false,
             workspace: None,
         }
     }
@@ -157,5 +184,35 @@ mod tests {
     fn text_outside_the_wrapper_is_rejected() {
         assert!(check_condition("${{ true }} && false").is_err());
         assert!(check_condition("${{ env.ACT != 'true' }}").is_ok());
+    }
+
+    #[test]
+    fn object_filters_collect_a_property_of_every_item() {
+        let job = |result: &str| Value::object([("result", Value::string(result))]);
+        let scope = scope(Value::object([(
+            "needs",
+            Value::object([
+                ("build", job("success")),
+                ("test", job("cancelled")),
+                ("docs", Value::object::<&str>([])),
+            ]),
+        )]));
+        let eval = |source: &str| interpolate(&format!("${{{{ {source} }}}}"), &scope).unwrap();
+        assert_eq!(
+            eval("toJSON(needs.*.result)"),
+            "[\n  \"success\",\n  \"cancelled\"\n]"
+        );
+        assert_eq!(eval("contains(needs.*.result, 'cancelled')"), "true");
+        assert_eq!(eval("contains(needs.*.result, 'failure')"), "false");
+        assert_eq!(eval("contains(needs.build.*, 'success')"), "true");
+        assert!(parser::parse("needs.*[0]").is_err());
+    }
+
+    #[test]
+    fn status_functions_are_refused_outside_if() {
+        let scope = scope(steps_with_hit("true"));
+        let error = interpolate("run cancelled: ${{ cancelled() }}", &scope).unwrap_err();
+        assert!(error.to_string().contains("only in `if:`"), "{error}");
+        assert!(interpolate("${{ !success() }}", &scope).is_err());
     }
 }

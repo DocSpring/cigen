@@ -244,5 +244,6 @@ fn status(report: &JobReport) -> &'static str {
         Outcome::Success => "success",
         Outcome::Failure => "failed",
         Outcome::Skipped => "not_run",
+        Outcome::Cancelled => "canceled",
     }
 }

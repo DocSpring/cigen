@@ -11,9 +11,10 @@ right. This page lists what's planned, in order. What's released is on the other
 1. **More modules.** Packaged setups that each add the inputs they know about. `rust`, `node` and `playwright` are in
    0.2.0, and [`services`](/docs/modules/#the-services-module) (Postgres, Redis, MySQL) is on `main` for 0.2.1. Next:
    Ruby and Bundler, Docker builds, release matrices, an S3-compatible store and a shared compile cache.
-2. **A planner job for GitHub Actions.** One cheap job computes every hash and looks them all up in one batch. Jobs that
-   already passed never start a runner, and a final job counts "skipped" as passed for required checks. Under a merge
-   queue, `main` reuses the results of the merge group it just tested instead of running those jobs again.
+2. **The planner for GitHub Actions.** [`skip: planner`](/docs/skipping/#the-planner) is on `main` for 0.2.1: one job
+   hashes every job and looks each up before any starts, jobs that already passed never start a runner, and
+   `cigen_gate` is the one required check. Next: planning each entry of a GitHub matrix job, and, under a merge queue,
+   `main` reusing the results of the merge group it just tested instead of running those jobs again.
 3. **Pluggable pass-record stores.** The GitHub Actions cache by default, self-hosted stores such as Redis and S3, and an
    open protocol. If a store can't be reached, everything runs.
 4. **Agent tools.** A preview of which jobs will run or skip, and why. (The
