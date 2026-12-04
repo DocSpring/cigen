@@ -1,0 +1,123 @@
+//! What an input glob matches. `*` stays within one directory, `**/` matches zero or more
+//! directories, and a directory matches every file under it. The same inside a git repository
+//! (where only tracked files count) and outside one. A glob that matches too little is a false
+//! skip, so each case changes a file the glob must match and asserts the job's hash changes.
+
+mod support;
+
+use std::path::Path;
+use support::fixture_repo::FixtureRepo;
+
+fn config(inputs: &str) -> String {
+    format!(
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      check:\n        image: ubuntu-latest\n        inputs: {inputs}\n        steps:\n          - run: make check\n"
+    )
+}
+
+fn hash(dir: &Path) -> String {
+    let output = support::cigen()
+        .args(["hash", "--job", "check"])
+        .current_dir(dir)
+        .output()
+        .expect("run cigen hash");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+fn write(dir: &Path, path: &str, contents: &str) {
+    let full = dir.join(path);
+    std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+    std::fs::write(full, contents).unwrap();
+}
+
+/// A tree with Markdown at the root, in `docs/` and in `docs/guide/`.
+fn tree(dir: &Path, inputs: &str) {
+    write(dir, "cigen.yml", &config(inputs));
+    write(dir, "README.md", "readme");
+    write(dir, "docs/a.md", "a");
+    write(dir, "docs/guide/b.md", "b");
+    write(dir, "src/lib.rs", "lib");
+}
+
+/// Whether changing `path` changes the hash, in a git repository with every file tracked.
+fn changes_hash_in_git(inputs: &str, path: &str) -> bool {
+    let repo = FixtureRepo::new();
+    tree(repo.path(), inputs);
+    repo.commit("tree");
+    let before = hash(repo.path());
+    write(repo.path(), path, "changed");
+    repo.commit("change");
+    before != hash(repo.path())
+}
+
+/// The same, in a directory that isn't a git repository.
+fn changes_hash_outside_git(inputs: &str, path: &str) -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    tree(dir.path(), inputs);
+    let before = hash(dir.path());
+    write(dir.path(), path, "changed");
+    before != hash(dir.path())
+}
+
+fn changes_hash(inputs: &str, path: &str) -> bool {
+    let in_git = changes_hash_in_git(inputs, path);
+    let outside = changes_hash_outside_git(inputs, path);
+    assert_eq!(
+        in_git, outside,
+        "`{inputs}` and {path}: git and the fallback disagree"
+    );
+    in_git
+}
+
+#[test]
+fn a_double_star_matches_files_at_the_root() {
+    assert!(changes_hash("['**/*.md']", "README.md"));
+    assert!(changes_hash("['**/*.md']", "docs/guide/b.md"));
+}
+
+#[test]
+fn a_double_star_matches_files_directly_in_its_directory() {
+    assert!(changes_hash("['docs/**/*.md']", "docs/a.md"));
+    assert!(changes_hash("['docs/**/*.md']", "docs/guide/b.md"));
+    assert!(!changes_hash("['docs/**/*.md']", "README.md"));
+}
+
+#[test]
+fn a_single_star_stays_in_one_directory() {
+    assert!(changes_hash("['*.md']", "README.md"));
+    assert!(!changes_hash("['*.md']", "docs/a.md"));
+    assert!(changes_hash("['docs/*.md']", "docs/a.md"));
+    assert!(!changes_hash("['docs/*.md']", "docs/guide/b.md"));
+}
+
+#[test]
+fn a_directory_matches_every_file_under_it() {
+    assert!(changes_hash("['docs']", "docs/guide/b.md"));
+    assert!(changes_hash("['docs/**']", "docs/guide/b.md"));
+    assert!(!changes_hash("['docs']", "src/lib.rs"));
+}
+
+#[test]
+fn hash_patterns_match_like_inputs() {
+    // `cigen hash --pattern` uses the same matching as a job's inputs.
+    let repo = FixtureRepo::new();
+    tree(repo.path(), "['src/**']");
+    repo.commit("tree");
+    let pattern = |dir: &Path| {
+        let output = support::cigen()
+            .args(["hash", "--pattern", "**/*.md"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let before = pattern(repo.path());
+    write(repo.path(), "README.md", "changed");
+    repo.commit("change");
+    assert_ne!(before, pattern(repo.path()));
+}

@@ -48,6 +48,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root toolchain
   pins, lockfiles and `package.json` `packageManager`, plus each module's resolved parameters, its steps for every
   provider the config names, and the files it contributes. Each rule includes too much rather than too little.
+- **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
+  matched by `pathspec::list_files`. `*` stays within a directory, `**/` is zero or more directories, and a path
+  without wildcards matches that file or everything under it. In git that's `git ls-files -z -- ':(glob)<pattern>'`
+  (tracked files only); outside git the same rules are applied to the files on disk with `globset`.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
   Before a provider sees the config, each module expands into ordinary steps around the job's own (after the checkout
   and the skip check, and after the job's steps for CircleCI's `save_cache`). Unknown modules and parameters are errors
@@ -109,6 +113,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   block, and its errors for steps it can't render.
 - `tests/validate.rs`: `cigen validate` reports several problems at once with their fields in JSON, names the line
   of a YAML syntax error, and prints the same text as `generate` and `hash --job`.
+- `tests/glob_inputs.rs`: what a glob matches, inside git and outside it (the two must agree): `**/*.md` includes root
+  files, `docs/**/*.md` includes `docs/a.md`, `*` stays in one directory, a directory matches everything under it, and
+  `hash --pattern` matches the same way. Each case changes a file and checks whether the hash changes.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses or a toolchain pin makes the job
   run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -168,6 +175,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 19. The install step's checksum comes from the same release as the archive, so it catches a corrupt or truncated
     download but not a replaced release: it proves nothing about where the binary came from. Possible fixes are in
     DIRECTION.md ("Installing cigen on the runner").
+20. Resolved (PR #28): globs were passed to `git ls-files` as plain pathspecs, so `**/*.md` missed root files
+    and `docs/**/*.md` missed `docs/a.md` (a false skip), while `*.md` matched every directory. Found converting a
+    real project. The fix changes which files many globs match, so most job hashes changed once: every job with
+    `inputs` runs again on its first push after upgrading.
 
 ## Next
 

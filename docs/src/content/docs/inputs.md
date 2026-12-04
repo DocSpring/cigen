@@ -29,7 +29,18 @@ workflows:
 ```
 
 Globs are relative to the project root, the directory that holds `cigen.yml` or `.cigen/`. In a git repository they match
-the files git tracks (`git ls-files`), so build output and untracked files never change a hash.
+the files git tracks (`git ls-files`), so build output and untracked files never change a hash. Outside one, the same
+rules apply to the files on disk.
+
+| Glob                | Matches                                                                           |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `*.md`              | Markdown files at the root only: `*` and `?` stay within one directory.           |
+| `**/*.md`           | Markdown files everywhere, including the root: `**/` is zero or more directories. |
+| `docs/**/*.md`      | Markdown files in `docs/` and every directory under it, including `docs/a.md`.    |
+| `docs/*.md`         | Markdown files directly in `docs/`.                                               |
+| `docs` or `docs/**` | Every file under `docs/`.                                                         |
+
+To cover a kind of file everywhere, write `**/*.md`, not `*.md`.
 
 ## `input_groups`
 
