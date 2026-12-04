@@ -63,7 +63,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     to move into a `github:` or `circleci:` block). Module parameters are strict too. Commands still accept unknown keys.
   - Steps keep every key they're given. Keys cigen doesn't model (`id`, `shell`, `continue-on-error`, CircleCI's
     `when`) are hashed and passed to the provider untouched; a key can sit beside `run:` or inside it. The GitHub
-    provider fails on a key a GitHub step can't have, naming the job and step.
+    provider fails on a key a GitHub step can't have, naming the job and step. A step whose `run:` is a command or a
+    mapping is always read as a run step (`src/schema/step_parse.rs`), so a mistake in it is an error, not a step
+    passed through unchecked.
+  - Job and step `env` values are text, numbers or booleans (`RUST_BACKTRACE: 1`), each passed on as text
+    (`src/schema/env.rs`); a list, a mapping or an empty value is an error naming the key (`env.NAME`).
   - Errors are data (`src/config/error.rs`): file, line (for YAML syntax errors), key path, message and suggestion.
     The top level is checked first; then each command, workflow and job on its own, so one bad job doesn't hide the
     problems in the others; then `needs` and input groups across the jobs that parsed. Every unknown key in a part is
@@ -233,6 +237,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   report a match without downloading; "re-run all jobs" and "re-run failed jobs" make the next attempt (failed jobs and
   their dependents run again, the rest keep their outputs and artifacts); the checks report shows what branch
   protection sees, and today's in-job flow reports a skipped job's check as a success, never "skipped".
+- `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
+  test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull
+  request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
+  `main`'s; repositories are apart; a repository with no default branch set has no trusted scope; only `push`,
+  `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` may record (`issue_comment` and the rest can't);
+  grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; and the down,
+  slow, garbage, wrong-key, error and quota modes each leave the job running and green. cigen has no store client yet:
+  the scenario's steps play one with curl.
+- `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
+  skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
+  record.
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
   `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
 - `tests/circleci_skip_scenarios.rs`: end-to-end skip tests on CircleCI, through mockci's CircleCI mode: an unchanged
@@ -260,6 +275,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   file but not when one is upstream of the other.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
+- `tests/env_values.rs`: numbers and booleans are job and step `env` values and reach the generated workflow as text;
+  a value that isn't a scalar is an error naming its key.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they
   reject keys the loader rejects.
 - `tests/github_provider.rs`: what the GitHub provider renders from commands, services and the top-level `github:`
@@ -421,6 +438,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
     `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
     The docs said the block was merged; the job's top-level `env:` works.
+27. Resolved (PR #87): the GitHub skip flow recorded a pass under any trigger. Its marker was saved by
+    `actions/cache@v4`'s post step whenever the job succeeded after a miss, whatever `github.event_name` was, so a
+    workflow on `issue_comment`, `pull_request_target`, `workflow_run` or another trigger that runs on untrusted input
+    saved markers into the default branch's cache scope, which every pull request and push reads. The flow now restores
+    with `actions/cache/restore` and saves with an explicit `actions/cache/save` step, and both the record and save
+    steps run only for `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`
+    (`tests/skip_untrusted_triggers.rs`).
 
 <!-- 27 is PR #75's (the GitHub skip flow records a pass under any trigger). -->
 

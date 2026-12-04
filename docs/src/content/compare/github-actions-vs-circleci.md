@@ -79,4 +79,4 @@ So on GitHub, a pass recorded on a feature branch doesn't help a sibling branch,
 
 CircleCI skipping can't run end to end (above), and parity with GitHub Actions comes after the GitHub work on the
 [roadmap](/docs/roadmap/). On GitHub Actions a skipped job still takes a runner and a checkout until the planned planner
-job exists. The release install step needs v0.2.0, which isn't out yet.
+job exists.

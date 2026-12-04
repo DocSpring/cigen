@@ -172,6 +172,7 @@ pub(crate) fn render_job(
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {
         steps.push(Value::Mapping(flow.record_step));
+        steps.push(Value::Mapping(flow.save_step));
     }
 
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));

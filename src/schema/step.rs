@@ -4,8 +4,8 @@ use serde_yaml::Value;
 use std::collections::BTreeMap;
 
 /// Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are
-/// passed to the provider untouched, never dropped.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+/// passed to the provider untouched, never dropped. Read by `step_parse`.
+#[derive(Debug, Clone, Serialize, JsonSchema, PartialEq)]
 #[serde(untagged)]
 pub enum Step {
     /// A provider's own reference, such as a GitHub action
@@ -36,8 +36,13 @@ pub struct RunStep {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 
-    /// Environment variables for this step
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// Environment variables for this step: text, numbers or booleans, each passed on as text
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "super::env::deserialize"
+    )]
+    #[schemars(with = "BTreeMap<String, super::env::EnvValue>")]
     pub env: BTreeMap<String, String>,
 
     /// Conditional execution
@@ -78,8 +83,13 @@ pub struct RunStepOptions {
     /// Command to run
     pub command: String,
 
-    /// Environment variables for this step
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// Environment variables for this step: text, numbers or booleans, each passed on as text
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "super::env::deserialize"
+    )]
+    #[schemars(with = "BTreeMap<String, super::env::EnvValue>")]
     pub env: BTreeMap<String, String>,
 
     /// Conditional execution

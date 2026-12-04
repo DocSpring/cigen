@@ -107,6 +107,7 @@ pub(crate) fn apply_condition(step: &mut Mapping, condition: &str) {
 
 pub(crate) fn is_node_action(module: &str) -> bool {
     module.starts_with("actions/cache@")
+        || module.starts_with("actions/cache/")
         || module.starts_with("actions/download-artifact@")
         || module.starts_with("actions/upload-artifact@")
         || module.starts_with("actions/github-script@")
