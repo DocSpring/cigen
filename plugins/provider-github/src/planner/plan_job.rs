@@ -1,0 +1,164 @@
+//! The `cigen_plan` job: hash every planned job, look each hash up with a lookup-only cache
+//! restore, and write `plan_<job>=run|skip` for all of them at once.
+use super::{Planning, marker_path, pass_key, shell_quote};
+use crate::context::{Context, Install};
+use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
+use crate::setup::build_checkout_step;
+use anyhow::{Result, bail};
+use cigen::plugin::protocol::JobDefinition;
+use serde_yaml::{Mapping, Value};
+
+pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
+    let mut steps = vec![Value::Mapping(build_checkout_step(
+        &JobDefinition::default(),
+    ))];
+    match (&context.install, planning.install_job) {
+        (_, Some(_)) => {
+            steps.push(Value::Mapping(download_cigen_step()));
+            steps.push(Value::Mapping(prepare_cigen_step()));
+        }
+        (Install::Release { version }, None) => {
+            steps.push(Value::Mapping(install_release_step(version)));
+        }
+        (Install::Job(id), None) => {
+            bail!(
+                "the `cigen_install` job '{id}' isn't in this workflow, so its planner has no cigen"
+            )
+        }
+    }
+    steps.push(Value::Mapping(hashes_step(planning, context)));
+    for name in planning.planned.keys() {
+        steps.push(Value::Mapping(lookup_step(name)));
+    }
+    steps.push(Value::Mapping(decide_step(planning)));
+
+    let mut outputs = Mapping::new();
+    for name in planning.planned.keys() {
+        outputs.insert(
+            Value::String(format!("plan_{name}")),
+            Value::String(format!("${{{{ steps.decide.outputs.plan_{name} }}}}")),
+        );
+        outputs.insert(
+            Value::String(format!("hash_{name}")),
+            Value::String(format!("${{{{ steps.hashes.outputs.hash_{name} }}}}")),
+        );
+    }
+
+    let mut job = Mapping::new();
+    job.insert("runs-on".into(), "ubuntu-latest".into());
+    if let Some(install) = planning.install_job {
+        job.insert("needs".into(), Value::Sequence(vec![install.into()]));
+    }
+    job.insert("outputs".into(), Value::Mapping(outputs));
+    job.insert("steps".into(), Value::Sequence(steps));
+    Ok(job)
+}
+
+fn script(command: &str, args: &[String]) -> String {
+    let mut script = format!("set -euo pipefail\n{command}");
+    for arg in args {
+        script.push_str(" \\\n  ");
+        script.push_str(arg);
+    }
+    script.push('\n');
+    script
+}
+
+fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
+    let mut args: Vec<String> = Vec::new();
+    for job in planning.planned.values() {
+        let mut spec = format!("{}:{}", job.id, job.config_id);
+        if !job.modules_digest.is_empty() {
+            spec.push('=');
+            spec.push_str(&job.modules_digest);
+        }
+        args.push(format!("--github-job {}", shell_quote(&spec)));
+        // An instance of a cigen `matrix:` job hashes its entry, as its own hash step does.
+        if !job.matrix_entry.is_empty() {
+            args.push(format!(
+                "--github-matrix {}",
+                shell_quote(&format!("{}={}", job.id, job.matrix_entry))
+            ));
+        }
+    }
+    let mut step = Mapping::new();
+    step.insert("name".into(), "Hash the planned jobs".into());
+    step.insert("id".into(), "hashes".into());
+    step.insert(
+        "run".into(),
+        Value::String(script(
+            &format!("cigen plan --github-hashes{}", context.config_flag),
+            &args,
+        )),
+    );
+    step
+}
+
+/// A lookup that errors leaves `cache-hit` unset (`continue-on-error`), and the job runs.
+fn lookup_step(name: &str) -> Mapping {
+    let mut with = Mapping::new();
+    with.insert("path".into(), Value::String(marker_path(name)));
+    with.insert(
+        "key".into(),
+        Value::String(pass_key(name, &format!("steps.hashes.outputs.hash_{name}"))),
+    );
+    with.insert("lookup-only".into(), Value::Bool(true));
+    let mut step = Mapping::new();
+    step.insert("name".into(), Value::String(format!("Look up {name}")));
+    step.insert("id".into(), Value::String(format!("lookup_{name}")));
+    step.insert("if".into(), "${{ env.ACT != 'true' }}".into());
+    step.insert("continue-on-error".into(), Value::Bool(true));
+    step.insert("uses".into(), "actions/cache/restore@v4".into());
+    step.insert("with".into(), Value::Mapping(with));
+    step
+}
+
+fn decide_step(planning: &Planning) -> Mapping {
+    let mut args = vec![
+        "--run-attempt \"$CIGEN_RUN_ATTEMPT\"".to_string(),
+        "--force \"$CIGEN_FORCE\"".to_string(),
+        "--event \"$CIGEN_EVENT\"".to_string(),
+    ];
+    for name in planning.planned.keys() {
+        args.push(format!("--github-job {name}"));
+        args.push(format!(
+            "--hit \"{name}=${{{{ steps.lookup_{name}.outputs.cache-hit }}}}\""
+        ));
+    }
+    for (name, reason) in &planning.always {
+        args.push(format!(
+            "--always {}",
+            shell_quote(&format!("{name}={reason}"))
+        ));
+    }
+    for job in planning.jobs {
+        for need in planning.needs(job) {
+            args.push(format!(
+                "--needs {}",
+                shell_quote(&format!("{}={need}", job.id))
+            ));
+        }
+    }
+    let mut env = Mapping::new();
+    env.insert(
+        "CIGEN_RUN_ATTEMPT".into(),
+        "${{ github.run_attempt }}".into(),
+    );
+    // A `cigen_force` input on `workflow_dispatch` runs every job. In an environment variable,
+    // so the shell never parses what someone typed.
+    env.insert(
+        "CIGEN_FORCE".into(),
+        "${{ github.event.inputs.cigen_force }}".into(),
+    );
+    // A scheduled run runs every job: it exists to run unchanged code again.
+    env.insert("CIGEN_EVENT".into(), "${{ github.event_name }}".into());
+    let mut step = Mapping::new();
+    step.insert("name".into(), "Plan the jobs".into());
+    step.insert("id".into(), "decide".into());
+    step.insert("env".into(), Value::Mapping(env));
+    step.insert(
+        "run".into(),
+        Value::String(script("cigen plan --github-decide", &args)),
+    );
+    step
+}

@@ -86,7 +86,7 @@ jobs:
       with:
         script: |-
           const wait = require('./.github/wait-for-checks.js');
-          await wait({ github, context, core, checks: ["test"] });
+          await wait({ github, context, core, checks: ["cigen_gate"] });
   deploy:
     environment:
       name: github-pages

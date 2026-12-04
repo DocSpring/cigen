@@ -1,0 +1,3 @@
+# Plan the workflow before any job starts: a job that passed with the same inputs gets no
+# runner, and `cigen_gate` is the one check branch protection requires.
+skip: planner

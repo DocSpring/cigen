@@ -3,9 +3,11 @@ use anyhow::Result;
 use cigen::plugin::protocol::*;
 
 mod context;
+mod hash_step;
 mod install;
 mod job;
 mod params;
+mod planner;
 mod runner;
 mod services;
 mod setup;

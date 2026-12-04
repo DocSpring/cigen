@@ -8,8 +8,11 @@ use serde_yaml::{Mapping, Value as Yaml};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod rules;
+
 use crate::services::{self, Service};
 use crate::yaml::{check_keys, optional_bool, optional_scalar, scalar, string_map};
+use rules::{JOB_KEYS, STEP_KEYS, WORKFLOW_KEYS, check_runner_label};
 
 #[derive(Debug, Clone)]
 pub struct Workflow {
@@ -32,6 +35,9 @@ pub struct Job {
     pub outputs: BTreeMap<String, String>,
     pub shell: Option<String>,
     pub continue_on_error: bool,
+    /// `timeout-minutes`, as written. mockci doesn't time anything; `Simulator::time_out_during`
+    /// says when it runs out.
+    pub timeout_minutes: Option<String>,
     /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
     pub has_matrix: bool,
     /// Whether the job may request an OIDC token (`id-token: write`, its own or the workflow's).
@@ -61,6 +67,8 @@ pub struct Step {
     pub shell: Option<String>,
     pub working_directory: Option<String>,
     pub continue_on_error: bool,
+    /// `timeout-minutes`, as written (see `Job::timeout_minutes`).
+    pub timeout_minutes: Option<String>,
 }
 
 impl Step {
@@ -76,48 +84,6 @@ impl Step {
         format!("Run {}", run.lines().next().unwrap_or_default())
     }
 }
-
-const WORKFLOW_KEYS: &[&str] = &[
-    "name",
-    "run-name",
-    "on",
-    "env",
-    "jobs",
-    "permissions",
-    "concurrency",
-    "defaults",
-];
-const JOB_KEYS: &[&str] = &[
-    "name",
-    "runs-on",
-    "needs",
-    "if",
-    "env",
-    "steps",
-    "outputs",
-    "container",
-    "services",
-    "strategy",
-    "permissions",
-    "concurrency",
-    "timeout-minutes",
-    "continue-on-error",
-    "defaults",
-    "environment",
-];
-const STEP_KEYS: &[&str] = &[
-    "id",
-    "name",
-    "uses",
-    "run",
-    "with",
-    "env",
-    "if",
-    "shell",
-    "continue-on-error",
-    "working-directory",
-    "timeout-minutes",
-];
 
 pub fn load(path: &Path) -> Result<Workflow> {
     let text = std::fs::read_to_string(path)
@@ -207,6 +173,12 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     if name.as_deref().is_some_and(|name| name.contains("${{")) {
         bail!("mockci doesn't evaluate expressions in a job's `name` yet");
     }
+    for text in string_map(map, "env")?
+        .values()
+        .chain(string_map(map, "outputs")?.values())
+    {
+        crate::expr::check_interpolation(text).with_context(|| format!("in job `{id}`"))?;
+    }
     Ok(Job {
         id: id.to_string(),
         name,
@@ -218,6 +190,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         outputs: string_map(map, "outputs")?,
         shell,
         continue_on_error: optional_bool(map, "continue-on-error")?,
+        timeout_minutes: rules::timeout_minutes(map)?,
         has_matrix,
         id_token: false,
         steps,
@@ -242,6 +215,7 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
         shell: optional_scalar(map, "shell")?,
         working_directory: optional_scalar(map, "working-directory")?,
         continue_on_error: optional_bool(map, "continue-on-error")?,
+        timeout_minutes: rules::timeout_minutes(map)?,
     };
     match (&step.uses, &step.run) {
         (Some(_), Some(_)) => bail!("a step can't have both `uses` and `run`"),
@@ -251,19 +225,17 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
     if let Some(condition) = &step.condition {
         crate::expr::check_condition(condition)?;
     }
+    let texts = step
+        .name
+        .iter()
+        .chain(&step.run)
+        .chain(step.with.values())
+        .chain(step.env.values());
+    for text in texts {
+        crate::expr::check_interpolation(text)
+            .with_context(|| format!("in step `{}`", step.display_name()))?;
+    }
     Ok(step)
-}
-
-/// GitHub-hosted, larger and third-party runner labels never contain `:` or `/`; a value
-/// that does is a container image put in the wrong place.
-fn check_runner_label(label: &str) -> Result<()> {
-    if label.starts_with("${{") {
-        return Ok(());
-    }
-    if label.contains(':') || label.contains('/') {
-        bail!("`runs-on: {label}` looks like a container image, not a runner label");
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -290,6 +262,34 @@ mod tests {
     fn rejects_a_container_image_as_a_runner() {
         let text = MINIMAL.replace("ubuntu-latest", "ubuntu:latest");
         assert!(format!("{:#}", parse(&text).unwrap_err()).contains("container image"));
+    }
+
+    #[test]
+    fn checks_timeout_minutes() {
+        for (value, accepted) in [
+            ("30", true),
+            ("1.5", true),
+            ("'${{ inputs.minutes }}'", true),
+            ("banana", false),
+            ("0", false),
+            ("-5", false),
+            ("[1]", false),
+        ] {
+            let text = MINIMAL.replace(
+                "    steps:",
+                &format!("    timeout-minutes: {value}\n    steps:"),
+            );
+            assert_eq!(parse(&text).is_ok(), accepted, "timeout-minutes: {value}");
+            let text = MINIMAL.replace(
+                "    - run: echo hi",
+                &format!("    - run: echo hi\n      timeout-minutes: {value}"),
+            );
+            assert_eq!(
+                parse(&text).is_ok(),
+                accepted,
+                "step timeout-minutes: {value}"
+            );
+        }
     }
 
     #[test]
