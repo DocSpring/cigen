@@ -2,13 +2,11 @@
 //! points at, so the hash covers both: re-pointing a link, changing the file it points at (even
 //! outside the job's inputs) or adding a file under a directory it points at reruns the job. A
 //! dangling link or one that leaves the project hashes by its text, and a loop terminates.
-//! Hashing never fails on a link. The same inside a git repository and outside one.
-
-#![cfg(unix)]
+//! Hashing never fails on a link. The same inside a git repository and outside one, and on
+//! Windows (the `windows` CI job), where a link is a file or a directory link.
 
 mod support;
 
-use std::os::unix::fs::symlink;
 use std::path::Path;
 use support::fixture_repo::FixtureRepo;
 
@@ -37,8 +35,29 @@ fn write(dir: &Path, path: &str, contents: &str) {
 fn link(dir: &Path, path: &str, target: &str) {
     let full = dir.join(path);
     std::fs::create_dir_all(full.parent().unwrap()).unwrap();
-    let _ = std::fs::remove_file(&full);
-    symlink(target, full).unwrap();
+    // A directory link on Windows is removed as a directory.
+    if std::fs::remove_file(&full).is_err() {
+        let _ = std::fs::remove_dir(&full);
+    }
+    symlink(target, &full);
+}
+
+#[cfg(unix)]
+fn symlink(target: &str, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+/// A directory link when the target is a directory now, a file link otherwise (a dangling link,
+/// or one in a loop), with Windows' separator, as git for Windows checks links out.
+#[cfg(windows)]
+fn symlink(target: &str, link: &Path) {
+    let target = target.replace('/', "\\");
+    let resolved = link.parent().unwrap().join(&target);
+    if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(&target, link).unwrap();
+    } else {
+        std::os::windows::fs::symlink_file(&target, link).unwrap();
+    }
 }
 
 /// `src/` (the job's input) holds a link to a file and a link to a directory, both outside it.

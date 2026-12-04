@@ -12,6 +12,7 @@ Commands:
   explain   Show what a job's hash covers: its inputs, the files they match, and the hash
   expand    Print the whole config as one cigen.yml document, the way the loader sees it
   plan      Plan a setup job: hash jobs, then write the config to continue with, without the jobs that already passed
+  record    Record the passes a GitHub Actions run earned in an HTTP pass-record store
   replay    Estimate how many job runs cigen would have skipped over the project's git history
   validate  Check the config and list every problem in it
   help      Print this message or the help of the given subcommand(s)
@@ -90,8 +91,8 @@ Options:
       --durations <FILE>  A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
       --no-resolve        Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
       --commits           List every commit with the jobs it ran and skipped (text output)
-  -v, --verbose...        Enable verbose output (use -vv for debug output)
       --format <FORMAT>   Output format [default: text] [possible values: text, json]
+  -v, --verbose...        Enable verbose output (use -vv for debug output)
   -h, --help              Print help
 
 ```
@@ -119,10 +120,10 @@ Options:
           The digest of the job's module expansions when its CI config was generated. It goes into the hash, so the hash covers the steps that config runs
       --matrix <MATRIX>
           The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's instance runs it. It goes into the hash, so each entry has its own hash and pass marker
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --pipeline-value <NAME=VALUE>
           A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --uses-pipeline-value <JOB=NAME>
           A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
       --expect <EXPECT>
@@ -171,10 +172,10 @@ Options:
           The directory job inputs are relative to [default: .]
       --circleci-continue <FILE>
           The CircleCI config to continue with (the generated `.circleci/main.yml`)
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --passed <DIR>
           A directory holding a file named after each job whose pass was found
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --output <FILE>
           Where to write the planned config
       --github-hashes
@@ -187,6 +188,12 @@ Options:
           The matrix entry of a planned job that is one instance of a cigen `matrix:` job: `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
       --hit <NAME=VALUE>
           A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
+      --store-url <STORE_URL>
+          Look the planned jobs up in the HTTP pass-record store at this base URL, instead of taking `--hit`s. Needs each job's `--hash`
+      --hash <NAME=HASH>
+          A planned job's hash, `<name>=<hash>`, for `--store-url`
+      --generation <GENERATION>
+          The key generation (`skip.generation`), for `--store-url` [default: 0]
       --always <NAME=REASON>
           A job the planner doesn't plan, which always runs: `<name>=<reason>`
       --needs <JOB=NEED>

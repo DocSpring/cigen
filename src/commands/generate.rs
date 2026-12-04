@@ -106,9 +106,9 @@ fn plugin_dir(
     }
     let beside_exe = exe.and_then(|exe| exe.parent().map(Path::to_path_buf));
     let has_providers = |dir: &Path| {
-        ["cigen-provider-github", "cigen-provider-circleci"]
+        ["github", "circleci"]
             .iter()
-            .any(|name| dir.join(name).is_file())
+            .any(|provider| dir.join(cigen::plugin::provider_binary(provider)).is_file())
     };
     match beside_exe {
         Some(dir) if has_providers(&dir) => dir,
@@ -134,7 +134,11 @@ mod tests {
         let missing = system.path().join("missing");
         assert_eq!(plugin_dir(None, exe.clone(), &missing), bin.path());
 
-        std::fs::write(bin.path().join("cigen-provider-github"), "").unwrap();
+        std::fs::write(
+            bin.path().join(cigen::plugin::provider_binary("github")),
+            "",
+        )
+        .unwrap();
         assert_eq!(plugin_dir(None, exe.clone(), system.path()), bin.path());
 
         // CIGEN_PLUGIN_DIR wins; an empty value is ignored.

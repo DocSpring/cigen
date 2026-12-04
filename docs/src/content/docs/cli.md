@@ -111,7 +111,8 @@ A CircleCI pipeline value (`<< pipeline.parameters.suite >>`) is filled in when 
 that uses one runs differently with each value while its files stay the same. `--pipeline-value` and
 `--uses-pipeline-value` put the value into the hash of each job that uses it: the same value gives the same hash, and an
 empty value is a value, unlike none at all. A use naming a job the config doesn't have is an error: name a job by its config id. The
-generated CircleCI config doesn't pass these flags yet, so a job that uses a pipeline value still always runs.
+generated CircleCI config passes them in each hash step and in the setup job's `cigen plan`
+([Skipping](/docs/skipping/)).
 
 A job that uses a floating Rust channel (`stable`, `nightly`, `1.80`) fetches what the channel points to now from
 `static.rust-lang.org` and hashes that, and one whose `node` module has a loose version on GitHub (`22`, `lts/*`, an
@@ -317,16 +318,47 @@ summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a mis
 empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or artifacts
 behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event schedule` run every job.
 
-| Option                                  | What it does                                                                     |
-| --------------------------------------- | -------------------------------------------------------------------------------- |
-| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest. |
-| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.        |
-| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                |
-| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                               |
-| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                             |
-| `--run-attempt <n>`                     | `github.run_attempt`.                                                            |
-| `--force <value>`                       | `true` runs every job.                                                           |
-| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                  |
+| Option                                  | What it does                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.     |
+| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.            |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                    |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                                   |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                                 |
+| `--run-attempt <n>`                     | `github.run_attempt`.                                                                |
+| `--force <value>`                       | `true` runs every job.                                                               |
+| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                      |
+| `--store-url <url>`                     | Look the jobs up in an HTTP pass-record store at this base URL, in place of `--hit`. |
+| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                          |
+| `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                  |
+
+With `--store-url`, the planner asks the store itself, in batches of 256 keys, signed in with the job's GitHub OIDC token
+(audience `cigen`; the job needs `id-token: write`). One 10-second deadline covers the token request and every batch (2
+seconds a call, no retries). Without a token request (a fork's pull request), it asks without one, naming the repository
+by `GITHUB_REPOSITORY_ID`, and the store answers with the repository's trusted passes only if it's public. A job skips
+only on a pass the store found for its exact key. Everything else runs every job, with a warning: no token and no
+repository id, a failed token request, a store that's down, slow or answers with anything but the protocol's 2xx JSON
+for the keys asked about. Naming a job twice in `--hash` or `--hit` is an error. No generated workflow uses it yet.
+
+## `cigen record`
+
+Records the passes a GitHub Actions run earned in an HTTP pass-record store, signed in with the job's OIDC token:
+
+```sh
+cigen record --store-url https://store.example/cigen --job build=9f2c... --job test=0b1d...
+```
+
+It records only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` runs; under any other
+event it records nothing. A pass is never needed for a run to be correct, so a record that fails (no token, refused,
+over quota, the store down) prints a warning and the command still succeeds. The store decides each pass's scope from
+the token: a push to the default branch writes passes every run reads, and any other ref passes only it reads. A job
+given an empty hash (one that didn't pass) is skipped. No generated workflow uses it yet.
+
+| Option                | What it does                                           |
+| --------------------- | ------------------------------------------------------ |
+| `--store-url <url>`   | The store's base URL.                                  |
+| `--job <name>=<hash>` | A job that passed, by its generated name, at its hash. |
+| `--generation <n>`    | The key generation. Default `0`.                       |
 
 ## `cigen replay`
 

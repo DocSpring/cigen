@@ -26,14 +26,14 @@ use cigen_mockci::{OidcClaims, OidcGrant, OidcProvider};
 use http::Response;
 use serde_json::json;
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use store::State;
 
 /// How the store answers `/v1/` requests. The token endpoint (GitHub's, not the store's)
-/// always works.
+/// works in every mode but `OidcDown`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Normal,
@@ -43,8 +43,8 @@ pub enum Mode {
     Slow(Duration),
     /// Answers 200 with a body that isn't JSON.
     Garbage,
-    /// Answers lookups 200 with well-formed JSON for the wrong thing: a pass for a key nobody
-    /// asked about.
+    /// Answers lookups 200 with a well-formed pass for the wrong thing: a valid key nobody asked
+    /// about, with a `sha` and `ref`.
     WrongKey,
     /// Answers 500 with a body shaped exactly like a successful lookup: a trusted pass for every
     /// key asked about. Only a client that checks the status treats it as a miss.
@@ -53,11 +53,19 @@ pub enum Mode {
     OverQuota,
     /// Answers records 200 with `{"recorded": false}`, the quota's other answer. Lookups work.
     NotRecorded,
+    /// The token endpoint answers 500, as GitHub's does when it's down; `/v1/` works.
+    OidcDown,
+    /// Answers every record 201 `{"recorded": true}` without checking or keeping it, so only the
+    /// client can be what stops a record it shouldn't send (`record_requests` counts them).
+    AcceptAll,
 }
 
 struct Shared {
     state: Mutex<State>,
     mode: Mutex<Mode>,
+    /// Requests to the token endpoint and to `/v1/record`, answered or not.
+    token_requests: AtomicUsize,
+    record_requests: AtomicUsize,
 }
 
 pub struct PassStore {
@@ -76,6 +84,8 @@ impl PassStore {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             mode: Mutex::new(Mode::Normal),
+            token_requests: AtomicUsize::new(0),
+            record_requests: AtomicUsize::new(0),
         });
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
@@ -108,6 +118,16 @@ impl PassStore {
 
     pub fn set_mode(&self, mode: Mode) {
         *self.shared.mode.lock().unwrap() = mode;
+    }
+
+    /// How many token requests jobs have sent, in any mode.
+    pub fn token_requests(&self) -> usize {
+        self.shared.token_requests.load(Ordering::SeqCst)
+    }
+
+    /// How many records clients have sent, in any mode.
+    pub fn record_requests(&self) -> usize {
+        self.shared.record_requests.load(Ordering::SeqCst)
     }
 
     /// The branch whose pushes are trusted. Until it's set, a repository has no trusted scope.
@@ -176,13 +196,21 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         return;
     };
     let path = request.path();
-    let mode = if path.starts_with("/v1/") {
-        *shared.mode.lock().unwrap()
-    } else {
-        Mode::Normal
-    };
+    if path.starts_with("/_oidc/") {
+        shared.token_requests.fetch_add(1, Ordering::SeqCst);
+    } else if path == "/v1/record" {
+        shared.record_requests.fetch_add(1, Ordering::SeqCst);
+    }
+    let mode = *shared.mode.lock().unwrap();
     let failure = match mode {
-        Mode::Normal | Mode::Slow(_) => None,
+        Mode::OidcDown if path.starts_with("/_oidc/") => {
+            Some(Response::error(500, "the token service is down"))
+        }
+        _ if !path.starts_with("/v1/") => None,
+        Mode::Normal | Mode::Slow(_) | Mode::OidcDown => None,
+        Mode::AcceptAll if path == "/v1/record" => {
+            Some(Response::json(201, &json!({ "recorded": true })))
+        }
         Mode::Down => return,
         Mode::Garbage => Some(Response {
             status: 200,
@@ -191,16 +219,21 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         }),
         Mode::WrongKey if path == "/v1/lookup" => Some(Response::json(
             200,
-            &json!({ "passed": [{ "key": "cigen/1/0/other/0", "scope": "trusted" }] }),
+            &json!({ "passed": [{
+                "key": format!("cigen/1/0/other/{}", "0".repeat(64)),
+                "scope": "trusted",
+                "sha": "0000000",
+                "ref": "refs/heads/main",
+            }] }),
         )),
         Mode::Error => Some(Response::json(500, &passes_for_every_key(&request.body))),
         Mode::OverQuota if path == "/v1/record" => Some(Response::error(429, "over quota")),
         Mode::NotRecorded if path == "/v1/record" => {
             Some(Response::json(200, &json!({ "recorded": false })))
         }
-        Mode::WrongKey | Mode::OverQuota | Mode::NotRecorded => None,
+        Mode::WrongKey | Mode::OverQuota | Mode::NotRecorded | Mode::AcceptAll => None,
     };
-    if let Mode::Slow(delay) = mode {
+    if let (Mode::Slow(delay), true) = (mode, path.starts_with("/v1/")) {
         std::thread::sleep(delay);
     }
     let response = match failure {
