@@ -26,8 +26,9 @@ cigen validate --format json       # the problems as data
 | `--format <format>`     | `text` (the default) or `json`.                                                                        |
 
 The top level is checked first, then each command, workflow and job on its own, so one broken job doesn't hide the
-problems in the others, then `needs` and input groups across the jobs that loaded. Each job's modules are expanded for
-every provider, as `generate` would, so a config that validates generates. Every unknown key is reported, each
+problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1 (unreleased, on `main`), each
+job's modules are expanded for every provider, as `generate` would, so a config that validates generates; 0.2.0 checks
+that each module loads, and a few module errors appear only at `generate`. Every unknown key is reported, each
 with its own suggestion, so one run lists them all. A file that isn't valid YAML stops loading at that file.
 
 ```text
@@ -236,8 +237,9 @@ config with problems prints the same errors as `cigen validate` and nothing on s
 
 ## `cigen plan`
 
-The two halves of a CircleCI setup job that skips jobs which already passed. The CircleCI provider's setup job calls
-both (see [skipping on CircleCI](/docs/skipping/#on-circleci)).
+The two halves of a CircleCI setup job that skips jobs which already passed. From 0.2.1 (unreleased, on `main`), the
+CircleCI provider's setup job calls both (see [skipping on CircleCI](/docs/skipping/#on-circleci)), and `--job` takes
+`<name>:<id>`; in 0.2.0 no generated job calls it, and `--job` takes the config id.
 
 ```sh
 cigen plan --hash-dir /tmp/cigen/hashes --job build --job test=4f1c2a9e0b7d3e65

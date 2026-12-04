@@ -123,7 +123,7 @@ Everything the estimate assumes, and which way each assumption moves the number:
 - **One branch, first-parent history.** Commits that came in on a merged branch aren't replayed. Pull requests aren't
   modelled, and in CI they can also reuse the branch's passes, so replay **understates** the skips on pull requests.
 - **Only GitHub workflows count.** A config with no GitHub provider is refused (`--config`) or left out (each commit's
-  own), because CircleCI's skipping can't run end to end yet. With several providers, only the GitHub workflows are
+  own): replay models GitHub's cache and triggers, and CircleCI's skipping (from 0.2.1) isn't modelled yet. With several providers, only the GitHub workflows are
   modelled.
 - **A GitHub `strategy.matrix` job counts one run per entry**, worked out as GitHub does from its dimensions, `include`
   and `exclude`. In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so with
