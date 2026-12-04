@@ -3,7 +3,7 @@
 //! - A cigen `matrix:` job is one job per instance the core expands (`test-1_80`, ...).
 //! - A GitHub `strategy.matrix` job is one run per entry, counted when the matrix lists its
 //!   entries (dimensions, `include` and `exclude`); one built from an expression counts as one.
-//! - An entry on a Windows runner can't run the generated skip steps yet (DocSpring/cigen#45).
+//! - An entry on a Windows runner can't install cigen for its skip steps yet (DocSpring/cigen#45).
 //! - A job whose `github:` block has an `if:`, and every job that needs it, is left out: replay
 //!   can't evaluate the condition, and many (pull requests only, tags only) never hold on a push.
 

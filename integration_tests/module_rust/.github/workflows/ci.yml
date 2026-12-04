@@ -52,6 +52,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -61,9 +62,10 @@ jobs:
         cigen hash \
           --job app \
           --base-dir . \
-          --modules-digest f07e6b9560973ef2 \
+          --modules-digest 0fcab3321240136f \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -74,6 +76,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -82,12 +85,14 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Install Rust toolchain
       run: |
         cd crates/app
         rustup toolchain install
         rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
         rustup target add wasm32-unknown-unknown
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -110,6 +115,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
@@ -160,6 +166,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -169,9 +176,10 @@ jobs:
         cigen hash \
           --job clippy \
           --base-dir . \
-          --modules-digest 04288998a4c73535 \
+          --modules-digest 71eff9682fdeca18 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -182,6 +190,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -190,11 +199,13 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
         rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
         rustup component add clippy
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -215,6 +226,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
@@ -265,6 +277,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -274,9 +287,10 @@ jobs:
         cigen hash \
           --job fmt \
           --base-dir . \
-          --modules-digest 72f8ee79acbee79f \
+          --modules-digest 6db55a9739c964ad \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -287,6 +301,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -295,11 +310,13 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
         rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
         rustup component add rustfmt
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: cargo fmt --check
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -317,6 +334,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:

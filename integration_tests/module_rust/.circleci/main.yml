@@ -240,7 +240,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job app --modules-digest f07e6b9560973ef2)
+          hash=$(cigen hash --job app --modules-digest 0fcab3321240136f)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/app"
           echo "Hash: $hash"
     - run:
@@ -340,7 +340,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job clippy --modules-digest 04288998a4c73535)
+          hash=$(cigen hash --job clippy --modules-digest 71eff9682fdeca18)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/clippy"
           echo "Hash: $hash"
     - run:
@@ -439,7 +439,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job fmt --modules-digest 72f8ee79acbee79f)
+          hash=$(cigen hash --job fmt --modules-digest 6db55a9739c964ad)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/fmt"
           echo "Hash: $hash"
     - run:

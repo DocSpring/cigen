@@ -80,6 +80,7 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Wait for required checks
       uses: actions/github-script@v7
       with:
@@ -158,6 +159,7 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Download archives
       uses: actions/download-artifact@v4
       with:
