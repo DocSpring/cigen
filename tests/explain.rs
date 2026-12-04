@@ -209,3 +209,41 @@ fn the_jobs_a_job_needs_are_listed_with_their_hashes() {
     assert_ne!(before, after);
     assert_eq!(explain_json(&repo)["hash"], after.as_str());
 }
+
+#[test]
+fn a_matrix_job_says_each_entry_is_hashed_and_shows_an_entrys_hash() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        inputs: ['src/**']\n        github:\n          strategy:\n            matrix:\n              rust: [stable, nightly]\n        steps: [{ run: make test }]\n",
+    )
+    .write("src/lib.rs", "pub fn one() {}\n");
+    repo.commit("initial");
+
+    let text = run(&repo, &["explain", "test"]);
+    assert!(text.contains("each entry is hashed in"), "{text}");
+    assert_eq!(explain_json(&repo)["runs_matrix"], true);
+
+    // With an entry, the hash is the one the entry's CI hash step computes.
+    let entry = r#"{"rust": "nightly", "os": "ubuntu-latest"}"#;
+    let ci = run(&repo, &["hash", "--job", "test", "--matrix", entry])
+        .trim()
+        .to_string();
+    let explained: Value = serde_json::from_str(&run(
+        &repo,
+        &["explain", "test", "--format", "json", "--matrix", entry],
+    ))
+    .unwrap();
+    assert_eq!(explained["hash"], ci.as_str());
+    assert_ne!(explained["hash"], explain_json(&repo)["hash"]);
+    assert_eq!(
+        explained["matrix_entry"],
+        json!({ "os": "ubuntu-latest", "rust": "nightly" })
+    );
+    let text = run(&repo, &["explain", "test", "--matrix", entry]);
+    assert!(
+        text.contains("  the matrix entry {\"os\":\"ubuntu-latest\",\"rust\":\"nightly\"}\n"),
+        "{text}"
+    );
+    assert!(!text.contains("each entry is hashed in"), "{text}");
+}

@@ -38,6 +38,11 @@ pub struct HashArgs {
     /// into the hash, so the hash covers the steps that config runs.
     #[arg(long = "modules-digest", requires = "job")]
     pub modules_digest: Option<String>,
+
+    /// The job's matrix entry as JSON (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own
+    /// matrix. It goes into the hash, so each entry has its own hash and pass marker.
+    #[arg(long = "matrix", requires = "job")]
+    pub matrix: Option<String>,
 }
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
@@ -48,6 +53,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             args.cache_path.as_deref(),
             job_id,
             args.modules_digest.as_deref(),
+            args.matrix.as_deref(),
         )?;
         emit(&args, &job_hash.hash)
     } else {
@@ -91,6 +97,7 @@ pub fn job_hash(
     cache: Option<&Path>,
     job_id: &str,
     modules_digest: Option<&str>,
+    matrix_entry: Option<&str>,
 ) -> Result<JobHash> {
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
@@ -100,7 +107,14 @@ pub fn job_hash(
     };
     let config = cigen::config::load(&config_path)?;
     let mut file_hasher = file_hasher(&root, cache)?;
-    let job_hash = hash_job(&config, job_id, &root, &mut file_hasher, modules_digest)?;
+    let job_hash = hash_job(
+        &config,
+        job_id,
+        &root,
+        &mut file_hasher,
+        modules_digest,
+        matrix_entry,
+    )?;
     file_hasher.save()?;
     Ok(job_hash)
 }

@@ -4,6 +4,7 @@
 mod files;
 mod hasher;
 mod job;
+mod matrix;
 mod needs;
 
 pub use files::{FileHasher, HashCache};

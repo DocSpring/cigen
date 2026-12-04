@@ -11,13 +11,15 @@ What the code does today, checked against the code in December 2026. Where cigen
   the config and exits non-zero with every problem it found; `--format json` prints
   `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`).
-  `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json]` shows what the job's hash covers:
-  its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts by label,
-  files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module or every
-  `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and the hash.
-  Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the two always
-  agree. Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local hash equals
-  the CI step's for a config that hasn't changed since it was generated.
+  `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
+  hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
+  by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
+  or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
+  the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
+  two always agree. Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
+  hash equals the CI step's for a config that hasn't changed since it was generated. For a job that runs GitHub's
+  matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash (`src/hashing/matrix.rs`
+  mixes the entry into the job's hash, for `hash --matrix` too).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -140,7 +142,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   owner.
 - `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files and
   the jobs a job needs, in JSON and text, and its hash equals `cigen hash --job`'s before and after an input, a module
-  input or a needed job changes.
+  input or a needed job changes, and for a matrix entry.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.

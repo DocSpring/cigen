@@ -117,6 +117,7 @@ cigen explain test --format json   # the same, as data
 | `-c`, `--config <path>` | The config. Default: the one in `--base-dir`.                                     |
 | `--base-dir <dir>`      | The project root, where input patterns and step paths are looked up. Default `.`. |
 | `--format <format>`     | `text` (the default) or `json`.                                                   |
+| `--matrix <json>`       | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.    |
 
 For this config:
 
@@ -174,11 +175,13 @@ cigen adds on its own (see [derived inputs](/docs/inputs/#derived-inputs)); comm
 listed by their config path, and patterns cigen adds (every `package.json`, and the files a job's modules contribute)
 say which. A job that `needs` others lists them under `Needs` with their own hashes, which are part of its hash, so a
 change upstream makes it run too. The hash is the one `cigen hash --job test` prints, and the one the generated workflow
-looks up while it's up to date with the config.
+looks up while it's up to date with the config. A job that runs GitHub's own matrix hashes each entry in, so each entry
+has its own hash: explain says so, and `--matrix '{"rust": "nightly"}'` shows one entry's hash.
 
 With `--format json`, it prints one object with `job`, `workflow`, `inputs` (each `entry` with its `patterns` and their
 `files`), `derived` (`config` paths, and `files` and `patterns`, each with a `reason`), `needs` (each `job` with its
-`hash`), `also_hashed` and `hash`. An unknown job is an error that suggests the closest id.
+`hash`), `also_hashed`, `runs_matrix`, `matrix_entry` (the entry given, or `null`) and `hash`. An unknown job is an
+error that suggests the closest id.
 
 ## Environment
 

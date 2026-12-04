@@ -42,9 +42,13 @@ impl<'a, 'f> JobHasher<'a, 'f> {
     /// `job_id`'s hash and what went into it. `generated_modules` is the modules digest its CI
     /// config was generated with (`--modules-digest`); the jobs it needs are hashed with the
     /// digest this cigen computes.
-    pub fn explain(&mut self, job_id: &str, generated_modules: Option<&str>) -> Result<JobHash> {
+    pub fn explain(
+        &mut self,
+        job_id: &str,
+        generated_modules: Option<&str>,
+    ) -> Result<(Vec<u8>, JobHash)> {
         self.enter(job_id)?;
-        let (_, explained) = self.compute(job_id, generated_modules)?;
+        let explained = self.compute(job_id, generated_modules)?;
         self.chain.pop();
         Ok(explained)
     }
@@ -163,6 +167,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             },
             needs,
             also_hashed,
+            runs_matrix: job
+                .github
+                .as_ref()
+                .is_some_and(|block| block.contains_key("strategy")),
+            matrix_entry: None,
             hash: hex::encode(&digest),
         };
         Ok((digest, explained))
