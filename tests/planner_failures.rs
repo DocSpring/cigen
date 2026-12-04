@@ -237,3 +237,37 @@ fn a_job_whose_if_uses_success_runs_when_its_inputs_change() {
         "{broken}"
     );
 }
+
+/// A workflow's `defaults.run.shell` would apply to the planner's and the gate's steps too, so
+/// they say `shell: bash`, which their scripts are written for.
+#[test]
+fn the_planner_and_gate_keep_bash_under_a_default_shell() {
+    let repo = fixture();
+    let config = std::fs::read_to_string(repo.path().join(".cigen/config.yml")).unwrap();
+    repo.write(
+        ".cigen/config.yml",
+        &format!("github:\n  defaults:\n    run:\n      shell: sh\n{config}"),
+    )
+    .generate();
+    let workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
+            .unwrap();
+    assert_eq!(
+        workflow["defaults"]["run"]["shell"].as_str(),
+        Some("sh"),
+        "{workflow:?}"
+    );
+    for job in ["cigen_plan", "cigen_gate"] {
+        for step in workflow["jobs"][job]["steps"].as_sequence().unwrap() {
+            if step.get("run").is_some() {
+                assert_eq!(step["shell"].as_str(), Some("bash"), "{job}: {step:?}");
+            }
+        }
+    }
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    green(&run(&mut sim, &push(&sha)));
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    assert!(ran(&again).is_empty(), "{again}");
+}

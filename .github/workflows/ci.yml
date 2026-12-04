@@ -34,6 +34,7 @@ jobs:
         set -e
         chmod +x .cigen/bin/*
         echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Hash the planned jobs
       id: hashes
       run: |
@@ -42,6 +43,7 @@ jobs:
           --github-job clippy:clippy \
           --github-job fmt:fmt \
           --github-job test:test
+      shell: bash
     - name: Look up clippy
       id: lookup_clippy
       if: ${{ env.ACT != 'true' }}
@@ -93,6 +95,7 @@ jobs:
           --needs fmt=build_cigen \
           --needs self_check=build_cigen \
           --needs test=build_cigen
+      shell: bash
   build_cigen:
     runs-on: ubuntu-latest
     container:
@@ -360,6 +363,7 @@ jobs:
         set -e
         mkdir -p .cigen/skip-cache/clippy
         date > ".cigen/skip-cache/clippy/$JOB_HASH"
+      shell: bash
     - name: Save clippy
       if: env.ACT != 'true' && needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
@@ -375,6 +379,7 @@ jobs:
         set -e
         mkdir -p .cigen/skip-cache/fmt
         date > ".cigen/skip-cache/fmt/$JOB_HASH"
+      shell: bash
     - name: Save fmt
       if: env.ACT != 'true' && needs.fmt.result == 'success' && needs.fmt.outputs.cigen_passed == 'true' && needs.fmt.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
@@ -390,6 +395,7 @@ jobs:
         set -e
         mkdir -p .cigen/skip-cache/test
         date > ".cigen/skip-cache/test/$JOB_HASH"
+      shell: bash
     - name: Save test
       if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
@@ -406,3 +412,4 @@ jobs:
         echo 'self_check: ${{ needs.self_check.result }}'
         echo 'test: ${{ needs.test.result }}'
         exit 1
+      shell: bash
