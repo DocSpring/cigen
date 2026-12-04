@@ -38,7 +38,7 @@ pub fn config_to_proto(
         jobs: config
             .jobs
             .iter()
-            .map(|(id, job)| job_to_proto(id, job, provider))
+            .map(|(id, job)| job_to_proto(config, id, job, provider))
             .collect(),
         caches: BTreeMap::new(),
         runners: BTreeMap::new(),
@@ -105,7 +105,12 @@ fn command_parameter_to_proto(parameter: &schema::CommandParameter) -> ProtoComm
     }
 }
 
-fn job_to_proto(id: &str, job: &schema::Job, provider: &str) -> JobDefinition {
+fn job_to_proto(
+    config: &schema::CigenConfig,
+    id: &str,
+    job: &schema::Job,
+    provider: &str,
+) -> JobDefinition {
     let (matrix_dimensions_map, matrix_rows_vec) = match &job.matrix {
         Some(JobMatrix::Dimensions(dims)) => (
             dims.iter()
@@ -160,6 +165,7 @@ fn job_to_proto(id: &str, job: &schema::Job, provider: &str) -> JobDefinition {
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
+        skip_flow: crate::skip_flow::skip_flow(config, id, provider).is_ok(),
     }
 }
 

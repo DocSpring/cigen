@@ -49,6 +49,57 @@ impl FixtureRepo {
         self.git(&["rev-parse", "HEAD"]).trim().to_string()
     }
 
+    /// Commits everything with author and committer dates set to `unix_time`.
+    pub fn commit_at(&self, message: &str, unix_time: i64) -> String {
+        self.git(&["add", "--all"]);
+        self.git_at(
+            &["commit", "--quiet", "--allow-empty", "-m", message],
+            unix_time,
+        );
+        self.rev("HEAD")
+    }
+
+    /// Merges `branch` into the current branch with a merge commit dated `unix_time`.
+    pub fn merge(&self, branch: &str, unix_time: i64) -> String {
+        self.git_at(
+            &[
+                "merge",
+                "--quiet",
+                "--no-ff",
+                "-m",
+                &format!("Merge {branch}"),
+                branch,
+            ],
+            unix_time,
+        );
+        self.rev("HEAD")
+    }
+
+    pub fn rev(&self, rev: &str) -> String {
+        self.git(&["rev-parse", rev]).trim().to_string()
+    }
+
+    pub fn git_output(&self, args: &[&str]) -> String {
+        self.git(args)
+    }
+
+    fn git_at(&self, args: &[&str], unix_time: i64) {
+        let date = format!("@{unix_time} +0000");
+        let output = cigen_mockci::git::command()
+            .args(args)
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .current_dir(self.path())
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     pub fn switch(&self, branch: &str, create: bool) {
         if create {
             self.git(&["switch", "--quiet", "--create", branch]);

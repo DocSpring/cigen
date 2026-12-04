@@ -1,0 +1,128 @@
+//! Which jobs get a skip flow: the generated steps that hash a job's inputs and skip it when
+//! that hash already passed. The core decides, once, and tells the provider
+//! (`JobDefinition.skip_flow`); `cigen replay` asks the same question, so its estimate counts a
+//! skip only where generated CI could make one.
+
+use crate::schema::CigenConfig;
+use std::fmt;
+
+/// Why a job has no skip flow, so it runs on every commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AlwaysRuns {
+    /// Only the GitHub provider generates a skip flow (STATUS known problem 13: CircleCI's
+    /// skipping can't run end to end).
+    NotGitHub,
+    /// The `cigen_install` job builds the cigen every other job uses, so it can't use it first.
+    InstallBuilder,
+    /// A job with no `inputs` has nothing to hash.
+    NoInputs,
+    /// A cigen `matrix:` job: its hash step would name an instance (`test-stable`) that
+    /// `cigen hash` doesn't know (STATUS known problem 16).
+    CigenMatrix,
+}
+
+impl fmt::Display for AlwaysRuns {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotGitHub => "only GitHub workflows skip jobs (STATUS known problem 13)",
+            Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
+            Self::NoInputs => "it has no `inputs`",
+            Self::CigenMatrix => "it's a cigen `matrix:` job (STATUS known problem 16)",
+        })
+    }
+}
+
+/// Whether `job_id` gets a skip flow when generated for `provider`. The job is looked up in
+/// `config`, either as written (a `matrix:` job) or as the core expands it for a provider (one
+/// job per matrix instance, marked `from_matrix`).
+pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
+    if provider != "github" {
+        return Err(AlwaysRuns::NotGitHub);
+    }
+    if config.cigen_install.job() == Some(job_id) {
+        return Err(AlwaysRuns::InstallBuilder);
+    }
+    let Some(job) = config.jobs.get(job_id) else {
+        return Err(AlwaysRuns::NoInputs);
+    };
+    if job.matrix.is_some() || job.from_matrix {
+        return Err(AlwaysRuns::CigenMatrix);
+    }
+    if job.inputs.is_empty() {
+        return Err(AlwaysRuns::NoInputs);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AlwaysRuns, skip_flow};
+    use crate::schema::{CigenConfig, CigenInstall, Job, JobMatrix};
+    use std::collections::BTreeMap;
+
+    fn job(inputs: &[&str]) -> Job {
+        let mut job: Job = serde_yaml::from_str("image: ubuntu-latest").expect("a job");
+        job.inputs = inputs.iter().map(|input| input.to_string()).collect();
+        job
+    }
+
+    fn config(jobs: Vec<(&str, Job)>) -> CigenConfig {
+        CigenConfig {
+            providers: vec!["github".into()],
+            jobs: jobs.into_iter().map(|(id, job)| (id.into(), job)).collect(),
+            ..CigenConfig::default()
+        }
+    }
+
+    #[test]
+    fn a_github_job_with_inputs_gets_one() {
+        let config = config(vec![("test", job(&["src/**"]))]);
+        assert_eq!(skip_flow(&config, "test", "github"), Ok(()));
+    }
+
+    #[test]
+    fn only_github_generates_one() {
+        let config = config(vec![("test", job(&["src/**"]))]);
+        assert_eq!(
+            skip_flow(&config, "test", "circleci"),
+            Err(AlwaysRuns::NotGitHub)
+        );
+    }
+
+    #[test]
+    fn a_job_with_no_inputs_always_runs() {
+        let config = config(vec![("audit", job(&[]))]);
+        assert_eq!(
+            skip_flow(&config, "audit", "github"),
+            Err(AlwaysRuns::NoInputs)
+        );
+    }
+
+    #[test]
+    fn the_install_job_always_runs() {
+        let mut config = config(vec![("build_cigen", job(&["src/**"]))]);
+        config.cigen_install = CigenInstall::Job("build_cigen".into());
+        assert_eq!(
+            skip_flow(&config, "build_cigen", "github"),
+            Err(AlwaysRuns::InstallBuilder)
+        );
+    }
+
+    #[test]
+    fn a_cigen_matrix_job_always_runs_as_written_and_expanded() {
+        let mut matrix = job(&["src/**"]);
+        matrix.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([(
+            "rust".to_string(),
+            vec!["stable".to_string()],
+        )])));
+        let mut instance = job(&["src/**"]);
+        instance.from_matrix = true;
+        let config = config(vec![("test", matrix), ("test-stable", instance)]);
+        for id in ["test", "test-stable"] {
+            assert_eq!(
+                skip_flow(&config, id, "github"),
+                Err(AlwaysRuns::CigenMatrix)
+            );
+        }
+    }
+}

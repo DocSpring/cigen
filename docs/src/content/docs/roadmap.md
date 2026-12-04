@@ -26,6 +26,8 @@ right. This page lists what's planned. Nothing on it exists yet; what exists is 
    no 7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
    never code.
 7. **CircleCI parity**, including skipping in the setup workflow.
+8. **Replay against real CI history.** [`cigen replay`](/docs/replay/) assumes every run passed today; reading which runs
+   actually passed from a CI provider's history would make its estimate closer to what CI did.
 
 ## Not planned
 

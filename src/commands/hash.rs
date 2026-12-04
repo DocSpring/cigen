@@ -105,7 +105,8 @@ pub fn job_hash(
         // As given, so errors name files the way the user wrote the directory.
         None => cigen::config::find(base_dir)?,
     };
-    let config = cigen::config::load(&config_path)?;
+    // The modules run in the project, wherever the config file is.
+    let config = cigen::config::load_for(&config_path, &root)?;
     let mut file_hasher = file_hasher(&root, cache)?;
     let job_hash = hash_job(
         &config,

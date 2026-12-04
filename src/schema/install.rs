@@ -18,6 +18,16 @@ pub enum CigenInstall {
     Job(String),
 }
 
+impl CigenInstall {
+    /// The job that builds cigen, with `cigen_install: { job: <id> }`.
+    pub fn job(&self) -> Option<&str> {
+        match self {
+            Self::Release => None,
+            Self::Job(job) => Some(job),
+        }
+    }
+}
+
 impl TryFrom<Value> for CigenInstall {
     type Error = String;
 
