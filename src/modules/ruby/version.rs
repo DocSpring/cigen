@@ -1,12 +1,14 @@
 //! Which Ruby a job uses: `version:`, else `.ruby-version` or `.tool-versions` in `path` or the
-//! root.
+//! nearest folder above it.
 //!
-//! A version without a patch (`3.4`, `jruby`) still hashes as written, because it resolves the
-//! same way on every run: on GitHub, `ruby/setup-ruby` picks it from the version list in the
-//! commit the module pins, and that commit is in the hash; on CircleCI, the job's image decides,
-//! and the image is in the hash. A nightly build (`head`, `ruby-debug`) changes from day to day
-//! under one name, so it's refused rather than hashed as a word.
-use crate::modules::{in_path, shell};
+//! A version without a patch (`3.4`, `jruby`) hashes as written on GitHub Actions, where
+//! `ruby/setup-ruby` picks it from the version list in the commit the module pins, and that commit
+//! is in the hash. On CircleCI the job's image decides, so the image's tag must name an exact
+//! version (`expand::circleci_image_error`): a tag like `3.4` moves to each new patch release
+//! under the same text. A nightly build (`head`, `ruby-debug`) changes from day to day under one
+//! name, so it's refused rather than hashed as a word, and so is `system`, which names whatever
+//! the machine has.
+use crate::modules::{in_path, paths, shell};
 use anyhow::{Result, bail};
 use std::path::Path;
 
@@ -33,6 +35,18 @@ impl Version {
         match self {
             Self::File { version, .. } | Self::Given(version) => Some(version),
             Self::Preinstalled => None,
+        }
+    }
+
+    /// Whether the version comes from a file in `path` itself, which `ruby/setup-ruby` reads
+    /// from its working directory.
+    pub(super) fn file_in(&self, path: &str) -> bool {
+        match self {
+            Self::File { file, .. } => {
+                let dir = file.rsplit_once('/').map_or(".", |(dir, _)| dir);
+                dir == path
+            }
+            _ => false,
         }
     }
 
@@ -73,7 +87,16 @@ pub(super) fn detect(root: &Path, path: &str, given: Option<&str>) -> Result<Ver
 
 /// Fails for a version that can't go into a shell command or hashes as a word for a moving build.
 fn check(version: &str, source: &str) -> Result<()> {
-    shell::check_token("version", version, "")?;
+    if shell::check_token("version", version, "").is_err() {
+        bail!(
+            "{source} names `{version}`, but a Ruby version can only contain letters, digits and `._+-`, because it goes into a shell command; write a version such as `3.4.1`"
+        );
+    }
+    if version == "system" {
+        bail!(
+            "{source} names `system`, which is whatever Ruby the machine has, so cigen can't hash it; pin a version (such as `3.4.1`), or set `version: preinstalled` to use the image's or runner's Ruby"
+        );
+    }
     let nightly = NIGHTLY
         .iter()
         .any(|build| version == *build || version.ends_with(&format!("-{build}")));
@@ -85,14 +108,11 @@ fn check(version: &str, source: &str) -> Result<()> {
     Ok(())
 }
 
-/// The version file in `path`, else at the root, and the version it holds. In one directory,
-/// `.ruby-version` and a `ruby` line in `.tool-versions` together are an error.
+/// The version file in `path`, else in the nearest folder above it, up to the root (the folders
+/// whose version files are inputs), and the version it holds. In one directory, `.ruby-version`
+/// and a `ruby` line in `.tool-versions` together are an error.
 fn version_file(root: &Path, path: &str) -> Result<Option<(String, String)>> {
-    let mut dirs = vec![path.to_string()];
-    if path != "." {
-        dirs.push(".".to_string());
-    }
-    for dir in dirs {
+    for dir in paths::dirs_up(path) {
         let mut found = Vec::new();
         let ruby_version = in_path(&dir, ".ruby-version");
         if let Ok(text) = std::fs::read_to_string(root.join(&ruby_version)) {

@@ -17,15 +17,17 @@ jobs:
 ```
 
 - Pin Ruby in `.ruby-version` (or a `ruby` line in `.tool-versions`) rather than with `version:`; setting both is an
-  error. On CircleCI, Ruby comes from the job's image: use a `cimg/ruby:<version>` image that matches, or
-  `version: preinstalled`.
-- Nightly builds (`head`, `ruby-head`) are refused: they change under one name. Run them in a job without the module.
+  error. On CircleCI, Ruby comes from the job's image: use a `cimg/ruby` image whose tag is an exact version within
+  the pin (`cimg/ruby:3.4.1`, never `cimg/ruby:3.4`), or `version: preinstalled`.
+- Nightly builds (`head`, `ruby-head`) and `system` are refused: they change under one name. Run nightly Ruby in a job
+  without the module, and use `version: preinstalled` for the image's Ruby.
 - The module runs `bundle install` with the lockfile frozen. Don't add an install step; set `install: false` and
   `cache: false` for a job that doesn't need gems.
 - Leave groups out with `without: [development]`, not by setting `BUNDLE_WITHOUT` yourself.
 - For a project that isn't at the repository root, set `path:` to the directory with its `Gemfile`.
 - Don't add `Gemfile`, `Gemfile.lock` or `.ruby-version` to `inputs`: the module adds them. Declare the job's sources.
-- Don't write `uses: ruby/setup-ruby` beside the module.
+- Don't write `uses: ruby/setup-ruby` or a gem cache beside the module: it caches the gems itself, and saves them only
+  where another branch or an untrusted trigger can't write them.
 
-Parameters: `version`, `install`, `cache`, `without`, `path`. An unknown parameter is an error that names the closest
+Parameters: `version`, `install`, `cache`, `without`, `path`, `save_branch`. An unknown parameter is an error that names the closest
 one.

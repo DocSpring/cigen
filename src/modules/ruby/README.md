@@ -13,20 +13,18 @@ jobs:
 
 ## Parameters
 
-| Parameter | Default                                                                             | Meaning                                                                                                      |
-| --------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `version` | what `.ruby-version` or `.tool-versions` in `path` or the root says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has |
-| `install` | `true`                                                                              | run `bundle install` with the lockfile frozen                                                                |
-| `cache`   | `true`                                                                              | cache the installed gems                                                                                     |
-| `without` | `[]`                                                                                | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                      |
-| `path`    | `.`                                                                                 | the directory holding the `Gemfile`                                                                          |
+| Parameter     | Default                                                                                               | Meaning                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has |
+| `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                |
+| `cache`       | `true`                                                                                                | cache the installed gems                                                                                     |
+| `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                      |
+| `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                          |
+| `save_branch` | `main`                                                                                                | on CircleCI, the only branch whose saved gems other branches restore                                         |
 
-- The version file is `.ruby-version` (its first line), or the `ruby` line of `.tool-versions`, in `path`, else at the
-  root. Both in one directory, or a file and `version:`, are an error. `version: preinstalled` ignores them.
-- A version without a patch (`3.4`) or an engine alone (`jruby`) is fine: it resolves the same way on every run. On
-  GitHub Actions, `ruby/setup-ruby` picks the newest matching release from the version list in the commit the module
-  pins, so the result changes only when the module moves to a newer commit, which changes the job's hash. On CircleCI
-  the job's image decides, and the image is part of the job's hash.
+- The version file is `.ruby-version` (its first line), or the `ruby` line of `.tool-versions`, in `path`, else in the
+  nearest folder above it, up to the root. Both in one directory, or a file and `version:`, are an error.
+  `version: preinstalled` ignores them. `system` is an error: it's whatever Ruby the machine has.
 - A nightly build (`head`, `ruby-head`, `jruby-head`, `debug`, `asan` and the rest of what setup-ruby builds every day)
   is an error: it changes under the same name, so cigen would skip a job that fails on today's build. Run nightly Ruby
   in a job without the module.
@@ -37,33 +35,51 @@ jobs:
 
 ## What it adds to a job
 
+Gems go to `<path>/vendor/bundle`. The cache's key names the Ruby that runs (engine, version and platform), the OS
+release, the Bundler groups left out and the lockfile, so gems with native extensions never load in another Ruby or OS.
+The gems are saved right after the install, before the job's own steps run, and `bundle clean` first removes gems the
+lockfile no longer names.
+
 **GitHub Actions**:
 
-1. With `without`, a step that writes `BUNDLE_WITHOUT` (the groups, joined with `:`) to `$GITHUB_ENV`, so the install,
-   the cache key and every later `bundle exec` agree.
-2. `ruby/setup-ruby`, pinned to a commit, with `ruby-version` set to the pinned version, `working-directory: <path>`
-   when `path` isn't `.`, and `bundler-cache: true` with the cache. setup-ruby then runs the install with the lockfile
-   frozen (Bundler's `deployment` setting) and caches the gems, keyed by the Ruby, the groups and the lockfile.
-   `version: preinstalled` adds no setup step, and with the cache it's an error: the cache comes from setup-ruby.
-3. Without the cache, the install: `BUNDLE_FROZEN=true bundle install`, after `cd <path> &&` when `path` isn't `.`.
+1. With a pinned version, `ruby/setup-ruby`, pinned to a commit, with `working-directory: <path>` when `path` isn't `.`.
+   When the version comes from a file in `path`, setup-ruby reads that file itself, so a change to it takes effect
+   without regenerating the workflow; otherwise `ruby-version` is set to the version. A version without a patch (`3.4`)
+   or an engine alone (`jruby`) resolves from the version list in the commit the module pins, so the Ruby changes only
+   when the module moves to a newer commit, which changes the job's hash. That holds on GitHub-hosted runners, which
+   setup-ruby has builds for. `version: preinstalled` adds no setup step.
+2. A step that sets `BUNDLE_PATH`, `BUNDLE_FROZEN=true` and `BUNDLE_WITHOUT` (the groups, joined with `:`) in
+   `$GITHUB_ENV`, so the install, the cache key and every later `bundle exec` agree, and records the Ruby and the OS
+   release for the key.
+3. `actions/cache/restore`, falling back to the newest cache for the same Ruby, OS and groups.
+4. `bundle install`, after `cd <path> &&` when `path` isn't `.`.
+5. `actions/cache/save`, when the restore missed, and only under a trigger that runs its own ref's code (`push`,
+   `pull_request`, `merge_group`, `workflow_dispatch`, `schedule`). `pull_request_target`, `issue_comment` and
+   `workflow_run` run in the default branch's cache scope but can build a pull request's code, and Bundler trusts the
+   gems it finds installed. setup-ruby's own `bundler-cache` saves under those triggers, so the module doesn't use it.
 
 **CircleCI**: Ruby comes from the job's image. With a pinned version, the image must be `ruby` or `cimg/ruby` with a tag
-that starts with that version (`cimg/ruby:3.4.1` for `3.4`), or generation fails and says what to change; any other
-image, or a version that isn't a number (`jruby-9.4`), needs `version: preinstalled`. Then:
+that names an exact Ruby within the pin (`cimg/ruby:3.4.1` or `cimg/ruby:3.4.1-browsers` for `3.4`), or generation fails
+and names the tag to use. A tag like `3.4` moves to each new patch release under the same text, and only the text is
+hashed, so cigen would skip the job on a Ruby it never ran on; an image pinned by digest (`@sha256:…`) can't move, so its
+tag only has to match the pin. Any other image, or a version that isn't a number (`jruby-9.4`), needs
+`version: preinstalled`. Then:
 
-1. A step that sets `BUNDLE_PATH` to `<path>/vendor/bundle`, `BUNDLE_FROZEN=true` and `BUNDLE_WITHOUT` in `$BASH_ENV`,
-   so later steps' `bundle exec` find the gems, and records the Ruby the image runs (engine, version and platform).
-2. `restore_cache`, keyed by `{{ arch }}`, that Ruby and the lockfile, falling back to the newest cache for the same
-   Ruby. A cache from another Ruby is never restored, so native extensions built for one Ruby never load in another.
+1. A step that sets `BUNDLE_PATH`, `BUNDLE_FROZEN=true` and `BUNDLE_WITHOUT` in `$BASH_ENV`, so later steps'
+   `bundle exec` find the gems, and records the Ruby the image runs and its OS release in `<path>/vendor/.cigen-ruby`.
+2. `restore_cache`, keyed by `{{ arch }}`, that file, the groups, the branch and the lockfile. It tries the job's own
+   branch, then `save_branch`'s save for the same lockfile, then `save_branch`'s newest. CircleCI's cache is shared by
+   every branch, so each branch saves under its own name and `save_branch` never restores another branch's gems.
 3. `bundle install`, after `cd <path> &&` when `path` isn't `.`.
-4. After the job's steps, `save_cache` of `<path>/vendor/bundle`.
+4. `save_cache` of `<path>/vendor/bundle`.
 
 ## Inputs
 
 The module adds `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
-`.tool-versions` in `path` and in each folder above it (Bundler walks up to find its Gemfile and config). The installed
-gems are never an input. Its resolved parameters and its steps for every provider go into the job's hash, so a version
+`.tool-versions` in `path` and in each folder above it (Bundler walks up to find its Gemfile and config), and the
+gemspecs of the path gems the lockfile names (`gem 'billing', path: 'engines/billing'`). A path gem outside the
+repository is an error. The installed gems are never an input. Its resolved parameters and its steps for every provider go into the job's hash, so a version
 change, a new setup-ruby commit or a change to `without` reruns the job.
 
-Not covered: files a Gemfile loads with `eval_gemfile`, and the code of gems it names with `path:` outside `path`.
+Not covered: files a Gemfile loads with `eval_gemfile`, and the code of path gems (only their gemspecs are inputs).
 Declare those in the job's `inputs`.

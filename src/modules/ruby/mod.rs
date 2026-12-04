@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_yaml::Mapping;
 
 mod expand;
+mod lockfile;
 mod version;
 
 use version::Version;
@@ -21,7 +22,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     parameters: &[
         Parameter {
             name: "version",
-            default: "what `.ruby-version` or `.tool-versions` in `path` or the root says, else an error",
+            default: "what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error",
             meaning: "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has",
         },
         Parameter {
@@ -43,6 +44,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             name: "path",
             default: "`.`",
             meaning: "the directory holding the `Gemfile`",
+        },
+        Parameter {
+            name: "save_branch",
+            default: "`main`",
+            meaning: "on CircleCI, the only branch whose saved gems other branches restore",
         },
     ],
     readme: include_str!("README.md"),
@@ -75,6 +81,12 @@ struct Params {
     without: Vec<String>,
     #[serde(default = "dot")]
     path: String,
+    #[serde(default = "main")]
+    save_branch: String,
+}
+
+fn main() -> String {
+    "main".to_string()
 }
 
 fn yes() -> bool {
@@ -94,6 +106,10 @@ struct Ruby {
     /// The Gemfile and its lockfile, relative to the project root.
     gemfile: String,
     lockfile: String,
+    /// The folders of the lockfile's path gems, whose gemspecs Bundler reads.
+    path_gems: Vec<String>,
+    /// The only branch other branches restore gems from on CircleCI.
+    save_branch: String,
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
@@ -118,6 +134,11 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     for group in &params.without {
         shell::check_token("without", group, "")?;
     }
+    shell::check_token("save_branch", &params.save_branch, "/")?;
+    let path_gems = match std::fs::read_to_string(root.join(&lockfile)) {
+        Ok(text) => lockfile::path_sources(&text, &lockfile, &path)?,
+        Err(_) => Vec::new(),
+    };
     let circleci_image_error = expand::circleci_image_error(context.image, &version);
     Ok(Box::new(Ruby {
         path,
@@ -127,6 +148,8 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         without: params.without,
         gemfile,
         lockfile,
+        path_gems,
+        save_branch: params.save_branch,
         circleci_image_error,
     }))
 }
@@ -159,12 +182,19 @@ impl Module for Ruby {
             "without": self.without,
             "gemfile": self.gemfile,
             "lockfile": self.lockfile,
+            "path_gems": self.path_gems,
+            "save_branch": self.save_branch,
         })
     }
 
     fn inputs(&self) -> Vec<String> {
         // The version file is in `path` or the root, so this covers it.
         let mut inputs = paths::in_dirs_up(&self.path, CONFIG_FILES);
+        inputs.extend(
+            self.path_gems
+                .iter()
+                .map(|dir| paths::anchored(dir, "*.gemspec")),
+        );
         inputs.sort();
         inputs.dedup();
         inputs

@@ -1,8 +1,29 @@
 //! The steps the ruby module adds on each provider.
+//!
+//! The installed gems go to `<path>/vendor/bundle`, cached under a key that names the Ruby that
+//! runs (engine, version and platform), the OS release, the Bundler groups left out and the
+//! lockfile, so gems with native extensions never load in another Ruby or another OS. They're
+//! saved right after the install, before the job's own steps can change them, and `bundle clean`
+//! first removes gems the lockfile no longer names.
+//!
+//! On GitHub, only a trigger that runs its own ref's code saves (`cigen::github_events`):
+//! `pull_request_target`, `issue_comment` and `workflow_run` run in the default branch's cache
+//! scope but can build a pull request's code, and Bundler trusts the gems it finds installed.
+//! That's why the module caches with `actions/cache` rather than setup-ruby's `bundler-cache`,
+//! which saves under every trigger but `merge_group`.
+//!
+//! On CircleCI, every branch shares one cache, so each branch saves under a key with its own
+//! name, and restores only its own saves or `save_branch`'s: a branch can't put gems in front of
+//! `save_branch`. Branches are told apart with `{{ .Branch }}`, never a pipeline value, so the
+//! job can still be planned.
 use super::{Ruby, Version};
+use crate::github_events::recording_event;
 use crate::modules::Expansion;
 use crate::modules::in_path;
-use crate::modules::steps::{restore_cache, run, save_cache, uses};
+use crate::modules::steps::{
+    CACHE_RESTORE, CACHE_SAVE, cache_with, restore_cache, run, save_cache, step_id, uses,
+    with_condition, with_id,
+};
 use anyhow::{Result, bail};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
@@ -10,49 +31,73 @@ use std::collections::BTreeMap;
 /// `ruby/setup-ruby` v1.348.0.
 pub const SETUP_RUBY: &str = "ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7";
 
-/// Where the CircleCI job writes the Ruby it runs, so the gem cache's key names it. The step
-/// writes `${TMPDIR:-/tmp}/cigen/ruby-version`; CircleCI reads the key's path as `/tmp`.
-const RUBY_ID: &str = "/tmp/cigen/ruby-version";
+/// Prints the Ruby that runs, as the cache key names it.
+const RUBY_ID: &str =
+    "ruby -e 'print RUBY_ENGINE, \"-\", RUBY_ENGINE_VERSION, \"-\", RUBY_PLATFORM'";
+/// Prints a checksum of the OS release, which native extensions are built against.
+const OS_ID: &str = "cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1";
 
 impl Ruby {
     pub(super) fn github(&self) -> Result<Expansion> {
         let mut before = Vec::new();
-        if !self.without.is_empty() {
-            // Before setup-ruby, whose install and cache key read it, and for every later step's
-            // `bundle exec`.
-            before.push(run(
-                "Leave out Bundler groups",
-                format!(
-                    "echo \"BUNDLE_WITHOUT={}\" >> \"$GITHUB_ENV\"\n",
-                    self.without.join(":")
+        if self.version.pinned().is_some() {
+            let mut with = BTreeMap::new();
+            // A version file in `path` is read by setup-ruby itself, so a change to it takes
+            // effect without regenerating the workflow.
+            if !self.version.file_in(&self.path)
+                && let Some(version) = self.version.pinned()
+            {
+                with.insert("ruby-version".to_string(), Value::from(version));
+            }
+            if self.path != "." {
+                with.insert(
+                    "working-directory".to_string(),
+                    Value::from(self.path.clone()),
+                );
+            }
+            before.push(uses("Set up Ruby", SETUP_RUBY, with));
+        }
+        let id = step_id("ruby", &self.path);
+        let mut configure = self.bundler_env("$GITHUB_ENV", "");
+        if self.cache {
+            configure.push(format!("echo \"ruby=$({RUBY_ID})\" >> \"$GITHUB_OUTPUT\""));
+            configure.push(format!("echo \"os=$({OS_ID})\" >> \"$GITHUB_OUTPUT\""));
+        }
+        if !configure.is_empty() {
+            configure.push(String::new());
+            before.push(with_id(run("Configure Bundler", configure.join("\n")), &id));
+        }
+        if !self.install {
+            return Ok(Expansion {
+                before,
+                ..Default::default()
+            });
+        }
+        let bundle = in_path(&self.path, "vendor/bundle");
+        let prefix = format!(
+            "ruby-v1-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ steps.{id}.outputs.os }}}}-${{{{ steps.{id}.outputs.ruby }}}}-{}-",
+            self.groups()
+        );
+        let key = format!("{prefix}${{{{ hashFiles('{}') }}}}", self.lockfile);
+        let restore = step_id("ruby_gems", &self.path);
+        if self.cache {
+            before.push(with_id(
+                uses(
+                    "Restore gems",
+                    CACHE_RESTORE,
+                    cache_with(&bundle, key.clone(), Some(prefix)),
                 ),
+                &restore,
             ));
         }
-        match self.version.pinned() {
-            Some(version) => {
-                let mut with = BTreeMap::new();
-                with.insert("ruby-version".to_string(), Value::from(version));
-                if self.path != "." {
-                    with.insert(
-                        "working-directory".to_string(),
-                        Value::from(self.path.clone()),
-                    );
-                }
-                if self.cache {
-                    with.insert("bundler-cache".to_string(), Value::from(true));
-                }
-                before.push(uses("Set up Ruby", SETUP_RUBY, with));
-            }
-            None if self.cache => bail!(
-                "on GitHub Actions the gem cache comes from `ruby/setup-ruby`, which installs Ruby; pin a version instead of `version: preinstalled`, or set `cache: false`"
-            ),
-            None => {}
-        }
-        // With the cache, setup-ruby runs the frozen install itself.
-        if self.install && !self.cache {
-            before.push(run(
-                "Install gems",
-                self.in_dir("BUNDLE_FROZEN=true bundle install"),
+        before.push(run("Install gems", self.in_dir(&self.install_command())));
+        if self.cache {
+            before.push(with_condition(
+                uses("Save gems", CACHE_SAVE, cache_with(&bundle, key, None)),
+                &format!(
+                    "{} && steps.{restore}.outputs.cache-hit != 'true'",
+                    recording_event()
+                ),
             ));
         }
         Ok(Expansion {
@@ -65,52 +110,93 @@ impl Ruby {
         if let Some(error) = &self.circleci_image_error {
             bail!("{error}");
         }
-        let mut configure = Vec::new();
-        if self.install {
-            let bundle = in_path(&self.path, "vendor/bundle");
-            configure.push(format!(
-                "echo \"export BUNDLE_PATH=\\\"$PWD/{bundle}\\\"\" >> \"$BASH_ENV\""
-            ));
-            configure.push("echo 'export BUNDLE_FROZEN=true' >> \"$BASH_ENV\"".to_string());
-        }
-        if !self.without.is_empty() {
-            configure.push(format!(
-                "echo 'export BUNDLE_WITHOUT={}' >> \"$BASH_ENV\"",
-                self.without.join(":")
-            ));
-        }
+        let mut configure = self.bundler_env("$BASH_ENV", "export ");
+        let ruby_file = in_path(&self.path, "vendor/.cigen-ruby");
         if self.cache {
-            configure.push("mkdir -p \"${TMPDIR:-/tmp}/cigen\"".to_string());
-            configure.push(
-                "ruby -e 'print RUBY_ENGINE, \" \", RUBY_ENGINE_VERSION, \" \", RUBY_PLATFORM' > \"${TMPDIR:-/tmp}/cigen/ruby-version\"".to_string(),
-            );
+            // In the working directory, where both this step and the key's `checksum` find it.
+            configure.push(format!("mkdir -p {}", in_path(&self.path, "vendor")));
+            configure.push(format!("{{ {RUBY_ID}; echo; {OS_ID}; }} > {ruby_file}"));
         }
         let mut before = Vec::new();
-        let mut after = Vec::new();
         if !configure.is_empty() {
             configure.push(String::new());
             before.push(run("Configure Bundler", configure.join("\n")));
         }
         if self.install {
-            let prefix = format!("ruby-v1-{{{{ arch }}}}-{{{{ checksum \"{RUBY_ID}\" }}}}-");
-            let key = format!("{prefix}{{{{ checksum \"{}\" }}}}", self.lockfile);
+            // `~` can't be in a branch name, so no other branch's key starts with another's.
+            let prefix = format!(
+                "ruby-v1-{{{{ arch }}}}-{{{{ checksum \"{ruby_file}\" }}}}-{}-",
+                self.groups()
+            );
+            let lock = format!("{{{{ checksum \"{}\" }}}}", self.lockfile);
+            let save_branch = &self.save_branch;
             if self.cache {
-                before.push(restore_cache("Restore gems", vec![key.clone(), prefix]));
+                before.push(restore_cache(
+                    "Restore gems",
+                    vec![
+                        format!("{prefix}{{{{ .Branch }}}}~{lock}"),
+                        format!("{prefix}{save_branch}~{lock}"),
+                        format!("{prefix}{save_branch}~"),
+                    ],
+                ));
             }
-            before.push(run("Install gems", self.in_dir("bundle install")));
+            before.push(run("Install gems", self.in_dir(&self.install_command())));
             if self.cache {
-                after.push(save_cache(
+                before.push(save_cache(
                     "Save gems",
-                    key,
+                    format!("{prefix}{{{{ .Branch }}}}~{lock}"),
                     vec![in_path(&self.path, "vendor/bundle")],
                 ));
             }
         }
         Ok(Expansion {
             before,
-            after,
             ..Default::default()
         })
+    }
+
+    /// The lines that set Bundler's variables for later steps, through `file`: `$GITHUB_ENV`,
+    /// or `$BASH_ENV` with `export` before each.
+    fn bundler_env(&self, file: &str, export: &str) -> Vec<String> {
+        let mut lines = Vec::new();
+        if self.install {
+            let bundle = in_path(&self.path, "vendor/bundle");
+            // `$BASH_ENV` is sourced, so its value is quoted; `$GITHUB_ENV` takes the rest of
+            // the line as the value, quotes and all.
+            let value = if export.is_empty() {
+                format!("$PWD/{bundle}")
+            } else {
+                format!("\\\"$PWD/{bundle}\\\"")
+            };
+            lines.push(format!(
+                "echo \"{export}BUNDLE_PATH={value}\" >> \"{file}\""
+            ));
+            lines.push(format!("echo '{export}BUNDLE_FROZEN=true' >> \"{file}\""));
+        }
+        if !self.without.is_empty() {
+            lines.push(format!(
+                "echo '{export}BUNDLE_WITHOUT={}' >> \"{file}\"",
+                self.without.join(":")
+            ));
+        }
+        lines
+    }
+
+    /// The groups left out, as the cache key names them.
+    fn groups(&self) -> String {
+        if self.without.is_empty() {
+            "all".to_string()
+        } else {
+            format!("without:{}", self.without.join(":"))
+        }
+    }
+
+    fn install_command(&self) -> String {
+        if self.cache {
+            "bundle install && bundle clean".to_string()
+        } else {
+            "bundle install".to_string()
+        }
     }
 
     fn in_dir(&self, command: &str) -> String {
@@ -122,15 +208,28 @@ impl Ruby {
     }
 }
 
-/// On CircleCI, Ruby comes from the job's image: a `ruby` or `cimg/ruby` image whose tag
-/// starts with the pinned version, or any image with `version: preinstalled`.
+/// On CircleCI, Ruby comes from the job's image: a `ruby` or `cimg/ruby` image whose tag is an
+/// exact Ruby version (`3.4.1`, `3.4.1-browsers`) within the pin, or any image with
+/// `version: preinstalled`. A tag like `3.4` moves to each new patch release under the same
+/// text, and only the text is hashed, so it would skip a job on a Ruby it never ran on. An image
+/// pinned by digest can't move, so its tag needs only to match the pin.
 pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
     let pinned = version.pinned()?;
     let pinned = pinned.strip_prefix("ruby-").unwrap_or(pinned);
-    let image = image.split('@').next().unwrap_or(image);
+    let (image, digest) = match image.split_once('@') {
+        Some((image, _)) => (image, true),
+        None => (image, false),
+    };
     let (name, tag) = match image.rsplit_once(':') {
         Some((name, tag)) if !tag.contains('/') => (name, tag),
         _ => (image, "latest"),
+    };
+    let exact = |name: &str| {
+        if exact_version(pinned).is_some() {
+            format!("`{name}:{pinned}`")
+        } else {
+            format!("`{name}:{pinned}.<patch>`, with the newest `{pinned}` release")
+        }
     };
     let ruby_image = matches!(
         name.trim_start_matches("docker.io/"),
@@ -138,7 +237,8 @@ pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
     );
     if !ruby_image {
         return Some(format!(
-            "on CircleCI, Ruby comes from the job's image, and `{image}` isn't a `ruby` or `cimg/ruby` image; use one (such as `cimg/ruby:{pinned}`), or set `version: preinstalled` to use the Ruby it has"
+            "on CircleCI, Ruby comes from the job's image, and `{image}` isn't a `ruby` or `cimg/ruby` image; use one, such as {}, or set `version: preinstalled` to use the Ruby it has",
+            exact("cimg/ruby")
         ));
     }
     let numeric = !pinned.is_empty() && pinned.chars().all(|c| c.is_ascii_digit() || c == '.');
@@ -147,12 +247,29 @@ pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
             "on CircleCI, Ruby comes from the job's image, and cigen can't check `{image}` against Ruby `{pinned}`; pin a version number, or set `version: preinstalled`"
         ));
     }
-    let matches = tag == pinned
-        || tag.starts_with(&format!("{pinned}."))
-        || tag.starts_with(&format!("{pinned}-"));
-    (!matches).then(|| {
-        format!(
-            "the job's image `{image}` doesn't have Ruby `{pinned}`; change the image's tag to `{pinned}`, or the pinned version to the image's"
-        )
-    })
+    let tag_version = tag.split('-').next().unwrap_or(tag);
+    let within = tag_version == pinned || tag_version.starts_with(&format!("{pinned}."));
+    if !within {
+        return Some(format!(
+            "the job's image `{image}` doesn't have Ruby `{pinned}`; use {}, or pin the image's version",
+            exact(name)
+        ));
+    }
+    if !digest && exact_version(tag_version).is_none() {
+        return Some(format!(
+            "the job's image `{image}` names Ruby `{tag_version}`, a tag that moves to each new patch release while the job's hash stays the same, so cigen would skip the job on a Ruby it never ran on; use an exact version, such as {}",
+            exact(name)
+        ));
+    }
+    None
+}
+
+/// `version` if it's `X.Y.Z`.
+fn exact_version(version: &str) -> Option<&str> {
+    let parts: Vec<&str> = version.split('.').collect();
+    let exact = parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()));
+    exact.then_some(version)
 }

@@ -612,13 +612,14 @@ small mockci addition.
 **`ruby`**: Ruby, Bundler, a frozen `bundle install` and the gem cache. Built: STATUS ("What works") and
 `src/modules/ruby/README.md` describe it, and differ from this design where noted below it.
 
-| Parameter | Default                                                                  | Meaning                                           |
-| --------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
-| `version` | `.ruby-version` or `.tool-versions` at `path` or the root, else an error | a version, or `preinstalled` for the image's Ruby |
-| `install` | `true`                                                                   | run `bundle install` with the lockfile frozen     |
-| `cache`   | `true`                                                                   | cache installed gems                              |
-| `without` | `[]`                                                                     | Bundler groups to leave out (`BUNDLE_WITHOUT`)    |
-| `path`    | `.`                                                                      | the directory holding the `Gemfile`               |
+| Parameter     | Default                                                                  | Meaning                                                              |
+| ------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `version`     | `.ruby-version` or `.tool-versions` at `path` or the root, else an error | a version, or `preinstalled` for the image's Ruby                    |
+| `install`     | `true`                                                                   | run `bundle install` with the lockfile frozen                        |
+| `cache`       | `true`                                                                   | cache installed gems                                                 |
+| `without`     | `[]`                                                                     | Bundler groups to leave out (`BUNDLE_WITHOUT`)                       |
+| `path`        | `.`                                                                      | the directory holding the `Gemfile`                                  |
+| `save_branch` | `main`                                                                   | on CircleCI, the only branch whose saved gems other branches restore |
 
 - Inputs: the ruby family, `Gemfile`, `gems.rb`, `gems.locked`, `*.gemspec` and `.bundle/config`.
 - GitHub: `ruby/setup-ruby` with `working-directory: <path>`, `bundler-cache` when installing with the cache (it runs
@@ -628,10 +629,13 @@ small mockci addition.
 - CircleCI: Ruby from the image, checked against the pin as for Node (`cimg/ruby`, `ruby`); `restore_cache` keyed by
   `{{ arch }}`, the Ruby version file and `Gemfile.lock`; `bundle config set --local path vendor/bundle`, `frozen true`
   and `without`, then `bundle install`; `save_cache` of `vendor/bundle`.
-- As built: GitHub always sets `ruby-version` (a version file at the root isn't one setup-ruby finds from `path`) and
-  writes `BUNDLE_WITHOUT` to `$GITHUB_ENV` so later steps agree; CircleCI sets Bundler's settings in `$BASH_ENV`
-  rather than writing `.bundle/config` (an input), and keys the cache by the exact Ruby the image runs rather than the
-  version file, so a loose pin can't restore gems built for another Ruby. Nightly builds are refused.
+- As built: GitHub sets `ruby-version` unless the version file is in `path` (setup-ruby reads it there, but not a root
+  file from `path`), writes Bundler's settings to `$GITHUB_ENV` so later steps agree, and caches with
+  `actions/cache` rather than `bundler-cache`, which saves under untrusted triggers; the save follows kache's rule
+  (trusted triggers only). CircleCI sets Bundler's settings in `$BASH_ENV` rather than writing `.bundle/config` (an
+  input), keys the cache by the exact Ruby the image runs and its OS release rather than the version file, needs an
+  image tag with an exact version (a `3.4` tag moves under the same text), and saves per branch, restoring only the
+  branch's own or `save_branch`'s gems. Nightly builds and `system` are refused, and path gems' gemspecs are inputs.
 
 **`kache`**: the [kache](https://github.com/kunobi-ninja/kache) build cache for a job's Rust compiles. Built (PR #89):
 STATUS ("What works") and `src/modules/kache/README.md` describe it. The rules it keeps, for any cache module that

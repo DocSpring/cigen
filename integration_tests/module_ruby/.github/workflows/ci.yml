@@ -63,7 +63,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest b39a0fbbd6bcb063 \
+          --modules-digest c0f0d7cffe533ee2 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -84,17 +84,37 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-    - name: Leave out Bundler groups
-      run: |
-        echo "BUNDLE_WITHOUT=development" >> "$GITHUB_ENV"
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Set up Ruby
       uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7
       with:
-        bundler-cache: true
-        ruby-version: 3.3.6
         working-directory: api
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Configure Bundler
+      run: |
+        echo "BUNDLE_PATH=$PWD/api/vendor/bundle" >> "$GITHUB_ENV"
+        echo 'BUNDLE_FROZEN=true' >> "$GITHUB_ENV"
+        echo 'BUNDLE_WITHOUT=development' >> "$GITHUB_ENV"
+        echo "ruby=$(ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM')" >> "$GITHUB_OUTPUT"
+        echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      id: ruby_api
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Restore gems
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-${{ hashFiles('api/Gemfile.lock') }}
+        path: api/vendor/bundle
+        restore-keys: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-
+      id: ruby_gems_api
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Install gems
+      run: cd api && bundle install && bundle clean
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Save gems
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-${{ hashFiles('api/Gemfile.lock') }}
+        path: api/vendor/bundle
+      if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems_api.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: cd api && bundle exec rake test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
@@ -172,7 +192,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest a1f5913d423109ef \
+          --modules-digest 2a5679a4fde1a996 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -195,10 +215,32 @@ jobs:
         fi
     - name: Set up Ruby
       uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7
-      with:
-        bundler-cache: true
-        ruby-version: '3.4'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Configure Bundler
+      run: |
+        echo "BUNDLE_PATH=$PWD/vendor/bundle" >> "$GITHUB_ENV"
+        echo 'BUNDLE_FROZEN=true' >> "$GITHUB_ENV"
+        echo "ruby=$(ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM')" >> "$GITHUB_OUTPUT"
+        echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      id: ruby
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Restore gems
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-${{ hashFiles('Gemfile.lock') }}
+        path: vendor/bundle
+        restore-keys: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-
+      id: ruby_gems
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Install gems
+      run: bundle install && bundle clean
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Save gems
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-${{ hashFiles('Gemfile.lock') }}
+        path: vendor/bundle
+      if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: bundle exec rspec
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion

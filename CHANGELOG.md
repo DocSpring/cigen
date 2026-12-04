@@ -43,10 +43,12 @@ Each release's section is its GitHub release notes.
   the store is in the Actions cache on GitHub and in CircleCI's cache, one per job, saved only on `save_branch` (on
   GitHub, only under a trigger that runs its own ref's code). The CircleCI download is checked against pinned
   checksums. A setup that fails compiles without kache, and a change to the version or a `.kache.toml` reruns the job.
-- The `ruby` module installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI), runs a frozen
-  `bundle install` and caches the gems, keyed on CircleCI by the exact Ruby the image runs. `.ruby-version`,
-  `.tool-versions`, `Gemfile`, the lockfile, `.bundle/config` and the gemspecs are inputs. A nightly Ruby (`head`) is
-  refused, since it changes under one name.
+- The `ruby` module installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI, whose tag must
+  be an exact version), runs a frozen `bundle install` and caches the gems, keyed by the Ruby that runs, the OS release
+  and the lockfile. Gems are saved on GitHub only under a trigger that runs its own ref's code, and on CircleCI each
+  branch saves under its own name, so `save_branch` never restores another branch's gems. `.ruby-version`,
+  `.tool-versions`, `Gemfile`, the lockfile, `.bundle/config` and the gemspecs (path gems' too) are inputs. A nightly
+  Ruby (`head`) or `system` is refused, since it changes under one name.
 
 ### Skipping
 

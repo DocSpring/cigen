@@ -171,16 +171,20 @@ What the code does today, checked against the code in December 2026. Where cigen
     other branches the shell (`$CIRCLE_BRANCH`, no pipeline value) empties the store before the save. Both set
     `KACHE_ADAPTIVE_INCREMENTAL=0`. Every `.kache.toml` is an input. No remote stores or Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
-    or a `ruby` line in `.tool-versions` in `path`, else at the root; nightly builds (`head`, `ruby-head`, `debug`, …)
-    are refused, since they change under one name. GitHub: `BUNDLE_WITHOUT` to `$GITHUB_ENV` when `without` is set,
-    then `ruby/setup-ruby` pinned to a commit with `ruby-version` always set and `bundler-cache` (a frozen install and
-    its cache); without the cache, `BUNDLE_FROZEN=true bundle install`. A loose version (`3.4`) resolves from the
-    pinned commit's version list, so it changes only with the commit, which is in the hash. CircleCI: Ruby from a
-    `ruby` or `cimg/ruby` image whose tag starts with the pin (else `version: preinstalled`); a step sets `BUNDLE_PATH`
-    (`<path>/vendor/bundle`), `BUNDLE_FROZEN` and `BUNDLE_WITHOUT` in `$BASH_ENV` and records the Ruby it runs, and
-    `restore_cache`/`save_cache` are keyed by `{{ arch }}`, that Ruby and the lockfile. Inputs: `Gemfile`,
-    `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and `.tool-versions` in
-    `path` and above it; never the installed gems.
+    or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
+    `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
+    under a key with the Ruby that runs, the OS release, the groups left out and the lockfile, saved right after the
+    install, after `bundle clean`. GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
+    file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and `BUNDLE_WITHOUT` in
+    `$GITHUB_ENV`; `actions/cache/restore` and `save`, the save only under a trusted trigger (`recording_event()`) and
+    on a miss. A loose version (`3.4`) resolves from the pinned commit's version list, so on GitHub-hosted runners it
+    changes only with the commit, which is in the hash. CircleCI: Ruby from a `ruby` or `cimg/ruby` image whose tag
+    is an exact version within the pin (a moving tag like `3.4` is refused unless the image is pinned by digest; else
+    `version: preinstalled`); a step sets the same variables in `$BASH_ENV` and records the Ruby and OS release in
+    `<path>/vendor/.cigen-ruby`; each branch saves under its own name and restores its own or `save_branch`'s gems.
+    Inputs: `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
+    `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems (one outside the repository
+    is an error); never the installed gems.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
@@ -401,9 +405,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   planned; only a trusted trigger on `save_branch` saves the store (never `pull_request_target`, `issue_comment` or
   `workflow_run` on `main`); and two jobs save under different keys.
 - `tests/module_ruby.rs`: a job using the `ruby` module installs only when it runs (with `without` reaching later
-  steps), reruns in mockci when `Gemfile`, the lockfile, a version file, `.tool-versions`, `.bundle/config`, a gemspec
-  or a Bundler file above `path` changes, and on CircleCI reruns when the image moves to a new Ruby behind the same
-  loose pin (`3.4`, `cimg/ruby:3.4.1` to `3.4.2`) without restoring gems built for the other Ruby.
+  steps), reruns in mockci when `Gemfile`, the lockfile, a version file, `.tool-versions`, `.bundle/config`, a gemspec,
+  a path gem's gemspec or a Bundler file above `path` changes, restores the gems it saved on GitHub, and saves them
+  only under a trusted trigger (never `pull_request_target`, `issue_comment` or `workflow_run`).
+- `tests/module_ruby_circleci.rs`: on CircleCI, the job reruns when the image moves to a new Ruby behind the same loose
+  pin (`3.4`, `cimg/ruby:3.4.1` to `3.4.2`) without restoring gems built for the other Ruby; a moving tag
+  (`cimg/ruby:3.4`) is refused; and `main` never restores a feature branch's gems.
 - `tests/module_playwright.rs`: a job using the `playwright` module installs nothing when it skips, and reruns in
   mockci when `playwright.config.*`, the lockfile, `package.json` or its parameters change.
 - `tests/module_playwright_debs.rs`: a pull request before

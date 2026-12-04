@@ -1,60 +1,13 @@
-//! The `ruby` module end to end, in mockci: a job installs gems only when it runs, a change to
-//! a file the module contributes reruns it, and on CircleCI a new Ruby behind the same loose pin
-//! (`3.4`, from a `cimg/ruby:3.4.1` image to `3.4.2`) reruns it and never restores gems built
-//! for the other Ruby.
+//! The `ruby` module end to end on GitHub Actions, in mockci: a job installs gems only when it
+//! runs, a change to a file the module contributes reruns it, it restores the gems it saved, and
+//! only a trusted trigger saves them. `tests/module_ruby_circleci.rs` covers CircleCI.
 
 mod support;
 
-use cigen_mockci::{Event, Outcome, PipelineReport, RunReport, Simulator};
+use cigen_mockci::Event;
 use support::fixture_repo::FixtureRepo;
-use support::skip::{WORKFLOW, push, simulator, tests_ran};
-
-const INSTALL: &str = "Install gems";
-
-fn job(image: &str, params: &str) -> String {
-    format!(
-        "image: {image}\nmodules:\n  - ruby{params}\ninputs: \"lib/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: bundle exec rake\n"
-    )
-}
-
-fn fixture(provider: &str, image: &str, params: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    repo.write(".cigen/config.yml", &format!("provider: {provider}\n"))
-        .write(".cigen/workflows/ci/jobs/test.yml", &job(image, params))
-        .write("Gemfile", "source 'https://rubygems.org'\ngem 'rake'\n")
-        .write("Gemfile.lock", "GEM\n  specs:\n    rake (13.2.1)\n")
-        .write(".ruby-version", "3.4\n")
-        .write("lib/app.rb", "module App; end\n")
-        .generate();
-    repo
-}
-
-/// mockci runs steps on the host, so `ruby` and `bundle` are fakes. `ruby -e` prints the Ruby
-/// `version` names; `bundle install` installs one gem into `$BUNDLE_PATH`, and says whether it
-/// was already there (restored from the cache).
-fn fakes(sim: &mut Simulator, version: &str) {
-    sim.provide_command(
-        "ruby",
-        &format!("printf 'ruby {version} x86_64-linux'\n"),
-    )
-    .unwrap()
-    .provide_command(
-        "bundle",
-        "if [ \"$1\" = install ]; then\n  if [ -n \"${BUNDLE_PATH:-}\" ] && [ -f \"$BUNDLE_PATH/rake\" ]; then echo \"gems restored: $(cat \"$BUNDLE_PATH/rake\")\"; fi\n  if [ -n \"${BUNDLE_PATH:-}\" ]; then mkdir -p \"$BUNDLE_PATH\" && echo \"built for $(ruby -e x)\" > \"$BUNDLE_PATH/rake\"; fi\nfi\necho \"bundle $* FROZEN=${BUNDLE_FROZEN:-unset} WITHOUT=${BUNDLE_WITHOUT:-unset}\"\n",
-    )
-    .unwrap();
-}
-
-fn github_simulator(repo: &FixtureRepo) -> Simulator {
-    let mut sim = simulator(repo);
-    sim.stub_action("ruby/setup-ruby", []);
-    fakes(&mut sim, "3.4.1");
-    sim
-}
-
-fn installed(run: &RunReport) -> bool {
-    run.job("test").ran(INSTALL)
-}
+use support::ruby::*;
+use support::skip::{WORKFLOW, push, tests_ran};
 
 #[test]
 fn github_installs_only_when_the_job_runs() {
@@ -137,63 +90,78 @@ fn a_bundler_file_above_path_reruns_the_job() {
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
 }
 
-fn circleci_run(sim: &mut Simulator, sha: &str) -> PipelineReport {
-    let event = Event::Push {
-        branch: "main".into(),
-        sha: sha.into(),
-    };
-    let report = sim.run_circleci(&event).expect("run the pipeline");
-    assert_eq!(
-        report.job("cigen_gate").result,
-        Outcome::Success,
-        "{report}"
+#[test]
+fn github_restores_the_gems_it_saved() {
+    let repo = fixture("github", "ubuntu-latest", "");
+    let mut sim = github_simulator(&repo);
+    let first = repo.commit("initial");
+    let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    let log = &run.job("test").step(INSTALL).log;
+    assert!(!log.contains("gems restored"), "{run}");
+    assert!(run.job("test").ran(SAVE), "{run}");
+
+    repo.write("lib/app.rb", "module App; VERSION = 1; end\n");
+    let changed = repo.commit("change lib");
+    let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+    let log = &run.job("test").step(INSTALL).log;
+    assert!(log.contains("gems restored: built for ruby 3.4.1"), "{run}");
+    assert!(
+        !run.job("test").ran(SAVE),
+        "an exact hit saves nothing\n{run}"
     );
-    report
 }
 
-fn install_log(report: &PipelineReport) -> String {
-    report.job("test").step(INSTALL).log.clone()
+/// `pull_request_target`, `issue_comment` and `workflow_run` run in the default branch's cache
+/// scope but can build a pull request's code, and Bundler trusts the gems it finds installed.
+#[test]
+fn only_a_trusted_trigger_saves_gems_on_github() {
+    let repo = files("github", "ubuntu-latest", "");
+    repo.write(
+        ".cigen/workflows/ci.yml",
+        "github:\n  on:\n    push: {}\n    pull_request: {}\n    pull_request_target: {}\n    \
+         issue_comment: { types: [created] }\n    workflow_run: {}\n",
+    )
+    .generate();
+    let sha = repo.commit("initial");
+    let on = |name: &str| Event::OnBranch {
+        name: name.into(),
+        branch: "main".into(),
+        sha: sha.clone(),
+    };
+    for (event, saves) in [
+        (on("pull_request_target"), false),
+        (on("issue_comment"), false),
+        (on("workflow_run"), false),
+        (push(&sha), true),
+    ] {
+        // A fresh simulator each time, so every run installs.
+        let mut sim = github_simulator(&repo);
+        let run = sim.run(WORKFLOW, &event).unwrap();
+        assert!(run.triggered, "{event:?}\n{run}");
+        assert!(installed(&run), "{event:?}\n{run}");
+        assert_eq!(run.job("test").ran(SAVE), saves, "{event:?}\n{run}");
+    }
 }
 
 #[test]
-fn circleci_reruns_on_a_new_ruby_behind_the_same_pin_and_never_restores_its_gems() {
-    let repo = fixture("circleci", "cimg/ruby:3.4.1", "");
-    let mut sim = simulator(&repo);
-    fakes(&mut sim, "3.4.1");
+fn changing_a_path_gems_gemspec_reruns_the_job() {
+    let repo = files("github", "ubuntu-latest", ": { cache: false }");
+    repo.write(
+        "Gemfile.lock",
+        "PATH\n  remote: engines/billing\n  specs:\n    billing (0.1.0)\n\nGEM\n  specs:\n    rake (13.2.1)\n",
+    )
+    .write("engines/billing/billing.gemspec", "Gem::Specification.new\n")
+    .generate();
+    let mut sim = github_simulator(&repo);
     let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
 
-    let report = circleci_run(&mut sim, &first);
-    assert!(report.ran("test"), "{report}");
-    let log = install_log(&report);
-    assert!(!log.contains("gems restored"), "{report}");
-    assert!(log.contains("bundle install FROZEN=true"), "{report}");
-
-    let report = circleci_run(&mut sim, &first);
-    assert!(!report.ran("test"), "an unchanged job skips\n{report}");
-
-    // A lib change reruns the job with the same Ruby: the gems come from the cache.
-    repo.write("lib/app.rb", "module App; VERSION = 1; end\n");
-    let changed = repo.commit("change lib");
-    let report = circleci_run(&mut sim, &changed);
-    assert!(report.ran("test"), "{report}");
-    assert!(
-        install_log(&report).contains("gems restored: built for ruby 3.4.1"),
-        "{report}"
+    repo.write(
+        "engines/billing/billing.gemspec",
+        "Gem::Specification.new { |s| s.add_dependency 'money' }\n",
     );
-
-    // `.ruby-version` still says 3.4; only the image moves to 3.4.2.
-    let job = job("cimg/ruby:3.4.2", "");
-    repo.write(".cigen/workflows/ci/jobs/test.yml", &job)
-        .generate();
-    fakes(&mut sim, "3.4.2");
-    let newer = repo.commit("Ruby 3.4.2");
-    let report = circleci_run(&mut sim, &newer);
-    assert!(
-        report.ran("test"),
-        "a new Ruby must rerun the job\n{report}"
-    );
-    assert!(
-        !install_log(&report).contains("gems restored"),
-        "gems built for 3.4.1 must not load in 3.4.2\n{report}"
-    );
+    let changed = repo.commit("billing needs money");
+    let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+    assert!(tests_ran(&run), "{run}");
 }

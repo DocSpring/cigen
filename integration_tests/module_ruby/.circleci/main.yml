@@ -218,7 +218,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job api --modules-digest b39a0fbbd6bcb063)
+          hash=$(cigen hash --job api --modules-digest c0f0d7cffe533ee2)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/api"
           echo "Hash: $hash"
     - run:
@@ -227,23 +227,24 @@ jobs:
           echo "export BUNDLE_PATH=\"$PWD/api/vendor/bundle\"" >> "$BASH_ENV"
           echo 'export BUNDLE_FROZEN=true' >> "$BASH_ENV"
           echo 'export BUNDLE_WITHOUT=development' >> "$BASH_ENV"
-          mkdir -p "${TMPDIR:-/tmp}/cigen"
-          ruby -e 'print RUBY_ENGINE, " ", RUBY_ENGINE_VERSION, " ", RUBY_PLATFORM' > "${TMPDIR:-/tmp}/cigen/ruby-version"
+          mkdir -p api/vendor
+          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; } > api/vendor/.cigen-ruby
     - restore_cache:
         name: Restore gems
         keys:
-        - ruby-v1-{{ arch }}-{{ checksum "/tmp/cigen/ruby-version" }}-{{ checksum "api/Gemfile.lock" }}
-        - ruby-v1-{{ arch }}-{{ checksum "/tmp/cigen/ruby-version" }}-
+        - ruby-v1-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-without:development-{{ .Branch }}~{{ checksum "api/Gemfile.lock" }}
+        - ruby-v1-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-without:development-main~{{ checksum "api/Gemfile.lock" }}
+        - ruby-v1-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-without:development-main~
     - run:
         name: Install gems
-        command: cd api && bundle install
-    - run:
-        command: cd api && bundle exec rake test
+        command: cd api && bundle install && bundle clean
     - save_cache:
         name: Save gems
-        key: ruby-v1-{{ arch }}-{{ checksum "/tmp/cigen/ruby-version" }}-{{ checksum "api/Gemfile.lock" }}
+        key: ruby-v1-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-without:development-{{ .Branch }}~{{ checksum "api/Gemfile.lock" }}
         paths:
         - api/vendor/bundle
+    - run:
+        command: cd api && bundle exec rake test
     - run:
         name: Mark job passed for cigen_gate
         command: |
@@ -320,7 +321,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest a1f5913d423109ef)
+          hash=$(cigen hash --job test --modules-digest 2a5679a4fde1a996)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -328,23 +329,24 @@ jobs:
         command: |
           echo "export BUNDLE_PATH=\"$PWD/vendor/bundle\"" >> "$BASH_ENV"
           echo 'export BUNDLE_FROZEN=true' >> "$BASH_ENV"
-          mkdir -p "${TMPDIR:-/tmp}/cigen"
-          ruby -e 'print RUBY_ENGINE, " ", RUBY_ENGINE_VERSION, " ", RUBY_PLATFORM' > "${TMPDIR:-/tmp}/cigen/ruby-version"
+          mkdir -p vendor
+          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; } > vendor/.cigen-ruby
     - restore_cache:
         name: Restore gems
         keys:
-        - ruby-v1-{{ arch }}-{{ checksum "/tmp/cigen/ruby-version" }}-{{ checksum "Gemfile.lock" }}
-        - ruby-v1-{{ arch }}-{{ checksum "/tmp/cigen/ruby-version" }}-
+        - ruby-v1-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-all-{{ .Branch }}~{{ checksum "Gemfile.lock" }}
+        - ruby-v1-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-all-main~{{ checksum "Gemfile.lock" }}
+        - ruby-v1-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-all-main~
     - run:
         name: Install gems
-        command: bundle install
-    - run:
-        command: bundle exec rspec
+        command: bundle install && bundle clean
     - save_cache:
         name: Save gems
-        key: ruby-v1-{{ arch }}-{{ checksum "/tmp/cigen/ruby-version" }}-{{ checksum "Gemfile.lock" }}
+        key: ruby-v1-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-all-{{ .Branch }}~{{ checksum "Gemfile.lock" }}
         paths:
         - vendor/bundle
+    - run:
+        command: bundle exec rspec
     - run:
         name: Mark job passed for cigen_gate
         command: |
