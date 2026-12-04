@@ -614,6 +614,47 @@ small mockci addition.
   `{{ arch }}`, the Ruby version file and `Gemfile.lock`; `bundle config set --local path vendor/bundle`, `frozen true`
   and `without`, then `bundle install`; `save_cache` of `vendor/bundle`.
 
+**`kache`**: the [kache](https://github.com/kunobi-ninja/kache) build cache for a job's Rust compiles. Designed
+December 2026; not built.
+
+| Parameter     | Default                     | Meaning                                                            |
+| ------------- | --------------------------- | ------------------------------------------------------------------ |
+| `version`     | the release the module pins | a kache release (`2.5.0`), installed with its matching engine      |
+| `save_branch` | `main`                      | the only branch that saves the kache store; other branches read it |
+
+- Listed after `rust` (`requires: [rust]`): kache wraps the toolchain that module installs.
+- GitHub: `kunobi-ninja/kache-action`, pinned to a commit, with `version` set, so it never installs "latest".
+  `github-cache: true` keeps the store in the Actions cache (the action keys it by kache version, OS, arch and
+  `Cargo.lock`); `save-cache` is true only on `save_branch`; `pr-comment: false`, so the job needs no
+  `pull-requests: write`. The step has `continue-on-error: true` (below).
+- CircleCI: a run step downloads the release archive for the runner (`kache-<arch>-unknown-linux-musl.tar.gz`, or
+  the Apple one on macOS) and its `.sha256` from GitHub, checks it, puts `kache` and `kache-engine` in
+  `~/.local/bin`, and runs `kache init --yes --no-service`. `restore_cache` of the store (`~/.cache/kache`, set with
+  `KACHE_CACHE_DIR`) keyed by `{{ arch }}`, the version and `Cargo.lock`, with a prefix fallback; after the job's
+  steps, `kache daemon stop` (it drains its queue) and `save_cache` on `save_branch` only.
+- Both: `KACHE_ADAPTIVE_INCREMENTAL=0` in the job's environment, because the rust module caches `target/` and kache's
+  docs say a kept `target/` needs it.
+- Inputs: every tracked `.kache.toml` (kache reads the nearest one). The hash entry holds the resolved parameters and
+  the expansion for each provider, so the pinned version and action commit are in it, as for every module.
+- Not yet: S3-compatible and other remotes (the next module work in STATUS), Windows runners (cigen's skip steps
+  can't run there yet), C/C++ caching.
+
+A cache must never cause a false skip, and a miss or a broken cache must only cost time:
+
+- **The skip decision never reads the cache.** `cigen hash` runs before kache is installed, and neither the store
+  nor the Actions cache entry is an input, so nothing kache holds can make a job skip. What decides a skip is the
+  job's inputs, its definition and its modules' expansions, kache's version among them.
+- **A miss compiles.** An empty, evicted or mismatched store means rustc runs as it would without kache.
+- **A setup failure compiles without kache.** If the download, checksum or init fails, the step warns and the job
+  goes on: on GitHub, `continue-on-error` (the action sets `RUSTC_WRAPPER` only once kache is installed); on
+  CircleCI, the run step exits 0 without running `kache init`, so Cargo never sees a wrapper. A wrapper that
+  installed but then fails a compile fails the job: a red run, never a false green.
+- **Only `save_branch` writes.** A pull request reads the store `main` saved and saves nothing, so a branch can't put
+  an artifact in front of `main`'s builds. On GitHub a pull request's own cache entries are scoped to it anyway.
+- **A wrong artifact is kache's to prevent.** kache keys an artifact by the normalized rustc invocation and its
+  inputs; cigen pins the version so an upgrade is a hash change (every job that uses the module reruns once) rather
+  than a silent change of what runs.
+
 ### Building it
 
 Small pull requests, each with its tests and STATUS.md:
