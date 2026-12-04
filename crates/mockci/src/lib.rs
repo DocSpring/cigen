@@ -18,6 +18,7 @@ pub mod git;
 mod graph;
 mod job;
 mod job_env;
+mod job_if;
 mod oidc;
 mod permissions;
 mod report;

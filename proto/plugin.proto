@@ -137,6 +137,7 @@ message JobDefinition {
   bool skip_flow = 19;                 // Whether the job gets a skip flow (`cigen::skip_flow`)
   string config_id = 20;               // The job's id in the config (`build/test`), which `cigen hash --job` takes; `id` is the name it's generated as (`test`)
   string matrix_entry = 21;            // A cigen `matrix:` instance's entry as JSON, which `cigen hash --matrix` takes; empty otherwise
+  string skip_mode = 22;               // How a job with `skip_flow` skips: "planner" (its workflow's planner job decides) or "in_job" (it checks its own pass)
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

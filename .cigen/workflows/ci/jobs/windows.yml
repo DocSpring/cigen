@@ -34,3 +34,7 @@ steps:
       name: Glob input tests
       shell: bash
       command: cargo test -p cigen --test glob_inputs
+  - run:
+      name: Symlink input tests
+      shell: bash
+      command: cargo test -p cigen --test symlink_inputs

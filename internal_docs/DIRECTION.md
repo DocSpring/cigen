@@ -45,8 +45,9 @@ useful escape hatch.
 
 ## The planner and pass-record stores
 
-Designed December 2026; not built. Today each job checks its own marker after it starts (STATUS, "What works"). This
-replaces that with a plan made once, before any job starts.
+Designed December 2026. The GitHub planner is built behind `skip: planner` (PR #90; STATUS, "What works"), and
+cigen's own CI runs on it; the pass-record stores aren't built. Without the planner, each job checks its own marker
+after it starts. The planner replaces that with a plan made once, before any job starts.
 
 A job that runs GitHub's own matrix (`github: { strategy }`) runs once per entry with one definition, so its pass
 records must be per entry (STATUS known problem 23). The plan has one output per job, so until the planner can
@@ -77,7 +78,7 @@ test:
     - checkout, install cigen
     - run: cigen hash --job test --expect ${{ needs.cigen_plan.outputs.test_hash }} --github-output
     - the job's own steps
-    - record the pass under the hash the job computed (only reached if every step passed)
+    - output the hash it computed, for the gate to record
 cigen_gate:
   needs: [build, test] # every job in the workflow, not cigen_plan
   if: ${{ always() }}
@@ -283,11 +284,14 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 
 ### Migration from the per-job flow
 
-1. Hash `needs` (done in PR #30) and add `cigen hash --expect`.
+1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).
 2. `cigen plan` locally, read-only, with reasons. This is also the first agent tool in order-of-work item 5.
-3. Generate the planner, the job conditions and the gate behind `skip: planner`. Jobs lose their in-job lookup and
-   early exit and keep the record step. Keys move to the new format, so the first run after upgrading runs every job.
-   Once cigen's own CI runs green on it, `planner` becomes the default and `in_job` the opt-out.
+3. Generate the planner, the job conditions and the gate behind `skip: planner` (done in PR #90, with cigen's own CI
+   switched to it). Jobs lose their in-job lookup, early exit and record step: the gate records each planned job that
+   succeeded, under the hash the job output, because the Actions cache's entry version hashes the compression method
+   (zstd or gzip, by what the runner has), so only a save from the planner's kind of runner (`ubuntu-latest`) matches
+   its lookup. Keys move to the new format, so the first run after upgrading runs every job. Once cigen's own CI has
+   run green on it for a while, `planner` becomes the default and `in_job` the opt-out.
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
    implements the same protocol.
 5. S3/R2, then Redis.
@@ -304,9 +308,11 @@ skip-when-a-need-failed rule.
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
 - Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target` runs in mockci, and
   environments with deployment-branch rules.
-- Scenarios: a build input change makes the dependent test run; a dependency of a running job isn't skipped; store
-  down, a crashed planner and a cancelled planner each run everything and end green; a pull request can't make `main`
-  skip; a fork reads but never writes; "re-run all jobs" runs everything.
+- Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
+  job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
+  fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
+- Still to come: a cancelled planner or job (mockci doesn't model cancellation), store-down scenarios once a store
+  client exists, a pull request that can't make `main` skip under a store, and a fork that reads but never writes.
 
 ## Config: one schema, two layouts
 
@@ -826,15 +832,19 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
   test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. cigen's own `*.sh`
   files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
-- **Path separators.** `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
+- **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
+  match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
+  matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). Git for Windows
+  reads `\` in a pathspec as a separator, so escapes reach git as classes (`\[` as `[[]`, `pathspec::git_glob`).
+  `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
   gives `\` on Windows. A path compared with a glob or put into a digest is made `/` first, so the same file matches
   the same globs and hashes the same whichever way it was listed. A glob that silently matches nothing there would be a
   false skip.
 - **Case.** Windows paths are case-insensitive and Git for Windows sets `core.ignorecase`, but glob matching stays
   case-sensitive, as on Linux, so both hash the same file list. The false skip it leaves is a build that names a file
   in another case than git's (`include_str!("README.MD")` for `README.md`): an explicit input in the build's spelling
-  matches nothing, which is already an error. Two tracked paths that differ only in case can't both be checked out on
-  Windows; cigen warns about them.
+  matches nothing, and cigen doesn't report that (`cigen explain` shows "(no files)"). Two tracked paths that differ
+  only in case can't both be checked out on Windows; cigen doesn't warn about them yet.
 - **Symlinks.** With symlinks enabled, a tracked link checks out as a link, and cigen hashes it as on Linux (its text,
   where it resolves and what it reaches). A runner that can't make links checks it out as a file holding the link's
   text, which is also what the build reads there, so hashing the file's content stays right. Directory links and
@@ -865,7 +875,8 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 5. The generated install step for Windows, and the smoke script in the `windows-latest` job. `sha256sum` must read the archive from stdin
    there: given a path with `\` in it (`RUNNER_TEMP` is `D:\a\_temp`), it puts a `\` before the hash, as the
    `windows` job's protoc check found.
-6. Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
+6. The `windows` job stops waiting for `build_cigen` (it downloads the Linux binary it never runs, about two minutes).
+   Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
    setup.md, the case studies, STATUS known problems).
 
 ## Pipeline values on CircleCI

@@ -129,6 +129,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
 
     resolve_sibling_needs(&mut config.jobs, &broken);
     errors.extend(check_input_groups(&config));
+    errors.extend(super::skip_mode::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     let errors: Vec<ConfigError> = errors
@@ -252,9 +253,27 @@ fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
             errors.push(ConfigError::new(error.to_string()).at(&["input_groups", name]));
         }
     }
+    for (name, patterns) in &config.input_groups {
+        for pattern in patterns {
+            if let Err(error) = crate::pathspec::check_separators(pattern) {
+                errors.push(ConfigError::new(error.to_string()).at(&["input_groups", name]));
+            }
+        }
+    }
     let groups: Vec<&str> = config.input_groups.keys().map(String::as_str).collect();
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
+        for pattern in job.inputs.iter().filter(|entry| !entry.starts_with('@')) {
+            if let Err(error) = crate::pathspec::check_separators(pattern) {
+                errors.push(ConfigError::new(error.to_string()).at(&[
+                    "workflows",
+                    workflow,
+                    "jobs",
+                    id,
+                    "inputs",
+                ]));
+            }
+        }
         for group in job
             .inputs
             .iter()
