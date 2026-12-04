@@ -10,53 +10,32 @@
 //!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path`) brings every file
 //!   in its directory. Files those files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
-//!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
-//!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
-//!   tell which tools a step runs.
+//!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager` and every
+//!   tracked `package.json` (its scripts are what `npm run` runs), by toolchain family
+//!   (`families`). Every job gets every family unless it sets `narrow_inputs`;
+//!   a narrowed job gets the families it visibly uses (`narrow`). `.tool-versions` and
+//!   `mise.toml` pin any tool, so every job gets them.
 //! - **Modules**: each module's resolved parameters and its steps for every provider, and the
 //!   files it contributes (see `crate::modules`).
 
+mod families;
+mod files;
+mod narrow;
 mod packages;
+mod shell;
+
+pub use families::{FAMILIES, Family, SHARED_PINS, family};
+use files::files_named;
+pub(crate) use files::project_path;
+pub use narrow::FamilyChoice;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result};
 use packages::{PACKAGE_FILES, package_manager};
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeSet;
-use std::path::{Component, Path};
-
-/// Toolchain version files, hashed into every job that has them in its project root.
-pub const TOOLCHAIN_PINS: &[&str] = &[
-    ".go-version",
-    ".java-version",
-    ".mise.toml",
-    ".node-version",
-    ".nvmrc",
-    ".python-version",
-    ".ruby-version",
-    ".terraform-version",
-    ".tool-versions",
-    "mise.toml",
-    "rust-toolchain",
-    "rust-toolchain.toml",
-];
-
-/// Lockfiles, hashed into every job that has them in its project root.
-pub const LOCKFILES: &[&str] = &[
-    "Cargo.lock",
-    "Gemfile.lock",
-    "Pipfile.lock",
-    "bun.lock",
-    "bun.lockb",
-    "composer.lock",
-    "go.sum",
-    "package-lock.json",
-    "pnpm-lock.yaml",
-    "poetry.lock",
-    "uv.lock",
-    "yarn.lock",
-];
+use std::path::Path;
 
 /// What a job depends on beyond its declared `inputs`.
 #[derive(Debug, Default, PartialEq)]
@@ -70,6 +49,8 @@ pub struct Derived {
     pub patterns: Vec<String>,
     /// The digest of the job's module expansions (see `crate::modules::for_job`).
     pub modules_digest: String,
+    /// Each toolchain family, whether the job gets its files, and why.
+    pub families: Vec<FamilyChoice>,
 }
 
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
@@ -106,10 +87,28 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.config.extend(modules.entries);
     derived.patterns = modules.inputs;
     derived.modules_digest = modules.digest;
-    derived
-        .patterns
-        .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
-    if let Some(manager) = package_manager(project_root)? {
+    let narrow_inputs = job.narrow_inputs.unwrap_or(config.narrow_inputs);
+    let choices = narrow::choose(config, job, &commands, project_root, narrow_inputs)?;
+    derived.families = choices.families;
+    let included = |name: &str| {
+        derived
+            .families
+            .iter()
+            .any(|choice| choice.family == name && choice.included)
+    };
+    if narrow_inputs {
+        derived
+            .config
+            .push(("narrow_inputs".to_string(), "true".to_string()));
+    }
+    if included("node") {
+        derived
+            .patterns
+            .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
+    }
+    if included("node")
+        && let Some(manager) = package_manager(project_root)?
+    {
         derived
             .config
             .push(("package.json:packageManager".to_string(), manager));
@@ -124,7 +123,13 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     for value in &steps {
         files_named(value, project_root, &mut files)?;
     }
-    for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
+    files.extend(choices.files_read);
+    let pins = FAMILIES
+        .iter()
+        .filter(|family| included(family.name))
+        .flat_map(|family| family.files.iter())
+        .chain(SHARED_PINS);
+    for pin in pins {
         if project_root.join(pin).is_file() {
             files.insert((*pin).to_string());
         }
@@ -167,79 +172,6 @@ fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
     }
 }
 
-/// Adds every file in the project that a string in `value` names.
-fn files_named(value: &Value, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
-    match value {
-        Value::String(text) => {
-            for word in words(text) {
-                let Some(relative) = project_path(word) else {
-                    continue;
-                };
-                let path = root.join(&relative);
-                if path.is_file() {
-                    files.insert(relative);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                files_named(item, root, files)?;
-            }
-        }
-        Value::Object(map) => {
-            local_action(map, root, files)?;
-            for item in map.values() {
-                files_named(item, root, files)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-/// `uses: ./path/to/action` depends on every file in the action's directory.
-fn local_action(map: &Map<String, Value>, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
-    let Some(Value::String(uses)) = map.get("uses") else {
-        return Ok(());
-    };
-    let Some(relative) = uses.strip_prefix("./").and_then(project_path) else {
-        return Ok(());
-    };
-    let dir = root.join(&relative);
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
-        let entry = entry?;
-        if entry.file_type().is_file() {
-            let path = entry.path().strip_prefix(root)?;
-            files.insert(path.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    Ok(())
-}
-
-/// The words of a step's text: split on whitespace, quotes and shell punctuation, so
-/// `FOO=1 ./bin/run --config=ci/a.yml` gives `./bin/run` and `ci/a.yml`.
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=,{}[]".contains(c))
-        .filter(|word| !word.is_empty())
-}
-
-/// A word as a path inside the project, or None for absolute paths and paths that leave it.
-pub(crate) fn project_path(word: &str) -> Option<String> {
-    let path = Path::new(word.strip_prefix("./").unwrap_or(word));
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => parts.push(part.to_str()?),
-            Component::CurDir => {}
-            _ => return None,
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
-}
-
 /// JSON with object keys sorted, so equal values always hash the same.
 pub fn canonical_json(value: &impl Serialize) -> Result<String> {
     let value = sort_keys(serde_json::to_value(value)?);
@@ -256,39 +188,5 @@ fn sort_keys(value: Value) -> Value {
         }
         Value::Array(items) => Value::Array(items.into_iter().map(sort_keys).collect()),
         other => other,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{project_path, words};
-
-    #[test]
-    fn words_split_on_shell_punctuation() {
-        let found: Vec<&str> =
-            words("FOO=1 ./bin/run --config=ci/a.yml; require('./x.js')").collect();
-        assert_eq!(
-            found,
-            vec![
-                "FOO",
-                "1",
-                "./bin/run",
-                "--config",
-                "ci/a.yml",
-                "require",
-                "./x.js"
-            ]
-        );
-    }
-
-    #[test]
-    fn paths_stay_inside_the_project() {
-        assert_eq!(
-            project_path("./scripts/a.sh").as_deref(),
-            Some("scripts/a.sh")
-        );
-        assert_eq!(project_path("/etc/passwd"), None);
-        assert_eq!(project_path("../outside"), None);
-        assert_eq!(project_path("a/../../b"), None);
     }
 }

@@ -31,6 +31,14 @@ pub struct ConfigDocument {
     #[serde(default)]
     pub input_groups: BTreeMap<String, Vec<String>>,
 
+    /// Give each job only its own toolchains' pins and lockfiles: those of its modules and of
+    /// the commands it visibly runs, or every toolchain's when it runs something cigen can't see
+    /// into. A narrowed job reruns less often, and skips wrongly if one of its tools starts
+    /// another toolchain's tools without cigen seeing it (a Rust test that shells out to `pnpm`).
+    /// Off by default; a job's own `narrow_inputs` overrides it.
+    #[serde(default)]
+    pub narrow_inputs: bool,
+
     /// Service containers jobs can name, passed to the provider as written
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]

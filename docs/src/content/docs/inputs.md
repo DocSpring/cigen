@@ -99,6 +99,8 @@ On top of the job's `inputs`, a job's hash covers:
 - **Every `package.json`** in the project, tracked by git. `npm run test` runs whatever the `test` script says, and
   cigen can't tell which job runs a package manager, or in which package.
 
+Every job gets every toolchain's pins and lockfiles, unless it sets [`narrow_inputs`](#narrow_inputs).
+
 A command or service the job doesn't use isn't in its hash, so changing it doesn't rerun the job.
 
 ### Known gaps
@@ -107,8 +109,50 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 - Paths in steps are looked up from the project root, so a step with a different working directory can miss its script.
 - A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
   the job.
-- Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too. Modules will narrow this
-  per toolchain.
+- Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too, unless the job sets
+  `narrow_inputs: true`.
+
+## `narrow_inputs`
+
+By default a job's hash covers every toolchain's pins and lockfiles, so a `yarn.lock` change reruns a job that only runs
+`cargo`. That's safe, and wasteful. `narrow_inputs: true` gives a job only the toolchains it uses:
+
+```yaml
+# cigen.yml
+provider: github
+narrow_inputs: true
+
+workflows:
+  ci:
+    jobs:
+      test:
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+      lint:
+        inputs: ['src/**']
+        narrow_inputs: false
+        steps:
+          - run: make lint
+```
+
+Set it at the top level for every job, or on a job, where the job's value wins. A narrowed job gets:
+
+- the toolchains of the [modules](/docs/modules/) it uses;
+- the toolchains whose commands it visibly runs: `cargo test` brings Rust's files, `bundle exec rake` brings Ruby's;
+- every toolchain, as soon as it runs anything cigen can't see into.
+
+The shared pins (`.tool-versions`, `mise.toml`, `.mise.toml`) can pin any tool, so they go into every job either way.
+
+cigen reads the job's run steps, the commands it uses and its local composite actions. It follows the shell scripts
+they run or source (`sh scripts/check.sh`, `. ./env.sh`) in the directory they run in (`working-directory`, GitHub's
+`defaults.run`, a literal `cd`). When the job runs npm, pnpm or Yarn, it reads the scripts of every `package.json` in the
+project. Every file it read goes into the job's hash, so changing a script that decided the job's toolchains reruns it.
+
+Anything cigen can't see into gives the job every toolchain: an unknown command (`make`, a binary on `PATH`), an
+action cigen doesn't know, `sh -c`, a command from a variable, a `cd` it can't follow, or a step whose `shell:` isn't a
+POSIX shell. That's the trade-off: narrowing saves reruns for jobs whose commands cigen can read, and changes nothing
+for the rest. A wrong guess would make a job skip when its toolchain changed, so every unclear case includes more.
 
 ## See a job's hash
 

@@ -74,6 +74,13 @@
         "$ref": "#/$defs/ModuleUse"
       }
     },
+    "narrow_inputs": {
+      "description": "Only this job's toolchains' pins and lockfiles, overriding the top-level `narrow_inputs`.\nA narrowed job reruns less often, and skips wrongly if one of its tools starts another\ntoolchain's tools without cigen seeing it (a Rust test that shells out to `pnpm`).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "needs": {
       "description": "Jobs that must finish first",
       "$ref": "#/$defs/OneOrMany",

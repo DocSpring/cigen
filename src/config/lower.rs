@@ -24,6 +24,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Vec::new()
         }),
         input_groups: top.input_groups,
+        narrow_inputs: top.narrow_inputs,
         services: top.services,
         cigen_install: top.cigen_install,
         github: top.github,

@@ -43,7 +43,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   top level allows `$schema`. `tests/json_schema.rs`
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
-- **Derived inputs** (`src/inputs.rs`, `src/commands/needs_hash.rs`): `cigen hash --job` adds, on top of a job's
+- **Derived inputs** (`src/inputs/`, `src/commands/needs_hash.rs`): `cigen hash --job` adds, on top of a job's
   `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
   commands it uses (through other commands too), the services it names, the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
@@ -68,6 +68,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
     `Cargo.toml`, `**/Cargo.toml`, `Cargo.lock`, the toolchain files and `.cargo/config.toml` to the job's inputs.
+- **`narrow_inputs`** (`src/inputs/narrow.rs`, `src/inputs/shell/`): by default every job gets every toolchain
+  family's pins and lockfiles (go, java, node, php, python, ruby, rust, terraform), modules or not. With
+  `narrow_inputs: true` (top level, or per job, where a job's value wins) a job gets only its modules' families, the
+  families whose commands it visibly runs, and every family as soon as it runs anything cigen can't see into. The
+  shared pins (`.mise.toml`, `mise.toml`, `.tool-versions`) go into every job either way. cigen reads run steps
+  (including used commands and local composite actions), the shell scripts they run or source, in the directory they
+  run in (`working-directory`, GitHub's `defaults.run`, literal `cd`s), and, when a Node package manager runs, the
+  scripts of every `package.json` in the project; every file it read becomes an input. Unknown commands and actions,
+  `sh -c`, commands from variables, a `cd` it can't follow and a step in a non-POSIX `shell:` count as opaque. Each
+  family's choice carries its reason (`FamilyChoice`), ready for `cigen explain`.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
@@ -134,6 +144,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/module_scenarios.rs`: a job using the `rust` module installs nothing when it skips, and reruns in mockci when
   a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash; unknown
   modules and parameters fail generation with a fix.
+- `tests/narrow_inputs.rs`: in mockci, a narrowed job skips when another toolchain's lockfile changes and reruns
+  when its own, a shared pin, a script it runs or a `package.json` whose scripts it runs changes; scripts resolve in
+  the step's working directory and after `cd`; an opaque command, a non-POSIX `shell:` or a job that opts out gets
+  every family.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
@@ -144,10 +158,11 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 ## Known problems
 
-1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
-   steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
-   moving image tag (`rust:latest`) isn't resolved to a digest. Toolchain pins and lockfiles go into every job, so a
-   `yarn.lock` change reruns Rust jobs.
+1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed, except
+   by a narrowed job, which follows the shell scripts it runs. Outside narrowing, paths in steps are looked up from the
+   project root, so a step with a different `working-directory` can miss its script. A moving image tag
+   (`rust:latest`) isn't resolved to a digest. Toolchain pins and lockfiles go into every job unless it sets
+   `narrow_inputs: true`, so by default a `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
    The planner job in DIRECTION.md replaces it.
 3. Markers in the GitHub Actions cache inherit its limits: scoped by branch (a pull request's pass is invisible to
@@ -200,4 +215,5 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 ## Next
 
-More modules: the `narrow_inputs` opt-in, then `node` and `ruby`. See "Modules" in DIRECTION.md.
+More modules: `node`, then Playwright, the Postgres and S3-compatible services and kache, then `ruby`. See "Modules"
+in DIRECTION.md.
