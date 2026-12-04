@@ -2,9 +2,10 @@
 //! `pipeline.event.name` and `pipeline.schedule.name`, and CircleCI's refusal of a config that
 //! names a pipeline value its pipeline doesn't define.
 //!
-//! Which values a pipeline defines depends on the project's integration (CircleCI's pipeline
-//! values reference, read 4 December 2026). What a push's `pipeline.trigger.type` holds on an
-//! OAuth project is mockci's stand-in; only `schedule` is relied on.
+//! Which values a pipeline defines, and what they hold, depends on the project's integration
+//! (CircleCI's pipeline values reference, read 4 December 2026). cigen relies only on `schedule`.
+//! Refusing an undefined value is mockci's model of CircleCI's compile step, not yet checked
+//! against CircleCI, whose docs also describe undefined values as empty.
 
 use super::params::Values;
 use crate::event::Event;
@@ -56,7 +57,12 @@ pub fn values(integration: CircleciIntegration, event: &Event) -> Values {
             CircleciIntegration::GithubOauth => "github_oauth",
             _ => "github_app",
         };
-        (trigger, "push", "")
+        // The GitHub App starts a pipeline for a pull request itself; OAuth builds the push.
+        let event_name = match (integration, event) {
+            (CircleciIntegration::GithubApp, Event::PullRequest { .. }) => "pull_request",
+            _ => "push",
+        };
+        (trigger, event_name, "")
     };
     let mut values = Values::new();
     if integration != CircleciIntegration::Server {

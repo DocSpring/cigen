@@ -139,3 +139,24 @@ fn other_github_triggers_are_still_refused() {
         .unwrap_err();
     assert!(format!("{error:#}").contains("GitHub trigger"), "{error:#}");
 }
+
+#[test]
+fn a_pull_request_is_its_own_event_on_the_github_app_and_a_push_on_oauth() {
+    let (repo, sha) = repo_with(&config(&CLOUD));
+    let pull_request = Event::PullRequest {
+        number: 7,
+        head: "feature".into(),
+        base: "main".into(),
+        sha: sha.clone(),
+    };
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let app = shown(&mut sim, &pull_request);
+    assert!(
+        app.contains("pipeline.trigger.type=[github_app]")
+            && app.contains("pipeline.event.name=[pull_request]"),
+        "{app}"
+    );
+    sim.circleci_integration(CircleciIntegration::GithubOauth);
+    let oauth = shown(&mut sim, &pull_request);
+    assert!(oauth.contains("pipeline.event.name=[push]"), "{oauth}");
+}

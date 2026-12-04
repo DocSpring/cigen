@@ -141,7 +141,8 @@ A CircleCI scheduled pipeline does the same: its setup job continues with every 
 refuses a config that names a pipeline value its pipeline doesn't define, so the setup job reads one value, chosen with
 the top-level `circleci: { scheduled_pipeline_signal: ... }`:
 
-- `pipeline.trigger.type` (the default), which CircleCI Cloud defines for the GitHub App, GitHub OAuth and Bitbucket.
+- `pipeline.trigger.type` (the default), which CircleCI Cloud defines for projects connected through the GitHub App,
+  GitHub OAuth, GitHub Enterprise Server or Bitbucket.
 - `pipeline.schedule.name`, for CircleCI Server.
 
 ```yaml
@@ -159,9 +160,13 @@ workflows:
           - run: make test
 ```
 
-The wrong choice fails loudly: CircleCI won't compile the config, so every pipeline fails, and nothing skips silently.
-Neither choice has been checked against a real CircleCI project yet, only against CircleCI's docs, so a release will
-confirm the default first.
+With the wrong choice, either CircleCI refuses to compile the config, so every pipeline fails, or it fills the value in
+as empty, so scheduled pipelines skip as they did before; neither runs fewer jobs than before. Which one happens hasn't
+been checked against a real CircleCI project yet, nor has either choice, only CircleCI's docs, so a release will confirm
+the default first.
+
+A project connected through GitLab has no value that works: neither is defined there, and only the deprecated
+`pipeline.trigger_source` would tell a schedule apart, so its scheduled pipelines still skip jobs that passed.
 
 ## Merge queues
 

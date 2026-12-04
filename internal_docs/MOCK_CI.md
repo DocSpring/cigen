@@ -116,9 +116,11 @@ other `OnBranch` is a GitHub trigger and refused). `Simulator::circleci_integrat
 its repository, which decides the trigger values it defines: the GitHub App (the default) defines
 `pipeline.trigger.type` and `pipeline.event.name`, GitHub OAuth those and `pipeline.schedule.name`, and Server only
 `pipeline.schedule.name`. A schedule gives `schedule`, `schedule` and `mockci schedule`; anything else gives
-`github_app` (`github_oauth` on OAuth, mockci's stand-in), `push` and an empty name. A config, setup or continued, that
+`github_app` (`github_oauth` on OAuth), `push` (`pull_request` for a pull request on the GitHub App) and an empty
+name; cigen relies only on `schedule`. A config, setup or continued, that
 names a `<< pipeline.* >>` value its pipeline doesn't define anywhere is refused before any job runs ("Unknown
-variable(s): …"), as CircleCI's compile step does.
+variable(s): …"), as CircleCI's compile step is believed to do; CircleCI's docs also describe undefined values as
+empty, and the throwaway-project check (sc-8527) settles which.
 
 - **Setup workflows and dynamic config:** a `setup: true` config runs its one workflow with `CIRCLE_CONTINUATION_KEY`
   set. mockci runs `continuation/continue` and `continuation/finish` natively, since the orb's own script posts to

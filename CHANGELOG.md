@@ -10,6 +10,8 @@ Each release's section is its GitHub release notes.
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
 - The `rust` module refuses a `rust-toolchain.toml` (or `rust-toolchain`) that names no `channel`: rustup would use the
   runner's default toolchain, which moves. Add `channel = "stable"` (or a version) under `[toolchain]`.
+- On CircleCI Server, set `circleci: { scheduled_pipeline_signal: pipeline.schedule.name }`. The setup job now reads
+  `pipeline.trigger.type` by default to tell a scheduled pipeline apart, and Server doesn't define it.
 
 ### Skipping
 
