@@ -1,6 +1,8 @@
 ---
 title: Set up cigen in a repository
-description: Step-by-step instructions for a coding agent converting a repository's CI to cigen, from install to the report for the human.
+description:
+  Step-by-step instructions for a coding agent converting a repository's CI to cigen, from install to the report for the
+  human.
 ---
 
 These steps are written for a coding agent asked to set up cigen in a repository. A person can follow them too. Each
@@ -32,8 +34,8 @@ is.
 
 ## 3. Write the config
 
-Write `cigen.yml` at the repository root, or split the same document into files under `.cigen/` when there are many
-jobs ([configuration](/docs/configuration/)). Start from the example in the [quick start](/docs/quick-start/).
+Write `cigen.yml` at the repository root, or split the same document into files under `.cigen/` when there are many jobs
+([configuration](/docs/configuration/)). Start from the example in the [quick start](/docs/quick-start/).
 
 - `provider: github`. Each workflow becomes `.github/workflows/<name>.yml`, named after its key under `workflows`.
 - Copy each job's steps. A `uses:` step stays a `uses:` step, and keys such as `if:`, `id:` and `shell:` on a step are
@@ -47,10 +49,23 @@ jobs ([configuration](/docs/configuration/)). Start from the example in the [qui
 - Replace repeated setup with a module where one fits ([modules](/docs/modules/)): `rust` (toolchain, cargo cache),
   `node` (Node, the package manager, a frozen install, its cache) and `playwright` (browsers, after `node`; GitHub
   only).
+- **Pin what each job runs on.** In 0.2.0 a floating version is hashed by its name, so a job whose inputs haven't
+  changed keeps skipping after a new release of its toolchain or image ships
+  ([#46](https://github.com/DocSpring/cigen/issues/46)). Pin:
+  - an exact Rust toolchain (`1.91.1` rather than `stable`) in `rust-toolchain.toml`, or in the `rust` module's
+    `toolchain:` when the project has no toolchain file;
+  - an exact Node version (`22.12.0` rather than `22` or `lts/*`) in `.nvmrc` or `.node-version`, or in the `node`
+    module's `version:`;
+  - container images by a specific tag or digest, never `:latest`;
+  - tools a step installs, with their version (`cargo install --locked cargo-x@1.2.3`).
+
+  If the project wants to follow `stable` or a moving tag, keep it, tell the human those jobs can skip when they should
+  have run in 0.2.0, and list them in your report.
+
 - Put GitHub-only keys in a `github:` block: the workflow's `on:`, `permissions` and `concurrency` in the workflow's
   block, and a job's `strategy`, `timeout-minutes` or `if:` in the job's ([jobs](/docs/jobs/)).
-- Keep `needs` as it was. A job's hash includes the hashes of the jobs it needs, so a changed build reruns the tests that
-  use it.
+- Keep `needs` as it was. A job's hash includes the hashes of the jobs it needs, so a changed build reruns the tests
+  that use it.
 - A workflow's `paths` or `paths-ignore` filter decides by what changed since the last commit. Prefer moving those
   patterns into the jobs' `inputs`, which decide by what last passed.
 
@@ -91,9 +106,9 @@ cigen generate
 ```
 
 Delete each original workflow file you converted, unless its replacement has the same name (cigen overwrites that one),
-or both run. Commit the config and the generated workflows together. Never edit a generated file by hand: change the config and
-generate again. Generated jobs install the cigen release that generated them, and every job with `inputs` runs on its
-first push, then skips when its inputs are unchanged ([skipping](/docs/skipping/)).
+or both run. Commit the config and the generated workflows together. Never edit a generated file by hand: change the
+config and generate again. Generated jobs install the cigen release that generated them, and every job with `inputs`
+runs on its first push, then skips when its inputs are unchanged ([skipping](/docs/skipping/)).
 
 ## 8. Tell the human
 
@@ -102,9 +117,12 @@ Report:
 - **What was converted:** the workflows and jobs, the modules used, and any workflow you left alone and why.
 - **What can't skip, and why:** jobs without `inputs`, jobs on Windows runners, a cigen `matrix:` job's instances, and
   any CircleCI jobs (CircleCI skipping doesn't run yet).
+- **What can't skip safely:** jobs that still run on a floating toolchain, Node version, image tag or tool version. In
+  0.2.0 they can skip after a new release ships, until their inputs change.
+- **What you pinned:** each version you made exact, so the human can review it.
 - **The replay estimate:** the numbers `cigen replay` printed, with its own caveats, called an estimate.
-- **What to expect:** a skipped job still starts a runner, checks out and hashes before it skips, and passes live in
-  the GitHub Actions cache, scoped by branch and evicted after 7 days unused.
+- **What to expect:** a skipped job still starts a runner, checks out and hashes before it skips, and passes live in the
+  GitHub Actions cache, scoped by branch and evicted after 7 days unused.
 
 Every docs page is also served as Markdown (add `.md` to its address), and [`/llms-full.txt`](/llms-full.txt) has them
 all in one file.
