@@ -118,6 +118,12 @@ Each release's section is its GitHub release notes.
   `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from
   `uname -s`, because Git Bash runs emulated as x64 there.
 
+### Commands
+
+- `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
+  providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
+  Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).
+
 ### Config
 
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
