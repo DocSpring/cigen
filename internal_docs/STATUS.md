@@ -113,6 +113,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   staying in one directory, `**/` is zero or more directories, and a glob that matches a directory matches everything
   under it. In git that's `git ls-files -z -- ':(glob)<glob>' ':(glob)<glob>/**'` (tracked files only); outside git
   the same globs are applied to the files on disk with `globset`. Any other git error fails the command.
+- **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
+  (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
+  tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
+  level (the project directory outside git), so a project below the repository root follows links into the rest of
+  it. A link that leaves the repository or doesn't resolve (dangling, or a loop) hashes by its text with a marker for
+  which. The repository's tracked files are listed once per process and each directory's reach is computed once, so
+  hashing is linear in what links reach, and no digest depends on what was hashed before it. Hashing never fails on a
+  link.
 - **Running git** (`src/git.rs`): every git command cigen runs carries `-c safe.directory=<repository root>`, so it
   works in a checkout owned by another user, as in CI container jobs.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
@@ -344,6 +352,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   files, `docs/**/*.md` includes `docs/a.md`, `*.md` matches at any depth, `/*.md` only at the root, `docs/*.md` only
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
   changes a file and checks whether the hash changes.
+- `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
+  points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
+  link and one that leaves the project hash by their text; links to their own directory, to the root and to each other
+  terminate; a project below the repository root follows a link into a sibling directory; re-pointing a chain's middle
+  link at an identical file changes the hash; and twelve packages linking each other (and to the root) hash in well
+  under ten seconds.
 - `tests/matrix_skip.rs`: a job with GitHub's own matrix runs its generated hash step once per entry: two entries get
   different skip keys, and after one entry passes and another fails, the failed one runs again with unchanged inputs.
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
@@ -541,6 +555,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
+
+32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
+    matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
+    not the link. Outside git, symlinks weren't listed at all. Links now hash by their text and their target (see
+    "Symlinks" above).
 
 ## Next
 
