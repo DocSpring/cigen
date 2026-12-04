@@ -23,7 +23,7 @@ pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -62,6 +62,9 @@ impl FloatingPin {
 pub struct Resolution {
     pub value: String,
     pub described: String,
+    /// The exact Node release a loose Node version resolved to (`22.12.0`), which the job must
+    /// install: its generated `setup-node` reads it from the hash step's output.
+    pub release: Option<String>,
 }
 
 /// What one replay knows about floating pins: Rust's manifest index and Node's release index,
@@ -134,6 +137,33 @@ pub enum Source {
 
 thread_local! {
     static SOURCE: RefCell<Source> = const { RefCell::new(Source::Live) };
+    static PLANNED: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Runs `f` with the Node releases a planner resolved (loose version → release tag), so a
+/// planned job hashes, and installs, the release its plan hashed rather than one published
+/// since (`cigen hash --node-releases`).
+pub fn with_planned_node_releases<T>(
+    releases: BTreeMap<String, String>,
+    f: impl FnOnce() -> T,
+) -> T {
+    let previous = PLANNED.with(|current| current.replace(releases));
+    let result = f();
+    PLANNED.with(|current| current.replace(previous));
+    result
+}
+
+/// The hash step's output that holds the release a loose Node version resolved to
+/// (`node_release_<digest of the version>`): a job can have two `node` modules with different
+/// versions, and a version (`>=20 <23`) isn't an output name.
+pub fn node_release_output(spec: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = hex::encode(Sha256::digest(spec.as_bytes()));
+    format!("node_release_{}", &digest[..12])
+}
+
+pub(super) fn planned_node_release(spec: &str) -> Option<String> {
+    PLANNED.with(|current| current.borrow().get(spec).cloned())
 }
 
 /// Runs `f` with floating pins resolved from `source`.
@@ -168,6 +198,7 @@ pub(super) fn fixed(name: &str) -> Resolution {
     Resolution {
         value: "not resolved".to_string(),
         described: format!("{name}, by name only (not resolved)"),
+        release: None,
     }
 }
 
@@ -183,6 +214,7 @@ pub(super) fn unresolved(name: &str, error: &str) -> Resolution {
             "{name}, which couldn't be resolved ({error}), so this hash is used once and the job \
              runs"
         ),
+        release: None,
     }
 }
 

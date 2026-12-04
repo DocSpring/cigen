@@ -30,6 +30,10 @@ pub struct JobHash {
     /// The matrix entry hashed in (`--matrix`), with its keys sorted
     pub matrix_entry: Option<serde_json::Value>,
     pub hash: String,
+    /// The exact Node release each loose Node version resolved to (`22` → `22.12.0`), which the
+    /// job installs. `cigen explain` names it in `also_hashed`.
+    #[serde(skip)]
+    pub node_releases: std::collections::BTreeMap<String, String>,
 }
 
 /// One entry of a job's `inputs`.

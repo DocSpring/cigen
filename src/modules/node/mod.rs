@@ -94,6 +94,9 @@ struct Node {
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
+    /// Whether the job has a hash step on GitHub, whose output names the release a loose
+    /// version resolved to.
+    hashed: bool,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -123,6 +126,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         cache: params.cache,
         lockfile,
         circleci_image_error,
+        hashed: context.hashed,
     }))
 }
 

@@ -10,6 +10,7 @@ fn services(params: &str, image: &str) -> Result<Box<dyn Module>> {
             root: &root,
             image,
             job: "test",
+            hashed: false,
         },
     )
 }

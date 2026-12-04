@@ -324,7 +324,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job lint --modules-digest a196d04c7d48cb88)
+          hash=$(cigen hash --job lint --modules-digest 1b7c6f6e45d74f94)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/lint"
           echo "Hash: $hash"
     - run:

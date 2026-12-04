@@ -36,7 +36,8 @@ pub(crate) fn build_skip_flow(
     modules_digest: &str,
     matrix: &Matrix,
 ) -> SkipFlow {
-    let compute_step = compute_hash_step(config_id, config_flag, modules_digest, matrix, None);
+    let compute_step =
+        compute_hash_step(config_id, config_flag, modules_digest, matrix, None, None);
 
     let mut cache_with = Mapping::new();
     cache_with.insert(

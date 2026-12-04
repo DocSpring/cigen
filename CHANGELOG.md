@@ -37,8 +37,9 @@ Each release's section is its GitHub release notes.
 - A loose Node version in the `node` module is resolved on GitHub too, from `nodejs.org/dist/index.json`
   (`CIGEN_NODE_DIST_URL` for a mirror): a new Node release that the version takes in reruns the jobs that use it. If
   the index can't be fetched, or no release satisfies the version, the job runs with a warning. Replay resolves it as
-  of each commit's date. The module sets `check-latest: true` on `actions/setup-node` for a loose version, so the job
-  installs the newest release rather than an older Node in the runner's tool cache.
+  of each commit's date. `actions/setup-node` installs the release the hash step resolved (from nodejs.org when its own
+  manifest doesn't list it yet), and a planned job installs the release its plan hashed, so a job runs on the Node its
+  hash names. When the version couldn't be resolved, setup-node gets it as written, with `check-latest: true`.
 - With a toolchain file, the `rust` module's install step also runs `rustup update` on the file's channel:
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
