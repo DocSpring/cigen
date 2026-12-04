@@ -111,12 +111,16 @@ impl Cache<'_> {
     /// wrote it), rather than being left there by something else.
     /// The newest change anywhere under `path` counts: a write deep inside an old directory
     /// changes only its own parent's time.
+    /// Linux stamps files from its coarse clock, which can lag `SystemTime::now()` by a tick, so
+    /// a step's write right after the job started can look older than the job: anything from a
+    /// second before the start counts.
     fn changed_on_host(&self, path: &str) -> bool {
+        let since = self.started - std::time::Duration::from_secs(1);
         walkdir::WalkDir::new(path)
             .into_iter()
             .filter_map(Result::ok)
             .filter_map(|entry| entry.metadata().ok()?.modified().ok())
-            .any(|modified| modified >= self.started)
+            .any(|modified| modified >= since)
     }
 
     fn blob_dir(&self, id: i64) -> PathBuf {
