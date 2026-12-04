@@ -38,8 +38,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     provider fails on a key a GitHub step can't have, naming the job and step.
   - Errors are data (`src/config/error.rs`): file, line (for YAML syntax errors), key path, message and suggestion.
     The top level is checked first; then each command, workflow and job on its own, so one bad job doesn't hide the
-    problems in the others; then `needs` and input groups across the jobs that parsed. A file that can't be read or
-    parsed as YAML stops loading at that file.
+    problems in the others; then `needs` and input groups across the jobs that parsed. Every unknown key in a part is
+    reported, in document order (`src/config/parse.rs` takes each one out and parses the rest again, since serde stops
+    at the first; issue #61), and unknown top-level keys don't stop the rest being checked. A file that can't be read
+    or parsed as YAML stops loading at that file.
   - A config must name its provider (`provider: github`, `provider: circleci`, or a list).
   - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
     groups; cycles and unknown groups are errors), `services`, `commands`, `workflows.<name>.jobs`, a job's
@@ -145,7 +147,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/github_provider.rs`: what the GitHub provider renders from commands, services and the top-level `github:`
   block, and its errors for steps it can't render.
 - `tests/validate.rs`: `cigen validate` reports several problems at once with their fields in JSON, names the line
-  of a YAML syntax error, and prints the same text as `generate` and `hash --job`.
+  of a YAML syntax error, and prints the same text as `generate` and `hash --job`. `tests/validate_unknown_keys.rs`:
+  every unknown key at the top level, in workflow settings and in a job is reported in one run, in document order.
 - `tests/glob_inputs.rs`: what a glob matches, inside git and outside it (the two must agree): `**/*.md` includes root
   files, `docs/**/*.md` includes `docs/a.md`, `*.md` matches at any depth, `/*.md` only at the root, `docs/*.md` only
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
