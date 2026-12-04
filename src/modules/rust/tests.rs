@@ -7,7 +7,15 @@ fn project(files: &[&str]) -> TempDir {
     for file in files {
         let path = dir.path().join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, "").unwrap();
+        // A toolchain file names a channel; one that doesn't is refused.
+        let text = if file.ends_with("rust-toolchain.toml") {
+            "[toolchain]\nchannel = \"1.85.0\"\n"
+        } else if file.ends_with("rust-toolchain") {
+            "1.85.0\n"
+        } else {
+            ""
+        };
+        fs::write(path, text).unwrap();
     }
     dir
 }
@@ -25,13 +33,17 @@ fn run_command(step: &Step) -> &str {
 }
 
 #[test]
-fn a_toolchain_file_is_installed_as_it_is() {
+fn a_toolchain_file_is_installed_and_updated() {
     let dir = project(&["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]);
     let module = rust("components: [clippy]", &dir).unwrap();
     let github = module.expand("github").unwrap();
+    // `rustup toolchain install` keeps a `stable` the runner image already has, so after a
+    // release the job would build with the old one while its hash covers the new one.
     assert_eq!(
         run_command(&github.before[0]),
-        "rustup toolchain install\nrustup component add clippy\n"
+        "rustup toolchain install\n\
+         rustup update --no-self-update \"$(rustup show active-toolchain | cut -d' ' -f1)\"\n\
+         rustup component add clippy\n"
     );
     match &github.before[1] {
         Step::Uses(uses) => {
@@ -58,6 +70,28 @@ fn without_a_file_it_installs_a_channel() {
     );
     let module = rust("toolchain: 1.85.0", &dir).unwrap();
     assert!(run_command(&module.expand("github").unwrap().before[0]).contains("default 1.85.0"));
+}
+
+#[test]
+fn a_toolchain_file_without_a_channel_is_an_error() {
+    // rustup would use the runner's default toolchain, which moves, and the hash couldn't
+    // resolve it.
+    for (file, text) in [
+        (
+            "rust-toolchain.toml",
+            "[toolchain]\ncomponents = [\"clippy\"]\n",
+        ),
+        ("rust-toolchain", "\n"),
+    ] {
+        let dir = project(&["Cargo.toml"]);
+        fs::write(dir.path().join(file), text).unwrap();
+        let error = rust("{}", &dir).err().unwrap().to_string();
+        assert!(
+            error.contains(&format!("`{file}` names no channel")),
+            "{error}"
+        );
+        assert!(error.contains("channel = "), "{error}");
+    }
 }
 
 #[test]

@@ -86,9 +86,10 @@ Options:
       --workflow <NAME>   Replay only this workflow (repeatable), whatever its triggers. By default replay counts the workflows whose `on` runs them on every push to the replayed branch
       --no-expiry         Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
       --durations <FILE>  A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
+      --no-resolve        Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
       --commits           List every commit with the jobs it ran and skipped (text output)
-      --format <FORMAT>   Output format [default: text] [possible values: text, json]
   -v, --verbose...        Enable verbose output (use -vv for debug output)
+      --format <FORMAT>   Output format [default: text] [possible values: text, json]
   -h, --help              Print help
 
 ```

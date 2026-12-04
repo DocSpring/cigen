@@ -218,7 +218,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job app --modules-digest b90aec83675be5f8)
+          hash=$(cigen hash --job app --modules-digest f07e6b9560973ef2)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/app"
           echo "Hash: $hash"
     - run:
@@ -226,6 +226,7 @@ jobs:
         command: |
           cd crates/app
           rustup toolchain install
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
           rustup target add wasm32-unknown-unknown
     - restore_cache:
         name: Restore cargo cache
@@ -317,13 +318,14 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job clippy --modules-digest 29f9373cab0526ae)
+          hash=$(cigen hash --job clippy --modules-digest 04288998a4c73535)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/clippy"
           echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
           rustup toolchain install
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
           rustup component add clippy
     - restore_cache:
         name: Restore cargo cache
@@ -415,13 +417,14 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job fmt --modules-digest a9f7696d2194e267)
+          hash=$(cigen hash --job fmt --modules-digest 72f8ee79acbee79f)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/fmt"
           echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
           rustup toolchain install
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
           rustup component add rustfmt
     - run:
         command: cargo fmt --check

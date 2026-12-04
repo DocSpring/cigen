@@ -30,10 +30,21 @@ pub fn plugin_dir() -> &'static Path {
     DIR.get_or_init(build_providers)
 }
 
-/// A `cigen` command that finds freshly built provider binaries.
+/// The local stand-in for the Rust dist server (`tests/fixtures/rust-dist`), so a floating
+/// toolchain resolves without the network and the same way every run.
+pub fn rust_dist_url() -> String {
+    format!(
+        "file://{}",
+        repo_root().join("tests/fixtures/rust-dist").display()
+    )
+}
+
+/// A `cigen` command that finds freshly built provider binaries, and resolves floating
+/// toolchains from `rust_dist_url()` (a test can set `CIGEN_RUST_DIST_URL` again to override).
 pub fn cigen() -> Command {
     let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
-    cmd.env("CIGEN_PLUGIN_DIR", plugin_dir());
+    cmd.env("CIGEN_PLUGIN_DIR", plugin_dir())
+        .env("CIGEN_RUST_DIST_URL", rust_dist_url());
     // `cigen hash` runs git. Inside a git hook, inherited GIT_DIR and GIT_INDEX_FILE would
     // point it at this repository instead of the test's.
     for (name, _) in std::env::vars_os() {

@@ -63,7 +63,7 @@ jobs:
         cigen hash \
           --job release \
           --base-dir . \
-          --modules-digest d46c3dcf99708c60 \
+          --modules-digest 2954550825228331 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -74,10 +74,10 @@ jobs:
         key: job-skip-${{ runner.os }}-release-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true'
+      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true')
+      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
         set -e
         if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
@@ -87,14 +87,15 @@ jobs:
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Configure kache
       run: |
         echo "KACHE_ADAPTIVE_INCREMENTAL=0" >> "$GITHUB_ENV"
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Set up kache
       uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
       with:
@@ -105,16 +106,16 @@ jobs:
         version: 2.5.0
       continue-on-error: true
       id: kache
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Compile without kache
       run: |
         echo "::warning::kache's setup failed, so this job compiles without it"
         echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
-      if: (steps.kache.outcome == 'failure') && (steps.job_skip_cache.outputs.cache-hit != 'true')
+      if: (steps.kache.outcome == 'failure') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: cargo build --release
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
-      if: success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
         set -e
         HASH="${JOB_HASH}"
@@ -188,7 +189,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 32526d658ddb4373 \
+          --modules-digest 94f51eaac71ecec2 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -199,10 +200,10 @@ jobs:
         key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true'
+      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true')
+      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
         set -e
         if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
@@ -212,14 +213,15 @@ jobs:
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Configure kache
       run: |
         echo "KACHE_ADAPTIVE_INCREMENTAL=0" >> "$GITHUB_ENV"
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Set up kache
       uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
       with:
@@ -230,16 +232,16 @@ jobs:
         version: 2.5.0
       continue-on-error: true
       id: kache
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Compile without kache
       run: |
         echo "::warning::kache's setup failed, so this job compiles without it"
         echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
-      if: (steps.kache.outcome == 'failure') && (steps.job_skip_cache.outputs.cache-hit != 'true')
+      if: (steps.kache.outcome == 'failure') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: cargo test
-      if: steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
-      if: success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
         set -e
         HASH="${JOB_HASH}"

@@ -104,6 +104,10 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 
 Patterns that match no files hash to the word `empty`.
 
+A job that uses a floating Rust channel (`stable`, `nightly`, `1.80`) fetches what the channel points to now from
+`static.rust-lang.org` and hashes that, so a new release changes the hash. If the fetch fails, it warns and the hash is
+one no other run gets, so the job runs. See [floating toolchains](/docs/skipping/#floating-toolchains).
+
 ## `cigen explain`
 
 Shows what a job's hash covers: each declared input with the files it matches, the inputs cigen derived from the job,
@@ -320,6 +324,7 @@ cigen replay --last 200 --config ../my-cigen.yml --format json
 
 ## Environment
 
-| Variable           | What it does                                    |
-| ------------------ | ----------------------------------------------- |
-| `CIGEN_PLUGIN_DIR` | The directory that holds the provider binaries. |
+| Variable              | What it does                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `CIGEN_PLUGIN_DIR`    | The directory that holds the provider binaries.                                    |
+| `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`. |

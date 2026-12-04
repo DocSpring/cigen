@@ -107,6 +107,12 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 - Paths in steps are looked up from the project root, so a step with a different working directory can miss its script.
 - A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
   the job.
+- A Node version range (`.nvmrc` with `20`, `lts/*`) isn't resolved, so a new Node release doesn't rerun the job.
+  Floating Rust channels are resolved (see [floating toolchains](/docs/skipping/#floating-toolchains)).
+- Only the `rust` module's toolchain is resolved. A toolchain a step installs itself (`dtolnay/rust-toolchain@stable`,
+  `rustup toolchain install nightly` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as the
+  words in the step, so a new release doesn't rerun the job. Use the module, in a cigen
+  [`matrix:`](/docs/jobs/#matrix) for one toolchain per entry.
 - Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too. Modules will narrow this
   per toolchain.
 

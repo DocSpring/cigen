@@ -13,6 +13,8 @@ use serde_yaml::Mapping;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod floating;
+
 /// `Swatinem/rust-cache` v2.9.3.
 const RUST_CACHE: &str = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0";
 
@@ -109,7 +111,16 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         (Some(file), Some(channel)) => {
             bail!("`toolchain: {channel}` and `{file}` both pin the toolchain; remove one")
         }
-        (Some(file), None) => Toolchain::File(file),
+        (Some(file), None) => {
+            // Without a channel rustup uses the runner's default toolchain, which moves when
+            // the image does, and the hash couldn't say which one that was.
+            if crate::hashing::floating::rust_channel_from_file(&root.join(&file))?.is_none() {
+                bail!(
+                    "`{file}` names no channel, so rustup would use whatever toolchain the runner has as its default; add `channel = \"stable\"` (or a version) under `[toolchain]`"
+                );
+            }
+            Toolchain::File(file)
+        }
         (None, channel) => {
             let channel = channel.unwrap_or_else(|| "stable".to_string());
             check_token("toolchain", &channel, "")?;
@@ -174,6 +185,12 @@ impl Rust {
         match &self.toolchain {
             Toolchain::File(_) => {
                 lines.push("rustup toolchain install".to_string());
+                // `install` keeps a channel the runner image already has, however old, so the job
+                // would build with an older release than the one its hash resolved.
+                lines.push(
+                    "rustup update --no-self-update \"$(rustup show active-toolchain | cut -d' ' -f1)\""
+                        .to_string(),
+                );
                 if !self.components.is_empty() {
                     lines.push(format!(
                         "rustup component add {}",
@@ -279,6 +296,10 @@ impl Module for Rust {
         inputs.sort();
         inputs.dedup();
         inputs
+    }
+
+    fn floating(&self, root: &Path) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        floating::pins(&self.toolchain, root)
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {

@@ -4,6 +4,7 @@
 //! generated CI could skip counts: GitHub workflows that run on every push to the branch
 //! (`triggers`), and jobs with a skip flow (`crate::skip_flow`). The skip model is in `model`.
 
+mod channels;
 mod commit;
 mod configs;
 mod history;
@@ -40,6 +41,9 @@ pub struct Options {
     pub workflows: Vec<String>,
     /// Average minutes per run, by job id
     pub durations: Option<BTreeMap<String, f64>>,
+    /// Resolve floating toolchains (`stable`) as of each commit's date; `false` treats them as
+    /// never changing (`--no-resolve`)
+    pub resolve_channels: bool,
 }
 
 /// What every replay assumes, and which way each assumption moves the estimate.
@@ -86,6 +90,7 @@ pub fn replay(options: &Options) -> Result<Report> {
         windows: false,
     };
     let mut results = Vec::with_capacity(commits.len());
+    let floating = std::rc::Rc::new(crate::hashing::floating::ReplayChannels::default());
 
     for (done, commit) in commits.iter().enumerate() {
         if INTERRUPTED.load(Ordering::SeqCst) {
@@ -137,15 +142,19 @@ pub fn replay(options: &Options) -> Result<Report> {
             continue;
         }
         let hashable = module_error.is_none();
-        let mut result = commit::replay_commit(
-            config,
-            worktree.path(),
-            commit,
-            &options.workflows,
-            branch.as_deref(),
-            hashable,
-            &mut state,
-        );
+        let source = channels::source(options.resolve_channels, &floating, commit.time);
+        let mut result = crate::hashing::floating::with_source(source, || {
+            commit::replay_commit(
+                config,
+                worktree.path(),
+                commit,
+                &options.workflows,
+                branch.as_deref(),
+                hashable,
+                &mut state,
+            )
+        });
+        channels::check(&floating)?;
         result.module_error = module_error;
         results.push(result);
     }
@@ -180,7 +189,9 @@ pub fn replay(options: &Options) -> Result<Report> {
                 || "per-commit".to_string(),
                 |path| path.display().to_string(),
             ),
-            notes: notes(&state),
+            notes: notes(&state, channels::note(options.resolve_channels, &floating)),
+            resolve_channels: options.resolve_channels,
+            floating_channels: floating.seen(),
         },
         range: RangeInfo {
             from: commits.first().map(|c| c.sha.clone()),
@@ -195,8 +206,9 @@ pub fn replay(options: &Options) -> Result<Report> {
     })
 }
 
-fn notes(state: &State) -> Vec<String> {
+fn notes(state: &State, floating: Option<String>) -> Vec<String> {
     let mut notes: Vec<String> = NOTES.iter().map(|note| note.to_string()).collect();
+    notes.extend(floating);
     if state.other_providers {
         notes.push(
             "only the GitHub workflows are modelled: CircleCI skips in a setup workflow replay \
