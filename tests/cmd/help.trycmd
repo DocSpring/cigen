@@ -151,6 +151,8 @@ Options:
           Write each `--job`'s hash to `<dir>/<name>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
       --job <NAME[:ID][=DIGEST]>
           A job to hash: the name it runs as, its config id if that differs, and the digest its own hash step passes (`test:build/test=4f1c`)
+      --matrix <NAME=JSON>
+          The matrix entry, as JSON, of a `--job` that is one instance of a cigen `matrix:` job, as its own hash step passes it to `cigen hash --matrix` (`build-linux={"os":"linux"}`)
       --config <CONFIG>
           The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
       --base-dir <BASE_DIR>
@@ -161,10 +163,10 @@ Options:
           A directory holding a file named after each job whose pass was found
       --output <FILE>
           Where to write the planned config
-      --github-hashes
-          Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --github-hashes
+          Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide
           Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
       --github-job <NAME[:ID][=DIGEST]>

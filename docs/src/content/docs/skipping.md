@@ -333,7 +333,9 @@ What to know:
   definition (its steps, a command it runs, its environment, its image or a service's image) always runs: CircleCI
   fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
   job that needs one, directly or through other jobs, since it may use what that job made.
-- **Each instance of a cigen `matrix:` job** always runs, as on GitHub Actions.
+- **Each instance of a cigen `matrix:` job** skips on its own, as on GitHub Actions: its hash step and the setup job
+  both hash it with its entry (`cigen hash --matrix`), so changing one entry's value or inputs reruns only that
+  instance. A job that needs the matrix job reruns when any instance does, and keeps every instance it needs.
 - **A scheduled pipeline** skips jobs whose pass it finds, unlike a scheduled run on GitHub Actions, so a nightly
   pipeline doesn't yet catch a new compiler or a republished image.
 - **Markers expire** 15 days after they're saved, like every CircleCI cache.

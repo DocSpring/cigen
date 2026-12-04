@@ -11,7 +11,7 @@
 
 mod decide;
 
-use super::hash::{HashRequest, job_hashes};
+use super::hash::{ToHash, job_hashes};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use decide::{Decision, Lookups, decide};
@@ -114,10 +114,10 @@ fn hashes(
     let mut entries: BTreeMap<String, String> = pairs(&args.github_matrix, "github-matrix")?
         .into_iter()
         .collect();
-    let requests: Vec<HashRequest> = jobs
+    let requests: Vec<ToHash> = jobs
         .iter()
-        .map(|(name, id, digest)| HashRequest {
-            id: id.clone(),
+        .map(|(name, id, digest)| ToHash {
+            config_id: id.clone(),
             modules_digest: digest.clone(),
             matrix_entry: entries.remove(name),
         })

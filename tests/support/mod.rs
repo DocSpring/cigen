@@ -13,6 +13,7 @@ pub mod planner;
 pub mod playwright;
 pub mod release;
 pub mod replay;
+pub mod ruby;
 pub mod skip;
 
 use assert_cmd::Command;

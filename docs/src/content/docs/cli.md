@@ -91,16 +91,16 @@ cigen hash --job test
 cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 ```
 
-| Option                   | What it does                                                                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--job <id>`             | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).     |
-| `-p`, `--pattern <glob>` | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`.  |
-| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                         |
-| `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                  |
-| `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                             |
-| `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                          |
-| `--matrix <json>`        | The job's matrix entry (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. Each entry gets its own hash.                   |
-| `--expect <hash>`        | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation (a cigen bug) and still prints its own. |
+| Option                   | What it does                                                                                                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--job <id>`             | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                                                        |
+| `-p`, `--pattern <glob>` | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`.                                                                     |
+| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                                                                                            |
+| `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                                                                                     |
+| `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                                                                                                |
+| `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                                                                                             |
+| `--matrix <json>`        | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash. |
+| `--expect <hash>`        | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation (a cigen bug) and still prints its own.                                                                    |
 
 Patterns that match no files hash to the word `empty`.
 
@@ -257,7 +257,9 @@ writes it (`printf '%s'`), so the two files have the same checksum. `<name>` is 
 the config differs (a job in `jobs/build/compile.yml` runs as `compile`), give both, as `compile:build/compile`: the hash
 is the config id's. Add `=<digest>` when the job's hash step passes `--modules-digest <digest>`. A job it can't hash, or a config that doesn't load, gets a one-off
 value that no pass is recorded under, so the job runs; an id that would leave the directory gets no file, and its job
-runs. There's no `--matrix`: a job that runs GitHub's own matrix hashes each entry with `cigen hash --matrix`.
+runs. For one instance of a cigen `matrix:` job, add `--matrix <name>=<entry>` with the entry as JSON, as its hash step
+passes it to `cigen hash --matrix` (`--job build-linux:build --matrix 'build-linux={"os":"linux"}'`), so each instance
+gets its own hash. A job that runs GitHub's own matrix hashes each entry with `cigen hash --matrix` instead.
 
 With `--circleci-continue`, it writes the config to continue the pipeline with, without each job that has a file in
 the `--passed` directory. With `--hash-dir` too, a pass counts only if its file holds the job's hash from that
@@ -271,12 +273,13 @@ It writes the config unchanged, so every job runs, when it can't plan it: a work
 different jobs in two workflows, a planned `requires` that would name a job no longer in its workflow, or an unquoted
 value that CircleCI's YAML 1.1 reads differently from YAML 1.2 (`no`, `on`, `1_000`, `1:20`, `0755`, `2026-12-04`, a bare `=` or `<<` value). A gate is a job
 named `cigen_gate` or `cigen_gate_<workflow>` with `CIGEN_GATE_JOBS` in its `environment`. With `--hash-dir`, a job that
-runs GitHub's own matrix gets a warning: its hash is the job's, which no entry's pass matches.
+runs a matrix and gets no `--matrix` gets a warning: its hash is the job's, which no entry's pass matches.
 
 | Option                           | What it does                                                                                      |
 | -------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `--hash-dir <dir>`               | Write the hashes of the `--job`s here, or, with `--circleci-continue`, check passes against them. |
 | `--job <name>[:<id>][=<digest>]` | A job to hash, by the name it runs as and its config id. Repeat it for more jobs.                 |
+| `--matrix <name>=<entry>`        | The matrix entry (JSON) of the cigen `matrix:` instance that `--job <name>` hashes.               |
 | `--config <path>`                | The config. Default: the one in `--base-dir`.                                                     |
 | `--base-dir <dir>`               | The project root that inputs are relative to. Default `.`.                                        |
 | `--circleci-continue <file>`     | The CircleCI config to continue with.                                                             |
