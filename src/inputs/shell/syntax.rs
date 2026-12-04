@@ -8,10 +8,12 @@ pub(super) fn all_words(text: &str) -> impl Iterator<Item = &str> {
 
 /// The line split where a new command can start: at `;`, `&&`, `||`, `|`, `&`, parentheses,
 /// braces and backticks outside quotes, and at command substitutions inside double quotes.
-/// Text in quotes is otherwise literal.
-pub(super) fn segments(line: &str) -> Vec<String> {
+/// Text in quotes is otherwise literal. Each segment comes with the punctuation before it
+/// (`&&`, `||`, `;`, `|`, `(`), which says whether it always runs.
+pub(super) fn segments(line: &str) -> Vec<Segment> {
     let line = line.replace(">&", "> ").replace("&>", "> ");
     let mut segments = vec![String::new()];
+    let mut befores = vec![String::new()];
     let mut quote: Option<char> = None;
     let mut substitutions = 0usize;
     let mut chars = line.chars().peekable();
@@ -66,13 +68,30 @@ pub(super) fn segments(line: &str) -> Vec<String> {
             (None, _) => false,
         };
         if split {
-            segments.push(String::new());
+            if segments.last().expect("never empty").trim().is_empty() {
+                segments.last_mut().expect("never empty").clear();
+            } else {
+                segments.push(String::new());
+                befores.push(String::new());
+            }
+            befores.last_mut().expect("never empty").push(c);
         } else {
             segments.last_mut().expect("never empty").push(c);
         }
     }
-    segments.retain(|segment| !segment.trim().is_empty());
     segments
+        .into_iter()
+        .zip(befores)
+        .filter(|(text, _)| !text.trim().is_empty())
+        .map(|(text, before)| Segment { text, before })
+        .collect()
+}
+
+/// A piece of a line where a command can start.
+pub(super) struct Segment {
+    pub text: String,
+    /// The punctuation between the previous segment and this one.
+    pub before: String,
 }
 
 /// The line up to a `#` that starts a word outside quotes.

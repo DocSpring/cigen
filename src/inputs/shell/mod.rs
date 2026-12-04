@@ -4,19 +4,23 @@
 //! command position.
 use super::families::family_of_command;
 use lines::{Heredoc, heredoc, hides_a_command, may_run_in_a_subshell, subshell_change};
+use segment::Flow;
 use std::collections::BTreeSet;
 use std::path::Path;
-use syntax::{all_words, is_assignment, is_redirect_operator, segments, strip_comment, words};
+use syntax::{all_words, segments, strip_comment};
 
 mod arguments;
 mod commands;
+mod family;
 mod lines;
+mod packages;
 mod sed;
+mod segment;
 mod subcommands;
 mod syntax;
 mod words;
 
-use words::{KEYWORDS_BEFORE_A_COMMAND, KEYWORDS_WITHOUT_A_COMMAND, PREFIXES, SHELLS};
+use words::SHELLS;
 
 /// What a piece of shell text showed.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,7 +51,11 @@ pub struct Reader<'a> {
     /// Each family's command and the directory it ran in, relative to the root: its pins and
     /// lockfiles there (and above) are inputs too.
     pub dirs: BTreeSet<(&'static str, String)>,
+    /// Every package script's name, once something asks.
+    scripts: Option<BTreeSet<String>>,
 }
+
+pub use packages::packages;
 
 /// Where a step's commands start.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,6 +75,7 @@ impl<'a> Reader<'a> {
             unsure_of_cd: false,
             seen: Vec::new(),
             dirs: BTreeSet::new(),
+            scripts: None,
         }
     }
 
@@ -149,6 +158,7 @@ impl<'a> Reader<'a> {
         });
         let outer = self.unsure_of_cd;
         let mut subshells = 0;
+        let mut flow = Flow::default();
         let mut body: Option<(String, bool, bool)> = None;
         for line in joined.lines() {
             if let Some((tag, quoted, strip_tabs)) = &body {
@@ -181,12 +191,26 @@ impl<'a> Reader<'a> {
                     "a command inside `${{…}}` or `<(…)` in {origin}, which cigen doesn't read"
                 ));
             }
-            self.unsure_of_cd =
-                outer || defines_functions || subshells > 0 || may_run_in_a_subshell(code);
+            let unsure = outer || defines_functions || subshells > 0 || may_run_in_a_subshell(code);
             subshells = (subshells + subshell_change(code)).max(0);
-            for segment in segments(code) {
-                self.segment(&segment, origin);
+            if flow.new_line() {
+                self.cwd = None;
             }
+            for segment in segments(code) {
+                let (may_not_run, forget) = flow.before(&segment);
+                if forget {
+                    self.cwd = None;
+                }
+                self.unsure_of_cd = unsure || may_not_run;
+                self.segment(&segment.text, origin);
+                flow.after(&segment.text);
+            }
+            flow.continues = ["&&", "||", "|"]
+                .iter()
+                .any(|op| code.trim_end().ends_with(op));
+        }
+        if flow.end_list() {
+            self.cwd = None;
         }
         if let Some((tag, ..)) = body {
             self.opaque(format!(
@@ -194,46 +218,6 @@ impl<'a> Reader<'a> {
             ));
         }
         self.unsure_of_cd = outer;
-    }
-
-    fn segment(&mut self, segment: &str, origin: &str) {
-        let words = words(segment);
-        let mut index = 0;
-        while index < words.len() {
-            let word = words[index].as_str();
-            if is_assignment(word) || KEYWORDS_BEFORE_A_COMMAND.contains(&word) {
-                index += 1;
-            } else if is_redirect_operator(word) {
-                index += 2;
-            } else if word.starts_with('<') || word.starts_with('>') {
-                index += 1;
-            } else {
-                break;
-            }
-        }
-        let Some(command) = words.get(index) else {
-            return;
-        };
-        let rest = &words[index + 1..];
-        if KEYWORDS_WITHOUT_A_COMMAND.contains(&command.as_str()) {
-            return;
-        }
-        if PREFIXES.contains(&command.as_str()) {
-            // Which word is the command depends on each prefix's options, so every word after it
-            // counts as one: a neutral word costs nothing, and an unknown one includes every family.
-            for word in rest {
-                let plain = word.starts_with('-')
-                    || is_assignment(word)
-                    || word
-                        .chars()
-                        .all(|c| c.is_ascii_digit() || ".smhd".contains(c));
-                if !plain {
-                    self.command(word, &[], origin);
-                }
-            }
-            return;
-        }
-        self.command(command, rest, origin);
     }
 
     /// A script the text runs: shell scripts are read in turn; anything else can run anything.

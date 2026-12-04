@@ -1,9 +1,10 @@
 //! What one command runs: a family's command (and the commands its runners run), a shell, a
 //! `cd`, a sourced script, a neutral command (and the commands hidden in its arguments), or
 //! something cigen can't see into.
-use super::arguments::{Arguments, family_arguments, neutral_arguments};
+use super::arguments::{Arguments, neutral_arguments};
+use super::family::{Dir, plan};
 use super::words::{NEUTRAL, SHELLS};
-use super::{Reader, family_of_command};
+use super::{Reader, Seen, family_of_command};
 
 impl Reader<'_> {
     pub(super) fn command(&mut self, word: &str, args: &[String], origin: &str) {
@@ -11,19 +12,7 @@ impl Reader<'_> {
             return self.opaque(format!("a command from a variable (`{word}`) in {origin}"));
         }
         if let Some(family) = family_of_command(word) {
-            // The family itself is counted by the scan of every word.
-            match &self.cwd {
-                Some(dir) => {
-                    self.dirs.insert((family.name, dir.clone()));
-                }
-                None => {
-                    return self.opaque(format!(
-                        "`{word}` in {origin}, run after a `cd` cigen can't follow, so it can't \
-                         tell which pins and lockfiles it reads"
-                    ));
-                }
-            }
-            return self.arguments(family_arguments(word, args), word, origin);
+            return self.family_command(family.name, word, args, origin);
         }
         if SHELLS.contains(&word) {
             return self.shell(word, args, origin);
@@ -55,6 +44,41 @@ impl Reader<'_> {
             return self.file(word, origin, true);
         }
         self.opaque(format!("`{word}` in {origin}, which cigen can't see into"));
+    }
+
+    /// A toolchain's command: its family counts however it was written (`\cargo`), its pins
+    /// count in the directory it works in, and the commands it runs are read there.
+    fn family_command(&mut self, family: &'static str, word: &str, args: &[String], origin: &str) {
+        self.seen
+            .push(Seen::Family(family, format!("`{word}` in {origin}")));
+        // Only these run a package script by its bare name; reading the names makes the
+        // `package.json` files inputs.
+        let scripts = if matches!(word, "pnpm" | "yarn" | "bun") {
+            self.package_scripts()
+        } else {
+            Default::default()
+        };
+        let plan = plan(word, args, &scripts);
+        let outside = self.cwd.clone();
+        match plan.dir {
+            Dir::Here => {}
+            Dir::Named(dir) => self.change_directory(&[dir.to_string()]),
+            Dir::Of(manifest) => {
+                let dir = manifest.rsplit_once('/').map_or(".", |(dir, _)| dir);
+                self.change_directory(&[dir.to_string()]);
+            }
+        }
+        match self.cwd.clone() {
+            Some(dir) => {
+                self.dirs.insert((family, dir));
+                self.arguments(plan.arguments, word, origin);
+            }
+            None => self.opaque(format!(
+                "`{word}` in {origin}, working in a directory cigen can't follow, so it can't tell \
+                 which pins and lockfiles it reads"
+            )),
+        }
+        self.cwd = outside;
     }
 
     fn arguments(&mut self, arguments: Arguments, word: &str, origin: &str) {

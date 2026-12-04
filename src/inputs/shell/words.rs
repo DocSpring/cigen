@@ -109,3 +109,54 @@ pub(super) const KEYWORDS_WITHOUT_A_COMMAND: &[&str] =
     &["case", "done", "esac", "fi", "for", "in", "select"];
 
 pub(super) const SHELLS: &[&str] = &["bash", "dash", "ksh", "sh"];
+
+/// git config keys that name no command, so setting them runs nothing.
+pub(super) const GIT_CONFIG_PLAIN: &[&str] = &[
+    "advice.",
+    "color.",
+    "commit.gpgsign",
+    "core.autocrlf",
+    "core.longpaths",
+    "core.quotepath",
+    "fetch.",
+    "gc.",
+    "http.",
+    "init.defaultbranch",
+    "merge.ff",
+    "protocol.",
+    "pull.",
+    "push.",
+    "safe.directory",
+    "submodule.recurse",
+    "tag.gpgsign",
+    "url.",
+    "user.",
+];
+
+/// Variables that name a command another program runs (git's, and the file a shell sources).
+pub(super) const COMMAND_VARIABLES: &[&str] = &[
+    "BASH_ENV",
+    "ENV",
+    "GIT_ASKPASS",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_EDITOR",
+    "GIT_EXEC_PATH",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_PAGER",
+    "GIT_PROXY_COMMAND",
+    "GIT_SEQUENCE_EDITOR",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_TEMPLATE_DIR",
+];
+
+/// Whether assigning `name` can make another program run a command.
+pub(super) fn names_a_command(name: &str) -> bool {
+    COMMAND_VARIABLES.contains(&name)
+        || name.starts_with("GIT_CONFIG_KEY_")
+        || name.starts_with("GIT_CONFIG_VALUE_")
+}

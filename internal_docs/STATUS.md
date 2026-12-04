@@ -70,19 +70,26 @@ What the code does today, checked against the code in December 2026. Where cigen
     `Cargo.toml`, `**/Cargo.toml`, `Cargo.lock`, the toolchain files and `.cargo/config.toml` to the job's inputs.
 - **`narrow_inputs`** (`src/inputs/narrow.rs`, `src/inputs/shell/`): by default every job gets every toolchain
   family's pins and lockfiles (go, java, node, php, python, ruby, rust, terraform), modules or not. With
-  `narrow_inputs: true` (top level, or per job, where a job's value wins) a job gets only its modules' families, the
-  families whose commands it visibly runs, and every family as soon as it runs anything cigen can't see into. The
-  shared pins (`.tool-versions` and mise's config files) go into every job either way. cigen reads run steps
-  (including used commands and local composite actions), the shell scripts they run or source, in the directory they
-  run in (`working-directory`, GitHub's `defaults.run`, literal `cd`s), and, when a Node package manager runs, the
-  scripts of every `package.json` in the project; every file it read becomes an input. A family's pins and lockfiles
-  count in each directory its commands ran in, and the directories above. Runners (`bundle exec`, `npx`, `uv run`,
-  `find -exec`, `timeout`) are read for the command they run (`src/inputs/shell/arguments.rs`). Opaque: unknown
-  commands, aliases and actions; subcommands that run project code (`cargo run`, `cargo xtask`, `go generate`); `sh -c`
-  and `bash -lc`; `trap`; commands from variables; commands hidden in arguments (`git rebase --exec`, awk `system`, sed
-  `e`, `${X:-$(cmd)}`, `<(cmd)`); a `<<` that isn't a readable heredoc; a `cd` it can't follow (including one in a
-  subshell, pipeline or function) before a script or a family command; a non-POSIX `shell:`; a Windows runner or one
-  chosen by an expression. Each family's choice carries its reason (`FamilyChoice`), ready for `cigen explain`.
+  `narrow_inputs: true` (top level, or per job, where a job's value wins) a job gets only its modules' families, those
+  in its `toolchains` list, the families whose commands it visibly runs, and every family as soon as it runs anything
+  cigen can't see into. The shared pins (`.tool-versions` and mise's config files) go into every job either way; the
+  `package.json` files only with node. cigen reads run steps (including used commands and local composite actions),
+  the shell scripts they run or source, in the directory they run in (`working-directory`, GitHub's `defaults.run`,
+  literal `cd`s, and tool options such as `--cwd`, `-chdir`, `--manifest-path`), and, when a Node package manager runs,
+  the scripts of every `package.json` in the project; every file it read becomes an input. A family's pins and
+  lockfiles count in each directory its commands ran in, and the directories above. Runners (`bundle exec`,
+  `gem exec`, `npx`, `rustup run`, `uv run`, `find -exec`, `timeout`, a non-script word given to pnpm, Yarn or Bun)
+  are read for the command they run (`src/inputs/shell/family.rs`). Opaque: unknown commands, aliases and actions;
+  subcommands that run project code (`cargo run`, `cargo xtask`, `cargo-make`, `go generate`); `sh -c` and
+  `bash -lc`; `trap`; commands from variables; commands hidden in arguments or settings (`git rebase --exec`, awk
+  `system`, sed `e`, `${X:-$(cmd)}`, `<(cmd)`, `git config core.hooksPath`, `GIT_EXTERNAL_DIFF=`); a `<<` that isn't a
+  readable heredoc, or a CircleCI parameter as a command; a `cd` it can't follow (in a subshell, pipeline or
+  function, or conditional: under `if`, loops, `case`, `||`, or `&&` once the list ends) before a script or a family
+  command; runners that pick packages (`pnpm --filter … exec`); a non-POSIX `shell:`; a Windows runner or one chosen
+  by an expression. Each family's choice carries its reason (`FamilyChoice`), ready for `cigen explain`. The family
+  files added in PR #26 (`go.mod`, `go.work`, `go.work.sum`, `.terraform.lock.hcl`, `.npmrc`, `.yarnrc.yml`, the
+  Gradle and Maven wrapper properties, and mise's other config paths) go into every job by default too, so default
+  hashes change once for projects that have them.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
@@ -219,9 +226,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     with git's message on any other git error.
 22. Resolved (PR #30): a job's hash didn't include the jobs it `needs`, so a change to `build`'s inputs alone left a
     `test` that uses its artifact skipping.
-23. A narrowed job trusts a toolchain's own commands to use only that toolchain: a Rake task that runs `yarn`, or a
-    test suite that starts `node`, doesn't bring Node's lockfile unless the job also runs a Node command or uses its
-    module. cigen can't read inside those programs; the docs tell users to name the toolchain or opt out.
+23. A narrowed job trusts a toolchain's own commands to use only that toolchain. Common ways that fails: `pip install .`
+    or `uv sync` building a PyO3 crate with cargo, `rails assets:precompile` running yarn, `node build.js` calling cargo
+    (napi), Gradle or Maven frontend plugins running npm, and `.cargo/config.toml` runners. The docs list them and
+    tell users to name the toolchain in the job's `toolchains`, or opt out.
 
 ## Next
 

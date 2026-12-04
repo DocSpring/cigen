@@ -37,20 +37,22 @@ workflows:
 
 ## Keys
 
-| Key         | What it is                                                                                          |
-| ----------- | --------------------------------------------------------------------------------------------------- |
-| `image`     | Where the job runs. Default `ubuntu-latest`. See below.                                             |
-| `steps`     | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
-| `needs`     | Jobs that must finish first: one id or a list.                                                      |
-| `inputs`    | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`       | Environment variables for every step.                                                               |
-| `services`  | Names from the top-level `services`.                                                                |
-| `matrix`    | Run the job once per combination of values. See below.                                              |
-| `packages`  | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
-| `checkout`  | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.             |
-| `artifacts` | Accepted, but neither provider generates anything from it yet.                                      |
-| `github`    | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`. |
-| `circleci`  | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.               |
+| Key             | What it is                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `image`         | Where the job runs. Default `ubuntu-latest`. See below.                                                            |
+| `steps`         | What the job does. See [steps and commands](/docs/steps-and-commands/).                                            |
+| `needs`         | Jobs that must finish first: one id or a list.                                                                     |
+| `inputs`        | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).                      |
+| `env`           | Environment variables for every step.                                                                              |
+| `services`      | Names from the top-level `services`.                                                                               |
+| `matrix`        | Run the job once per combination of values. See below.                                                             |
+| `modules`       | Setup steps by name, such as `rust`. See [modules](/docs/modules/).                                                |
+| `narrow_inputs` | Only the toolchains' files the job uses. See [inputs](/docs/inputs/#narrow_inputs).                                |
+| `toolchains`    | Toolchains a narrowed job uses without cigen seeing it. See [inputs](/docs/inputs/#what-narrowing-takes-on-trust). |
+| `checkout`      | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.                            |
+| `artifacts`     | Accepted, but neither provider generates anything from it yet.                                                     |
+| `github`        | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                |
+| `circleci`      | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                              |
 
 Any other key is an error that says what to write instead.
 

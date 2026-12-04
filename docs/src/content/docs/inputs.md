@@ -142,11 +142,12 @@ workflows:
 
 Set it at the top level for every job, or on a job, where the job's value wins. A narrowed job gets:
 
-- the toolchains of the [modules](/docs/modules/) it uses;
+- the toolchains of the [modules](/docs/modules/) it uses, and those listed in its `toolchains`;
 - the toolchains whose commands it visibly runs: `cargo test` brings Rust's files, `bundle exec rake` brings Ruby's;
 - every toolchain, as soon as it runs anything cigen can't see into.
 
-The shared pins can pin any tool, so they go into every job either way.
+The shared pins can pin any tool, so they go into every job either way. A narrowed job gets the project's `package.json`
+files only with Node.
 
 cigen reads the job's run steps, the commands it uses and its local composite actions. It follows the shell scripts
 they run or source (`sh scripts/check.sh`, `. ./env.sh`) in the directory they run in (`working-directory`, GitHub's
@@ -154,32 +155,67 @@ they run or source (`sh scripts/check.sh`, `. ./env.sh`) in the directory they r
 project. Every file it read goes into the job's hash, so changing a script that decided the job's toolchains reruns it.
 
 A toolchain's pins and lockfiles count where its commands run, and in the directories above, as well as in the root:
-`cd web && pnpm install` brings `web/pnpm-lock.yaml` and `web/.nvmrc`, and the shared pins there.
+`cd web && pnpm install` brings `web/pnpm-lock.yaml` and `web/.nvmrc`, and the shared pins there. cigen follows the
+options that move a tool to another directory: `yarn --cwd web`, `pnpm -C web`, `terraform -chdir=infra`,
+`cargo --manifest-path sub/Cargo.toml`, `go -C dir`.
 
 cigen trusts a toolchain's own commands to use only that toolchain: `cargo test`, `rake` and `pnpm build` bring their
 own toolchain's files, and nothing else. Commands that run another command are read for the command they run:
-`bundle exec`, `npx`, `pnpm exec`, `yarn dlx`, `npm exec`, `uv run`, `poetry run`, `find -exec`, and a prefix such as
-`timeout` or `sudo`. A subcommand that runs the project's own code, such as `cargo run`, `cargo xtask` or
-`go generate`, counts as something cigen can't see into.
+`bundle exec`, `gem exec`, `npx`, `pnpm exec`, `yarn dlx`, `npm exec`, `rustup run stable`, `uv run`, `poetry run`,
+`find -exec`, a word pnpm, Yarn or Bun runs that isn't their own subcommand or a package script (`pnpm make`), and a
+prefix such as `timeout` or `sudo`. A subcommand that runs the project's own code, such as `cargo run`, `cargo xtask`,
+`cargo make` (or `cargo-make`) or `go generate`, counts as something cigen can't see into.
 
 Anything cigen can't see into gives the job every toolchain:
 
-- an unknown command (`make`, a binary on `PATH`), an alias (`git my-alias`, a cargo alias), or an action cigen doesn't
-  know;
+- an unknown command (`make`, a binary on `PATH`), an alias (`git my-alias`, a cargo alias, `alias x=make`), or an
+  action cigen doesn't know;
 - `sh -c` (`bash -lc` too), a shell reading its input, `trap`, a command from a variable, and commands hidden in
   arguments: `git rebase --exec`, `git submodule foreach`, `git bisect run`, awk's `system`, sed's `e`, `${X:-$(cmd)}`,
-  `<(cmd)`;
-- a `<<` that isn't a heredoc cigen can read (an unquoted CircleCI `<< parameter >>`), or a heredoc that never ends;
-- a `cd` it can't follow (a variable, a directory outside the project, or a `cd` in a subshell, a pipeline or a
-  function), when a script or a toolchain's command runs after it;
+  `<(cmd)`, `sort --compress-program`;
+- settings that name a command: `git config core.hooksPath`, `GIT_EXTERNAL_DIFF=… git diff`, `export GIT_SSH_COMMAND=…`;
+- a `<<` that isn't a heredoc cigen can read (a CircleCI `<< parameter >>`, quoted or not), or a heredoc that never
+  ends;
+- a `cd` it can't follow, when a script or a toolchain's command runs after it: a variable, a directory outside the
+  project, a `cd` in a subshell, a pipeline or a function, or one that might not happen (inside `if`, a loop or `case`,
+  after `||`, or after `&&` once the list ends);
+- a runner that picks packages itself (`pnpm --filter web exec`, `npm exec --workspace`), and `find -execdir`;
 - a step whose `shell:` isn't a POSIX shell, a Windows runner (its steps run in PowerShell), or a runner chosen by an
   expression (`runs-on: ${{ matrix.os }}`), which could be Windows.
 
 That's the trade-off: narrowing saves reruns for jobs whose commands cigen can read, and changes nothing for the rest. A
-wrong guess would make a job skip when its toolchain changed, so every unclear case includes more. The one thing it
-takes on trust is that a toolchain's own commands don't run another toolchain: a Rake task that runs `yarn`, or a test
-suite that starts `node`, needs that toolchain named in the job (a step that runs it, or its module), or
-`narrow_inputs: false`.
+wrong guess would make a job skip when its toolchain changed, so every unclear case includes more.
+
+### What narrowing takes on trust
+
+cigen can't read inside a toolchain's own programs, so it trusts them not to start another toolchain. Projects where
+they do:
+
+- `pip install .` or `uv sync` building a Rust extension (PyO3, maturin) with `cargo`;
+- `rails assets:precompile` running `yarn` or `npm`;
+- `node build.js` calling `cargo` to build a native addon (napi-rs);
+- Gradle or Maven frontend plugins running `npm`;
+- a runner in `.cargo/config.toml` that runs tests through another tool.
+
+Name the other toolchain in the job's `toolchains`, and a narrowed job gets its pins and lockfiles too:
+
+```yaml
+# cigen.yml
+provider: github
+narrow_inputs: true
+
+workflows:
+  ci:
+    jobs:
+      assets:
+        toolchains: [node]
+        inputs: ['app/**']
+        steps:
+          - run: bundle exec rails assets:precompile
+```
+
+The toolchains are `go`, `java`, `node`, `php`, `python`, `ruby`, `rust` and `terraform`. Or set `narrow_inputs: false`
+on the job.
 
 ## See a job's hash
 

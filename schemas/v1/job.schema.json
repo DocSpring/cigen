@@ -101,6 +101,13 @@
       "items": {
         "$ref": "#/$defs/Step"
       }
+    },
+    "toolchains": {
+      "description": "Toolchains the job uses without cigen seeing it run them (a Rake task that runs `yarn`):\na narrowed job gets their pins and lockfiles too. One of go, java, node, php, python,\nruby, rust, terraform.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "additionalProperties": false,

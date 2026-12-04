@@ -5,6 +5,7 @@ mod error;
 mod layout;
 mod lower;
 pub(crate) mod suggest;
+mod toolchains;
 
 pub use error::{ConfigError, ConfigErrors};
 

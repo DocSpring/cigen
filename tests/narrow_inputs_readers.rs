@@ -146,3 +146,40 @@ fn more_pins_and_lockfiles_count() {
         assert!(changes(&repo, file), "{command}: {file}");
     }
 }
+
+#[test]
+fn toolchains_adds_a_family_cigen_cannot_see_the_job_run() {
+    let job = "steps:\n  - run: bundle exec rake assets\n";
+    assert!(!changes(&repo("github", job), "yarn.lock"));
+    let job = "toolchains: [node]\nsteps:\n  - run: bundle exec rake assets\n";
+    assert!(changes(&repo("github", job), "yarn.lock"));
+
+    let repo = repo("github", "toolchains: [nod]\nsteps:\n  - run: cargo test\n");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--config", ".cigen"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("toolchain `nod`") && stderr.contains("did you mean `node`?"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_narrowed_job_gets_package_json_only_with_node() {
+    let rust = repo("github", "steps:\n  - run: cargo test\n");
+    rust.write(
+        "web/package.json",
+        "{\"scripts\": {\"test\": \"vitest\"}}\n",
+    );
+    assert!(!changes(&rust, "web/package.json"));
+    let node = repo("github", "steps:\n  - run: node --test\n");
+    node.write(
+        "web/package.json",
+        "{\"scripts\": {\"test\": \"vitest\"}}\n",
+    );
+    assert!(changes(&node, "web/package.json"));
+}

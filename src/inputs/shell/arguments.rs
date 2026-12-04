@@ -1,9 +1,10 @@
-//! Commands hidden in another command's arguments: what a runner (`bundle exec`, `npx`,
-//! `uv run`) runs, the subcommands that run project code (`cargo xtask`, `go generate`), and
-//! the options of neutral commands that run a command (`find -exec`, `git rebase --exec`,
-//! awk's `system`, sed's `e`).
+//! Commands hidden in a neutral command's arguments: the options that run a command
+//! (`find -exec`, `git rebase --exec`, awk's `system`, sed's `e`) and settings that name one
+//! (`alias`, `git config core.hooksPath`, `export GIT_SSH_COMMAND=`). A toolchain's own
+//! commands are in `super::family`.
 use super::sed;
-use super::subcommands::{CARGO, COREPACK, GH, GIT, GO};
+use super::subcommands::{GH, GIT};
+use super::words::{GIT_CONFIG_PLAIN, names_a_command};
 
 pub(super) enum Arguments<'a> {
     /// Nothing hidden.
@@ -14,61 +15,16 @@ pub(super) enum Arguments<'a> {
     Opaque(&'static str),
 }
 
-/// A family command's subcommands that run another command, which comes after them.
-const RUNNERS: &[(&str, &[&str])] = &[
-    ("bun", &["exec", "x"]),
-    ("bundle", &["exec"]),
-    ("bundler", &["exec"]),
-    ("npm", &["exec", "x"]),
-    ("pipenv", &["run"]),
-    ("pnpm", &["dlx", "exec"]),
-    ("poetry", &["run"]),
-    ("uv", &["run"]),
-    ("yarn", &["dlx", "exec"]),
-];
-
-/// Family commands whose first word is the command they run.
-const WHOLE_RUNNERS: &[&str] = &["bunx", "npx", "pnpx", "uvx"];
-
-pub(super) fn family_arguments<'a>(word: &str, args: &'a [String]) -> Arguments<'a> {
-    if WHOLE_RUNNERS.contains(&word) {
-        return Arguments::Run(vec![after_flags(args)]);
-    }
-    if let Some((_, subcommands)) = RUNNERS.iter().find(|(runner, _)| *runner == word)
-        && let Some(index) = args
-            .iter()
-            .position(|arg| subcommands.contains(&arg.as_str()))
-    {
-        return Arguments::Run(vec![after_flags(&args[index + 1..])]);
-    }
-    let subcommand = args
-        .iter()
-        .find(|arg| !arg.starts_with(['-', '+']))
-        .map(String::as_str);
-    match (word, subcommand) {
-        ("corepack", Some(sub)) if !COREPACK.contains(&sub) => {
-            Arguments::Run(vec![after_flags(args)])
-        }
-        ("cargo", Some(sub)) if !CARGO.contains(&sub) => {
-            Arguments::Opaque("runs a subcommand or alias that runs code cigen can't see")
-        }
-        ("go", Some(sub)) if !GO.contains(&sub) => {
-            Arguments::Opaque("runs a subcommand that runs code cigen can't see")
-        }
-        ("go", _) if has_option(args, &["-exec", "-toolexec", "-vettool"]) => {
-            Arguments::Opaque("runs a tool named in its options")
-        }
-        _ => Arguments::Plain,
-    }
-}
-
 pub(super) fn neutral_arguments<'a>(word: &str, args: &'a [String]) -> Arguments<'a> {
     match word {
+        "find" if has_option(args, &["-execdir", "-okdir"]) => {
+            Arguments::Opaque("runs a command in each file's directory")
+        }
         "find" => {
             let runs: Vec<&[String]> = args
                 .iter()
                 .enumerate()
-                .filter(|(_, arg)| matches!(arg.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
+                .filter(|(_, arg)| matches!(arg.as_str(), "-exec" | "-ok"))
                 .map(|(index, _)| &args[index + 1..(index + 2).min(args.len())])
                 .collect();
             if runs.is_empty() {
@@ -95,6 +51,20 @@ pub(super) fn neutral_arguments<'a>(word: &str, args: &'a [String]) -> Arguments
             } else {
                 Arguments::Plain
             }
+        }
+        "alias" if args.iter().any(|arg| arg.contains('=')) => {
+            Arguments::Opaque("defines an alias, which can run anything")
+        }
+        "export" | "declare" | "typeset" | "readonly"
+            if args.iter().any(|arg| {
+                arg.split_once('=')
+                    .is_some_and(|(name, _)| names_a_command(name))
+            }) =>
+        {
+            Arguments::Opaque("sets a variable that names a command to run")
+        }
+        "sort" if has_option(args, &["--compress-program"]) => {
+            Arguments::Opaque("runs a command named in its options")
         }
         "sed" if !sed::is_plain(args) => {
             Arguments::Opaque("runs a sed program that can run commands")
@@ -143,6 +113,7 @@ fn git(args: &[String]) -> Arguments<'_> {
     let runs = match sub {
         _ if !GIT.contains(&sub) => true,
         "submodule" => first == Some("foreach"),
+        "config" => config_names_a_command(rest),
         "bisect" => first == Some("run"),
         "rebase" => rest
             .iter()
@@ -157,6 +128,33 @@ fn git(args: &[String]) -> Arguments<'_> {
     } else {
         Arguments::Plain
     }
+}
+
+/// `git config <key> <value>` setting a key that can name a command (`core.hooksPath`,
+/// `alias.*`, `core.pager`): any key that isn't known to be plain.
+fn config_names_a_command(args: &[String]) -> bool {
+    let reads = [
+        "--get",
+        "--get-all",
+        "--get-regexp",
+        "--list",
+        "-l",
+        "--unset",
+        "--unset-all",
+        "--name-only",
+        "--show-origin",
+    ];
+    if args.iter().any(|arg| reads.contains(&arg.as_str())) {
+        return false;
+    }
+    let positionals: Vec<&String> = args.iter().filter(|arg| !arg.starts_with('-')).collect();
+    let [key, _value, ..] = positionals.as_slice() else {
+        return false; // reading a key
+    };
+    let key = key.to_lowercase();
+    !GIT_CONFIG_PLAIN
+        .iter()
+        .any(|plain| key == *plain || (plain.ends_with('.') && key.starts_with(plain)))
 }
 
 /// tar's options that run a program: `--to-command`, `-I`/`--use-compress-program`, scripts.
@@ -178,7 +176,7 @@ fn tar_runs(args: &[String]) -> bool {
 }
 
 /// Whether any argument is one of `options`, or one of them with its value attached.
-fn has_option(args: &[String], options: &[&str]) -> bool {
+pub(super) fn has_option(args: &[String], options: &[&str]) -> bool {
     args.iter().any(|arg| {
         options.iter().any(|option| {
             arg == option
@@ -189,7 +187,7 @@ fn has_option(args: &[String], options: &[&str]) -> bool {
 }
 
 /// The words from the first that isn't an option (or `--`).
-fn after_flags(args: &[String]) -> &[String] {
+pub(super) fn after_flags(args: &[String]) -> &[String] {
     let start = args
         .iter()
         .position(|arg| !arg.starts_with('-'))

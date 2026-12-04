@@ -3,7 +3,7 @@
 //! of its modules and of the commands it visibly runs, and every family when it runs anything
 //! cigen can't see into.
 use super::families::FAMILIES;
-use super::shell::{Reader, Seen, StepDir, is_shell};
+use super::shell::{Reader, Seen, StepDir, is_shell, packages};
 use crate::schema::{CigenConfig, Job, RunCommand, Step};
 use anyhow::Result;
 use serde_yaml::Value;
@@ -53,12 +53,19 @@ pub fn choose(
     root: &Path,
     narrow: bool,
 ) -> Result<Choices> {
-    let mut from_modules: BTreeMap<&str, String> = BTreeMap::new();
+    let mut declared: BTreeMap<&str, String> = BTreeMap::new();
     for module in &job.modules {
         let spec = crate::modules::spec(&module.name)?;
-        from_modules
+        declared
             .entry(spec.family)
             .or_insert_with(|| format!("module `{}`", module.name));
+    }
+    for name in &job.toolchains {
+        if let Some(family) = super::families::family(name) {
+            declared
+                .entry(family.name)
+                .or_insert_with(|| "it's listed in the job's `toolchains`".to_string());
+        }
     }
     let mut files_read = BTreeSet::new();
     let mut family_dirs = BTreeSet::new();
@@ -109,7 +116,7 @@ pub fn choose(
                 Seen::Family(found, where_) if *found == name => Some(where_.clone()),
                 _ => None,
             });
-            let (included, reason) = if let Some(module) = from_modules.get(name) {
+            let (included, reason) = if let Some(module) = declared.get(name) {
                 (true, module.clone())
             } else if !narrow {
                 (
@@ -224,39 +231,12 @@ fn read_custom(reader: &mut Reader, value: &Value, origin: &str, commands: &BTre
 /// job that runs a Node package manager also runs every script of every `package.json` in the
 /// project, each in its own directory.
 fn read_package_scripts(reader: &mut Reader, root: &Path) -> Result<()> {
-    let walk = walkdir::WalkDir::new(root)
-        .sort_by_file_name()
-        .into_iter()
-        .filter_entry(|entry| {
-            let name = entry.file_name().to_string_lossy();
-            entry.depth() == 0 || !(name == "node_modules" || name.starts_with('.'))
-        });
-    for entry in walk {
-        let entry = entry?;
-        if !entry.file_type().is_file() || entry.file_name() != "package.json" {
-            continue;
-        }
-        let relative = entry
-            .path()
-            .strip_prefix(root)?
-            .to_string_lossy()
-            .replace('\\', "/");
-        reader.mark_read(&relative);
-        let dir = relative
-            .strip_suffix("package.json")
-            .unwrap_or("")
-            .trim_end_matches('/');
-        let scripts = std::fs::read_to_string(entry.path())
-            .ok()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-            .and_then(|json| json.get("scripts").cloned());
-        let Some(serde_json::Value::Object(scripts)) = scripts else {
-            continue;
-        };
-        for (name, script) in scripts {
-            let origin = format!("the `{name}` script in `{relative}`");
-            match script.as_str() {
-                Some(text) => reader.step(text, &origin, StepDir::Named(dir)),
+    for package in packages(root)? {
+        reader.mark_read(&package.relative);
+        for (name, script) in package.scripts {
+            let origin = format!("the `{name}` script in `{}`", package.relative);
+            match script {
+                Some(text) => reader.step(&text, &origin, StepDir::Named(&package.dir)),
                 None => reader.opaque(origin),
             }
         }
