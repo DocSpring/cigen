@@ -353,3 +353,25 @@ fn a_job_that_needs_a_matrix_job_using_a_value_changes_with_it() {
     assert_ne!(with("quick"), with("full"));
     assert_eq!(with("quick"), with("quick"));
 }
+
+/// GitHub Actions has no pipeline values: the GitHub planner's hash step refuses them rather
+/// than hashing without them.
+#[test]
+fn the_github_planner_refuses_pipeline_values() {
+    let repo = repo();
+    let path = repo.path();
+    for args in [
+        ["--pipeline-value", "pipeline.a=quick"],
+        ["--uses-pipeline-value", "build=pipeline.a"],
+    ] {
+        let mut all = vec!["plan", "--github-hashes", "--github-job", "b:build"];
+        all.extend_from_slice(&args);
+        let output = run(path, &all);
+        assert!(!output.status.success(), "{args:?}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("cannot be used with") && stderr.contains(args[0]),
+            "{stderr}"
+        );
+    }
+}

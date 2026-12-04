@@ -48,6 +48,10 @@ pub struct HashArgs {
 
     #[command(flatten)]
     pub pipeline: PipelineValueArgs,
+    /// The hash the planner computed for this job. A different hash is a cigen bug: it prints a
+    /// warning annotation and carries on with the hash it computed. Empty means no plan.
+    #[arg(long = "expect", requires = "job")]
+    pub expect: Option<String>,
 }
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
@@ -61,6 +65,9 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             args.matrix.as_deref(),
             &args.pipeline.parse()?,
         )?;
+        if let Some(warning) = expect_warning(job_id, args.expect.as_deref(), &job_hash.hash) {
+            println!("{warning}");
+        }
         emit(&args, &job_hash.hash)
     } else {
         if args.patterns.is_empty() {
@@ -128,6 +135,19 @@ pub fn job_hash(
     Ok(job_hash)
 }
 
+/// The `::warning::` annotation for a job whose hash differs from the planner's, if it does.
+/// The job records under its own hash either way, so a planner bug can't record a wrong pass.
+fn expect_warning(job_id: &str, expect: Option<&str>, hash: &str) -> Option<String> {
+    let expect = expect.filter(|expect| !expect.is_empty())?;
+    (expect != hash).then(|| {
+        format!(
+            "::warning title=cigen hash differs from the plan::job `{job_id}` hashed to {hash}, \
+             but the planner computed {expect}. This is a cigen bug: please report it. The job \
+             ran, and records its pass under {hash}."
+        )
+    })
+}
+
 fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
         .map(|path| HashCache::load(&resolve_path(base_dir, path)))
@@ -186,9 +206,10 @@ pub struct ToHash {
     pub matrix_entry: Option<String>,
 }
 
-/// Hashes several jobs with one config load and one file cache, for `cigen plan --hash-dir`.
-/// Each job gets the hash `cigen hash --job` gives it with the same arguments, in order; a job
-/// it can't hash gets its error, so the others still get theirs.
+/// Hashes several jobs with one config load and one file cache, for `cigen plan` (`--hash-dir`
+/// and `--github-hashes`). Each job gets the hash `cigen hash --job` gives it with the same
+/// arguments, in order; a job it can't hash gets its error, so the others still get theirs.
+/// Instances of a cigen `matrix:` job share a config id and differ by their entry.
 pub fn job_hashes(
     base_dir: &Path,
     config: Option<&Path>,
@@ -200,7 +221,8 @@ pub fn job_hashes(
         Some(path) => resolve_path(&root, path),
         None => cigen::config::find(base_dir)?,
     };
-    let config = cigen::config::load(&config_path)?;
+    // As `job_hash` loads it, so a planner's hash is the one `cigen hash --job` gives.
+    let config = cigen::config::load_for(&config_path, &root)?;
     let mut file_hasher = FileHasher::new(None);
     Ok(jobs
         .iter()
@@ -216,4 +238,20 @@ pub fn job_hashes(
             )
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expect_warning;
+
+    #[test]
+    fn only_a_different_planned_hash_warns() {
+        assert_eq!(expect_warning("test", None, "abc"), None);
+        assert_eq!(expect_warning("test", Some(""), "abc"), None, "no plan");
+        assert_eq!(expect_warning("test", Some("abc"), "abc"), None);
+        let warning = expect_warning("test", Some("def"), "abc").unwrap();
+        assert!(warning.starts_with("::warning title="), "{warning}");
+        assert!(warning.contains("job `test` hashed to abc"), "{warning}");
+        assert!(warning.contains("planner computed def"), "{warning}");
+    }
 }

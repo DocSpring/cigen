@@ -1,9 +1,12 @@
 //! Modules applied to jobs: the steps they add when generating, and what they add to a job's
 //! hash.
+mod github;
+
 use super::{Context, Expansion, Module, add_to_job, load};
 use crate::inputs::canonical_json;
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context as _, Result, bail};
+use github::expand_for;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -37,8 +40,7 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
     for (position, (name, module)) in loaded.iter().enumerate() {
         let mut expansions = BTreeMap::new();
         for provider in &config.providers {
-            let expansion = module
-                .expand(provider)
+            let expansion = expand_for(module.as_ref(), provider, job)
                 .with_context(|| context(job_id, name))?;
             expansions.insert(provider.clone(), expansion);
         }
@@ -84,9 +86,7 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
                 before: steps_before,
                 after: steps_after,
                 services: added,
-            } = module
-                .expand(provider)
-                .with_context(|| context(&id, &name))?;
+            } = expand_for(module.as_ref(), provider, job).with_context(|| context(&id, &name))?;
             before.extend(steps_before);
             after.splice(0..0, steps_after);
             services.push((name, added));

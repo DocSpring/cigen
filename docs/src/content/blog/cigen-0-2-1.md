@@ -9,12 +9,10 @@ draft: true
 
 <!--
 Draft until 0.2.1 is tagged. Before publishing:
-- Check the "Pending" items against what merged: the GitHub planner (#90), the CircleCI shallow checkout (#109), the
-  ruby module (#108), CircleCI per-instance matrix skipping. Move each one that landed into its section (with its
-  CHANGELOG entry as the source) and out of the list; delete the list if all of them did. mockci changes (#101, merged; #112) are test-harness only and stay out of the post.
+- Check the "Pending" item against what merged: the GitHub planner (#90). If it landed, move it into its own section
+  (with its CHANGELOG entry as the source) and delete the list. mockci changes (#101, #112) are test-harness only and
+  stay out of the post.
 - If #90 landed, rewrite the first known limit (a skipped GitHub job still starts a runner).
-- If CircleCI per-instance matrix skipping landed, take "each instance of a cigen `matrix:` job" out of the CircleCI
-  limit.
 - Check every link and the install line against the released docs, and set `published` to the release date.
 -->
 
@@ -38,7 +36,9 @@ A job with `parallelism` skips too. Its recorder job, `cigen_record_<job>`, runs
 saves the job's pass, so a job whose containers didn't all pass records nothing.
 
 A job's `circleci:` block now reaches the generated job (`working_directory`, `shell`, `machine` and the rest), and a
-job with no `image` runs in `cimg/base`, where 0.2.0 wrote a GitHub runner label as its image.
+job with no `image` runs in `cimg/base`, where 0.2.0 wrote a GitHub runner label as its image. The shallow checkout
+(`checkout: { shallow: true }`) fails when it can't check out the pipeline's commit, where it used to check out the
+branch's tip, which can be a newer commit.
 
 ## A new Rust release reruns the jobs that use it
 
@@ -53,10 +53,10 @@ This covers the `rust` module's toolchain. A toolchain a step installs itself, a
 
 ## Matrix entries skip one by one
 
-On GitHub Actions, each instance of a cigen `matrix:` job now has its own hash and skips on its own, so changing one
-entry reruns only that entry. In 0.2.0 every instance ran on every commit. Instances also get their entry's values
-anywhere the job says `${{ matrix.<key> }}`, including module parameters, so `rust: { toolchain: '${{ matrix.rust }}' }`
-installs each entry's toolchain.
+On GitHub Actions and CircleCI, each instance of a cigen `matrix:` job now has its own hash and skips on its own, so
+changing one entry reruns only that entry. In 0.2.0 every instance ran on every commit. Instances also get their entry's
+values anywhere the job says `${{ matrix.<key> }}`, including module parameters, so
+`rust: { toolchain: '${{ matrix.rust }}' }` installs each entry's toolchain.
 
 An `if:` that reads the matrix (`if: matrix.target != ''`) gets each instance's value too, and so does a command whose
 steps read the matrix. Values may be strings, booleans or integers. A read cigen can't fill in, such as
@@ -82,6 +82,9 @@ leaves the project or dangles now hashes instead of failing.
   variables a job connects with ([services](/docs/modules/#the-services-module)).
 - **`kache`** caches Rust compiles with [kache](https://github.com/kunobi-ninja/kache), at a pinned release
   ([kache](/docs/modules/#the-kache-module)).
+- **`ruby`** installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI), runs a frozen
+  `bundle install` and caches the gems. `.ruby-version`, `Gemfile`, the lockfile and the gemspecs are inputs, and a
+  nightly Ruby (`head`) is refused, since it changes under one name ([ruby](/docs/modules/#the-ruby-module)).
 
 `cigen validate` now expands modules for every provider, as `generate` does, so a config that validates generates. Job
 and step `env` values may be numbers or booleans. The full list is in the
@@ -99,22 +102,16 @@ and step `env` values may be numbers or booleans. The full list is in the
 
 ## Pending
 
-These are in review and may make 0.2.1:
+This is in review and may make 0.2.1:
 
 - A planner for GitHub Actions (`skip: planner`), so a job whose pass exists never gets a runner
   ([#90](https://github.com/DocSpring/cigen/pull/90)).
-- On CircleCI, the shallow checkout fails when it can't check out the pipeline's commit, where it currently checks out
-  the branch's tip, which can be a newer commit ([#109](https://github.com/DocSpring/cigen/pull/109)).
-- A `ruby` module: installs Ruby, runs a frozen `bundle install` and caches the gems
-  ([#108](https://github.com/DocSpring/cigen/pull/108)).
-- On CircleCI, each instance of a cigen `matrix:` job skipping on its own.
 
 ## What doesn't work yet
 
 - On GitHub Actions, a skipped job still starts a runner: it checks out, installs cigen and hashes before it skips.
-- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does, and each instance of a
-  cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can push can still write a
-  pass that `main` will trust.
+- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
+  cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
 - A CircleCI scheduled pipeline still skips jobs that passed: the never-skip-on-schedule rule is GitHub's only.
 - A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)).
 - Passes live in each provider's cache: scoped by branch, evicted after 7 days unused on GitHub and 15 days after saving

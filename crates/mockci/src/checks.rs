@@ -1,6 +1,6 @@
 //! What branch protection sees for a commit: each check run's state, by name, from the runs
 //! of that commit. A required check is satisfied by `Success` or `Skipped` (GitHub counts a job
-//! skipped by its `if:` as passing), blocked by `Failure`, and waits for good when nothing
+//! skipped by its `if:` as passing), blocked by `Failure` or `Cancelled`, and waits for good when nothing
 //! reported it (`Pending`): a workflow that never started, or a job it doesn't have.
 
 use crate::report::{Outcome, RunReport};
@@ -12,6 +12,8 @@ pub enum Check {
     Success,
     Skipped,
     Failure,
+    /// The job was cancelled. Like a failure, it blocks a merge.
+    Cancelled,
     Pending,
 }
 
@@ -28,6 +30,7 @@ impl fmt::Display for Check {
             Check::Success => "success",
             Check::Skipped => "skipped",
             Check::Failure => "failure",
+            Check::Cancelled => "cancelled",
             Check::Pending => "pending",
         })
     }
@@ -45,10 +48,11 @@ impl Checks {
         let mut checks = BTreeMap::new();
         for run in runs.into_iter().filter(|run| run.triggered) {
             for job in run.jobs.values() {
-                let check = match job.result {
+                let check = match job.check_conclusion() {
                     Outcome::Success => Check::Success,
                     Outcome::Skipped => Check::Skipped,
                     Outcome::Failure => Check::Failure,
+                    Outcome::Cancelled => Check::Cancelled,
                 };
                 checks.insert(job.name.clone(), check);
             }

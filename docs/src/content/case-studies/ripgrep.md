@@ -407,9 +407,9 @@ And gaps, filed as issues:
   channel resolves to the release it points to when hashing, and a scheduled run never skips, so ripgrep's nightly
   schedule still catches toolchain breakage. `test`'s entries install through the module, so they resolve too.
   `cargo install cargo-fuzz` is unpinned, and nothing resolves it.
-- [#45](https://github.com/DocSpring/cigen/issues/45): the generated skip steps assume bash, and cigen has no Windows
-  release. As generated today, the three Windows entries would fail at the install step, so this config can't go into
-  ripgrep until that's fixed.
+- [#45](https://github.com/DocSpring/cigen/issues/45): the generated skip steps run in Git Bash on Windows, but cigen
+  has no Windows release yet. As generated today, the three Windows entries would fail at the install step, so this
+  config can't go into ripgrep until that's fixed.
 - [#47](https://github.com/DocSpring/cigen/issues/47): the `rust` module couldn't take a toolchain per matrix entry.
   Fixed in [#88](https://github.com/DocSpring/cigen/pull/88), which this config's `test` job uses.
 - [#48](https://github.com/DocSpring/cigen/issues/48): job `env` values had to be strings (`RUST_BACKTRACE: 1` was

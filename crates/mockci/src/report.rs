@@ -10,6 +10,8 @@ pub enum Outcome {
     Success,
     Failure,
     Skipped,
+    /// A cancelled run stopped it (`Simulator::cancel_during`).
+    Cancelled,
 }
 
 impl Outcome {
@@ -18,6 +20,7 @@ impl Outcome {
             Outcome::Success => "success",
             Outcome::Failure => "failure",
             Outcome::Skipped => "skipped",
+            Outcome::Cancelled => "cancelled",
         }
     }
 }
@@ -44,6 +47,9 @@ pub struct JobReport {
     pub id: String,
     /// The check run's name: the job's `name:`, or its id.
     pub name: String,
+    /// The result dependent jobs see as `needs.<id>.result`. For a job with job-level
+    /// `continue-on-error` that failed, this is `success`, while its check run says `failure`
+    /// ([`JobReport::check_conclusion`]).
     pub result: Outcome,
     pub steps: Vec<StepReport>,
     pub outputs: BTreeMap<String, String>,
@@ -56,6 +62,22 @@ impl JobReport {
             .iter()
             .find(|step| step.name == name)
             .unwrap_or_else(|| panic!("job `{}` has no step named `{name}`\n{self}", self.id))
+    }
+
+    /// The job's check run conclusion. It differs from [`JobReport::result`] only for a job with
+    /// job-level `continue-on-error` that failed: GitHub reports its check run (and the job, in
+    /// the API) as `failure`, while dependents see `success` and the run concludes `success`
+    /// (https://github.com/DocSpring/cigen/actions/runs/47341914933).
+    pub fn check_conclusion(&self) -> Outcome {
+        let step_failed = self
+            .steps
+            .iter()
+            .any(|step| step.conclusion == Outcome::Failure);
+        if self.result == Outcome::Success && step_failed {
+            Outcome::Failure
+        } else {
+            self.result
+        }
     }
 
     /// True when the named step ran (wasn't skipped by its `if`).

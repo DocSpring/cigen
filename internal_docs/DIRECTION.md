@@ -45,8 +45,9 @@ useful escape hatch.
 
 ## The planner and pass-record stores
 
-Designed December 2026; not built. Today each job checks its own marker after it starts (STATUS, "What works"). This
-replaces that with a plan made once, before any job starts.
+Designed December 2026. The GitHub planner is built behind `skip: planner` (PR #90; STATUS, "What works"), and
+cigen's own CI runs on it; the pass-record stores aren't built. Without the planner, each job checks its own marker
+after it starts. The planner replaces that with a plan made once, before any job starts.
 
 A job that runs GitHub's own matrix (`github: { strategy }`) runs once per entry with one definition, so its pass
 records must be per entry (STATUS known problem 23). The plan has one output per job, so until the planner can
@@ -77,7 +78,7 @@ test:
     - checkout, install cigen
     - run: cigen hash --job test --expect ${{ needs.cigen_plan.outputs.test_hash }} --github-output
     - the job's own steps
-    - record the pass under the hash the job computed (only reached if every step passed)
+    - output the hash it computed, for the gate to record
 cigen_gate:
   needs: [build, test] # every job in the workflow, not cigen_plan
   if: ${{ always() }}
@@ -283,11 +284,14 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 
 ### Migration from the per-job flow
 
-1. Hash `needs` (done in PR #30) and add `cigen hash --expect`.
+1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).
 2. `cigen plan` locally, read-only, with reasons. This is also the first agent tool in order-of-work item 5.
-3. Generate the planner, the job conditions and the gate behind `skip: planner`. Jobs lose their in-job lookup and
-   early exit and keep the record step. Keys move to the new format, so the first run after upgrading runs every job.
-   Once cigen's own CI runs green on it, `planner` becomes the default and `in_job` the opt-out.
+3. Generate the planner, the job conditions and the gate behind `skip: planner` (done in PR #90, with cigen's own CI
+   switched to it). Jobs lose their in-job lookup, early exit and record step: the gate records each planned job that
+   succeeded, under the hash the job output, because the Actions cache's entry version hashes the compression method
+   (zstd or gzip, by what the runner has), so only a save from the planner's kind of runner (`ubuntu-latest`) matches
+   its lookup. Keys move to the new format, so the first run after upgrading runs every job. Once cigen's own CI has
+   run green on it for a while, `planner` becomes the default and `in_job` the opt-out.
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
    implements the same protocol.
 5. S3/R2, then Redis.
@@ -304,9 +308,11 @@ skip-when-a-need-failed rule.
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
 - Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target` runs in mockci, and
   environments with deployment-branch rules.
-- Scenarios: a build input change makes the dependent test run; a dependency of a running job isn't skipped; store
-  down, a crashed planner and a cancelled planner each run everything and end green; a pull request can't make `main`
-  skip; a fork reads but never writes; "re-run all jobs" runs everything.
+- Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
+  job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
+  fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
+- Still to come: a cancelled planner or job (mockci doesn't model cancellation), store-down scenarios once a store
+  client exists, a pull request that can't make `main` skip under a store, and a fork that reads but never writes.
 
 ## Config: one schema, two layouts
 
@@ -673,15 +679,17 @@ small mockci addition.
   package manager at the `packageManager` version, `restore_cache` keyed by `{{ arch }}` and the lockfile, the install,
   and `save_cache` of a fixed store directory.
 
-**`ruby`**: Ruby, Bundler, a frozen `bundle install` and the gem cache.
+**`ruby`**: Ruby, Bundler, a frozen `bundle install` and the gem cache. Built: STATUS ("What works") and
+`src/modules/ruby/README.md` describe it, and differ from this design where noted below it.
 
-| Parameter | Default                                                                  | Meaning                                           |
-| --------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
-| `version` | `.ruby-version` or `.tool-versions` at `path` or the root, else an error | a version, or `preinstalled` for the image's Ruby |
-| `install` | `true`                                                                   | run `bundle install` with the lockfile frozen     |
-| `cache`   | `true`                                                                   | cache installed gems                              |
-| `without` | `[]`                                                                     | Bundler groups to leave out (`BUNDLE_WITHOUT`)    |
-| `path`    | `.`                                                                      | the directory holding the `Gemfile`               |
+| Parameter     | Default                                                                  | Meaning                                                              |
+| ------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `version`     | `.ruby-version` or `.tool-versions` at `path` or the root, else an error | a version, or `preinstalled` for the image's Ruby                    |
+| `install`     | `true`                                                                   | run `bundle install` with the lockfile frozen                        |
+| `cache`       | `true`                                                                   | cache installed gems                                                 |
+| `without`     | `[]`                                                                     | Bundler groups to leave out (`BUNDLE_WITHOUT`)                       |
+| `path`        | `.`                                                                      | the directory holding the `Gemfile`                                  |
+| `save_branch` | `main`                                                                   | on CircleCI, the only branch whose saved gems other branches restore |
 
 - Inputs: the ruby family, `Gemfile`, `gems.rb`, `gems.locked`, `*.gemspec` and `.bundle/config`.
 - GitHub: `ruby/setup-ruby` with `working-directory: <path>`, `bundler-cache` when installing with the cache (it runs
@@ -691,6 +699,13 @@ small mockci addition.
 - CircleCI: Ruby from the image, checked against the pin as for Node (`cimg/ruby`, `ruby`); `restore_cache` keyed by
   `{{ arch }}`, the Ruby version file and `Gemfile.lock`; `bundle config set --local path vendor/bundle`, `frozen true`
   and `without`, then `bundle install`; `save_cache` of `vendor/bundle`.
+- As built: GitHub sets `ruby-version` unless the version file is in `path` (setup-ruby reads it there, but not a root
+  file from `path`), writes Bundler's settings to `$GITHUB_ENV` so later steps agree, and caches with
+  `actions/cache` rather than `bundler-cache`, which saves under untrusted triggers; the save follows kache's rule
+  (trusted triggers only). CircleCI sets Bundler's settings in `$BASH_ENV` rather than writing `.bundle/config` (an
+  input), keys the cache by the exact Ruby the image runs and its OS release rather than the version file, needs an
+  image tag with an exact version (a `3.4` tag moves under the same text), and saves per branch, restoring only the
+  branch's own or `save_branch`'s gems. Nightly builds and `system` are refused, and path gems' gemspecs are inputs.
 
 **`kache`**: the [kache](https://github.com/kunobi-ninja/kache) build cache for a job's Rust compiles. Built (PR #89):
 STATUS ("What works") and `src/modules/kache/README.md` describe it. The rules it keeps, for any cache module that
@@ -789,9 +804,12 @@ Actions only; CircleCI's Windows executors come later (below).
   `uname -s` tells them apart.
 
 **The generated steps.** Every step cigen adds to a GitHub job (install, hash, skip, record, and the run steps modules
-add) gets `shell: bash`, on every runner. Linux and macOS already run `run:` steps with bash, so their behaviour stays
-the same, and a job whose runner is a matrix expression (`runs-on: ${{ matrix.os }}`, GitHub's matrix passed through)
-needn't be told apart. Steps the user wrote keep their own shell. The scripts are written for Git Bash too: paths
+add) gets `shell: bash`, on every runner, except in a job with a `container:`. Linux and macOS already run `run:` steps
+outside a container with bash, so their behaviour stays the same, and a job whose runner is a matrix expression
+(`runs-on: ${{ matrix.os }}`, GitHub's matrix passed through) needn't be told apart. A container job (GitHub runs them
+only on Linux) runs a step without `shell:` with `sh` in the container, while `shell: bash` there fails if the image
+has no bash (alpine, busybox), so its steps say no shell and stay `sh`-compatible (`Job::runs_in_github_container`;
+the modules digest covers the difference). Steps the user wrote keep their own shell. The scripts are written for Git Bash too: paths
 through `$RUNNER_TEMP`, which Git Bash accepts as a Windows path, and no tools Git Bash lacks (it has `curl`, `tar`, `sha256sum` and `cut`). A self-hosted Windows runner without Git for Windows fails at the install step, with a
 message that names it.
 
@@ -845,7 +863,7 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 **Order.** Small PRs, each test first:
 
 1. Confirm the runner facts with a throwaway workflow run. Done: see "Confirmed on both images" above.
-2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it.
+2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it. Done.
 3. Paths made `/` before matching and hashing, with Windows unit tests, and the `windows-latest` CI job running them.
 4. The Windows release targets and `install.sh` (archive check under Git Bash).
 5. The generated install step for Windows, and the smoke script in the `windows-latest` job.
