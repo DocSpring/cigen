@@ -1,9 +1,10 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
 /// Job step
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(untagged)]
 pub enum Step {
     /// Uses a module
@@ -24,11 +25,11 @@ pub enum Step {
     SaveCache { save_cache: SaveCacheDefinition },
 
     /// Any other step type - preserved as raw YAML value
-    Custom(Value),
+    Custom(#[schemars(with = "serde_json::Value")] Value),
 }
 
 /// Run step options (for complex run steps)
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct RunStepOptions {
     /// Step name (optional)
     #[serde(default)]
@@ -47,13 +48,14 @@ pub struct RunStepOptions {
 }
 
 /// Uses step (module invocation)
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct UsesStep {
     /// Module reference with version (e.g., docker/build@>=1.1)
     pub uses: String,
 
     /// Module parameters
     #[serde(default)]
+    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
     pub with: BTreeMap<String, serde_yaml::Value>,
 
     /// Conditional execution
@@ -62,7 +64,7 @@ pub struct UsesStep {
 }
 
 /// Artifact definition
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct Artifact {
     /// Glob pattern for artifact paths
     pub path: String,
@@ -73,7 +75,7 @@ pub struct Artifact {
 }
 
 /// restore_cache step options
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct RestoreCacheDefinition {
     #[serde(default)]
     pub name: Option<String>,
@@ -88,11 +90,12 @@ pub struct RestoreCacheDefinition {
     pub restore_keys: Vec<String>,
 
     #[serde(default, flatten)]
+    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
     pub extra: BTreeMap<String, Value>,
 }
 
 /// save_cache step options
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct SaveCacheDefinition {
     #[serde(default)]
     pub name: Option<String>,
@@ -104,6 +107,7 @@ pub struct SaveCacheDefinition {
     pub paths: Vec<String>,
 
     #[serde(default, flatten)]
+    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
     pub extra: BTreeMap<String, Value>,
 }
 

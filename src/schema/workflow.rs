@@ -1,8 +1,9 @@
 use anyhow::{Result, anyhow};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct StageDefinition {
     pub name: String,
     #[serde(default)]
@@ -10,7 +11,7 @@ pub struct StageDefinition {
 }
 
 /// A workflow's settings: everything about a workflow except its jobs.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct WorkflowConfig {
     /// Conditions that decide whether the workflow runs
@@ -26,9 +27,11 @@ pub struct WorkflowConfig {
     pub stage_prefix_separator: String,
     /// Keys passed untouched to the GitHub Actions workflow (`on`, `permissions`, ...)
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub github: Option<Mapping>,
     /// Keys passed untouched to the CircleCI workflow
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub circleci: Option<Mapping>,
 }
 
@@ -61,7 +64,7 @@ impl WorkflowConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorkflowCondition {
     pub provider: Option<String>,
@@ -69,6 +72,7 @@ pub struct WorkflowCondition {
     pub variable: Option<String>,
     pub env: Option<String>,
     pub expression: Option<String>,
+    #[schemars(with = "Option<serde_json::Value>")]
     pub equals: Option<Value>,
 }
 
