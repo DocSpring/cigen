@@ -13,7 +13,7 @@ Before publishing:
 - cigen replay must be released, so readers can run the method themselves.
 - Rerun the replay with the released build and update the table if anything moved.
 - Add average job durations from the Actions API (`--durations`) for a minutes figure, or leave minutes out.
-- Decide what to say about #46 (floating toolchains) if it's still open: it changes what skipping means here.
+- #46 (floating toolchains) is fixed in #83: release it before publishing, or say the figures need it.
 -->
 
 ripgrep is a command-line search tool written in Rust: a workspace of nine library crates plus the `rg` binary in
@@ -337,7 +337,9 @@ How to read it:
 ## The estimate
 
 `cigen replay` walks the last 100 first-parent commits of `master`, computes each job's hash at every commit with the
-config above, and counts a job as skipped when that hash already ran on an earlier commit of the replay.
+config above, and counts a job as skipped when that hash already ran on an earlier commit of the replay. The jobs that
+install `stable` or `nightly` through the `rust` module hash the release that channel pointed to on each commit's date,
+as CI does, so a new compiler release reruns them.
 
 | Job                       | Ran   | Skipped | Skip rate |
 | ------------------------- | ----- | ------- | --------- |
@@ -368,8 +370,11 @@ can't skip yet (see below), so they always run. Several of the entries that skip
 - **Pushes only.** Replay reads the workflow's `on`: `ci` runs on every push to `master`, so it counts. No job has an
   `if:` of its own, so none is left out (its `if:` conditions are on steps). Its nightly schedule isn't replayed. See the next section for why skipping it would be wrong anyway.
 - **A pass expires after 7 days unused**, as GitHub's cache evicts it, measured by commit dates. This matters for
-  ripgrep: with expiry turned off (`--no-expiry`), 287 runs skip (12.5%). In the summer months a commit came every week
-  or two, so passes expired between commits.
+  ripgrep: with expiry turned off (`--no-expiry`), 277 runs skip (12.0%). In the summer months a commit came every week
+  or two, so passes expired between commits. Without expiry, two skips in each of the five `rust` module jobs reach
+  back across a new `stable` or `nightly` release, so they rerun; before #46 was fixed, they counted as skips (287,
+  12.5%). With expiry on, the release doesn't change the figure: every skip reuses a run from the same day or close
+  to it, before the next nightly.
 - **No minutes.** Without each job's average duration there's no figure for time saved.
 
 To run it yourself, clone ripgrep, save the config above as `cigen.yml` outside the clone, and run:
@@ -388,9 +393,12 @@ Converting ripgrep found one false skip in cigen, fixed before this page:
 
 And gaps, filed as issues:
 
-- [#46](https://github.com/DocSpring/cigen/issues/46): `stable`, `beta` and `nightly` hash as words, so a new compiler
-  release never reruns a job. ripgrep's nightly schedule exists to catch toolchain breakage, and a skip would make it
-  test nothing. `cargo install cargo-fuzz` is unpinned in the same way.
+- [#46](https://github.com/DocSpring/cigen/issues/46): `stable`, `beta` and `nightly` hashed as words, so a new
+  compiler release never reran a job. Fixed in [#83](https://github.com/DocSpring/cigen/pull/83): the `rust` module's
+  channel resolves to the release it points to when hashing, and a scheduled run never skips, so ripgrep's nightly
+  schedule still catches toolchain breakage. The `test` job installs Rust from `matrix.rust` without the module, so its
+  `stable`, `beta` and `nightly` entries still hash as words until the module takes a toolchain per entry (#47);
+  the nightly schedule still runs them. `cargo install cargo-fuzz` is unpinned, and nothing resolves it.
 - [#45](https://github.com/DocSpring/cigen/issues/45): the generated skip steps assume bash, and cigen has no Windows
   release. As generated today, the three Windows entries would fail at the install step, so this config can't go into
   ripgrep until that's fixed.
