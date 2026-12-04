@@ -57,9 +57,11 @@ the hash comes out the same: the lookup hits, `cargo test` never starts, and the
 You list the files a job reads under `inputs`, as globs or named groups. cigen adds everything else it can find:
 
 - the job's own definition, its workflow's settings and cigen's version;
+- the hashes of the jobs it `needs`, so a change that reruns `build` reruns the tests after it too;
 - the commands and services the job uses;
 - scripts and local actions its steps name (`sh scripts/check.sh`, `uses: ./.github/actions/setup`);
-- lockfiles, toolchain pins (`rust-toolchain.toml`, `.nvmrc`) and `package.json`'s `packageManager`.
+- every tracked `package.json`, since its scripts are what `npm run` runs;
+- lockfiles and toolchain pins (`rust-toolchain.toml`, `.nvmrc`).
 
 A job that skips when its inputs changed would turn a real failure into a green check, so every rule errs towards
 including too much. In a git repository only tracked files count, so build output never changes a hash.
