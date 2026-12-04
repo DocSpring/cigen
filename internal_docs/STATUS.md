@@ -214,7 +214,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
-    marker only if it holds the current hash. Pass keys name the branch
+    marker only if it holds the current hash. A job with `parallelism` records through a recorder job
+    (`recorder.rs`: `cigen_record_<job>`, `CIGEN_RECORDS: <job>` in its environment) that requires it, so it runs
+    only when every container succeeded; in the setup job's image it checks out, installs cigen, runs the job's hash
+    step and saves the marker (fork builds excepted). `cigen plan` leaves a recorder out with its job and never keeps
+    a job for it, and the gate doesn't check recorders. Pass keys name the branch
     (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
     `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
     as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
@@ -227,7 +231,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
     error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
-    `type` other than `approval` are errors with the fix. A pipeline value in any of them stops planning.
+    `type` other than `approval` are errors with the fix. A pipeline value in any of them stops planning, and a `parallelism`
+    that isn't a whole number from 1 is an error (`passes::parallelism`).
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
@@ -288,9 +293,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
   job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
+- `tests/circleci_skip_parallelism.rs`: a job with `parallelism` whose containers all pass records one pass, saved by
+  its recorder under exactly the key the setup job looks up (also for a job that needs a cigen `matrix:` job), and next
+  time the job and its recorder are left out; a changed input runs both again; one failed container records nothing;
+  a recorder that fails leaves no pass and doesn't fail the gate; a job that uses a pipeline value gets no recorder and
+  always runs; a fork build records nothing. `tests/cigen_plan_circleci.rs`: a recorder leaves with its job and never
+  keeps it, and a job only named like one is the user's.
 - `tests/circleci_job_keys.rs`: a job's `circleci:` block reaches the job (and its `environment` reaches a step in
   mockci), `context` and `serial-group` reach the workflow entry, a pipeline value in either stops planning, a job with
-  no `image` sets its own `machine`, and each clashing key is an error naming the job.
+  no `image` sets its own `machine`, and each clashing key is an error naming the job, as is a `parallelism` that isn't
+  a whole number from 1 (a parameter, a pipeline value, a quoted string).
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
@@ -509,8 +521,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
     `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
     is always `main`.
-29. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
-    cache, and one container passing doesn't mean the job did. The gate still checks every container.
+29. Resolved (PR #99): on CircleCI, a job with `parallelism` never recorded a pass, so it always ran: each container
+    would save its own cache, and one container passing doesn't mean the job did.
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
