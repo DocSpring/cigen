@@ -4,8 +4,9 @@
 //!   `/tmp/cigen/hashes/<job>`, then looks up `cigen-pass-v1-<job>-{{ checksum <hash file> }}`
 //!   with `restore_cache`, which restores `/tmp/cigen/passed/<job>` if the job passed with that
 //!   hash. `cigen plan --circleci-continue` leaves those jobs out of the config it continues with.
-//! - A planned job hashes its inputs before its own steps, and after they all succeed writes
-//!   `/tmp/cigen/passed/<job>` and saves it under the same key. A fork build stops first, so it
+//! - A planned job hashes its inputs before its own steps, and after they all succeed copies
+//!   its hash to `/tmp/cigen/passed/<job>` and saves it under the same key. `cigen plan` counts
+//!   a pass only if that file holds the hash the setup job computed. A fork build stops first, so it
 //!   never records.
 //!
 //! restore_cache matches keys as prefixes. The key ends with the checksum, 44 base64 characters
@@ -51,13 +52,13 @@ pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
     }
 }
 
-/// Before the job's own steps: its hash, from the files as checked out.
+/// Before the job's own steps: its hash, from the files as checked out, written with no
+/// newline, as `cigen plan --hash-dir` writes the setup job's copy, so both have one checksum.
 pub(crate) fn hash_step(job: &JobDefinition, config_flag: &str) -> Value {
+    let id = &job.id;
     let command = format!(
-        "set -eu\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/hashes\"\n{} > \"${{TMPDIR:-/tmp}}/cigen/hashes/{}\"\necho \"Hash: $(cat \"${{TMPDIR:-/tmp}}/cigen/hashes/{}\")\"\n",
-        hash_command(job, config_flag),
-        job.id,
-        job.id
+        "set -eu\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/hashes\"\nhash=$({})\nprintf '%s' \"$hash\" > \"${{TMPDIR:-/tmp}}/cigen/hashes/{id}\"\necho \"Hash: $hash\"\n",
+        hash_command(job, config_flag)
     );
     run_step("Hash inputs", &command, None)
 }
@@ -65,7 +66,7 @@ pub(crate) fn hash_step(job: &JobDefinition, config_flag: &str) -> Value {
 /// After every step succeeded: the pass record, unless this is a fork build.
 pub(crate) fn record_steps(job: &JobDefinition) -> Vec<Value> {
     let command = format!(
-        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ntouch \"${{TMPDIR:-/tmp}}/cigen/passed/{}\"\n",
+        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
         job.id
     );
     let mut save = Mapping::new();

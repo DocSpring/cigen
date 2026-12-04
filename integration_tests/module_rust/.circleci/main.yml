@@ -218,8 +218,9 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          cigen hash --job app --modules-digest b90aec83675be5f8 > "${TMPDIR:-/tmp}/cigen/hashes/app"
-          echo "Hash: $(cat "${TMPDIR:-/tmp}/cigen/hashes/app")"
+          hash=$(cigen hash --job app --modules-digest b90aec83675be5f8)
+          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/app"
+          echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
@@ -260,7 +261,7 @@ jobs:
             exit 0
           fi
           mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
-          touch "${TMPDIR:-/tmp}/cigen/passed/app"
+          cp "${TMPDIR:-/tmp}/cigen/hashes/app" "${TMPDIR:-/tmp}/cigen/passed/app"
     - save_cache:
         name: Record pass
         key: cigen-pass-v1-app-{{ checksum "/tmp/cigen/hashes/app" }}
@@ -316,8 +317,9 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          cigen hash --job clippy --modules-digest 29f9373cab0526ae > "${TMPDIR:-/tmp}/cigen/hashes/clippy"
-          echo "Hash: $(cat "${TMPDIR:-/tmp}/cigen/hashes/clippy")"
+          hash=$(cigen hash --job clippy --modules-digest 29f9373cab0526ae)
+          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/clippy"
+          echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
@@ -357,7 +359,7 @@ jobs:
             exit 0
           fi
           mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
-          touch "${TMPDIR:-/tmp}/cigen/passed/clippy"
+          cp "${TMPDIR:-/tmp}/cigen/hashes/clippy" "${TMPDIR:-/tmp}/cigen/passed/clippy"
     - save_cache:
         name: Record pass
         key: cigen-pass-v1-clippy-{{ checksum "/tmp/cigen/hashes/clippy" }}
@@ -413,8 +415,9 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          cigen hash --job fmt --modules-digest a9f7696d2194e267 > "${TMPDIR:-/tmp}/cigen/hashes/fmt"
-          echo "Hash: $(cat "${TMPDIR:-/tmp}/cigen/hashes/fmt")"
+          hash=$(cigen hash --job fmt --modules-digest a9f7696d2194e267)
+          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/fmt"
+          echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
@@ -442,7 +445,7 @@ jobs:
             exit 0
           fi
           mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
-          touch "${TMPDIR:-/tmp}/cigen/passed/fmt"
+          cp "${TMPDIR:-/tmp}/cigen/hashes/fmt" "${TMPDIR:-/tmp}/cigen/passed/fmt"
     - save_cache:
         name: Record pass
         key: cigen-pass-v1-fmt-{{ checksum "/tmp/cigen/hashes/fmt" }}

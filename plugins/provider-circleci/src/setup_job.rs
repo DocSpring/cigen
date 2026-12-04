@@ -86,7 +86,7 @@ if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
 else
-  cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --output .circleci/planned.yml \
+  cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --hash-dir "${TMPDIR:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
     || cp .circleci/main.yml .circleci/planned.yml
 fi
 "#;

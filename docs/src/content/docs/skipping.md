@@ -147,8 +147,10 @@ CircleCI can't skip a job from inside it, so the decision is made before the job
    `inputs` using `cigen plan --hash-dir`.
 2. For each job it looks up a pass marker with `restore_cache`, keyed `cigen-pass-v1-<job>-{{ checksum <hash file> }}`.
 3. `cigen plan --circleci-continue` writes `.circleci/main.yml` without the jobs that already passed, and the
-   `circleci/continuation` orb continues the pipeline with it. A passed job stays when a job that needs it runs.
-4. Each job with `inputs` hashes itself before its steps, and after they all pass saves its marker under that hash.
+   `circleci/continuation` orb continues the pipeline with it. A marker counts only if it holds the job's current hash.
+   A passed job stays when a job that needs it runs.
+4. Each job with `inputs` hashes itself before its steps, and after they all pass saves its marker, a copy of its hash,
+   under that hash.
 
 `cigen_gate` requires every job with any finished status, so it runs even when one fails, and passes only if every job
 it checks left a marker in the workspace. Make it the one required check: skipped jobs don't appear at all on CircleCI.
