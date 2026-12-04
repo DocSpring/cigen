@@ -33,6 +33,8 @@ pub struct JobContext<'a> {
     pub home: PathBuf,
     /// The step (by name) during which the run is cancelled or times out, if it's in this job.
     pub interrupt: Option<(&'a str, Interruption)>,
+    /// `runner.os` for the job's runner (`Job::runner_os`): `Windows`, `macOS` or `Linux`.
+    pub runner_os: &'static str,
 }
 
 impl JobContext<'_> {

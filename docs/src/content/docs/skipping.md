@@ -188,7 +188,9 @@ so update the required checks with it.
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
 zstd would never match the planner's lookup on `ubuntu-latest`, so the planner and the gate both run there. Nothing in
-a job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets.
+a job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets, except on Windows:
+GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and cigen hashes the files the job builds
+from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
 never starts leaves its outputs empty, and every job runs, while the gate still checks them. (A planner that times out
@@ -197,7 +199,8 @@ planner runs is cancelled whole, and the gate fails.
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
 they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that run GitHub's own matrix
-(`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), and the `cigen_install` job.
+(`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), jobs on a Windows runner
+(their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the `cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
 that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
 [`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip.

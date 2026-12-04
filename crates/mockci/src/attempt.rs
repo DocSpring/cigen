@@ -49,6 +49,7 @@ impl Simulator {
             let report = if job_if::should_run(workflow, job, &needs, &reports, &github, cancelled)?
             {
                 let ctx = JobContext {
+                    runner_os: job.runner_os(),
                     sim: self,
                     event,
                     workflow_path: &origin.workflow,
