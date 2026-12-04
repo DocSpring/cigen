@@ -252,6 +252,8 @@ resolved, so when it moves to a new release a job that passed can still skip. Pi
 
 ## The `kache` module
 
+> **Unreleased.** The `kache` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it.
+
 Caches the job's Rust compiles with [kache](https://github.com/kunobi-ninja/kache), which wraps `rustc`. List it after
 the `rust` module:
 
