@@ -9,10 +9,9 @@ draft: true
 
 <!--
 Draft until 0.2.1 is tagged. Before publishing:
-- Check the "Pending" items against what merged: the GitHub planner (#90), matrix values in conditions and commands
-  (#107), the CircleCI shallow checkout (#109), the ruby module (#108), CircleCI per-instance matrix skipping. Move each
-  one that landed into its section (with its CHANGELOG entry as the source) and out of the list; delete the list if
-  all of them did. mockci changes (#101, merged; #112) are test-harness only and stay out of the post.
+- Check the "Pending" items against what merged: the GitHub planner (#90), the CircleCI shallow checkout (#109), the
+  ruby module (#108), CircleCI per-instance matrix skipping. Move each one that landed into its section (with its
+  CHANGELOG entry as the source) and out of the list; delete the list if all of them did. mockci changes (#101, merged; #112) are test-harness only and stay out of the post.
 - If #90 landed, rewrite the first known limit (a skipped GitHub job still starts a runner).
 - If CircleCI per-instance matrix skipping landed, take "each instance of a cigen `matrix:` job" out of the CircleCI
   limit.
@@ -59,6 +58,10 @@ entry reruns only that entry. In 0.2.0 every instance ran on every commit. Insta
 anywhere the job says `${{ matrix.<key> }}`, including module parameters, so `rust: { toolchain: '${{ matrix.rust }}' }`
 installs each entry's toolchain.
 
+An `if:` that reads the matrix (`if: matrix.target != ''`) gets each instance's value too, and so does a command whose
+steps read the matrix. Values may be strings, booleans or integers. A read cigen can't fill in, such as
+`toJSON(matrix)`, is an error, so no `matrix.` reference reaches a generated job.
+
 ## Which runs record a pass
 
 On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
@@ -100,8 +103,6 @@ These are in review and may make 0.2.1:
 
 - A planner for GitHub Actions (`skip: planner`), so a job whose pass exists never gets a runner
   ([#90](https://github.com/DocSpring/cigen/pull/90)).
-- Matrix values in conditions and commands: `if: matrix.target != ''` and a command's steps get each instance's values
-  ([#107](https://github.com/DocSpring/cigen/pull/107)).
 - On CircleCI, the shallow checkout fails when it can't check out the pipeline's commit, where it currently checks out
   the branch's tip, which can be a newer commit ([#109](https://github.com/DocSpring/cigen/pull/109)).
 - A `ruby` module: installs Ruby, runs a frozen `bundle install` and caches the gems
