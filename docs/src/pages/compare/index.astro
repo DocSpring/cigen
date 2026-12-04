@@ -1,0 +1,43 @@
+---
+import Base from '../../layouts/Base.astro';
+import { COMPARE_INDEX, comparePath, comparisons } from '../../lib/compare';
+import { href } from '../../lib/docs';
+import { breadcrumbs } from '../../lib/seo';
+import '../../styles/docs.css';
+
+const entries = await comparisons();
+const trail = [
+  { name: 'cigen', path: '/' },
+  { name: 'Compare', path: '/compare/' },
+];
+---
+
+<Base
+  title={`${COMPARE_INDEX.title} · cigen`}
+  description={COMPARE_INDEX.description}
+  jsonLd={[breadcrumbs(Astro.site, trail)]}
+>
+  <div class="wrap docs docs--single">
+    <article class="docs__main">
+      <header class="docs__head">
+        <h1>{COMPARE_INDEX.title}</h1>
+        <p class="docs__lede">
+          Other tools that decide what CI runs, and how they differ from cigen. Each page says where the other tool is
+          the better choice, and links its sources.
+        </p>
+      </header>
+      <ul class="cards">
+        {
+          entries.map((entry) => (
+            <li>
+              <a href={href(comparePath(entry))}>
+                <strong>{entry.data.title}</strong>
+                <span>{entry.data.description}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </article>
+  </div>
+</Base>

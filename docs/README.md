@@ -35,3 +35,8 @@ pnpm --dir docs build    # writes docs/dist
   `sitemap-index.xml`, and `/robots.txt` points at it. After `pnpm build`, `pnpm check:seo` fails when a page lacks a
   unique title, a description, a canonical URL, its card, valid JSON-LD or a place in the sitemap; the DOCS workflow
   runs it.
+- **Compare pages** are Markdown in `src/content/compare/`, one per tool people use instead of cigen, served at
+  `/compare/<name>/`. Each says what the tool does (from its own docs, linked), where it's the better choice, where
+  cigen fits better, when to pick which, and what cigen can't do yet. `checked` is the date its claims were last
+  checked against the tool's docs: recheck them, and update the date, when you edit a page. Name other tools in plain
+  text, without their logos.

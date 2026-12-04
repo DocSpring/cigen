@@ -1,0 +1,54 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { type Comparison, comparePath, comparisons } from '../../lib/compare';
+import { href } from '../../lib/docs';
+import { article, breadcrumbs } from '../../lib/seo';
+import '../../styles/docs.css';
+
+export async function getStaticPaths() {
+  return (await comparisons()).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+
+interface Props {
+  entry: Comparison;
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const { title, description, alternative, alternativeUrl, published, checked } = entry.data;
+const path = comparePath(entry);
+const day = (date: Date) => date.toISOString().slice(0, 10);
+const trail = [
+  { name: 'cigen', path: '/' },
+  { name: 'Compare', path: '/compare/' },
+  { name: title, path },
+];
+---
+
+<Base
+  title={`${title} · cigen`}
+  description={description}
+  type="article"
+  jsonLd={[
+    article(Astro.site, { title, description, path, published, updated: checked }),
+    breadcrumbs(Astro.site, trail),
+  ]}
+>
+  <div class="wrap docs docs--single">
+    <article class="docs__main">
+      <header class="docs__head">
+        <p class="label"><a href={href('/compare/')}>Compare</a></p>
+        <h1>{title}</h1>
+        <p class="docs__lede">{description}</p>
+        <p class="docs__meta">
+          <a href={alternativeUrl} set:html={alternative.replace(/`([^`]+)`/g, '<code>$1</code>')} />
+          <span>Checked against its docs on {day(checked)}</span>
+        </p>
+      </header>
+      <div class="prose">
+        <Content />
+      </div>
+    </article>
+  </div>
+</Base>
