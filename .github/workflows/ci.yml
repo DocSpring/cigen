@@ -400,7 +400,6 @@ jobs:
     - name: Fail if any job failed or was cancelled
       if: ${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
       run: |
-        echo 'run cancelled: ${{ cancelled() }}'
         echo 'build_cigen: ${{ needs.build_cigen.result }}'
         echo 'clippy: ${{ needs.clippy.result }}'
         echo 'fmt: ${{ needs.fmt.result }}'

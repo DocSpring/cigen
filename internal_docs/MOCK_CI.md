@@ -110,6 +110,8 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 - a `runs-on` that looks like a container image (`ubuntu:latest`);
 - `needs` naming a job that doesn't exist, or a cycle;
 - an `if:` with text outside `${{ }}`, which GitHub treats as an always-true string;
+- a status function (`cancelled()`, `success()`, …) in a `${{ }}` outside `if:` (a step's `run`, `with`, `env` or
+  name, a job's `env` or `outputs`), for which GitHub rejects the whole workflow file, even in a step that never runs;
 - unknown inputs to the actions it simulates;
 - any other action, unless the test stubs it with `Simulator::stub_action` (which succeeds with the outputs given) or
   `Simulator::stub_failing_action` (which fails after exporting the variables given, as an action whose setup breaks

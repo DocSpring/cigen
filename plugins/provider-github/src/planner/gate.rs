@@ -63,7 +63,9 @@ pub(super) fn render(planning: &Planning) -> Mapping {
         steps.push(Value::Mapping(save));
     }
 
-    let mut report = String::from("echo 'run cancelled: ${{ cancelled() }}'\n");
+    // No `cancelled()` here: GitHub allows status functions only in `if:`, and rejects the
+    // workflow file for one in `run:`.
+    let mut report = String::new();
     for job in planning.jobs {
         report.push_str(&format!(
             "echo '{id}: ${{{{ needs.{id}.result }}}}'\n",
@@ -131,12 +133,10 @@ mod tests {
                 "${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"
             )
         );
-        assert!(
-            check["run"]
-                .as_str()
-                .unwrap()
-                .starts_with("echo 'run cancelled: ${{ cancelled() }}'\n"),
-            "{check:?}"
+        // GitHub rejects the workflow file for a status function outside `if:`.
+        assert_eq!(
+            check["run"].as_str().unwrap(),
+            "echo 'build: ${{ needs.build.result }}'\necho 'test: ${{ needs.test.result }}'\nexit 1\n"
         );
         let record = &gate["steps"][0];
         assert_eq!(

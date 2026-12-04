@@ -274,3 +274,21 @@ jobs:
     );
     assert_eq!(run.job("after_failure").result, Outcome::Skipped, "{run}");
 }
+
+/// GitHub rejects the whole workflow file for a status function outside `if:` ("Unrecognized
+/// function: 'cancelled'"), even in a step that would never run.
+#[test]
+fn a_status_function_outside_if_rejects_the_workflow() {
+    let workflow = r#"on: push
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo fine
+      - if: failure()
+        run: echo "cancelled=${{ cancelled() }}"
+"#;
+    let (_repo, mut sim, event) = simulate(workflow);
+    let error = sim.run(WORKFLOW, &event).unwrap_err();
+    assert!(format!("{error:#}").contains("only in `if:`"), "{error:#}");
+}

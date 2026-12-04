@@ -716,7 +716,6 @@ jobs:
     - name: Fail if any job failed or was cancelled
       if: ${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
       run: |
-        echo 'run cancelled: ${{ cancelled() }}'
         echo 'build: ${{ needs.build.result }}'
         echo 'lint: ${{ needs.lint.result }}'
         echo 'notify: ${{ needs.notify.result }}'
