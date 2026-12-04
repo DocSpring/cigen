@@ -25,15 +25,15 @@ pub fn github_oidc_token(timeout: Duration) -> Result<Option<String>> {
 pub fn request_oidc_token(url: &str, request_token: &str, timeout: Duration) -> Result<String> {
     let separator = if url.contains('?') { '&' } else { '?' };
     let url = format!("{url}{separator}audience={AUDIENCE}");
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
-        .build()
-        .into();
-    let mut response = agent
+    let mut response = super::http::agent(timeout)
         .get(&url)
         .header("Authorization", &format!("bearer {request_token}"))
         .call()
         .context("requesting the run's OIDC token")?;
+    let status = response.status().as_u16();
+    if status != 200 {
+        bail!("the OIDC token request answered {status}");
+    }
     let body: serde_json::Value = serde_json::from_reader(response.body_mut().as_reader())
         .context("reading the run's OIDC token")?;
     match body["value"].as_str() {

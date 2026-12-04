@@ -3,10 +3,14 @@
 //! reads as "no passes", so the job runs; a record that fails is an error and changes nothing.
 
 use cigen::store::{
-    Auth, HttpStore, PassKey, PassRecord, PassStore as _, RunIdentity, request_oidc_token,
+    Auth, HttpStore, PassKey, PassRecord, PassStore as _, Recorded, RunIdentity, request_oidc_token,
 };
 use cigen_mockci::{OidcClaims, OidcProvider};
 use cigen_passstore::{Mode, PassStore, Scope};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const REPOSITORY: u64 = 1;
@@ -54,8 +58,10 @@ fn client(store: &PassStore, event: &str, git_ref: &str) -> HttpStore {
     HttpStore::new(store.url(), Auth::Token(token))
 }
 
+const HASH: &str = "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c";
+
 fn key(job: &str) -> PassKey {
-    PassKey::new(1, 0, job, "9f2c").unwrap()
+    PassKey::new(1, 0, job, HASH).unwrap()
 }
 
 fn record(job: &str) -> PassRecord {
@@ -71,8 +77,11 @@ const PR: &str = "refs/pull/1/merge";
 /// `main` records `test`; a lookup for `test` and `lint` finds `test` only.
 fn main_with_a_pass(store: &PassStore) {
     let main = client(store, "push", MAIN);
-    main.record(&run("push", MAIN), &key("test"), &record("test"))
-        .unwrap();
+    assert_eq!(
+        main.record(&run("push", MAIN), &key("test"), &record("test"))
+            .unwrap(),
+        Recorded::Yes
+    );
 }
 
 #[test]
@@ -194,20 +203,21 @@ fn every_way_the_store_fails_makes_a_lookup_an_error() {
 }
 
 #[test]
-fn every_way_a_record_fails_is_an_error_and_records_nothing() {
+fn every_way_a_record_fails_is_an_error_and_a_full_store_says_no() {
     let store = store();
     let main = client(&store, "push", MAIN)
         .with_timeouts(Duration::from_millis(500), Duration::from_secs(2));
-    for mode in [
-        Mode::Down,
-        Mode::Garbage,
-        Mode::Error,
-        Mode::OverQuota,
-        Mode::NotRecorded,
-    ] {
+    for mode in [Mode::Down, Mode::Garbage, Mode::Error] {
         store.set_mode(mode);
         let result = main.record(&run("push", MAIN), &key("test"), &record("test"));
-        assert!(result.is_err(), "{mode:?}");
+        assert!(result.is_err(), "{mode:?}: {result:?}");
+    }
+    for mode in [Mode::OverQuota, Mode::NotRecorded] {
+        store.set_mode(mode);
+        let result = main
+            .record(&run("push", MAIN), &key("test"), &record("test"))
+            .unwrap();
+        assert!(matches!(result, Recorded::No(_)), "{mode:?}: {result:?}");
     }
     assert!(store.passes().is_empty(), "{:?}", store.passes());
     // A store that answers too late is an error too, though it may still record: the run did
@@ -247,4 +257,145 @@ fn a_lookup_of_many_keys_goes_in_batches_and_keeps_to_its_deadline() {
         "{:?}",
         start.elapsed()
     );
+}
+
+/// A server that answers every request with `response` (the status line on), counting them.
+struct Fake {
+    url: String,
+    requests: Arc<AtomicUsize>,
+}
+
+fn fake(response: String) -> Fake {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counter = requests.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            counter.fetch_add(1, Ordering::SeqCst);
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+            let mut buffer = [0u8; 65536];
+            let _ = stream.read(&mut buffer);
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    Fake { url, requests }
+}
+
+fn json_response(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// A lookup answer with these passes for `key("test")`.
+fn passes(entries: &[&str]) -> String {
+    let passed: Vec<String> = entries
+        .iter()
+        .map(|entry| entry.replace("KEY", key("test").as_str()))
+        .collect();
+    json_response("200 OK", &format!("{{\"passed\": [{}]}}", passed.join(",")))
+}
+
+const GOOD: &str = r#"{"key": "KEY", "scope": "trusted", "sha": "abc", "ref": "refs/heads/main"}"#;
+
+fn token_store(url: &str) -> HttpStore {
+    HttpStore::new(url, Auth::Token("secret-token-value".into()))
+}
+
+#[test]
+fn a_redirect_is_never_followed() {
+    let claims_a_pass = fake(passes(&[GOOD]));
+    assert!(
+        token_store(&claims_a_pass.url)
+            .lookup(&run("push", MAIN), &[key("test")])
+            .is_ok()
+    );
+    let redirect = fake(format!(
+        "HTTP/1.1 302 Found\r\nLocation: {}/v1/lookup\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        claims_a_pass.url
+    ));
+    let before = claims_a_pass.requests.load(Ordering::SeqCst);
+    let result = token_store(&redirect.url).lookup(&run("push", MAIN), &[key("test")]);
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(claims_a_pass.requests.load(Ordering::SeqCst), before);
+}
+
+#[test]
+fn a_lookup_answer_that_breaks_the_protocol_is_a_miss() {
+    for (case, entries) in [
+        (
+            "another scope",
+            vec![r#"{"key": "KEY", "scope": "everyone", "sha": "abc", "ref": "refs/heads/main"}"#],
+        ),
+        ("the same key twice", vec![GOOD, GOOD]),
+        (
+            "no sha",
+            vec![r#"{"key": "KEY", "scope": "trusted", "ref": "refs/heads/main"}"#],
+        ),
+        (
+            "a sha that isn't a string",
+            vec![r#"{"key": "KEY", "scope": "trusted", "sha": 1, "ref": "refs/heads/main"}"#],
+        ),
+        (
+            "no ref",
+            vec![r#"{"key": "KEY", "scope": "trusted", "sha": "abc"}"#],
+        ),
+    ] {
+        let server = fake(passes(&entries));
+        let result = token_store(&server.url).lookup(&run("push", MAIN), &[key("test")]);
+        assert!(result.is_err(), "{case}: {result:?}");
+    }
+}
+
+#[test]
+fn recorded_must_be_true_or_false() {
+    for (body, expected) in [
+        (r#"{"recorded": true}"#, Some(Recorded::Yes)),
+        ("", Some(Recorded::Yes)),
+        (r#"{"recorded": "false"}"#, None),
+        (r#"{"recorded": 0}"#, None),
+    ] {
+        let server = fake(json_response("201 Created", body));
+        let result =
+            token_store(&server.url).record(&run("push", MAIN), &key("test"), &record("test"));
+        assert_eq!(result.ok(), expected, "{body}");
+    }
+}
+
+#[test]
+fn some_requests_never_reach_the_store() {
+    let server = fake(passes(&[GOOD]));
+    // A tokenless run doesn't record.
+    let fork = HttpStore::new(
+        &server.url,
+        Auth::Anonymous {
+            repository_id: REPOSITORY,
+        },
+    );
+    assert!(
+        fork.record(&run("pull_request", PR), &key("test"), &record("test"))
+            .is_err()
+    );
+    // A lookup out of time doesn't start.
+    let late = token_store(&server.url).with_timeouts(Duration::from_secs(2), Duration::ZERO);
+    let error = late.lookup(&run("push", MAIN), &[key("test")]).unwrap_err();
+    assert!(format!("{error:#}").contains("deadline"), "{error:#}");
+    // A token doesn't go over plain HTTP to another machine.
+    let remote = token_store("http://store.example.invalid");
+    let error = remote
+        .lookup(&run("push", MAIN), &[key("test")])
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("isn't HTTPS"), "{error:#}");
+    assert_eq!(server.requests.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn debug_output_never_shows_the_token() {
+    let store = token_store("https://store.example");
+    let printed = format!("{store:?}");
+    assert!(!printed.contains("secret-token-value"), "{printed}");
+    assert!(printed.contains("redacted"), "{printed}");
 }

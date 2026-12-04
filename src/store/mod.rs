@@ -55,21 +55,33 @@ impl RunIdentity {
 /// A pass: who recorded it. Lookups fill in what the store says; a record sends `job`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PassRecord {
-    /// The job's generated name
+    /// The job's generated name (records only: lookups don't return it)
     pub job: String,
     /// Where the store found it: `trusted` or `ref` (lookups only)
     pub scope: String,
     pub sha: String,
     pub git_ref: String,
     pub run_url: String,
+    /// When the store says it was recorded, as it wrote it (lookups only)
+    pub recorded_at: String,
     pub cigen_version: String,
+}
+
+/// Whether a store kept a pass it was sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recorded {
+    Yes,
+    /// The store answered, and won't keep it (over its quota or rate limit): expected, and
+    /// only costs a rerun next time
+    No(String),
 }
 
 pub trait PassStore {
     /// The keys among `keys` that have a pass this run may trust. An error means "no passes".
     fn lookup(&self, run: &RunIdentity, keys: &[PassKey]) -> Result<BTreeMap<PassKey, PassRecord>>;
 
-    /// Records a pass, in the scope of the run that earned it. An error means it wasn't
-    /// recorded (refused, over quota, unreachable); the job's result doesn't change.
-    fn record(&self, run: &RunIdentity, key: &PassKey, record: &PassRecord) -> Result<()>;
+    /// Records a pass, in the scope of the run that earned it: `Recorded::No` when the store
+    /// declines (over quota), an error when it's broken, unreachable or refuses the run. Neither
+    /// changes the job's result.
+    fn record(&self, run: &RunIdentity, key: &PassKey, record: &PassRecord) -> Result<Recorded>;
 }
