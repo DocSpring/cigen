@@ -224,13 +224,20 @@ fn read_value(file: &Path) -> Result<Value> {
 }
 
 fn parse_yaml(text: &str, file: &Path) -> Result<Value> {
-    serde_yaml::from_str(text).map_err(|error| {
+    let value = serde_yaml::from_str(text).map_err(|error| {
         let mut config_error = ConfigError::new(format!("invalid YAML: {error}")).in_file(file);
         if let Some(location) = error.location() {
             config_error = config_error.on_line(location.line());
         }
         config_error
-    })
+    })?;
+    if let Some(found) = super::matrix_values::first_rewritten(text) {
+        return Err(ConfigError::new(found.message)
+            .in_file(file)
+            .on_line(found.line)
+            .suggest(found.suggestion));
+    }
+    Ok(value)
 }
 
 fn not_a_mapping(file: &Path) -> ConfigError {

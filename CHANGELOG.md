@@ -61,11 +61,14 @@ Each release's section is its GitHub release notes.
   module parameters, `image`, `env` and the rest), so `rust: { toolchain: '${{ matrix.rust }}' }` installs each entry's
   toolchain. A module checks each value as it checks a literal one. A job can't have both a cigen `matrix:` and a
   GitHub `strategy`.
-- Inside an expression, `matrix.<key>` becomes the instance's value as a string literal: in `${{ }}`, and in an `if:`
+- Inside an expression, `matrix.<key>` becomes the instance's value as a literal: in `${{ }}`, and in an `if:`
   without it (`if: matrix.target != ''`), which GitHub reads as an expression (#106). A command whose steps read the
   matrix gets each instance's values too; one that declares parameters and reads the matrix is an error (#105). Matrix
   values may be booleans and integers, kept as such in expressions (`!matrix.experimental`); a number with a fraction
-  (`3.10` reads as 3.1) or a value with `${{` is an error.
+  (`3.10` reads as 3.1), a plain value YAML reads as something else (`0x10`, `+5`, `True`, `~`), or a value with
+  `${{` is an error, naming its line. In a condition (a step's `if:`, or `github: { if: }`), a `${{ matrix.<key> }}`
+  with other text around it is an error; another key named `if`, such as an action's input, is text. A bare `if:` may
+  name `needs.setup-matrix` or `inputs.run-matrix`.
   Any other read (`toJSON(matrix)`, `matrix['os']`) is an error, so no `matrix.` reference reaches a generated job.
 - A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
   mapping or an empty value is an error that names the key (#48).
