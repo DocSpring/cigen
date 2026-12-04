@@ -83,6 +83,10 @@ esac
 "#,
         )
         .unwrap()
+        // A runner user, whatever user runs the tests (CI's container is root), so apt goes
+        // through the fake `sudo`.
+        .provide_command("id", "case \"$1\" in -u | -g) echo 1001 ;; *) echo uid=1001 ;; esac\n")
+        .unwrap()
         .provide_command("dpkg-deb", "sed -n \"s/^$3: //p\" \"$2\"\n")
         .unwrap()
         .provide_command(
