@@ -7,6 +7,7 @@
 
 use saphyr_parser::{Event, Parser, ScalarStyle};
 use serde_yaml::Value;
+use std::collections::BTreeMap;
 
 /// A matrix value YAML would change.
 #[derive(Debug, PartialEq)]
@@ -17,12 +18,18 @@ pub(super) struct Rewritten {
     pub line: usize,
 }
 
-/// The first value in a job's `matrix:` in `text` that YAML would change. A document that doesn't
-/// parse is left to the YAML parser's own error.
+/// The first value in a job's `matrix:` in `text` that YAML would change, written there or
+/// reached through an alias (`*v` for an anchored `&v 0x10`, or `*rows` for an anchored
+/// collection holding one). A document that doesn't parse is left to the YAML parser's own error.
 pub(super) fn first_rewritten(text: &str) -> Option<Rewritten> {
     // Each open collection: a mapping's current key (and whether its next node is a key), or a
     // sequence.
     let mut open: Vec<Open> = Vec::new();
+    // What YAML would change in each anchored node, by anchor id: a scalar's own problem, or a
+    // collection's first.
+    let mut anchors: BTreeMap<usize, Option<Problem>> = BTreeMap::new();
+    // The anchored collections still open, with how many collections were open around each.
+    let mut anchored: Vec<(usize, usize)> = Vec::new();
     for event in Parser::new_from_str(text) {
         let Ok((event, span)) = event else {
             return None;
@@ -45,28 +52,99 @@ pub(super) fn first_rewritten(text: &str) -> Option<Rewritten> {
             }
             *key_next = !*key_next;
         }
+        // A problem this node has, for the anchored collections around it to remember.
+        let mut found: Option<Problem> = None;
         match &event {
-            Event::MappingStart(..) => open.push(Open::Mapping {
-                key: None,
-                key_next: true,
-            }),
-            Event::SequenceStart(..) => open.push(Open::Sequence),
+            Event::MappingStart(anchor, _) | Event::SequenceStart(anchor, _) => {
+                if *anchor > 0 {
+                    anchors.insert(*anchor, None);
+                    anchored.push((*anchor, open.len()));
+                }
+                open.push(if matches!(event, Event::MappingStart(..)) {
+                    Open::Mapping {
+                        key: None,
+                        key_next: true,
+                    }
+                } else {
+                    Open::Sequence
+                });
+            }
             Event::MappingEnd | Event::SequenceEnd => {
                 open.pop();
+                anchored.retain(|(_, depth)| *depth < open.len());
             }
-            Event::Scalar(raw, ScalarStyle::Plain, _, None) if !is_key && in_matrix(&open) => {
-                if let Some((reason, suggestion)) = rewrite(raw) {
-                    return Some(Rewritten {
-                        message: format!("matrix value `{raw}` doesn't stay as written: {reason}"),
-                        suggestion,
-                        line: span.start.line(),
-                    });
+            Event::Scalar(raw, style, anchor, tag) if !is_key => {
+                let problem = (*style == ScalarStyle::Plain && tag.is_none())
+                    .then(|| problem(raw, span.start.line()))
+                    .flatten();
+                if *anchor > 0 {
+                    anchors.insert(*anchor, problem.clone());
+                }
+                if let Some(problem) = problem {
+                    if in_matrix(&open, false) {
+                        return Some(problem.at(span.start.line(), None));
+                    }
+                    found = Some(problem);
+                }
+            }
+            Event::Alias(anchor) if !is_key => {
+                if let Some(Some(problem)) = anchors.get(anchor) {
+                    // An alias can stand for the whole matrix, so it counts as the value too.
+                    if in_matrix(&open, true) {
+                        return Some(problem.at(span.start.line(), Some(problem.line)));
+                    }
+                    found = Some(problem.clone());
                 }
             }
             _ => {}
         }
+        if let Some(problem) = found {
+            for (anchor, _) in &anchored {
+                anchors.entry(*anchor).and_modify(|first| {
+                    first.get_or_insert_with(|| problem.clone());
+                });
+            }
+        }
     }
     None
+}
+
+/// A value YAML would change, and the line it's written on.
+#[derive(Clone)]
+struct Problem {
+    raw: String,
+    reason: String,
+    suggestion: String,
+    line: usize,
+}
+
+impl Problem {
+    /// The problem as found at `line`; `written` is where the value itself is, when an alias
+    /// brought it there.
+    fn at(&self, line: usize, written: Option<usize>) -> Rewritten {
+        let through = match written {
+            Some(written) => format!(" (through an alias; it's written on line {written})"),
+            None => String::new(),
+        };
+        Rewritten {
+            message: format!(
+                "matrix value `{}` doesn't stay as written{through}: {}",
+                self.raw, self.reason
+            ),
+            suggestion: self.suggestion.clone(),
+            line,
+        }
+    }
+}
+
+fn problem(raw: &str, line: usize) -> Option<Problem> {
+    let (reason, suggestion) = rewrite(raw)?;
+    Some(Problem {
+        raw: raw.to_string(),
+        reason,
+        suggestion,
+        line,
+    })
 }
 
 enum Open {
@@ -75,9 +153,10 @@ enum Open {
 }
 
 /// Whether the node about to be read is inside a job's `matrix:`: one under `jobs: <id>:`, or at
-/// the top of a job's own file. A provider's matrix (`github: { strategy: { matrix: } }`) is the
-/// provider's to read.
-fn in_matrix(open: &[Open]) -> bool {
+/// the top of a job's own file. `value` counts the matrix's own value too; a scalar there
+/// (`matrix: ~`) is no matrix, not a matrix value. A provider's matrix
+/// (`github: { strategy: { matrix: } }`) is the provider's to read.
+fn in_matrix(open: &[Open], value: bool) -> bool {
     let path: Vec<Option<&str>> = open
         .iter()
         .map(|open| match open {
@@ -86,7 +165,9 @@ fn in_matrix(open: &[Open]) -> bool {
         })
         .collect();
     path.iter().enumerate().any(|(index, key)| {
-        *key == Some("matrix") && (index == 0 || (index >= 2 && path[index - 2] == Some("jobs")))
+        *key == Some("matrix")
+            && (index == 0 || (index >= 2 && path[index - 2] == Some("jobs")))
+            && (value || index + 1 < path.len())
     })
 }
 
@@ -191,6 +272,47 @@ mod tests {
         let found = first_rewritten(text).unwrap();
         assert!(found.message.contains("it's empty"), "{}", found.message);
         assert_eq!(found.line, 3);
+    }
+
+    #[test]
+    fn no_matrix_at_all_is_left_alone() {
+        // `matrix: ~` and an empty `matrix:` mean the job has none, as they always have.
+        for text in [
+            "matrix: ~\n",
+            "matrix:\n",
+            "matrix: null\n",
+            "jobs:\n  test:\n    matrix: ~\n",
+        ] {
+            assert_eq!(first_rewritten(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_value_reached_through_an_alias_is_checked() {
+        let found = first_rewritten("env: { V: &v 0x10 }\nmatrix: { v: [*v, b] }\n").unwrap();
+        assert!(
+            found.message.contains(
+                "`0x10` doesn't stay as written (through an alias; it's written on line 1)"
+            ),
+            "{}",
+            found.message
+        );
+        assert_eq!(found.line, 2);
+        // A whole anchored collection, standing for the matrix or for one of its values.
+        for text in [
+            "rows: &rows [{ v: 0x10 }]\nmatrix: *rows\n",
+            "values: &values [a, +5]\nmatrix: { v: *values }\n",
+        ] {
+            assert!(first_rewritten(text).is_some(), "{text}");
+        }
+        // An anchored value that reads as written is fine, and so is an anchor that's never used
+        // in a matrix.
+        for text in [
+            "env: { V: &v linux }\nmatrix: { v: [*v] }\n",
+            "env: { V: &v 0x10 }\nmatrix: { v: [a] }\nother: *v\n",
+        ] {
+            assert_eq!(first_rewritten(text), None, "{text}");
+        }
     }
 
     #[test]

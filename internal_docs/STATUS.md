@@ -188,10 +188,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   whose steps read the matrix is inlined into each instance and given its values; one that declares parameters and
   reads the matrix (steps or defaults) is an error (`src/orchestrator/matrix_commands.rs`). Matrix values keep their
   YAML type (`MatrixScalar`: a boolean or integer goes into an expression bare, a string quoted); a number with a
-  fraction, a plain value YAML reads as something else (`0x10`, `+5`, `True`, `~`, empty; checked in the config's
-  text by `src/config/matrix_values.rs`), or a value with `${{` or `}}`, is an error. An unknown key, or a read other than `matrix.<key>`
-  (`toJSON(matrix)`, `matrix['os']`), is an error: no `matrix.` reference reaches a generated job, which has no
-  provider matrix to read.
+  fraction, a plain value YAML reads as something else (`0x10`, `+5`, `True`, `~`, empty, also through an alias;
+  checked in the config's text by `src/config/matrix_values.rs`), or a value with `${{` or `}}`, is an error. An
+  unknown key, or a read other than `matrix.<key>` (`toJSON(matrix)`, `matrix['os']`), is an error: no `matrix.`
+  reference reaches a generated job, which has no provider matrix to read.
   Config loading checks a matrix job's modules once per instance, and a job with both a cigen `matrix:` and a GitHub
   `strategy` is an error.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
