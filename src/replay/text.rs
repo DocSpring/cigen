@@ -95,8 +95,8 @@ impl Report {
         if no_github > 0 {
             let _ = writeln!(
                 out,
-                "  {no_github} have a config with no GitHub provider and aren't counted (only \
-                 GitHub workflows skip jobs: STATUS known problem 13)."
+                "  {no_github} have a config with no GitHub provider and aren't counted (replay \
+                 models only GitHub workflows)."
             );
         }
         for commit in self.commits.iter().filter(|c| !c.hash_errors.is_empty()) {

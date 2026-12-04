@@ -29,7 +29,9 @@ pub(crate) fn generate_setup_config(context: &CircleciContext) -> Result<Value> 
         def.insert(Value::String("default".into()), Value::Bool(false));
         def.insert(
             Value::String("description".into()),
-            Value::String("Disable job-status cache and rerun all jobs".into()),
+            Value::String(
+                "Run every job, even those that already passed with the same inputs".into(),
+            ),
         );
         parameters.insert(Value::String("skip_cache".into()), Value::Mapping(def));
     }
@@ -67,7 +69,7 @@ pub(crate) fn generate_setup_config(context: &CircleciContext) -> Result<Value> 
         let mut jobs_map = Mapping::new();
         jobs_map.insert(
             Value::String("setup".into()),
-            build_setup_job(context, "main", &all_variants)?,
+            build_setup_job(context, &all_variants)?,
         );
         jobs_map
     };

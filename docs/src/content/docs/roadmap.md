@@ -23,7 +23,7 @@ right. This page lists what's planned. Nothing on it exists yet; what exists is 
 5. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
    no 7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
    never code.
-6. **CircleCI parity**, including skipping in the setup workflow.
+6. **CircleCI parity**: modules and the other features GitHub Actions has. Skipping in the setup workflow is built.
 7. **Replay against real CI history.** [`cigen replay`](/docs/replay/) assumes every run passed today; reading which runs
    actually passed from a CI provider's history would make its estimate closer to what CI did.
 
