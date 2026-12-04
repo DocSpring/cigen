@@ -16,11 +16,14 @@ its checkout. The exceptions run on every commit: the `cigen_install` job, which
 1. **Compute source hash.** `cigen hash --job <id>` hashes the job's inputs and writes the result to a step output.
    `<id>` is the job's id in the config: a job in `jobs/build/test.yml` is generated as `test` (or `build_test` with
    `stage_prefix`), and hashed as `build/test`.
-2. **Restore skip cache.** `actions/cache` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
+2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green.
-4. **Record job completion.** If every step passed, a marker is saved under that key, so the next run with the same
-   hash skips.
+4. **Record job completion** and **Save skip cache.** If every step passed, a marker is saved under that key
+   (`actions/cache/save`), so the next run with the same hash skips. Only runs that test their own branch's code record:
+   `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`. Under any other trigger (`issue_comment`,
+   `pull_request_target`, `workflow_run`, …) a job runs on input it doesn't control, and its ref is usually `main`,
+   whose cache every pull request reads, so it may skip on a pass but never saves one.
 
 The generated steps look like this (trimmed):
 
@@ -31,7 +34,7 @@ The generated steps look like this (trimmed):
   run: cigen hash --job test --output job_hash
 - name: Restore skip cache
   id: job_skip_cache
-  uses: actions/cache@v4
+  uses: actions/cache/restore@v4
   with:
     path: .cigen/skip-cache/test
     key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
@@ -139,10 +142,6 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused, one lookup per job. Under a merge queue, a changed job runs on the pull request, in the queue and on
   `main` (see [merge queues](#merge-queues)).
-- **Only use skipping on triggers that run their own branch's code** (`push`, `pull_request`, `merge_group`,
-  `workflow_dispatch`, `schedule`). A job records its pass under any trigger today, so a job in a workflow on
-  `issue_comment`, `pull_request_target` or `workflow_run` would save passes into `main`'s cache scope, which every
-  pull request reads, from code it didn't choose. Don't give such jobs `inputs` until generated jobs check the trigger.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.
