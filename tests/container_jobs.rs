@@ -32,7 +32,11 @@ fn run_step_shells(repo: &FixtureRepo) -> Vec<Option<String>> {
         .unwrap()
         .iter()
         .filter(|step| step.get("run").is_some())
-        .map(|step| step.get("shell").and_then(|s| s.as_str()).map(str::to_string))
+        .map(|step| {
+            step.get("shell")
+                .and_then(|s| s.as_str())
+                .map(str::to_string)
+        })
         .collect()
 }
 
@@ -43,7 +47,10 @@ fn a_container_jobs_generated_steps_say_no_shell() {
     assert!(container.iter().all(Option::is_none), "{container:?}");
 
     let runner = run_step_shells(&fixture("ubuntu-latest"));
-    let bash = runner.iter().filter(|s| s.as_deref() == Some("bash")).count();
+    let bash = runner
+        .iter()
+        .filter(|s| s.as_deref() == Some("bash"))
+        .count();
     // Every step but the job's own, which says nothing.
     assert_eq!(bash, runner.len() - 1, "{runner:?}");
 }
@@ -61,7 +68,9 @@ fn a_container_job_skips_and_its_digest_matches_what_it_runs() {
     let first = sim.run(WORKFLOW, &push(&sha)).unwrap();
     assert!(tests_ran(&first), "{first}");
     assert!(
-        !first.to_string().contains("was generated with modules digest"),
+        !first
+            .to_string()
+            .contains("was generated with modules digest"),
         "the generated digest must be the one cigen hash computes\n{first}"
     );
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));

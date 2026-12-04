@@ -54,7 +54,6 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
-      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -64,10 +63,9 @@ jobs:
         cigen hash \
           --job docs \
           --base-dir . \
-          --modules-digest 41fcee5226137380 \
+          --modules-digest 6309559df8466e00 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -78,7 +76,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -87,7 +84,6 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-      shell: bash
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
@@ -95,7 +91,6 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: cd docs && npm ci
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: cd docs && npm run build
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -113,7 +108,6 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
@@ -166,7 +160,6 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
-      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -176,10 +169,9 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --modules-digest 9972773f4fa3eaf6 \
+          --modules-digest fe1690dbdc5677cc \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -190,7 +182,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -199,7 +190,6 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-      shell: bash
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -212,7 +202,6 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: pnpm lint
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -230,7 +219,6 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:

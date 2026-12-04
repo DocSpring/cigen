@@ -155,7 +155,10 @@ pub(crate) fn render_job(
     } else if skip_flow.is_some()
         && let Install::Release { version } = &context.install
     {
-        steps.push(Value::Mapping(with_shell(shell, install_release_step(version))));
+        steps.push(Value::Mapping(with_shell(
+            shell,
+            install_release_step(version),
+        )));
     }
 
     // PHASE 2: Skip check (before installing any heavy dependencies)

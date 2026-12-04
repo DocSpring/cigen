@@ -44,7 +44,13 @@ mod tests {
         for image in ["rust:latest", "alpine", "ghcr.io/org/image", "ubuntu:24.04"] {
             assert!(is_container_image(image), "{image}");
         }
-        for image in ["", "ubuntu-latest", "macos-15", "windows-latest", "${{ matrix.os }}"] {
+        for image in [
+            "",
+            "ubuntu-latest",
+            "macos-15",
+            "windows-latest",
+            "${{ matrix.os }}",
+        ] {
             assert!(!is_container_image(image), "{image}");
         }
     }

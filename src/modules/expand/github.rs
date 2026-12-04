@@ -74,10 +74,16 @@ mod tests {
         assert!(!runner.is_empty());
         assert!(runner.iter().all(|shell| shell.as_deref() == Some("bash")));
 
-        for job in ["image: rust:1.90-alpine\n", "github:\n  container: alpine\n"] {
+        for job in [
+            "image: rust:1.90-alpine\n",
+            "github:\n  container: alpine\n",
+        ] {
             let (container, digest) = shells(job);
             assert_eq!(container.len(), runner.len(), "{job}");
-            assert!(container.iter().all(Option::is_none), "{job}: {container:?}");
+            assert!(
+                container.iter().all(Option::is_none),
+                "{job}: {container:?}"
+            );
             // Moving the job into a container changes what it runs, and so its hash.
             assert_ne!(digest, runner_digest, "{job}");
         }

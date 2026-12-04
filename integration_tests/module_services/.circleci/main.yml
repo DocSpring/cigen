@@ -222,7 +222,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job mysql --modules-digest eaebf4910083a7fd)
+          hash=$(cigen hash --job mysql --modules-digest 84b82811f4653f66)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/mysql"
           echo "Hash: $hash"
     - run:
@@ -326,7 +326,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 170611ab519b731f)
+          hash=$(cigen hash --job test --modules-digest ff08fac187375dd1)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:

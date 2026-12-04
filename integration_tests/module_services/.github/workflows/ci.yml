@@ -63,7 +63,6 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
-      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -73,10 +72,9 @@ jobs:
         cigen hash \
           --job mysql \
           --base-dir . \
-          --modules-digest eaebf4910083a7fd \
+          --modules-digest 84b82811f4653f66 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -87,7 +85,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -96,7 +93,6 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-      shell: bash
     - name: Connect to the job's services
       run: |
         host=${{ job.container.id && 'mysql' || '127.0.0.1' }}
@@ -105,7 +101,6 @@ jobs:
         echo "MYSQL_TCP_PORT=$port" >> "$GITHUB_ENV"
         echo "DATABASE_URL=mysql://root:mysql@$host:$port/app_test" >> "$GITHUB_ENV"
         printf '%s\n' "[client]" "user=root" "password=mysql" "host=$host" "port=$port" "[mysql]" "database=app_test" > "$HOME/.my.cnf"
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: mysql -e 'select 1'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -123,7 +118,6 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
@@ -189,7 +183,6 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
-      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -199,10 +192,9 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 170611ab519b731f \
+          --modules-digest ff08fac187375dd1 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -213,7 +205,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -222,7 +213,6 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-      shell: bash
     - name: Connect to the job's services
       run: |
         host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
@@ -238,7 +228,6 @@ jobs:
         echo "REDIS_HOST=$host" >> "$GITHUB_ENV"
         echo "REDIS_PORT=$port" >> "$GITHUB_ENV"
         echo "REDIS_URL=redis://$host:$port" >> "$GITHUB_ENV"
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -c 'select 1' && redis-cli -u "$REDIS_URL" ping
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -256,7 +245,6 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
