@@ -29,22 +29,22 @@ pub fn check(config: &CigenConfig, document: &Document, project_root: &Path) -> 
             };
             match crate::modules::check(module, &context) {
                 Ok(loaded) => {
-                    let module_path = loaded.resolved()["path"]
-                        .as_str()
-                        .unwrap_or(".")
-                        .to_string();
+                    let module_path = loaded.resolved()["path"].as_str().map(str::to_string);
                     if !seen.insert((module.name.clone(), module_path.clone())) {
-                        errors.push(
-                            document
+                        let name = &module.name;
+                        let error = match module_path {
+                            Some(module_path) => document
                                 .error_at(
                                     &path,
-                                    format!(
-                                        "`{}` is listed twice with `path: {module_path}`",
-                                        module.name
-                                    ),
+                                    format!("`{name}` is listed twice with `path: {module_path}`"),
                                 )
                                 .suggest("list a module twice only with different paths"),
-                        );
+                            // A module without `path` runs once per job.
+                            None => document
+                                .error_at(&path, format!("`{name}` is listed twice"))
+                                .suggest("list it once"),
+                        };
+                        errors.push(error);
                     }
                 }
                 Err(problem) => {

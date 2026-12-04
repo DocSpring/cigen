@@ -17,6 +17,11 @@ what GitHub would do with it.
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`.
 - **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, a job skipped when a job it needs didn't
   succeed, `continue-on-error` on steps and jobs, `defaults.run.shell`.
+- **Service containers** (`src/services.rs`): a job's `services` are parsed strictly (each needs an `image`; `ports`
+  must be ports), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
+  container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
+  in `5432:5432`, else the next free port from 32768, as Docker picks), so a step that finds a service by them sees
+  what it would on a runner.
 - **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
   and whose branch filters match its base branch, as a pull request's do.
@@ -149,8 +154,8 @@ put back, four of the scenarios fail.
 ## Not modelled yet
 
 Matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, fork
-permissions and secrets, cache size limits, concurrency groups, reusable workflows and
-services. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
+permissions and secrets, cache size limits, concurrency groups, reusable workflows, and
+running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
 default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same

@@ -20,6 +20,7 @@ mod job;
 mod job_env;
 mod report;
 mod rerun;
+pub mod services;
 mod shell;
 mod sim;
 pub mod workflow;

@@ -13,27 +13,31 @@ mod paths;
 pub mod playwright;
 mod problem;
 pub mod rust;
+mod service;
+pub mod services;
 mod shell;
 mod steps;
 
 pub use expand::{JobModules, expand_jobs, for_job};
 pub use problem::Problem;
+pub use service::Service;
 
 use crate::schema::{ModuleUse, Step};
 use anyhow::{Context as _, Result, bail};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_yaml::{Mapping, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Every module, in the order the catalogue lists them.
-pub const REGISTRY: &[ModuleSpec] = &[node::SPEC, playwright::SPEC, rust::SPEC];
+pub const REGISTRY: &[ModuleSpec] = &[node::SPEC, playwright::SPEC, rust::SPEC, services::SPEC];
 
 /// What the catalogue knows about a module.
 pub struct ModuleSpec {
     pub name: &'static str,
     pub summary: &'static str,
-    /// The toolchain family whose pins and lockfiles the module contributes.
+    /// The toolchain family whose pins and lockfiles the module contributes, or empty.
     pub family: &'static str,
     pub providers: &'static [&'static str],
     /// Modules the job must list before this one, because its steps use what they set up.
@@ -76,11 +80,15 @@ pub trait Module {
     fn expand(&self, provider: &str) -> Result<Expansion>;
 }
 
-/// The steps a module adds to a job: `before` its own steps and `after` them.
+/// What a module adds to a job: steps `before` its own steps and `after` them, and service
+/// containers by name.
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct Expansion {
     pub before: Vec<Step>,
     pub after: Vec<Step>,
+    /// Left out of the hash entry when empty, so modules without services hash as before.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub services: BTreeMap<String, Service>,
 }
 
 /// The module registered as `name`, or an error naming the closest one.

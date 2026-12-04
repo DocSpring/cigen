@@ -2,6 +2,16 @@
 
 Each release's section is its GitHub release notes.
 
+## Unreleased
+
+### Config
+
+- The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
+  connections, and sets the variables a job connects with (`PGHOST`, `REDIS_URL`, `DATABASE_URL` and the rest; MySQL
+  gets `~/.my.cnf`). A version or image change reruns the job.
+- A job's `services:` must name a service defined under the top-level `services`. `cigen validate` reports one that
+  isn't, and says to use the `services` module when another job's module adds that name.
+
 ## 0.2.0
 
 cigen was rebuilt from 0.1.0 as a CI compiler whose job is skipping work that already passed. The config format changed,
