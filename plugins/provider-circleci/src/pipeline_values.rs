@@ -247,6 +247,19 @@ fn walk_names(value: &Value, steps: bool, flag: &mut dyn FnMut(&str)) {
                     }
                 }
                 match (name, inner) {
+                    // A parameter typed `executor` or `steps` names what runs: its default too.
+                    ("parameters", Value::Mapping(parameters)) => {
+                        for parameter in parameters.values() {
+                            if matches!(
+                                parameter.get("type").and_then(Value::as_str),
+                                Some("executor" | "steps")
+                            ) {
+                                if let Some(default) = parameter.get("default") {
+                                    walk_strings(default, flag);
+                                }
+                            }
+                        }
+                    }
                     ("executor", Value::String(executor)) => flag(executor),
                     ("executor", Value::Mapping(executor)) => {
                         if let Some(Value::String(executor)) = executor.get("name") {

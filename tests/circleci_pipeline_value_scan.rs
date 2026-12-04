@@ -300,7 +300,35 @@ fn a_pipeline_value_that_picks_a_step_or_executor_keeps_the_job_running() {
         ".cigen/commands/wrap.yml",
         "description: Wraps steps\nparameters:\n  inner:\n    type: steps\nsteps:\n  - steps: << parameters.inner >>\n",
     );
-    let cases: [Case; 7] = [
+    let cases: [Case; 9] = [
+        (
+            "an executor parameter's default",
+            parameters,
+            vec![
+                (
+                    ".cigen/commands/pick.yml",
+                    "description: Picks\nparameters:\n  e:\n    type: executor\n    default: \"<< pipeline.parameters.e >>\"\nsteps:\n  - run: echo hi\n",
+                ),
+                (
+                    JOB,
+                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - pick\n",
+                ),
+            ],
+        ),
+        (
+            "a steps parameter's default",
+            parameters,
+            vec![
+                (
+                    ".cigen/commands/pick.yml",
+                    "description: Picks\nparameters:\n  inner:\n    type: steps\n    default: [\"<< pipeline.parameters.e >>\"]\nsteps:\n  - steps: << parameters.inner >>\n",
+                ),
+                (
+                    JOB,
+                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - pick\n",
+                ),
+            ],
+        ),
         (
             "a step parameter holding steps",
             parameters,
@@ -383,6 +411,29 @@ fn a_pipeline_value_that_picks_a_step_or_executor_keeps_the_job_running() {
             JOB,
             "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo << pipeline.parameters.e >>\n",
         )],
+    );
+    assert!(
+        job.contains("--uses-pipeline-value 'job=pipeline.parameters.e'"),
+        "{job}"
+    );
+}
+
+/// A string parameter's default holding a pipeline value is hashed as usual: only `executor` and
+/// `steps` parameters name what runs.
+#[test]
+fn a_string_parameters_default_is_hashed() {
+    let job = generated_job(
+        "  parameters:\n    e:\n      type: string\n      default: x\n",
+        &[
+            (
+                ".cigen/commands/say.yml",
+                "description: Says\nparameters:\n  what:\n    type: string\n    default: \"<< pipeline.parameters.e >>\"\nsteps:\n  - run: echo << parameters.what >>\n",
+            ),
+            (
+                JOB,
+                "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - say\n",
+            ),
+        ],
     );
     assert!(
         job.contains("--uses-pipeline-value 'job=pipeline.parameters.e'"),
