@@ -736,12 +736,16 @@ Images reach a job in five ways, and the module covers each: service containers,
 in a step, BuildKit builds, and the `FROM` lines of the Dockerfiles those builds use. It generates:
 
 - **`.github/mirror.txt`**, the list of images: one line per image, with the `name:tag` CI uses and the
-  `source@digest` it was copied from. It's an input of every job that pulls a listed image, so moving an image to a new
-  digest reruns them, where today a moving tag is hashed as written (STATUS known problem 1).
+  `source@digest` it was copied from. The digest is the source's `linux/amd64` image manifest
+  (`crane digest --platform linux/amd64`), not its multi-platform index: copying a whole index multiplies the private
+  registry's storage, about tenfold in one real case, mostly Windows layers. A platform column can come later, if arm64
+  runners need one. The list is an input of every job that pulls a listed image, so moving an image to a new digest
+  reruns them, where today a moving tag is hashed as written (STATUS known problem 1).
 - **A mirror workflow** that runs only on `main`: it copies each listed image with `crane copy` (with retries) to
-  `ghcr.io/<org>/<repo>/mirror/<name>:<tag>`, checks that the copy's digest matches the list, and runs again weekly to
-  repair anything missing. Because the repository's own workflow creates the packages, the repository gets read access
-  to them without any package settings, and a pull request from a fork can pull them with its read-only token.
+  `ghcr.io/<org>/<repo>/mirror/<name>:<tag>`, checks that the copy's digest matches the list, runs again weekly to
+  repair anything missing, and deletes copies no longer listed once they're a week old. Because the repository's own
+  workflow creates the packages, the repository gets read access to them without any package settings, and a pull
+  request from a fork can pull them with its read-only token.
 - **Credentials and permissions**: `packages: read` on every job that pulls, `credentials` on its services and
   `container:`, and a `docker/login-action` step before any step that pulls.
 - **BuildKit**: `build-contexts` that point each Dockerfile `FROM` at its mirror, so the Dockerfiles stay as they are
