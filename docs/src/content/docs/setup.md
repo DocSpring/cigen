@@ -116,7 +116,7 @@ Report:
 
 - **What was converted:** the workflows and jobs, the modules used, and any workflow you left alone and why.
 - **What can't skip, and why:** jobs without `inputs`, jobs on Windows runners, a cigen `matrix:` job's instances, and
-  any CircleCI jobs (CircleCI skipping doesn't run yet).
+  any CircleCI jobs (CircleCI skipping comes in 0.2.1).
 - **What can't skip safely:** jobs that still run on a floating toolchain, Node version, image tag or tool version. In
   0.2.0 they can skip after a new release ships, until their inputs change.
 - **What you pinned:** each version you made exact, so the human can review it.

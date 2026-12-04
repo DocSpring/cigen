@@ -16,14 +16,15 @@ right. This page lists what's planned, in order. What's released is on the other
    queue, `main` reuses the results of the merge group it just tested instead of running those jobs again.
 3. **Pluggable pass-record stores.** The GitHub Actions cache by default, self-hosted stores such as Redis and S3, and an
    open protocol. If a store can't be reached, everything runs.
-4. **Agent tools.** `cigen plan`: which jobs will run or skip, and why. (The
+4. **Agent tools.** A preview of which jobs will run or skip, and why. (The
    [JSON schemas](/docs/configuration/#json-schemas), [`cigen validate`](/docs/cli/#cigen-validate) with errors as JSON,
    [`cigen explain`](/docs/cli/#cigen-explain), which shows what a job's hash covers, and
    [`cigen expand`](/docs/cli/#cigen-expand), which prints the whole config as one file, are already built.)
 5. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
    no 7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
    never code.
-6. **CircleCI parity**: modules and the other features GitHub Actions has. Skipping in the setup workflow is built.
+6. **CircleCI parity**: modules and the other features GitHub Actions has. Skipping in the setup workflow is on `main`
+   for 0.2.1.
 7. **Replay against real CI history.** [`cigen replay`](/docs/replay/) assumes every run passed today; reading which runs
    actually passed from a CI provider's history would make its estimate closer to what CI did.
 
