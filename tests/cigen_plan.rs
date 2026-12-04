@@ -56,7 +56,7 @@ fn hashes_match_cigen_hash_and_a_job_it_cant_hash_gets_a_value_nothing_matches()
         ],
     );
     let read = |job: &str| std::fs::read_to_string(path.join("hashes").join(job)).unwrap();
-    // Byte for byte, newline included: CircleCI's cache key is the checksum of the file, and a
+    // The same text, newline included: CircleCI's cache key is the checksum of the file, and a
     // job writes its own with `cigen hash --job <id> > <file>`.
     let hash = |args: &[&str]| stdout(&cigen(path, args));
     assert_eq!(read("build"), hash(&["hash", "--job", "build"]));
