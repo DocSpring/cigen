@@ -43,7 +43,7 @@ workflows:
 | `steps`     | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
 | `needs`     | Jobs that must finish first: one id or a list.                                                      |
 | `inputs`    | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`       | Environment variables for every step.                                                               |
+| `env`       | Environment variables for every step. Values are text, numbers or booleans (`RUST_BACKTRACE: 1`).   |
 | `services`  | Names from the top-level `services`.                                                                |
 | `matrix`    | Run the job once per combination of values. See below.                                              |
 | `packages`  | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
