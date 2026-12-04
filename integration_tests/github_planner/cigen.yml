@@ -46,7 +46,11 @@ workflows:
         inputs: ["src/**"]
         modules:
           # A loose version: the planner writes the release it hashed, and the job installs it.
-          - node: { version: "22", package_manager: npm, install: false, cache: false }
+          - node:
+              version: "22"
+              package_manager: npm
+              install: false
+              cache: false
         steps:
           - run: node --version
       notify:

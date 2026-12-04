@@ -20,8 +20,10 @@ open an issue first so we can agree on the approach.
 ## The dev loop
 
 1. Write a test that fails first, then make it pass.
-2. Run `task ci`, which runs `cargo fmt --all --check`, clippy with warnings as errors, and `cargo test --workspace`.
-   It must pass with no warnings.
+2. Run `task ci`, which runs `cargo fmt --all --check`, prettier's check of the YAML and Markdown files
+   (`.prettierignore` leaves out the generated ones), clippy with warnings as errors, and `cargo test --workspace`. It
+   must pass with no warnings. The prettier check installs the lockfile's packages without their install scripts, so it
+   needs Node and pnpm but not `pnpm install`'s git hooks; CI's `prettier` job runs the same check.
 3. If you changed behaviour, update `internal_docs/STATUS.md` in the same commit. It describes the code as it is; plans
    go in DIRECTION.md.
 4. Open a pull request against `main` with what you changed and how you tested it.
