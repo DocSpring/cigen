@@ -57,9 +57,12 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
     std::fs::create_dir_all(&ctx.temp)?;
     let _temp = crate::state::JobTemp::new([ctx.temp.clone()], ctx.sim.keep);
     std::fs::create_dir_all(&ctx.home)?;
-    let github =
-        ctx.event
-            .github_context(&ctx.workspace.to_string_lossy(), ctx.run_id, ctx.attempt);
+    let github = ctx.event.github_context(
+        &ctx.workspace.to_string_lossy(),
+        ctx.run_id,
+        ctx.attempt,
+        ctx.sim.repository_ids,
+    );
     let (defaults, _grant) = job_env::defaults(ctx, job);
     let mut state = State {
         defaults,

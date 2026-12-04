@@ -54,6 +54,12 @@ Each release's section is its GitHub release notes.
   always refused): `docs\guide` or `src\*.rs` silently matched nothing, since `\` escapes the next character, so
   editing those files never reran the job. cigen looks for its provider plugins with the platform's executable suffix,
   `cigen-provider-github.exe` on Windows.
+
+- `pass_store: { url, generation }` keeps a `skip: planner` workflow's passes in an HTTP pass-record store instead of
+  the GitHub Actions cache: the planner looks every job up in one request and the gate records the jobs that passed
+  (`cigen record`), both signed in with the run's OIDC token, so the store decides each pass's scope and a pull request
+  can't make `main` skip. Every store failure runs the job, and a failed record never fails the gate. New commands:
+  `cigen plan --github-decide --store-url` and `cigen record`. Configs without `pass_store` generate exactly as before.
 - `skip: planner` on a GitHub workflow decides which jobs run before any starts: a `cigen_plan` job hashes every
   planned job and looks its pass up, a job whose pass exists gets no runner at all, and a `cigen_gate` job, the one
   check to require, fails when any job failed or was cancelled and records the passes. A planner that fails runs every

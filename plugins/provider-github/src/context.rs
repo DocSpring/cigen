@@ -26,6 +26,16 @@ pub(crate) struct Context<'a> {
     /// What generated `cigen` commands append to find the config (empty for the default names).
     pub(crate) config_flag: String,
     pub(crate) install: Install,
+    /// The HTTP pass-record store `skip: planner` workflows use, if the config names one; the
+    /// GitHub Actions cache otherwise.
+    pub(crate) pass_store: Option<PassStore>,
+}
+
+/// `pass_store:` from the config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PassStore {
+    pub(crate) url: String,
+    pub(crate) generation: u32,
 }
 
 impl<'a> Context<'a> {
@@ -62,6 +72,10 @@ impl<'a> Context<'a> {
             config_file: schema.config_file.clone(),
             config_flag: config_flag(&schema.config_file)?,
             install: install(schema, core_version)?,
+            pass_store: (!schema.pass_store_url.is_empty()).then(|| PassStore {
+                url: schema.pass_store_url.clone(),
+                generation: schema.pass_store_generation,
+            }),
         })
     }
 }

@@ -259,6 +259,24 @@ fn every_way_the_store_fails_runs_every_job_and_a_failed_record_still_succeeds()
     assert_eq!(plan(&store, dir.path(), "pull_request", PR, false).0, "run");
 }
 
+/// The gate passes an empty hash for every job whose result wasn't `success` (failed, cancelled,
+/// or skipped by the planner): `cigen record` records only the jobs with a hash.
+#[test]
+fn a_job_the_gate_passes_no_hash_is_never_recorded() {
+    let store = store();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut command, _) = job(&store, dir.path(), "push", MAIN, true);
+    let output = command
+        .args(["record", "--store-url", store.url()])
+        .args(["--job", "build=", "--job", &format!("test={HASH}")])
+        .args(["--job", "lint="])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let jobs: Vec<String> = store.passes().iter().map(|pass| pass.key.clone()).collect();
+    assert_eq!(jobs, [format!("cigen/1/0/test/{HASH}")], "{output:?}");
+}
+
 #[test]
 fn a_job_named_twice_is_an_error() {
     let store = store();

@@ -29,6 +29,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         input_groups: top.input_groups,
         services: top.services,
         cigen_install: top.cigen_install,
+        pass_store: top.pass_store,
         github: top.github,
         circleci: top.circleci,
         ..CigenConfig::default()
@@ -132,6 +133,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::skip_mode::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
+    errors.extend(check_pass_store(&config, document));
     let errors: Vec<ConfigError> = errors
         .into_iter()
         .map(|error| locate(error, document))
@@ -295,6 +297,39 @@ fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
                 None => error.suggest(format!("Define `{group}` under `input_groups`.")),
             });
         }
+    }
+    errors
+}
+
+/// A pass store needs a URL that may carry the run's token, and a workflow that uses it.
+fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec<ConfigError> {
+    let Some(store) = &config.pass_store else {
+        return Vec::new();
+    };
+    let mut errors = Vec::new();
+    if !crate::store::may_carry_token(&store.url) {
+        errors.push(
+            document
+                .error_at(
+                    &["pass_store", "url"],
+                    format!(
+                        "`{}` can't carry the run's token: use an HTTPS URL with no user info",
+                        store.url
+                    ),
+                )
+                .suggest("Give the store's `https://` base URL: jobs send it their OIDC token."),
+        );
+    }
+    let planned = config
+        .workflows
+        .values()
+        .any(|workflow| workflow.skip_mode() == crate::schema::SkipMode::Planner);
+    if !planned || !config.providers.iter().any(|provider| provider == "github") {
+        errors.push(
+            document
+                .error_at(&["pass_store"], "no workflow uses the pass store")
+                .suggest("Only GitHub Actions workflows with `skip: planner` use `pass_store`: set `skip: planner` on a workflow, or remove `pass_store`."),
+        );
     }
     errors
 }

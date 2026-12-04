@@ -308,8 +308,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
    implements the same protocol. The reference server is built (`crates/passstore`), and so is the client behind the
    trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
-   and `cigen record`. Still to come: opt-in config generates both (the GitHub Actions cache stays the default,
-   with byte-identical keys and hashes), and mockci scenarios for each failure mode and for fork pull requests.
+   and `cigen record`, and opt-in config (`pass_store:`) generates both (the GitHub Actions cache stays the default,
+   with byte-identical output). Still to come: mockci scenarios for each failure mode and for fork pull requests.
 5. S3/R2, then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
    (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.
@@ -322,7 +322,9 @@ skip-when-a-need-failed rule.
   the gate is the only required check and is never skipped. See MOCK_CI.md.
 - Built: the reference store (`crates/passstore`) with down, slow, garbage, wrong-key, error and quota modes, and OIDC
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
-- Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target` runs in mockci, and
+- Built: fork pull requests (no secrets, no OIDC token; `Simulator::fork_pull_requests`) and the store's tokenless
+  read of a public repository's trusted passes. Still to come: a fork's read-only `GITHUB_TOKEN`, the fork-specific
+  behaviour of `pull_request_target` (the base branch's workflow, with secrets, checking out the fork's head), and
   environments with deployment-branch rules.
 - Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
