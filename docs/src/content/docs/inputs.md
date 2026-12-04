@@ -33,6 +33,13 @@ the files git tracks (`git ls-files`), so build output and untracked files never
 rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails for
 any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
+A symlink counts as a file, as in git, and the hash covers both where it points and what it points at: re-pointing it,
+changing the file it points at, or adding a file under a directory it points at reruns the job, even when the target is
+outside the job's inputs, and outside the project when the project is a directory inside a larger repository. A link
+that leaves the repository, or points at nothing, counts by where it points. A link to a file git doesn't track (an
+ignored file, say) reads it from disk, which errs towards rerunning; a link to a directory counts the files git tracks
+under it.
+
 The rules are gitignore's, which err towards matching more files: a glob that matches too little would skip a job whose
 inputs changed.
 
