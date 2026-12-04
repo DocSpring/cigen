@@ -1,0 +1,9 @@
+image: ubuntu-latest
+inputs: "@prettier"
+modules:
+  - node: { version: "26" }
+
+steps:
+  - run:
+      name: Prettier check
+      command: pnpm exec prettier --check '**/*.{yml,yaml,md}'
