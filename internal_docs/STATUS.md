@@ -35,7 +35,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     extras, a workflow's becomes its workflow settings (`on`, `permissions`, `concurrency`), and the top-level block
     goes into the provider's raw config.
   - Job ids are unique across workflows. In a nested job, `needs: [compile]` names a sibling (`build/compile`) when one
-    exists.
+    exists. With `stage_prefix` on, a job needs the instances of a job in its own stage when there are any, and every
+    instance in the other stages otherwise.
 - **JSON schemas** (`schemas/v1/`, generated from `src/schema/` by `src/schema/json.rs`): `cigen.schema.json` for a whole
   `cigen.yml` (and `.cigen/config.yml`, `.cigen/config/*.yml`), and `workflow`, `job` and `command` schemas for the
   other files of a `.cigen/` directory. They are as strict as the loader: unknown keys are errors except inside
