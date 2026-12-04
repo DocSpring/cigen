@@ -4,7 +4,7 @@ use crate::context::{Context, Install};
 use crate::hash_step::compute_hash_step;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::planner::{PASSED, PLAN_JOB, Planning};
-use crate::runner::{determine_runner, job_needs_node_runtime};
+use crate::runner::{determine_runner, job_needs_node_runtime, runs_on_windows};
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
 use crate::skip::{Matrix, build_skip_flow};
@@ -23,8 +23,27 @@ pub(crate) fn install_job<'a>(
     // `cigen_install` names the job's config id (`tools/build`); the workflow uses the name it's
     // generated as (`build`).
     Ok(match &context.install {
-        Install::Job(id) if let Some(job) = jobs.iter().find(|job| &job.config_id == id) => {
-            Some(job.id.as_str())
+        Install::Job(id) if let Some(builder) = jobs.iter().find(|job| &job.config_id == id) => {
+            // A job that checks its inputs runs cigen in its hash step.
+            if let Some(job) = jobs
+                .iter()
+                .find(|job| job.skip_flow && job.id != builder.id && !same_os(job, builder))
+            {
+                let os = |job: &JobDefinition| {
+                    if runs_on_windows(job) {
+                        "runs on Windows"
+                    } else {
+                        "doesn't run on Windows"
+                    }
+                };
+                bail!(
+                    "job '{}' {} and checks its inputs, but the `cigen_install` job '{id}' {}, so it can't run that job's cigen build. Either remove its `inputs` (it then runs on every commit), or remove `cigen_install` so that every job installs the cigen release for its own runner.",
+                    job.id,
+                    os(job),
+                    os(builder)
+                );
+            }
+            Some(builder.id.as_str())
         }
         Install::Job(id) => {
             if let Some(job) = jobs.iter().find(|job| !job.source_files.is_empty()) {
@@ -37,6 +56,25 @@ pub(crate) fn install_job<'a>(
         }
         Install::Release { .. } => None,
     })
+}
+
+/// Whether two jobs can run each other's cigen build: both run on Windows, or neither does.
+fn same_os(job: &JobDefinition, other: &JobDefinition) -> bool {
+    runs_on_windows(job) == runs_on_windows(other)
+}
+
+/// The install job `job` takes cigen from and waits for: the workflow's install job, unless
+/// `job` is that job, or runs on Windows where the install job doesn't (or the other way round),
+/// since it couldn't run that build. Such a job gets no cigen; one that checks its inputs is an
+/// error (`install_job`).
+pub(crate) fn cigen_from<'a>(
+    job: &JobDefinition,
+    jobs: &[JobDefinition],
+    install_job: Option<&'a str>,
+) -> Option<&'a str> {
+    let install = install_job?;
+    let builder = jobs.iter().find(|builder| builder.id == install)?;
+    (job.id != install && same_os(job, builder)).then_some(install)
 }
 
 /// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
@@ -53,7 +91,12 @@ pub(crate) fn build_jobs_mapping(
         mapping.insert(PLAN_JOB.into(), Value::Mapping(planning.plan_job(context)?));
     }
     for job in jobs {
-        let rendered = render_job(job, context, install_job, planning.as_ref())?;
+        let rendered = render_job(
+            job,
+            context,
+            cigen_from(job, jobs, install_job),
+            planning.as_ref(),
+        )?;
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     if let Some(planning) = &planning {
@@ -65,10 +108,12 @@ pub(crate) fn build_jobs_mapping(
     Ok(mapping)
 }
 
+/// Renders `job`. `cigen_from` is the install job it takes cigen from and waits for
+/// (`cigen_from()`), if any.
 pub(crate) fn render_job(
     job: &JobDefinition,
     context: &Context,
-    install_job: Option<&str>,
+    cigen_from: Option<&str>,
     planning: Option<&Planning>,
 ) -> anyhow::Result<Mapping> {
     let mut job_map = Mapping::new();
@@ -105,10 +150,8 @@ pub(crate) fn render_job(
         );
     }
 
-    // Every other job in the workflow needs the job that builds cigen.
-    if let Some(builder) = install_job
-        && job.id != builder
-    {
+    // A job that takes cigen from the install job waits for it.
+    if let Some(builder) = cigen_from {
         let needs_key = Value::String("needs".into());
         match job_map.get_mut(&needs_key) {
             Some(Value::Sequence(seq)) => {
@@ -139,7 +182,6 @@ pub(crate) fn render_job(
 
     // The core decides which jobs get a skip flow (`cigen::skip_flow`), so `cigen replay` counts
     // a skip only where this provider generates one.
-    let is_builder_job = install_job == Some(job.id.as_str());
     let matrix = if !job.matrix_entry.is_empty() {
         Matrix::Entry(job.matrix_entry.clone())
     } else if job.extra.contains_key("strategy") {
@@ -160,7 +202,7 @@ pub(crate) fn render_job(
     };
 
     // Check what dependencies are actually needed
-    let has_download_step = install_job.is_some() && !is_builder_job;
+    let has_download_step = cigen_from.is_some();
     let user_steps = render_steps(&job.steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
     let needs_node_runtime =
@@ -300,7 +342,13 @@ mod tests {
             config_flag: String::new(),
             install: crate::context::Install::Job("build_cigen".into()),
         };
-        let rendered = render_job(&job, &context, Some("build_cigen"), None).unwrap();
+        let rendered = render_job(
+            &job,
+            &context,
+            cigen_from(&job, std::slice::from_ref(&job), Some("build_cigen")),
+            None,
+        )
+        .unwrap();
 
         let steps_key = Value::String("steps".into());
         let step_values: Vec<Value> = rendered
@@ -324,5 +372,110 @@ mod tests {
                 .iter()
                 .any(|name| name == "Download cigen binary" || name == "Prepare cigen binary")
         );
+    }
+
+    fn job_mode_context(
+        commands: &std::collections::BTreeMap<String, CommandDefinition>,
+    ) -> Context<'_> {
+        Context {
+            commands,
+            services: Mapping::new(),
+            workflow_defaults: Mapping::new(),
+            config_file: "cigen.yml".into(),
+            config_flag: String::new(),
+            install: Install::Job("build_cigen".into()),
+        }
+    }
+
+    fn windows_job(id: &str) -> JobDefinition {
+        JobDefinition {
+            id: id.to_string(),
+            config_id: id.to_string(),
+            image: "windows-latest".to_string(),
+            skip_mode: "planner".to_string(),
+            ..Default::default()
+        }
+    }
+
+    fn has_step(job: &Mapping, name: &str) -> bool {
+        job.get("steps")
+            .and_then(Value::as_sequence)
+            .into_iter()
+            .flatten()
+            .any(|step| step.get("name").and_then(Value::as_str) == Some(name))
+    }
+
+    /// The install job builds cigen on Linux; a Windows runner can't run that build, so a
+    /// Windows job neither downloads it nor waits for the job that builds it.
+    #[test]
+    fn a_windows_job_takes_no_cigen_from_a_linux_install_job() {
+        let mut builder = job_with_sources("build_cigen", &[]);
+        builder.config_id = "build_cigen".into();
+        let mut by_runs_on = job_with_sources("windows_arm", &[]);
+        by_runs_on.config_id = "windows_arm".into();
+        by_runs_on
+            .extra
+            .insert("runs-on".into(), "windows-11-arm".into());
+        let mut linux = job_with_sources("lint", &[]);
+        linux.config_id = "lint".into();
+        let jobs = vec![builder, windows_job("windows"), by_runs_on, linux];
+        let commands = Default::default();
+        let context = job_mode_context(&commands);
+        let mapping = build_jobs_mapping(&jobs, &context, "cigen_gate".into()).unwrap();
+        for id in ["windows", "windows_arm"] {
+            let job = mapping.get(id).and_then(Value::as_mapping).unwrap();
+            assert!(job.get("needs").is_none(), "{id}: {job:?}");
+            assert!(!has_step(job, "Download cigen binary"), "{id}");
+            assert!(!has_step(job, "Prepare cigen binary"), "{id}");
+        }
+        let lint = mapping.get("lint").and_then(Value::as_mapping).unwrap();
+        assert_eq!(
+            lint.get("needs"),
+            Some(&Value::Sequence(vec!["build_cigen".into()]))
+        );
+        assert!(has_step(lint, "Download cigen binary"));
+    }
+
+    /// The planner (and the gate's `needs`) see the same: a Windows job doesn't wait for the
+    /// install job.
+    #[test]
+    fn the_planner_does_not_make_a_windows_job_wait_for_the_install_job() {
+        let mut builder = job_with_sources("build_cigen", &[]);
+        builder.config_id = "build_cigen".into();
+        let mut test = job_with_sources("test", &["src/**"]);
+        test.config_id = "test".into();
+        test.skip_flow = true;
+        test.skip_mode = "planner".into();
+        let jobs = vec![builder, test, windows_job("windows")];
+        let commands = Default::default();
+        let context = job_mode_context(&commands);
+        let mapping = build_jobs_mapping(&jobs, &context, "cigen_gate".into()).unwrap();
+        let plan = serde_yaml::to_string(mapping.get(PLAN_JOB).unwrap()).unwrap();
+        assert!(plan.contains("--needs test=build_cigen"), "{plan}");
+        assert!(!plan.contains("windows=build_cigen"), "{plan}");
+        assert!(
+            plan.contains("--always 'windows=it has no inputs to check'"),
+            "{plan}"
+        );
+    }
+
+    /// A Windows job with inputs would run the Linux cigen in its hash step: refused, with what
+    /// to do instead.
+    #[test]
+    fn a_windows_job_with_inputs_in_job_mode_is_an_error() {
+        let mut builder = job_with_sources("build_cigen", &[]);
+        builder.config_id = "build_cigen".into();
+        let mut windows = windows_job("windows");
+        windows.source_files = vec!["src/**".into()];
+        windows.skip_flow = true;
+        let jobs = vec![builder, windows];
+        let commands = Default::default();
+        let context = job_mode_context(&commands);
+        let error = build_jobs_mapping(&jobs, &context, "cigen_gate".into())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("job 'windows' runs on Windows"), "{error}");
+        assert!(error.contains("remove its `inputs`"), "{error}");
+        assert!(error.contains("`cigen_install`"), "{error}");
     }
 }

@@ -97,7 +97,11 @@ workflows:
           - run: cargo test
 ```
 
-Every other job in that workflow then needs that job and takes cigen from the `cigen-bin` artifact it uploads. Name it
+Every other job in that workflow then needs that job and takes cigen from the `cigen-bin` artifact it uploads, except a
+job on a Windows runner when the install job runs elsewhere (or the other way round). That job can't run the build, so
+it neither waits for the install job nor downloads its artifact, and it can't have `inputs`: `cigen generate` refuses
+them, since its hash step would run cigen. Run such a job on every commit, or leave out `cigen_install` so every job
+installs the release for its own runner. Name it
 by its id in the config (`tools/build_cigen` for a job in `jobs/tools/build_cigen.yml`). The job must exist, and must be
 in the same workflow as the jobs that skip:
 

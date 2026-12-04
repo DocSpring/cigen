@@ -23,6 +23,11 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- With `cigen_install: { job: ... }` on GitHub, a job on a Windows runner (when the install job isn't on one, or the
+  other way round) no longer waits for the install job or downloads its `cigen-bin` artifact, which it couldn't run
+  (#45). It starts at once. Giving such a job `inputs` is a generate error, since its hash step would run that build:
+  run it on every commit, or remove `cigen_install` so every job installs the cigen release for its own runner.
+
 - On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
   outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
   or macOS, except that `cigen explain` now shows a file named `a\b` as `a\b` where it showed `a/b`. A `\` in an

@@ -1,7 +1,9 @@
 # Windows (#45): the hashing, path and glob tests on a real Windows runner, with CRLF checkouts,
-# `\` separators and Windows symlinks, which mockci can't fake. No `inputs`, so it has no skip
-# flow (cigen has no Windows release to install yet) and runs on every commit. Every step says
-# `shell: bash`: without it GitHub runs a step with PowerShell on Windows.
+# `\` separators and Windows symlinks, which mockci can't fake. It runs on every commit and
+# starts at once: build_cigen builds cigen for Linux, which a Windows runner can't run, so this
+# job neither downloads that build nor waits for it, and it has no `inputs` (their hash step would
+# need it; `cigen generate` refuses them). Every step says `shell: bash`: without it GitHub runs
+# a step with PowerShell on Windows.
 image: windows-latest
 
 steps:

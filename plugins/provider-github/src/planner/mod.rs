@@ -13,6 +13,7 @@ mod gate;
 mod plan_job;
 
 use crate::context::Context;
+use crate::job::cigen_from;
 use anyhow::{Result, bail};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
@@ -166,11 +167,11 @@ impl<'a> Planning<'a> {
         self.planned.contains_key(id)
     }
 
-    /// Every job a job waits for: its own `needs`, then the install job.
+    /// Every job a job waits for: its own `needs`, then the install job if it takes cigen from
+    /// it (`cigen_from`).
     fn needs(&self, job: &'a JobDefinition) -> Vec<&'a str> {
         let mut needs: Vec<&str> = job.needs.iter().map(String::as_str).collect();
-        if let Some(install) = self.install_job
-            && job.id != install
+        if let Some(install) = cigen_from(job, self.jobs, self.install_job)
             && !needs.contains(&install)
         {
             needs.push(install);
