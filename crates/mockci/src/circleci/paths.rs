@@ -1,7 +1,7 @@
 //! Where the paths a job names resolve. Steps run on the host, so every path a config names
 //! goes through here: `~/x` under the job's home, `/tmp/x` in the job's own `/tmp`, `x` under
 //! its working directory. Any other absolute path, and any `..`, could reach the host, so
-//! they're errors.
+//! they're errors, and so is a path that goes through a symlink to outside the job.
 
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ impl JobDirs<'_> {
         };
         let resolved = base.join(rest);
         // `rest` is relative and has no `..`, but check anyway: nothing may land outside `base`.
-        if rest.starts_with('/') || !resolved.starts_with(base) {
+        if rest.starts_with('/') || !resolved.starts_with(base) || !really_inside(&resolved, base) {
             bail!("mockci runs steps on the host, so {what} `{path}` must stay inside the job");
         }
         Ok(resolved)
@@ -57,6 +57,25 @@ impl JobDirs<'_> {
             path.display()
         )
     }
+}
+
+/// Whether `path` stays inside `base` once symlinks are followed: the deepest part of it that
+/// exists, resolved, must be inside `base`, resolved. A step can `ln -s` a host directory into
+/// the job, and a path through that link would reach the host.
+fn really_inside(path: &Path, base: &Path) -> bool {
+    let Ok(real_base) = base.canonicalize() else {
+        return true; // nothing exists yet, so nothing can be a link
+    };
+    let Some(existing) = path
+        .ancestors()
+        .take_while(|ancestor| ancestor.starts_with(base))
+        .find(|ancestor| ancestor.symlink_metadata().is_ok())
+    else {
+        return true;
+    };
+    existing
+        .canonicalize()
+        .is_ok_and(|real| real.starts_with(&real_base))
 }
 
 #[cfg(test)]
@@ -88,5 +107,25 @@ mod tests {
         ] {
             assert!(dirs.resolve(bad, "x").is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_path_through_a_symlink_to_outside_the_job_is_refused() {
+        let job = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let home = job.path().join("home");
+        std::fs::create_dir_all(home.join("inside")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), home.join("link")).unwrap();
+        std::os::unix::fs::symlink(home.join("inside"), home.join("local")).unwrap();
+        let dirs = JobDirs {
+            home: &home,
+            tmp: &job.path().join("tmp"),
+            working_directory: &home,
+        };
+        for bad in ["~/link", "~/link/a/b", "link/a"] {
+            assert!(dirs.resolve(bad, "x").is_err(), "{bad}");
+        }
+        assert!(dirs.resolve("~/local/a", "x").is_ok());
+        assert!(dirs.resolve("~/not/yet/made", "x").is_ok());
     }
 }

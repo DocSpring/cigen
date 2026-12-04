@@ -86,12 +86,14 @@ and the parameters they saw. It shares the simulator's repository, clock, record
 Steps run on the host, so every path a config names (cache paths, `checksum` files, `checkout` and step directories,
 `working_directory`, the continuation's `configuration_path` and parameters file) resolves through one function
 (`src/circleci/paths.rs`), which refuses `..`, `//` and any absolute path outside `/tmp`, and checks that the result
-stays inside the job. A job's `working_directory` must start with `~`. A step that writes to a literal `/tmp` path
-reaches the host's: config meant to run in mockci writes to `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a
-`/tmp` path that's missing from the job's `/tmp` but present on the host is an error that says so. It also fails on
-unknown keys, orbs other than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular
-expressions in branch filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache
-key template it can't render. The `docker` image is checked but not used.
+stays inside the job, following any symlink a step made. Caches and artifacts keep symlinks as symlinks, and a restore
+never writes through a symlink to outside the directory it restores to. A job's `working_directory` must start with `~`.
+A step that writes to a literal `/tmp` path reaches the host's: config meant to run in mockci writes to
+`${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a `/tmp` path that's missing from the job's `/tmp` but changed on
+the host since the job started is an error that says so. It also fails on unknown keys, orbs other than `continuation`,
+executors other than `docker`, job parameters, glob cache paths, regular expressions in branch filters, logic statements
+in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't render. The `docker` image
+is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this.
 

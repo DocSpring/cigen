@@ -193,6 +193,7 @@ impl Simulator {
                     env,
                     template_env,
                     continuation: continuation.as_deref_mut(),
+                    started: std::time::SystemTime::now(),
                 };
                 run.run(&entry.name, &steps)?
             };

@@ -42,6 +42,8 @@ pub struct JobRun<'a> {
     pub template_env: BTreeMap<String, String>,
     /// Set in a setup workflow: where a continuation is recorded.
     pub continuation: Option<&'a mut Option<Continued>>,
+    /// When the job started, on the host's clock.
+    pub started: std::time::SystemTime,
 }
 
 pub struct StepResult {

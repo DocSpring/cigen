@@ -26,6 +26,9 @@ pub struct Cache<'a> {
     pub job_row: i64,
     pub now: i64,
     pub dirs: JobDirs<'a>,
+    /// When the job started, on the host's clock: a host `/tmp` path changed since then was
+    /// written by one of its steps.
+    pub started: std::time::SystemTime,
 }
 
 impl Cache<'_> {
@@ -73,7 +76,7 @@ impl Cache<'_> {
             .map(|path| self.dirs.logical(path))
             .collect::<Result<Vec<_>>>()?;
         for (path, logical) in paths.iter().zip(&logical) {
-            if logical.starts_with("/tmp/") && !path.exists() && Path::new(logical).exists() {
+            if logical.starts_with("/tmp/") && !path.exists() && self.changed_on_host(logical) {
                 bail!(
                     "`save_cache` of `{logical}`: the job's /tmp has no `{logical}`, but the host's does, so a step wrote to the host. Steps reach the job's /tmp through `${{TMPDIR:-/tmp}}`"
                 );
@@ -96,6 +99,14 @@ impl Cache<'_> {
         std::fs::write(dir.join("paths"), manifest)?;
         self.record("save", key, None, "saved")?;
         Ok(format!("Stored cache for key: {key}"))
+    }
+
+    /// Whether the host's `path` changed after the job started (a step wrote it), rather than
+    /// being left there by something else.
+    fn changed_on_host(&self, path: &str) -> bool {
+        std::fs::symlink_metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified >= self.started)
     }
 
     fn blob_dir(&self, id: i64) -> PathBuf {

@@ -93,6 +93,7 @@ fn cache<'a>(job: &'a JobRun) -> Cache<'a> {
         job_row: job.job_row,
         now: job.sim.now,
         dirs: job.dirs(),
+        started: job.started,
     }
 }
 

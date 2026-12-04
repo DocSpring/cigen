@@ -162,25 +162,65 @@ impl Cache<'_> {
     }
 }
 
-/// Copies a file or a directory tree, replacing files that exist at the destination.
+/// Copies a file or a directory tree, replacing files that exist at the destination. Symlinks
+/// are copied as symlinks, never followed, and nothing is written through a symlink already at
+/// the destination: a restore can't land outside the directory it restores to.
 pub fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
-    if source.is_file() {
+    let metadata = std::fs::symlink_metadata(source)
+        .with_context(|| format!("reading {}", source.display()))?;
+    if !metadata.is_dir() {
         if let Some(parent) = destination.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::copy(source, destination).with_context(|| {
-            format!("copying {} to {}", source.display(), destination.display())
-        })?;
-        return Ok(());
+        return copy_entry(source, destination, metadata.file_type().is_symlink());
     }
-    for entry in walkdir::WalkDir::new(source) {
+    std::fs::create_dir_all(destination)?;
+    let root = destination
+        .canonicalize()
+        .with_context(|| format!("resolving {}", destination.display()))?;
+    // Directories come before their contents, so each entry's parent exists by the time it's
+    // copied, and is checked first.
+    for entry in walkdir::WalkDir::new(source).min_depth(1) {
         let entry = entry?;
         let target = destination.join(entry.path().strip_prefix(source)?);
+        let parent = target.parent().context("a copied entry has a parent")?;
+        if !parent.canonicalize()?.starts_with(&root) {
+            bail!(
+                "copying {} would write through a symlink to outside {}",
+                entry.path().display(),
+                destination.display()
+            );
+        }
         if entry.file_type().is_dir() {
+            if target
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_symlink())
+            {
+                std::fs::remove_file(&target)?;
+            }
             std::fs::create_dir_all(&target)?;
         } else {
-            copy_tree(entry.path(), &target)?;
+            copy_entry(entry.path(), &target, entry.file_type().is_symlink())?;
         }
+    }
+    Ok(())
+}
+
+/// Copies one file or symlink, replacing whatever file or symlink is at `target` rather than
+/// writing through it.
+fn copy_entry(source: &Path, target: &Path, is_symlink: bool) -> Result<()> {
+    if let Ok(existing) = target.symlink_metadata()
+        && !existing.is_dir()
+    {
+        std::fs::remove_file(target)?;
+    }
+    if is_symlink {
+        let link = std::fs::read_link(source)?;
+        std::os::unix::fs::symlink(&link, target)
+            .with_context(|| format!("linking {} to {}", target.display(), link.display()))?;
+    } else {
+        std::fs::copy(source, target)
+            .with_context(|| format!("copying {} to {}", source.display(), target.display()))?;
     }
     Ok(())
 }

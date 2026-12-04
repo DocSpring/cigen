@@ -162,6 +162,36 @@ fn saving_a_tmp_path_a_step_wrote_on_the_host_is_an_error() {
     assert!(error.contains("TMPDIR"), "{error}");
 }
 
+/// A host `/tmp` path that was there before the job started isn't the job's doing: saving it
+/// finds nothing, as on CircleCI.
+#[test]
+fn a_host_tmp_path_older_than_the_job_is_not_blamed_on_it() {
+    let unique = format!("mockci-stale-{}", std::process::id());
+    let host = format!("/tmp/{unique}");
+    std::fs::create_dir_all(&host).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::open(&host)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let config = job(
+        "",
+        &format!("      - save_cache: {{ key: k, paths: [{host}] }}\n"),
+    );
+    let (repo, sha) = repo_with(&config);
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let report = sim.run_circleci(&push_to("main", &sha));
+    let _ = std::fs::remove_dir_all(&host);
+    let report = report.unwrap();
+    let log: String = report
+        .job("only")
+        .steps
+        .iter()
+        .map(|step| step.log.as_str())
+        .collect();
+    assert!(log.contains("No files to save for key: k"), "{report}");
+}
+
 /// "If filters exclude all dependencies of a job, that job doesn't execute either", and that
 /// carries on down the workflow. A job with one requirement left still runs.
 #[test]
