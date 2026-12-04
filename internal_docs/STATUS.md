@@ -29,6 +29,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   pass them yet: a job that uses pipeline values still always runs (DIRECTION.md, "Pipeline values on CircleCI").
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
+  `src/store/` is the pass-record store seam (DIRECTION.md, "The store trait"): the `PassStore` trait, `PassKey`
+  (`cigen/<scheme>/<generation>/<job>/<hash>`, checked) and `HttpStore`, a client for DIRECTION's HTTP protocol. A
+  lookup goes in batches of 256 keys, 2 seconds per call and 10 for the whole lookup, without retries, and any failure
+  (unreachable, too slow, a status that isn't 2xx, a body that isn't the protocol's, a pass for a key nobody asked
+  about) is an error, which means no passes. A record is refused under events other than the five that may record and
+  without an OIDC token, and a 429 or `"recorded": false` is an error. Nothing uses it yet: the GitHub planner still
+  looks up and records through the Actions cache.
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
@@ -375,8 +382,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   `main`'s; repositories are apart; a repository with no default branch set has no trusted scope; only `push`,
   `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` may record (`issue_comment` and the rest can't);
   grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; and the down,
-  slow, garbage, wrong-key, error and quota modes each leave the job running and green. cigen has no store client yet:
-  the scenario's steps play one with curl.
+  slow, garbage, wrong-key, error and quota modes each leave the job running and green. The scenario's steps play a
+  client with curl. `tests/store_http.rs`: cigen's own client (`HttpStore`) against the same store: `main`'s pass is
+  found by `main` and pull requests, a pull request's only by itself; untrusted events and tokenless runs never record;
+  every failure mode makes a lookup an error within its timeout; every failed record is an error; a lookup of 602 keys
+  goes in batches and is a miss when the batches run past the deadline.
 - `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
   skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
   record.

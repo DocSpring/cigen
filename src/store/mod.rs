@@ -1,0 +1,75 @@
+//! Pass-record stores (DIRECTION.md, "The store trait"): where a planner looks up which jobs
+//! already passed at their hash, and where a run records the jobs it passed.
+//!
+//! The GitHub Actions cache is the default store, and it lives in the generated workflow
+//! (lookup-only cache restores and saves), not here. This module holds the stores cigen talks
+//! to itself: today the HTTP protocol (`http.rs`), which VisualCI implements.
+//!
+//! Every store fails open. A lookup that fails, for any reason, is an error, and an error
+//! means "no passes": every job runs. A record that fails leaves no pass, which only costs a
+//! rerun next time.
+
+mod http;
+mod key;
+mod oidc;
+
+pub use http::{Auth, CALL_TIMEOUT, HttpStore, LOOKUP_DEADLINE, MAX_LOOKUP_KEYS};
+pub use key::PassKey;
+pub use oidc::{AUDIENCE, github_oidc_token, request_oidc_token};
+
+use anyhow::Result;
+use std::collections::BTreeMap;
+
+/// The events that run the code of the ref they're on, so they may record. Every other event
+/// (`pull_request_target`, `workflow_run`, `issue_comment`, …) runs a trusted branch's workflow
+/// on input it doesn't control, so it may skip on a pass but never records one.
+pub const RECORDING_EVENTS: &[&str] = &[
+    "push",
+    "pull_request",
+    "merge_group",
+    "workflow_dispatch",
+    "schedule",
+];
+
+/// The run asking: what a record says about who wrote it. A store that authenticates the run
+/// (the HTTP store, with an OIDC token) decides the scope from the token, never from this.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunIdentity {
+    /// `github.event_name`
+    pub event: String,
+    /// `github.ref`: `refs/heads/main`, `refs/pull/1/merge`
+    pub git_ref: String,
+    pub sha: String,
+    pub run_url: String,
+    pub run_attempt: u32,
+    pub cigen_version: String,
+}
+
+impl RunIdentity {
+    /// Whether this run's event may record passes (`RECORDING_EVENTS`).
+    pub fn may_record(&self) -> bool {
+        RECORDING_EVENTS.contains(&self.event.as_str())
+    }
+}
+
+/// A pass: who recorded it. Lookups fill in what the store says; a record sends `job`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PassRecord {
+    /// The job's generated name
+    pub job: String,
+    /// Where the store found it: `trusted` or `ref` (lookups only)
+    pub scope: String,
+    pub sha: String,
+    pub git_ref: String,
+    pub run_url: String,
+    pub cigen_version: String,
+}
+
+pub trait PassStore {
+    /// The keys among `keys` that have a pass this run may trust. An error means "no passes".
+    fn lookup(&self, run: &RunIdentity, keys: &[PassKey]) -> Result<BTreeMap<PassKey, PassRecord>>;
+
+    /// Records a pass, in the scope of the run that earned it. An error means it wasn't
+    /// recorded (refused, over quota, unreachable); the job's result doesn't change.
+    fn record(&self, run: &RunIdentity, key: &PassKey, record: &PassRecord) -> Result<()>;
+}
