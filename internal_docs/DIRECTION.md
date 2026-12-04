@@ -228,8 +228,8 @@ pull request's to use. Scoping has to be enforced by the store:
   this, not only the HTTP one: under the GitHub Actions cache, an `issue_comment` run on `main` saves into the default
   branch's scope, which every pull request and push reads. So the generated save or record step runs only when
   `github.event_name` is one of the five; under any other trigger a job may skip but never records. The HTTP store also
-  refuses such records itself (403), whatever the client does. Today's in-job flow doesn't check yet (STATUS known
-  problem 27).
+  refuses such records itself (403), whatever the client does. Today's in-job flow checks it (STATUS known problem 27,
+  resolved).
 - **Forced reruns.** "Re-run all jobs" reruns the planner with `github.run_attempt > 1`, and the planner then plans
   every job to run. "Re-run failed jobs" doesn't rerun the planner, which succeeded, so its outputs carry over, and only
   the failed jobs (which have no pass) run again. A `workflow_dispatch` input `cigen_force` plans every job to run.

@@ -1,13 +1,37 @@
 //! The skip flow: hash the job's inputs, look for a pass marker in the Actions cache, skip the
-//! remaining steps on an exact hit, and record a marker when the job succeeds.
+//! remaining steps on an exact hit, and record a marker when the job succeeds, but only under a
+//! trigger that runs its own ref's code (`RECORDS`).
 use serde_yaml::{Mapping, Value};
+
+/// The triggers whose runs may record passes: each runs the code of the ref it's on, so its
+/// marker belongs in that ref's cache scope. Every other trigger (`issue_comment`,
+/// `pull_request_target`, `workflow_run`, …) runs a trusted branch's workflow on input it doesn't
+/// control, and its ref is usually the default branch, whose cache every run reads. Under one of
+/// those a job may still skip, but never records.
+pub(crate) const RECORDING_EVENTS: &[&str] = &[
+    "push",
+    "pull_request",
+    "merge_group",
+    "workflow_dispatch",
+    "schedule",
+];
 
 pub(crate) struct SkipFlow {
     pub(crate) compute_step: Mapping,
     pub(crate) restore_step: Mapping,
     pub(crate) skip_step: Mapping,
     pub(crate) record_step: Mapping,
+    pub(crate) save_step: Mapping,
     pub(crate) condition: String,
+}
+
+/// `(github.event_name == 'push' || …)` over `RECORDING_EVENTS`.
+fn recording_event() -> String {
+    let events: Vec<String> = RECORDING_EVENTS
+        .iter()
+        .map(|event| format!("github.event_name == '{event}'"))
+        .collect();
+    format!("({})", events.join(" || "))
 }
 
 /// `job_id` is the job's generated name, which keys its pass markers; `config_id` is its id in
@@ -98,25 +122,42 @@ pub(crate) fn build_skip_flow(
     );
     restore_step.insert(
         Value::String("uses".into()),
-        Value::String("actions/cache@v4".into()),
+        Value::String("actions/cache/restore@v4".into()),
     );
-    restore_step.insert(Value::String("with".into()), Value::Mapping(cache_with));
+    restore_step.insert(
+        Value::String("with".into()),
+        Value::Mapping(cache_with.clone()),
+    );
     restore_step.insert(
         Value::String("if".into()),
         Value::String("${{ env.ACT != 'true' }}".into()),
     );
 
     let condition = "steps.job_skip_cache.outputs.cache-hit != 'true'".to_string();
+    let records = format!("success() && {condition} && {}", recording_event());
+
+    // An explicit save, where `actions/cache` would save in its post step under any trigger.
+    let mut save_step = Mapping::new();
+    save_step.insert(
+        Value::String("name".into()),
+        Value::String("Save skip cache".into()),
+    );
+    save_step.insert(
+        Value::String("uses".into()),
+        Value::String("actions/cache/save@v4".into()),
+    );
+    save_step.insert(Value::String("with".into()), Value::Mapping(cache_with));
+    save_step.insert(
+        Value::String("if".into()),
+        Value::String(format!("env.ACT != 'true' && {records}")),
+    );
 
     let mut record_step = Mapping::new();
     record_step.insert(
         Value::String("name".into()),
         Value::String("Record job completion".into()),
     );
-    record_step.insert(
-        Value::String("if".into()),
-        Value::String(format!("success() && {condition}")),
-    );
+    record_step.insert(Value::String("if".into()), Value::String(records));
     record_step.insert(
         Value::String("run".into()),
         Value::String(format!(
@@ -159,6 +200,7 @@ date > \"$MARKER\"
         restore_step,
         skip_step,
         record_step,
+        save_step,
         condition,
     }
 }
@@ -187,5 +229,34 @@ mod tests {
 
         // A prefix match would restore another hash's marker; only an exact hit may skip.
         assert!(with.get(Value::String("restore-keys".into())).is_none());
+    }
+
+    #[test]
+    fn only_runs_of_their_own_refs_code_record_or_save() {
+        let flow = build_skip_flow("test", "test", "", "", false);
+        let condition = |step: &Mapping| {
+            step[&Value::String("if".into())]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let records = "success() && steps.job_skip_cache.outputs.cache-hit != 'true' && \
+                       (github.event_name == 'push' || github.event_name == 'pull_request' || \
+                       github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || \
+                       github.event_name == 'schedule')";
+        assert_eq!(condition(&flow.record_step), records);
+        assert_eq!(
+            condition(&flow.save_step),
+            format!("env.ACT != 'true' && {records}")
+        );
+        let uses = |step: &Mapping| {
+            step[&Value::String("uses".into())]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        // `actions/cache` would save in its post step whatever the trigger.
+        assert_eq!(uses(&flow.restore_step), "actions/cache/restore@v4");
+        assert_eq!(uses(&flow.save_step), "actions/cache/save@v4");
     }
 }

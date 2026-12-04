@@ -24,7 +24,9 @@ what GitHub would do with it.
   what it would on a runner.
 - **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
-  and whose branch filters match its base branch, as a pull request's do.
+  and whose branch filters match its base branch, as a pull request's do. Any other trigger is `Event::OnBranch`
+  (`issue_comment`, `schedule`, `pull_request_target`, …), run from a branch you name, whose ref and cache scope are that
+  branch's; branch filters on those are an error.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
