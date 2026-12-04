@@ -25,11 +25,11 @@ pub(super) struct State {
     pub left_out_jobs: BTreeMap<String, String>,
     /// GitHub `strategy.matrix` jobs whose entries come from an expression, counted as one run
     pub unlisted_matrix: BTreeSet<String>,
-    /// Some job ran on a Windows runner, which can't run the skip steps yet
+    /// Some job ran on a Windows runner, which can't install cigen yet
     pub windows: bool,
 }
 
-const WINDOWS: &str = "Windows runners can't run the skip steps yet, DocSpring/cigen#45";
+const WINDOWS: &str = "Windows runners can't install cigen yet, DocSpring/cigen#45";
 
 /// Replays `config` at one commit, checked out at `root`. `workflows` are the ones named with
 /// `--workflow` (all of them, triggers permitting, when empty). When `hashable` is false (the
@@ -124,7 +124,7 @@ pub(super) fn replay_commit(
                     result.ran.push(name);
                 }
                 Ok(Outcome::Skipped) => {
-                    // A Windows entry runs the job: the skip steps can't run there yet.
+                    // A Windows entry runs the job: it can't install cigen there yet.
                     totals.ran += entries.windows;
                     totals.skipped += entries.count - entries.windows;
                     result.skipped.push(name);
