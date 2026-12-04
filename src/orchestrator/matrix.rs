@@ -2,15 +2,16 @@
 //! says `${{ matrix.<key> }}` (its steps, module parameters, `env`, `image`, `inputs`,
 //! `services` and provider blocks), an instance has the entry's value instead. A module then
 //! validates and expands each instance's literal value, and each instance hashes what it runs.
+pub use super::matrix_expr::Entry;
 use super::matrix_expr::substitute_text;
-use crate::schema::Job;
-use anyhow::Result;
+use crate::schema::{Job, MatrixScalar};
+use anyhow::{Result, bail};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
 /// `job` as the instance for `entry` runs it: every `${{ matrix.<key> }}` replaced with the
 /// entry's value, and no `matrix:` of its own.
-pub fn substitute(job: &Job, entry: &BTreeMap<String, String>) -> Result<Job> {
+pub fn substitute(job: &Job, entry: &Entry) -> Result<Job> {
     let mut definition = job.clone();
     definition.matrix = None;
     let mut value = serde_yaml::to_value(&definition)?;
@@ -25,6 +26,35 @@ pub fn substitute(job: &Job, entry: &BTreeMap<String, String>) -> Result<Job> {
     Ok(instance)
 }
 
+/// A row's values as text. A number with a fraction is an error, as YAML may have dropped its
+/// digits. A value with `${{` or `}}` in it is an error: substituted into a
+/// condition it would turn it into a template, which GitHub reads as always true.
+pub fn texts(row: &BTreeMap<String, MatrixScalar>) -> Result<BTreeMap<String, String>> {
+    row.iter()
+        .map(|(key, value)| {
+            if let MatrixScalar::Float(number) = value {
+                bail!(
+                    "matrix value {number} for `{key}` is a number with a fraction, which YAML may have shortened (`3.10` reads as 3.1); quote it (`'3.10'`)"
+                );
+            }
+            let text = value.text();
+            if text.contains("${{") || text.contains("}}") {
+                bail!(
+                    "matrix value `{text}` for `{key}` has `${{{{` or `}}}}` in it; cigen puts values into expressions, so a matrix value can't hold one"
+                );
+            }
+            Ok((key.clone(), text))
+        })
+        .collect()
+}
+
+/// A row's values as expression literals.
+pub fn literals(row: &BTreeMap<String, MatrixScalar>) -> BTreeMap<String, String> {
+    row.iter()
+        .map(|(key, value)| (key.clone(), value.literal()))
+        .collect()
+}
+
 /// An entry as it reads in a config: `{ os: linux, rust: beta }`.
 pub fn describe(entry: &BTreeMap<String, String>) -> String {
     let pairs: Vec<String> = entry
@@ -34,16 +64,12 @@ pub fn describe(entry: &BTreeMap<String, String>) -> String {
     format!("{{ {} }}", pairs.join(", "))
 }
 
-fn substitute_value(value: &mut Value, entry: &BTreeMap<String, String>) -> Result<()> {
+fn substitute_value(value: &mut Value, entry: &Entry) -> Result<()> {
     substitute_in(value, entry, false)
 }
 
 /// `condition` is true under an `if:` key, whose text GitHub reads as an expression.
-fn substitute_in(
-    value: &mut Value,
-    entry: &BTreeMap<String, String>,
-    condition: bool,
-) -> Result<()> {
+fn substitute_in(value: &mut Value, entry: &Entry, condition: bool) -> Result<()> {
     match value {
         Value::String(text) => *text = substitute_text(text, entry, condition)?,
         Value::Sequence(items) => {
@@ -66,11 +92,13 @@ fn substitute_in(
 mod tests {
     use super::*;
 
-    fn entry(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(key, value)| (key.to_string(), value.to_string()))
-            .collect()
+    fn entry(pairs: &[(&str, &str)]) -> Entry {
+        Entry::strings(
+            &pairs
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
+        )
     }
 
     fn job(yaml: &str) -> Job {

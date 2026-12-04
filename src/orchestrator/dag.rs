@@ -4,7 +4,7 @@ use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::job_names;
-use crate::schema::{CigenConfig, Job, JobMatrix, WorkflowConfig};
+use crate::schema::{CigenConfig, Job, JobMatrix, MatrixScalar, WorkflowConfig};
 
 /// A concrete job instance after matrix expansion
 #[derive(Debug, Clone, PartialEq)]
@@ -286,7 +286,9 @@ fn expand_matrix_job(
         }
         Some(JobMatrix::Explicit(rows)) => {
             let mut instances = Vec::new();
-            for row in rows {
+            for typed in rows {
+                let row = &super::matrix::texts(typed)?;
+                let entry = super::matrix::Entry::new(row.clone(), super::matrix::literals(typed));
                 let stage = row
                     .get("stage")
                     .cloned()
@@ -334,12 +336,13 @@ fn expand_matrix_job(
                     format!("{}{}", base_name_for_instance, suffix)
                 };
 
-                let substituted_job = super::matrix::substitute(job, row).with_context(|| {
-                    format!(
-                        "job `{job_id}`, matrix entry {}",
-                        super::matrix::describe(row)
-                    )
-                })?;
+                let substituted_job =
+                    super::matrix::substitute(job, &entry).with_context(|| {
+                        format!(
+                            "job `{job_id}`, matrix entry {}",
+                            super::matrix::describe(row)
+                        )
+                    })?;
 
                 instances.push(ConcreteJob {
                     job_id: job_id.to_string(),
@@ -354,7 +357,7 @@ fn expand_matrix_job(
         Some(JobMatrix::Dimensions(dims)) => {
             let mut dimensions: Vec<(String, Vec<String>)> = Vec::new();
             for (key, values) in dims {
-                dimensions.push((key.clone(), values.clone()));
+                dimensions.push((key.clone(), values.iter().map(MatrixScalar::text).collect()));
             }
             dimensions.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -406,8 +409,24 @@ fn expand_matrix_job(
                     format!("{}{}", base_name_for_instance, suffix)
                 };
 
+                let typed: BTreeMap<String, MatrixScalar> = matrix_values
+                    .iter()
+                    .map(|(key, text)| {
+                        let value = dims[key]
+                            .iter()
+                            .find(|value| &value.text() == text)
+                            .cloned()
+                            .unwrap_or_else(|| MatrixScalar::Text(text.clone()));
+                        (key.clone(), value)
+                    })
+                    .collect();
+                super::matrix::texts(&typed)?;
+                let entry = super::matrix::Entry::new(
+                    matrix_values.clone(),
+                    super::matrix::literals(&typed),
+                );
                 let substituted_job =
-                    super::matrix::substitute(job, &matrix_values).with_context(|| {
+                    super::matrix::substitute(job, &entry).with_context(|| {
                         format!(
                             "job `{job_id}`, matrix entry {}",
                             super::matrix::describe(&matrix_values)
@@ -542,14 +561,8 @@ mod tests {
     fn test_matrix_expansion_dimensions() {
         let mut job = create_simple_job();
         job.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([
-            (
-                "ruby".to_string(),
-                vec!["3.2".to_string(), "3.3".to_string()],
-            ),
-            (
-                "arch".to_string(),
-                vec!["amd64".to_string(), "arm64".to_string()],
-            ),
+            ("ruby".to_string(), vec!["3.2".into(), "3.3".into()]),
+            ("arch".to_string(), vec!["amd64".into(), "arm64".into()]),
         ])));
 
         let instances = expand_matrix_job("test", &job, &WorkflowConfig::default()).unwrap();
@@ -568,8 +581,8 @@ mod tests {
     fn test_matrix_expansion_explicit() {
         let mut job = create_simple_job();
         job.matrix = Some(JobMatrix::Explicit(vec![
-            BTreeMap::from([("env".to_string(), "production".to_string())]),
-            BTreeMap::from([("env".to_string(), "staging".to_string())]),
+            BTreeMap::from([("env".to_string(), "production".into())]),
+            BTreeMap::from([("env".to_string(), "staging".into())]),
         ]));
 
         let instances = expand_matrix_job("test", &job, &WorkflowConfig::default()).unwrap();
@@ -587,7 +600,7 @@ mod tests {
         test.needs = vec!["setup".to_string()];
         test.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([(
             "ruby".to_string(),
-            vec!["3.2".to_string(), "3.3".to_string()],
+            vec!["3.2".into(), "3.3".into()],
         )])));
 
         let mut jobs = BTreeMap::new();
@@ -669,14 +682,8 @@ mod tests {
     #[test]
     fn test_cartesian_product() {
         let dimensions = vec![
-            (
-                "ruby".to_string(),
-                vec!["3.2".to_string(), "3.3".to_string()],
-            ),
-            (
-                "arch".to_string(),
-                vec!["amd64".to_string(), "arm64".to_string()],
-            ),
+            ("ruby".to_string(), vec!["3.2".into(), "3.3".into()]),
+            ("arch".to_string(), vec!["amd64".into(), "arm64".into()]),
         ];
 
         let result = cartesian_product(&dimensions);

@@ -39,7 +39,9 @@ Each release's section is its GitHub release notes.
   GitHub `strategy`.
 - Inside an expression, `matrix.<key>` becomes the instance's value as a string literal: in `${{ }}`, and in an `if:`
   without it (`if: matrix.target != ''`), which GitHub reads as an expression (#106). A command whose steps read the
-  matrix gets each instance's values too; reading the matrix in a command called with parameters is an error (#105).
+  matrix gets each instance's values too; one that declares parameters and reads the matrix is an error (#105). Matrix
+  values may be booleans and integers, kept as such in expressions (`!matrix.experimental`); a number with a fraction
+  (`3.10` reads as 3.1) or a value with `${{` is an error.
   Any other read (`toJSON(matrix)`, `matrix['os']`) is an error, so no `matrix.` reference reaches a generated job.
 - A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
   mapping or an empty value is an error that names the key (#48).

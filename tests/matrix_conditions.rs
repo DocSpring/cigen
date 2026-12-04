@@ -81,3 +81,48 @@ fn no_matrix_reference_reaches_the_generated_workflow() {
     let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
     assert!(!workflow.contains("matrix."), "{workflow}");
 }
+
+#[test]
+fn a_boolean_value_stays_a_boolean() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: ubuntu-latest\nmatrix:\n  experimental: [true, false]\ninputs: \"src/**\"\nsteps:\n  - name: Stable step\n    if: ${{ !matrix.experimental }}\n    run: echo stable\n  - name: Experimental step\n    if: matrix.experimental == true\n    run: echo experimental\n  - name: Run tests\n    run: \"true\"\n",
+        )
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    let stable = run.job("test-false");
+    assert!(stable.ran("Stable step"), "{run}");
+    assert!(!stable.ran("Experimental step"), "{run}");
+    let experimental = run.job("test-true");
+    assert!(experimental.ran("Experimental step"), "{run}");
+    assert!(!experimental.ran("Stable step"), "{run}");
+}
+
+#[test]
+fn a_command_with_parameters_that_reads_the_matrix_is_refused() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/commands/build.yml",
+            "parameters:\n  flags: { type: string, default: --release }\nsteps:\n  - run: cargo build << parameters.flags >> --target ${{ matrix.target }}\n",
+        )
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: ubuntu-latest\nmatrix:\n  target: [aarch64]\nsteps:\n  - build\n",
+        );
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("declares parameters and reads the matrix"),
+        "{stderr}"
+    );
+}

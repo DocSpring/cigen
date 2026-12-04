@@ -1,10 +1,11 @@
 //! A command a cigen `matrix:` job runs is shared by every instance, so it can't hold one
 //! instance's values. When a command's steps read the matrix, each instance gets the command's
 //! steps in place of the reference, and they're given its values like the job's own steps
-//! (#105). A command called with parameters can't be inlined that way, so reading the matrix in
-//! one is an error.
+//! (#105). A command with parameters can't be inlined that way (its `<< parameters.x >>` would
+//! reach the job unfilled), so a command that declares parameters and reads the matrix, in its
+//! steps or a parameter's default, is an error.
 
-use super::matrix_expr::{outside_expressions, reads_matrix};
+use super::matrix_expr::{expression_bodies, outside_expressions, reads_matrix};
 use crate::schema::{CommandDefinition, Job, Step};
 use anyhow::{Result, bail};
 use serde_yaml::Value;
@@ -25,6 +26,14 @@ fn expand(
     let mut expanded = Vec::with_capacity(steps.len());
     for step in steps {
         match command_reference(step, commands) {
+            Some((name, _))
+                if reads(name, commands, &mut BTreeSet::new())
+                    && !commands[name].parameters.is_empty() =>
+            {
+                bail!(
+                    "command `{name}` declares parameters and reads the matrix, so cigen can't give it each instance's values; have the job pass the value in (`- {name}: {{ target: '${{{{ matrix.target }}}}' }}`) and read `<< parameters.target >>` in the command instead of `matrix`"
+                )
+            }
             Some((name, false)) if reads(name, commands, &mut BTreeSet::new()) => {
                 if stack.iter().any(|seen| seen == name) {
                     bail!("command `{name}` runs itself");
@@ -34,7 +43,7 @@ fn expand(
                 stack.pop();
             }
             Some((name, true)) if reads(name, commands, &mut BTreeSet::new()) => bail!(
-                "command `{name}` reads the matrix, and this matrix job calls it with parameters, so cigen can't give it each instance's values; pass the value as a parameter (`{name}: {{ target: '${{{{ matrix.target }}}}' }}`) and read `<< parameters.target >>` in the command, or run it without parameters"
+                "command `{name}` reads the matrix, and this matrix job calls it with parameters, so cigen can't give it each instance's values; have the job pass the value as a parameter and read `<< parameters.<name> >>` in the command instead of `matrix`"
             ),
             _ => expanded.push(step.clone()),
         }
@@ -61,7 +70,7 @@ fn command_reference<'a>(
     }
 }
 
-/// Whether command `name`'s steps, or a command they run, read the matrix.
+/// Whether command `name`'s steps or parameter defaults, or a command they run, read the matrix.
 fn reads(
     name: &str,
     commands: &BTreeMap<String, CommandDefinition>,
@@ -70,11 +79,18 @@ fn reads(
     if !seen.insert(name.to_string()) {
         return false;
     }
-    commands[name].steps.iter().any(|step| {
-        let nested = command_reference(step, commands)
-            .is_some_and(|(nested, _)| reads(nested, commands, seen));
-        nested || serde_yaml::to_value(step).is_ok_and(|value| value_reads(&value, false))
-    })
+    let command = &commands[name];
+    let defaults = command
+        .parameters
+        .values()
+        .filter_map(|parameter| parameter.default.as_ref())
+        .any(|default| value_reads(default, false));
+    defaults
+        || command.steps.iter().any(|step| {
+            let nested = command_reference(step, commands)
+                .is_some_and(|(nested, _)| reads(nested, commands, seen));
+            nested || serde_yaml::to_value(step).is_ok_and(|value| value_reads(&value, false))
+        })
 }
 
 fn value_reads(value: &Value, condition: bool) -> bool {
@@ -94,11 +110,7 @@ fn text_reads(text: &str, condition: bool) -> bool {
     if condition && reads_matrix(&outside_expressions(text)) {
         return true;
     }
-    text.match_indices("${{").any(|(start, _)| {
-        text[start + 3..]
-            .find("}}")
-            .is_some_and(|end| reads_matrix(&text[start + 3..start + 3 + end]))
-    })
+    expression_bodies(text).into_iter().any(reads_matrix)
 }
 
 #[cfg(test)]
@@ -129,12 +141,31 @@ mod tests {
     }
 
     #[test]
+    fn a_command_that_declares_parameters_and_reads_the_matrix_is_an_error() {
+        // Called bare, its `<< parameters.flags >>` would reach the job unfilled.
+        for command in [
+            "build: { parameters: { flags: { type: string, default: --release } }, steps: [ { run: 'cargo build << parameters.flags >> --target ${{ matrix.target }}' } ] }\n",
+            "build: { parameters: { target: { type: string, default: '${{ matrix.target }}' } }, steps: [ { run: 'cargo build --target << parameters.target >>' } ] }\n",
+        ] {
+            let job = job("matrix: { target: [a] }\nsteps: [ build ]\n");
+            let error = inline(&job, &commands(command)).unwrap_err().to_string();
+            assert!(
+                error.contains("declares parameters and reads the matrix"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
     fn a_command_with_parameters_that_reads_the_matrix_is_an_error() {
         let commands = commands(
             "cross: { parameters: { x: { type: string } }, steps: [ { run: 'echo ${{ matrix.target }}' } ] }\n",
         );
         let job = job("matrix: { target: [a] }\nsteps: [ { cross: { x: y } } ]\n");
         let error = inline(&job, &commands).unwrap_err().to_string();
-        assert!(error.contains("calls it with parameters"), "{error}");
+        assert!(
+            error.contains("can't give it each instance's values"),
+            "{error}"
+        );
     }
 }
