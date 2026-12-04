@@ -54,6 +54,11 @@
       },
       "default": {}
     },
+    "narrow_inputs": {
+      "description": "Give each job only its own toolchains' pins and lockfiles: those of its modules and of\nthe commands it visibly runs, or every toolchain's when it runs something cigen can't see\ninto. A narrowed job reruns less often, and skips wrongly if one of its tools starts\nanother toolchain's tools without cigen seeing it (a Rust test that shells out to `pnpm`).\nOff by default; a job's own `narrow_inputs` overrides it.",
+      "type": "boolean",
+      "default": false
+    },
     "provider": {
       "description": "The CI provider(s) to generate for. Required in `cigen.yml` or `.cigen/config.yml`.",
       "anyOf": [
@@ -267,6 +272,13 @@
             "$ref": "#/$defs/ModuleUse"
           }
         },
+        "narrow_inputs": {
+          "description": "Only this job's toolchains' pins and lockfiles, overriding the top-level `narrow_inputs`.\nA narrowed job reruns less often, and skips wrongly if one of its tools starts another\ntoolchain's tools without cigen seeing it (a Rust test that shells out to `pnpm`).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "needs": {
           "description": "Jobs that must finish first",
           "$ref": "#/$defs/OneOrMany",
@@ -286,6 +298,13 @@
           "default": [],
           "items": {
             "$ref": "#/$defs/Step"
+          }
+        },
+        "toolchains": {
+          "description": "Toolchains the job uses without cigen seeing it run them (a Rake task that runs `yarn`):\na narrowed job gets their pins and lockfiles too. One of go, java, node, php, python,\nruby, rust, terraform.",
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       },

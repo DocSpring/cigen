@@ -25,6 +25,18 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<ModuleUse>,
 
+    /// Only this job's toolchains' pins and lockfiles, overriding the top-level `narrow_inputs`.
+    /// A narrowed job reruns less often, and skips wrongly if one of its tools starts another
+    /// toolchain's tools without cigen seeing it (a Rust test that shells out to `pnpm`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrow_inputs: Option<bool>,
+
+    /// Toolchains the job uses without cigen seeing it run them (a Rake task that runs `yarn`):
+    /// a narrowed job gets their pins and lockfiles too. One of go, java, node, php, python,
+    /// ruby, rust, terraform.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub toolchains: Vec<String>,
+
     /// Service containers, by name from the top-level `services`
     #[serde(default)]
     pub services: Vec<String>,

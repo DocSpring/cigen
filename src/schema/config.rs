@@ -20,6 +20,9 @@ pub struct CigenConfig {
     /// Named groups of inputs, referenced from jobs as `@name`
     pub input_groups: BTreeMap<String, Vec<String>>,
 
+    /// Give each job only its own toolchains' pins and lockfiles (a job can override it)
+    pub narrow_inputs: bool,
+
     /// Service containers jobs can name
     pub services: Mapping,
 

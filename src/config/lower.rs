@@ -24,6 +24,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Vec::new()
         }),
         input_groups: top.input_groups,
+        narrow_inputs: top.narrow_inputs,
         services: top.services,
         cigen_install: top.cigen_install,
         github: top.github,
@@ -114,6 +115,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
 
     resolve_sibling_needs(&mut config.jobs, &broken);
     errors.extend(check_input_groups(&config));
+    errors.extend(super::toolchains::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     let errors: Vec<ConfigError> = errors
