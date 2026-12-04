@@ -123,3 +123,8 @@ keeps only letters, digits, `-` and `_`, the characters both GitHub and CircleCI
 value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations that would get the same name are an error,
 and so is a name that doesn't start with a letter. Today the values aren't passed into the job's steps, and a matrix job
 with `inputs` fails at its hash step.
+
+GitHub's own matrix also works, passed through the `github:` block (`github: { strategy: { matrix: … } }`), with
+`${{ matrix.x }}` in the steps. Every entry runs the same job definition, so the generated hash step passes the entry
+to `cigen hash --matrix`, and each entry gets its own hash and pass marker: an entry that failed never reuses another
+entry's pass.
