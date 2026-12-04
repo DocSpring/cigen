@@ -4,6 +4,7 @@ use crate::conditions::build_circleci_when;
 use crate::context::{CircleciContext, JobVariant};
 use crate::gate::{gate_entry, gate_job, gate_name};
 use crate::job::convert_job;
+use crate::recorder;
 use crate::setup_config::{build_orbs_map, collect_job_variants_for_workflow};
 use crate::yaml::parse_yaml_value;
 use anyhow::{Result, bail};
@@ -58,6 +59,13 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
                 variant.variant_name
             );
         }
+        if variant.variant_name.starts_with(recorder::PREFIX) {
+            bail!(
+                "Job `{}`: names starting with `{}` are reserved for the jobs cigen adds to record a parallel job's pass. Rename the job.",
+                variant.variant_name,
+                recorder::PREFIX
+            );
+        }
     }
 
     let mut jobs_map = Mapping::new();
@@ -79,6 +87,16 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
         let gate = gate_name(&wf_id, workflow_count);
         jobs_map.insert(Value::String(gate.clone()), gate_job(&checked));
         if let Some(Value::Sequence(entries)) = wf_def.get_mut("jobs") {
+            for variant in variants
+                .iter()
+                .filter(|variant| recorder::has_recorder(variant.job, context))
+            {
+                jobs_map.insert(
+                    Value::String(recorder::recorder_name(variant.job)),
+                    recorder::recorder_job(variant.job, context),
+                );
+                entries.push(recorder::recorder_entry(variant));
+            }
             entries.push(gate_entry(&gate, &checked));
         }
         workflows_map.insert(Value::String(wf_id), wf_def);

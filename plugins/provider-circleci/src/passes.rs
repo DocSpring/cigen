@@ -6,7 +6,9 @@
 //!   its own branch and then `main`, which restores `/tmp/cigen/passed/<job>` if the job passed
 //!   with that hash there. `cigen plan --circleci-continue` leaves those jobs out of the config it continues with.
 //! - A planned job hashes its inputs before its own steps, and after they all succeed copies
-//!   its hash to `/tmp/cigen/passed/<job>` and saves it under the same key. `cigen plan` counts
+//!   its hash to `/tmp/cigen/passed/<job>` and saves it under the same key. A job with
+//!   `parallelism` leaves that to its recorder job, which runs after every container succeeded
+//!   (`recorder.rs`). `cigen plan` counts
 //!   a pass only if that file holds the hash the setup job computed. A fork build stops first, so it
 //!   never records.
 //!
@@ -20,12 +22,17 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 /// Whether `job` takes part: the core gives it a skip flow (`cigen::skip_flow`: it has inputs,
-/// and isn't a cigen `matrix:` job or the install job), it runs in one container, and it uses no
-/// pipeline values. A job with `parallelism` never records, since one container could pass
-/// while another fails; one that uses pipeline values could run differently with the same hash
-/// (`pipeline_values.rs`).
+/// and isn't a cigen `matrix:` job or the install job), and it uses no pipeline values, since one
+/// that does could run differently with the same hash (`pipeline_values.rs`). The setup job looks
+/// its pass up, and `cigen plan` can leave it out.
 pub(crate) fn is_planned(job: &JobDefinition, context: &CircleciContext) -> bool {
-    job.skip_flow && parallelism(job) <= 1 && !context.uses_pipeline_values.contains(&job.id)
+    job.skip_flow && !context.uses_pipeline_values.contains(&job.id)
+}
+
+/// Whether a planned job records its own pass, after its steps. A job with `parallelism` can't:
+/// one container could pass while another fails. Its recorder job does (`recorder.rs`).
+pub(crate) fn records_itself(job: &JobDefinition, context: &CircleciContext) -> bool {
+    is_planned(job, context) && parallelism(job) <= 1
 }
 
 pub(crate) fn parallelism(job: &JobDefinition) -> u64 {

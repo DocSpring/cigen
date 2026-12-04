@@ -3,7 +3,7 @@ use crate::context::{CircleciContext, JobVariant};
 use crate::gate::marker_steps;
 use crate::install::install_step;
 use crate::options::CheckoutConfig;
-use crate::passes::{hash_step, is_planned, record_steps};
+use crate::passes::{hash_step, record_steps, records_itself};
 use crate::steps::convert_steps_list;
 use crate::yaml::parse_yaml_value;
 use anyhow::{Result, bail};
@@ -26,7 +26,7 @@ pub(crate) fn convert_job(
 
     let mut map = job_settings(job, context)?;
     let mut steps = vec![build_checkout_invocation(&context.checkout)];
-    let planned = is_planned(job, context);
+    let planned = records_itself(job, context);
     if planned {
         steps.push(install_step(&context.version));
         steps.push(hash_step(job, &context.config_flag));

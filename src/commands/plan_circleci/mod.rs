@@ -3,7 +3,8 @@
 //! left out too (a job that runs may need what an upstream job produces), and an approval is
 //! left out when everything waiting on it is. The gate (`cigen_gate`, or
 //! `cigen_gate_<workflow>` with several workflows) always stays, requiring only the jobs that
-//! remain.
+//! remain. A recorder (`cigen_record_<job>`, which records a parallel job's pass) leaves with
+//! its job, and never keeps it.
 //!
 //! It plans only what it can model, and continues with the config unchanged otherwise: a
 //! `matrix` entry, or the same name for different jobs in two workflows. Before writing, it
@@ -22,6 +23,24 @@ use std::path::Path;
 pub const GATE: &str = "cigen_gate";
 /// The gate's variable listing the jobs it checks, space-separated.
 pub const GATE_JOBS: &str = "CIGEN_GATE_JOBS";
+/// A recorder's variable naming the parallel job whose pass it records.
+pub const RECORDS: &str = "CIGEN_RECORDS";
+
+/// The recorders in `root`: a job named `cigen_record_<job>` with `CIGEN_RECORDS: <job>` in its
+/// `environment`, keyed by name, with the job it records.
+fn recorders(root: &Value) -> BTreeMap<String, String> {
+    let Some(jobs) = root.get("jobs").and_then(Value::as_mapping) else {
+        return BTreeMap::new();
+    };
+    jobs.iter()
+        .filter_map(|(name, job)| {
+            let name = name.as_str()?;
+            let records = job.get("environment")?.get(RECORDS)?.as_str()?;
+            (name.strip_prefix("cigen_record_") == Some(records))
+                .then(|| (name.to_string(), records.to_string()))
+        })
+        .collect()
+}
 
 /// The gates in `root`: a job named `cigen_gate`, or `cigen_gate_<workflow>` for one of its
 /// workflows, that has `CIGEN_GATE_JOBS` in its `environment`. Anything else is the user's job,
@@ -135,15 +154,20 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
     root.apply_merge().context("applying `<<` merge keys")?;
 
     let gates = gates(&root);
+    let recorders = recorders(&root);
     let (names, approvals, dependents) = {
         let workflows = workflows(&root)?;
         check_names(&workflows)?;
         let mut names = BTreeSet::new();
         let mut approvals = BTreeSet::new();
-        // Who requires whom; the gate requires everything, so it doesn't count.
+        // Who requires whom. The gate requires everything, and a recorder leaves with its job,
+        // so neither keeps a job.
         let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (_, entries) in &workflows {
-            for entry in entries.iter().filter(|entry| !gates.contains(&entry.name)) {
+            for entry in entries
+                .iter()
+                .filter(|entry| !gates.contains(&entry.name) && !recorders.contains_key(&entry.name))
+            {
                 for required in entry.requires()? {
                     dependents
                         .entry(required)
@@ -211,6 +235,13 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
             listed.join(", ")
         );
     }
+    // A leaving job's recorder has nothing to record.
+    let idle: Vec<String> = recorders
+        .iter()
+        .filter(|(_, job)| leaving.contains(*job))
+        .map(|(name, _)| name.clone())
+        .collect();
+    leaving.extend(idle);
     rewrite::without(&mut root, &leaving, &gates)?;
     rewrite::check_requires(&root)?;
     // JSON is YAML, and quotes every string: re-serialised YAML would write `"yes"`, `"1:20"`
