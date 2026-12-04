@@ -205,7 +205,7 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --modules-digest a196d04c7d48cb88 \
+          --modules-digest 218fe7d40b88f9b8 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -235,6 +235,7 @@ jobs:
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
         check-latest: true
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
         node-version-file: .nvmrc
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies

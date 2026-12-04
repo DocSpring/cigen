@@ -2,7 +2,9 @@
 //! steps, with one lookup-only cache restore per planned job between them:
 //!
 //! - `--github-hashes` writes each planned job's hash as `hash_<name>`, the hash
-//!   `cigen hash --job` gives the job itself;
+//!   `cigen hash --job` gives the job itself, and the Node releases its loose Node versions
+//!   resolved to as `node_releases_<name>`, which the job's hash step takes
+//!   (`cigen hash --node-releases`), so it installs the release the plan hashed;
 //! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `plan_<name>=run|skip`
 //!   for every planned job at once, with the reasons in the step summary.
 //!
@@ -157,22 +159,35 @@ fn hashes(
         Vec::new()
     })
     .into_iter();
-    Ok(jobs
-        .into_iter()
-        .map(|(name, id, _)| {
-            let hash = match hashes.next() {
-                Some(Ok(job_hash)) => job_hash.hash,
-                Some(Err(error)) => {
-                    println!(
-                        "::warning title=cigen plan::can't hash job `{id}`, so it runs: {error:#}"
-                    );
-                    super::plan::unplanned()
+    let mut outputs = Vec::new();
+    for (name, id, _) in jobs {
+        let hash = match hashes.next() {
+            Some(Ok(job_hash)) => {
+                // The releases the plan hashed, which the job then hashes and installs too.
+                if !job_hash.node_releases.is_empty() {
+                    let tags: BTreeMap<&String, String> = job_hash
+                        .node_releases
+                        .iter()
+                        .map(|(spec, release)| (spec, format!("v{release}")))
+                        .collect();
+                    outputs.push((
+                        format!("node_releases_{name}"),
+                        serde_json::to_string(&tags).expect("a map of strings serializes"),
+                    ));
                 }
-                None => super::plan::unplanned(),
-            };
-            (format!("hash_{name}"), hash)
-        })
-        .collect())
+                job_hash.hash
+            }
+            Some(Err(error)) => {
+                println!(
+                    "::warning title=cigen plan::can't hash job `{id}`, so it runs: {error:#}"
+                );
+                super::plan::unplanned()
+            }
+            None => super::plan::unplanned(),
+        };
+        outputs.push((format!("hash_{name}"), hash));
+    }
+    Ok(outputs)
 }
 
 /// `<name>=<value>` flags, each name at most once.

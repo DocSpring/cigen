@@ -147,10 +147,17 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
             return Resolution {
                 value: spec.to_string(),
                 described: format!("{name}, an exact release"),
+                release: Some(spec.trim().trim_start_matches('v').to_string()),
             };
         }
         Err(error) => return unresolved(&name, &format!("{error:#}")),
     };
+    if let Source::Live = source
+        && let Some(tag) = super::planned_node_release(spec)
+        && let Some(planned) = planned(spec, &parsed, &tag)
+    {
+        return planned;
+    }
     let (index, date) = match source {
         Source::Live => match live_node_index() {
             Ok(index) => (index, None),
@@ -174,6 +181,7 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
                 "{name}{when} ({}, the newest release it takes in)",
                 release.tag
             ),
+            release: Some(release.version.to_string()),
         },
         // setup-node would fail to install it; the job runs, and says why.
         None => {
@@ -184,6 +192,23 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
             resolution
         }
     }
+}
+
+/// The release a planner resolved `spec` to, if `tag` is a stable release `spec` can take in.
+/// The LTS forms can't be checked without the index, so any stable release passes for them;
+/// the planner wrote the tag from the same index.
+fn planned(text: &str, spec: &NodeSpec, tag: &str) -> Option<Resolution> {
+    let version = Version::parse(tag.trim_start_matches('v')).ok()?;
+    let fits = version.pre_release().is_empty()
+        && match spec {
+            NodeSpec::Range(range) => range.satisfies(&version),
+            NodeSpec::Latest | NodeSpec::Lts | NodeSpec::LtsLine(_) => true,
+        };
+    fits.then(|| Resolution {
+        value: format!("v{version}"),
+        described: format!("Node `{text}` (v{version}, as the planner resolved it)"),
+        release: Some(version.to_string()),
+    })
 }
 
 /// Node's release index, fetched once per process with the short timeout: every hash step

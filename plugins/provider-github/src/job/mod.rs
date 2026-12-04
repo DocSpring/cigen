@@ -218,6 +218,13 @@ pub(crate) fn render_job(
     }
     if planned {
         let expect = format!("${{{{ needs.{PLAN_JOB}.outputs.hash_{} }}}}", job.id);
+        // Only a job with modules can have a loose Node version.
+        let node_releases = (!job.modules_digest.is_empty()).then(|| {
+            format!(
+                "${{{{ needs.{PLAN_JOB}.outputs.node_releases_{} }}}}",
+                job.id
+            )
+        });
         steps.push(Value::Mapping(with_shell(
             shell,
             compute_hash_step(
@@ -226,6 +233,7 @@ pub(crate) fn render_job(
                 &job.modules_digest,
                 &matrix,
                 Some(&expect),
+                node_releases.as_deref(),
             ),
         )));
     }
