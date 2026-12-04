@@ -862,10 +862,13 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
 - **CRLF.** cigen hashes the files on disk, so with `core.autocrlf` on, a Windows hash covers the CRLF text the build
   reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
-  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash.
+  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. cigen's own `*.sh`
+  files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
 - **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
   match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
-  matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
+  matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). Git for Windows
+  reads `\` in a pathspec as a separator, so escapes reach git as classes (`\[` as `[[]`, `pathspec::git_glob`).
+  `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
   gives `\` on Windows. A path compared with a glob or put into a digest is made `/` first, so the same file matches
   the same globs and hashes the same whichever way it was listed. A glob that silently matches nothing there would be a
   false skip.
@@ -900,7 +903,7 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it. Done.
 3. Paths made `/` before matching and hashing, with Windows unit tests, and the `windows-latest` CI job running them.
    Done.
-4. The Windows release targets and `install.sh` (archive check under Git Bash).
+4. The Windows release targets and `install.sh` (archive check under Git Bash). Done.
 5. The generated install step for Windows, and the smoke script in the `windows-latest` job. `sha256sum` must read the archive from stdin
    there: given a path with `\` in it (`RUNNER_TEMP` is `D:\a\_temp`), it puts a `\` before the hash, as the
    `windows` job's protoc check found.
