@@ -1,5 +1,5 @@
 //! What a job keeps while its steps run: its environment, the step outputs and reports, and
-//! whether it failed or was cancelled, as the expression scope each step sees.
+//! whether it failed or was stopped, as the expression scope each step sees.
 
 use super::JobContext;
 use crate::actions::PostStep;
@@ -17,8 +17,10 @@ pub(super) struct State {
     pub(super) path: Vec<String>,
     pub(super) steps: BTreeMap<String, Value>,
     pub(super) failed: bool,
-    /// The run was cancelled while this job ran.
+    /// The run was cancelled, or the job timed out, while this job ran.
     pub(super) cancelled: bool,
+    /// The job's own `timeout-minutes` ran out (`cancelled` is set too).
+    pub(super) timed_out: bool,
     pub(super) reports: Vec<StepReport>,
     pub(super) posts: Vec<(String, PostStep)>,
     pub(super) container: Option<String>,

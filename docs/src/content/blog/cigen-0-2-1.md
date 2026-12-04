@@ -1,28 +1,41 @@
 ---
 title: cigen 0.2.1
 description:
-  CircleCI jobs skip, a new Rust release reruns the jobs that build with it, and matrix entries skip one by one. What's
-  in cigen 0.2.1, and what still doesn't work.
+  A skipped GitHub job no longer needs a runner, CircleCI jobs skip, and a new Rust release reruns the jobs that build
+  with it. What's in cigen 0.2.1, and what still doesn't work.
 published: 2026-12-05
 draft: true
 ---
 
 <!--
 Draft until 0.2.1 is tagged. Before publishing:
-- Check the "Pending" item against what merged: the GitHub planner (#90). If it landed, move it into its own section
-  (with its CHANGELOG entry as the source) and delete the list. mockci changes (#101, #112) are test-harness only and
-  stay out of the post.
-- If #90 landed, rewrite the first known limit (a skipped GitHub job still starts a runner).
+- mockci changes (#101, #112) are test-harness only and stay out of the post.
 - Check every link and the install line against the released docs, and set `published` to the release date.
 -->
 
-cigen 0.2.1 is out. The [0.2.0 release](/blog/cigen-0-2-0/) skipped jobs on GitHub Actions only. This one adds CircleCI,
-fixes the false skip we warned about in 0.2.0's limits (a new Rust release didn't rerun anything), and makes matrix
-entries skip one by one.
+cigen 0.2.1 is out. In the [0.2.0 release](/blog/cigen-0-2-0/), a skipped job still started a GitHub runner, and
+CircleCI jobs didn't skip at all. This one adds a planner that decides before any GitHub job starts, adds skipping on
+CircleCI, fixes the false skip we warned about in 0.2.0's limits (a new Rust release didn't rerun anything), and makes
+matrix entries skip one by one.
 
 ```sh
 curl -fsSL https://cigen.dev/install.sh | sh
 ```
+
+## Skipped GitHub jobs never start
+
+In 0.2.0, a GitHub job skipped from inside itself: it got a runner, checked out, installed cigen and hashed, then
+stopped. In cigen's own CI that took a median of 28 seconds, which GitHub bills as a minute. Now a workflow with
+`skip: planner` decides first. A `cigen_plan` job hashes every planned job and looks up its pass, and a job whose pass
+exists gets no runner at all. A `cigen_gate` job, the one check to require, fails when any job failed or was cancelled,
+and records the passes of the jobs that ran. If the planner itself fails, every job runs.
+
+The cost is one small job (checkout, install and hashing) before any other job starts. Some jobs aren't planned and run
+as they would without it: jobs with no inputs, jobs that run GitHub's own matrix, jobs with `checkout` options, and jobs
+whose `if:` calls `failure()`, `always()` or `cancelled()`. Every job the first three need runs too, on every commit, so
+a `test` job without inputs or with a GitHub matrix keeps the `build` job it needs from ever skipping. Give it inputs,
+or use a cigen `matrix:` instead of GitHub's: each instance is planned on its own.
+[The planner](/docs/skipping/#the-planner) has the details.
 
 ## CircleCI jobs skip
 
@@ -96,20 +109,18 @@ and step `env` values may be numbers or booleans. The full list is in the
   floating toolchain will also rerun with each Rust release from now on.
 - The `rust` module refuses a `rust-toolchain.toml` with no `channel`, because rustup would fall back to whatever the
   runner has. Add `channel = "stable"` (or a version) under `[toolchain]`.
+- To use the planner on GitHub, add `skip: planner` to the workflow and make `cigen_gate` the branch's required check
+  (`cigen_gate_<workflow>` with several planned workflows).
 - On CircleCI, enable dynamic config ("setup workflows") in the project's settings, and make `cigen_gate` the required
   check. `parallelism` must be a whole number: a parameter (`<< parameters.n >>`) or a quoted string is an error, since
   cigen needs the count to check every container.
 
-## Pending
-
-This is in review and may make 0.2.1:
-
-- A planner for GitHub Actions (`skip: planner`), so a job whose pass exists never gets a runner
-  ([#90](https://github.com/DocSpring/cigen/pull/90)).
-
 ## What doesn't work yet
 
-- On GitHub Actions, a skipped job still starts a runner: it checks out, installs cigen and hashes before it skips.
+- On GitHub Actions, the planner is opt-in. Without `skip: planner`, a skipped job still starts a runner. Under it, the
+  jobs it can't plan (no inputs, GitHub's own matrix, `checkout` options, an `if:` with `failure()`, `always()` or
+  `cancelled()`) still start one, and every job the first three need runs on every commit. Giving a job inputs, or a
+  cigen `matrix:` in place of GitHub's, lets its needs skip.
 - On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
   cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
 - A CircleCI scheduled pipeline still skips jobs that passed: the never-skip-on-schedule rule is GitHub's only.
