@@ -226,9 +226,7 @@ fn files_on_disk(base_dir: &Path, pattern: &str, globs: &[String; 2]) -> Result<
                 .with_context(|| invalid_glob(pattern))?,
         );
     }
-    let set = set
-        .build()
-        .with_context(|| invalid_glob(pattern))?;
+    let set = set.build().with_context(|| invalid_glob(pattern))?;
     let mut files = Vec::new();
     for entry in walkdir::WalkDir::new(base_dir)
         .into_iter()
