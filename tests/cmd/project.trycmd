@@ -92,6 +92,8 @@ $ cigen explain test --format json
     "the job's definition (workflows.ci.jobs.test)",
     "the settings of workflow `ci`"
   ],
+  "runs_matrix": false,
+  "matrix_entry": null,
   "hash": "[..]"
 }
 
