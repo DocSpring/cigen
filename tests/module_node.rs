@@ -1,0 +1,140 @@
+//! The `node` module end to end: a job that uses it skips with nothing installed, and reruns
+//! in mockci when a file the module contributes or its parameters change.
+
+mod support;
+
+use cigen_mockci::{RunReport, Simulator};
+use support::fixture_repo::FixtureRepo;
+use support::skip::{WORKFLOW, push, simulator, tests_ran};
+
+const INSTALL_STEP: &str = "Install dependencies";
+
+/// A pnpm project in `web/`, with Node pinned at the root.
+fn node_fixture(params: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            &format!(
+                "modules:\n  - node: {{ path: web{params} }}\ninputs: \"web/src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: cd web && pnpm test\n"
+            ),
+        )
+        .write(".nvmrc", "22\n")
+        .write(
+            "web/package.json",
+            "{\"packageManager\": \"pnpm@9.15.0\", \"scripts\": {\"test\": \"echo ok\"}}\n",
+        )
+        .write("web/pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+        .write("web/src/index.js", "export const one = 1;\n")
+        .generate();
+    repo
+}
+
+/// mockci runs steps on the host, so the actions are stubs and `pnpm` is a fake.
+fn node_simulator(repo: &FixtureRepo) -> Simulator {
+    let mut sim = simulator(repo);
+    sim.stub_action("pnpm/action-setup", [])
+        .stub_action("actions/setup-node", [])
+        .provide_command("pnpm", "echo \"pnpm $*\"\n")
+        .unwrap();
+    sim
+}
+
+fn installed(run: &RunReport) -> bool {
+    run.job("test").ran(INSTALL_STEP)
+}
+
+#[test]
+fn the_module_installs_only_when_the_job_runs() {
+    let repo = node_fixture("");
+    let mut sim = node_simulator(&repo);
+    let sha = repo.commit("initial");
+
+    let first = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(tests_ran(&first));
+    let log = &first.job("test").step(INSTALL_STEP).log;
+    assert!(log.contains("pnpm install --frozen-lockfile"), "{first}");
+
+    let second = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(!tests_ran(&second));
+    assert!(
+        !installed(&second),
+        "a skipped job installs nothing\n{second}"
+    );
+}
+
+#[test]
+fn changing_a_file_the_module_contributes_reruns_the_job() {
+    // None of these is in the job's `inputs`; the node module adds them.
+    for (path, contents) in [
+        ("web/pnpm-lock.yaml", "lockfileVersion: '9.0'\n# changed\n"),
+        ("web/.npmrc", "auto-install-peers=true\n"),
+        ("web/pnpm-workspace.yaml", "packages: ['packages/*']\n"),
+        ("web/packages/ui/package.json", "{\"name\": \"ui\"}\n"),
+        (".nvmrc", "22.11.0\n"),
+        // A version file beside the package wins over the root's.
+        ("web/.node-version", "22.12.0\n"),
+        ("web/patches/left-pad.patch", "--- a\n+++ b\n"),
+    ] {
+        let repo = node_fixture("");
+        let mut sim = node_simulator(&repo);
+        let first = repo.commit("initial");
+        assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+        assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+        repo.write(path, contents);
+        let changed = repo.commit(&format!("change {path}"));
+        let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+        assert!(tests_ran(&run), "changing {path} must rerun the job\n{run}");
+        assert!(installed(&run), "{run}");
+    }
+}
+
+#[test]
+fn changing_the_modules_parameters_reruns_the_job() {
+    let repo = node_fixture("");
+    let mut sim = node_simulator(&repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        "modules:\n  - node: { path: web, cache: false }\ninputs: \"web/src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: cd web && pnpm test\n",
+    )
+    .generate();
+    let changed = repo.commit("no cache");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
+}
+
+#[test]
+fn a_node_version_from_engines_reruns_the_job_when_it_changes() {
+    let repo = FixtureRepo::new();
+    let package = |range: &str| {
+        format!(
+            "{{\"packageManager\": \"pnpm@9.15.0\", \"engines\": {{\"node\": \"{range}\"}}, \"scripts\": {{\"test\": \"echo ok\"}}}}\n"
+        )
+    };
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "modules:\n  - node\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: pnpm test\n",
+        )
+        .write("package.json", &package(">=20"))
+        .write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+        .write("src/index.js", "export const one = 1;\n")
+        .generate();
+    let mut sim = node_simulator(&repo);
+    let first = repo.commit("initial");
+    let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    assert!(tests_ran(&run), "{run}");
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write("package.json", &package(">=22"));
+    let changed = repo.commit("require Node 22");
+    let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+    assert!(
+        tests_ran(&run),
+        "changing engines.node must rerun the job\n{run}"
+    );
+}

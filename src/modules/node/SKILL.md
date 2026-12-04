@@ -1,0 +1,30 @@
+---
+name: node
+description: Set up Node, a package manager (npm, pnpm or Yarn) and a frozen install in a cigen job with `modules: [node]`. Use when a cigen job runs node, npm, pnpm, yarn or npx, instead of writing setup-node, Corepack, install and cache steps by hand.
+---
+
+# The `node` module
+
+Add `node` to the job's `modules:` instead of writing setup and install steps:
+
+```yaml
+jobs:
+  lint:
+    modules: [node]
+    inputs: ['src/**']
+    steps:
+      - run: pnpm lint
+```
+
+- Pin Node in `.nvmrc` or `.node-version` (or `engines.node` in `package.json`) rather than with `version:`; setting both is an error. On CircleCI, Node
+  comes from the job's image: use a `cimg/node:<version>` image that matches, or `version: preinstalled`.
+- Pin pnpm or Yarn with `packageManager` in `package.json` (`"packageManager": "pnpm@9.15.0"`). The module needs it,
+  and it reads the package manager from it.
+- The module runs the frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`). Don't
+  add an install step; set `install: false` for a job that doesn't need `node_modules`.
+- For a project that isn't at the repository root, set `path:` to the directory with its `package.json`.
+- Don't add `package.json`, the lockfile or `.nvmrc` to `inputs`: the module adds them. Declare the job's sources.
+- Don't write `uses: actions/setup-node` or `pnpm/action-setup` beside the module.
+
+Parameters: `version`, `package_manager`, `install`, `cache`, `path`. An unknown parameter is an error that names the
+closest one.
