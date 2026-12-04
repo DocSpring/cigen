@@ -145,7 +145,8 @@ A persisted path can't go through a symlink to outside the job, though its last 
 as one (unless the path ends in `/`). A job's `working_directory` must start
 with `~`. A step that writes to a literal `/tmp` path reaches the host's: config meant to run in mockci writes to
 `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a `/tmp` path that's missing from the job's `/tmp` but changed on
-the host since the job started (anything under it) is an error that says so. It also fails on unknown keys, orbs other
+the host since the job started (anything under it, allowing 2 seconds for filesystems that stamp files with a coarse
+clock) is an error that says so. It also fails on unknown keys, orbs other
 than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular expressions in branch
 filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't
 render. The `docker` image is checked but not used.
