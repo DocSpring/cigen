@@ -596,7 +596,7 @@ Small pull requests, each with its tests and STATUS.md:
 An in-house, test-only CI simulator, so bugs like the constant skip-cache key are caught before users hit them:
 
 - Models the provider behaviour cigen relies on: `${{ }}` expressions, `needs`, `if`, job outputs, cache scoping by
-  branch, exact and prefix cache hits, eviction, fork permissions, and later CircleCI's setup workflows and `$BASH_ENV`.
+  branch, exact and prefix cache hits, eviction, fork permissions, and CircleCI's setup workflows and `$BASH_ENV` (built: MOCK_CI.md, "CircleCI mode").
 - Runs generated steps as real shell commands and records pipelines, workflows, jobs, cache hits and skips in SQLite.
 - Scenario tests assert behaviour across runs ("change only a Rust file: clippy must run"; "a fork writes no pass
   record"; "after a merge, `main` reuses the pull request's results for the same tree").
