@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen generate and cigen hash, with every option.
+description: cigen validate, cigen generate and cigen hash, with every option.
 ---
 
 ```text
@@ -8,6 +8,57 @@ cigen [-v | -vv] <command>
 ```
 
 `-v` prints progress and `-vv` prints debug output. With no command, cigen runs `generate`.
+
+## `cigen validate`
+
+Loads the config, checks it, and lists every problem it finds, without generating anything. It exits non-zero when
+there's a problem.
+
+```sh
+cigen validate                     # finds cigen.yml or .cigen/ in the current directory
+cigen validate --config .cigen
+cigen validate --format json       # the problems as data
+```
+
+| Option                  | What it does                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever the current directory has. |
+| `--format <format>`     | `text` (the default) or `json`.                                                                        |
+
+The top level is checked first, then each command, workflow and job on its own, so one broken job doesn't hide the
+problems in the others, then `needs` and input groups across the jobs that loaded. A file that isn't valid YAML stops
+loading at that file.
+
+```text
+$ cigen validate
+error: cigen.yml (at workflows.ci.jobs.build.stpes): unknown key `stpes`
+  help: did you mean `steps`?
+error: cigen.yml (at workflows.ci.jobs.test.requires): unknown key `requires`
+  help: `requires` is now `needs`.
+
+The config has 2 problems. `cigen validate --format json` lists them as data.
+```
+
+With `--format json`, it prints one object on stdout, for agents and scripts. `line` is set for YAML syntax errors, and
+`suggestion` is `null` when there's nothing to suggest:
+
+```json
+{
+  "valid": false,
+  "config": "cigen.yml",
+  "errors": [
+    {
+      "file": "cigen.yml",
+      "line": null,
+      "path": ["workflows", "ci", "jobs", "test", "requires"],
+      "message": "unknown key `requires`",
+      "suggestion": "`requires` is now `needs`."
+    }
+  ]
+}
+```
+
+`generate` and `hash --job` print config errors in the same text form.
 
 ## `cigen generate`
 

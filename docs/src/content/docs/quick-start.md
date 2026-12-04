@@ -53,10 +53,14 @@ cigen generate
 cigen finds `cigen.yml` (or `.cigen/`) in the current directory and writes `.github/workflows/ci.yml`. Run it again and
 you get the same bytes. Commit `cigen.yml` and the workflow together.
 
-If the config has a mistake, `cigen generate` stops with an error that names the file, the key and the fix:
+If the config has a mistake, `cigen generate` stops with an error that names the file, the key and the fix
+([`cigen validate`](/docs/cli/#cigen-validate) checks without generating):
 
 ```text
-Error: cigen.yml (at workflows.ci.jobs.test.stpes): unknown key `stpes`: did you mean `steps`?
+error: cigen.yml (at workflows.ci.jobs.test.stpes): unknown key `stpes`
+  help: did you mean `steps`?
+
+The config has 1 problem. `cigen validate --format json` lists them as data.
 ```
 
 ## 3. Look at a job's hash

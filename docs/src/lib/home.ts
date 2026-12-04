@@ -87,6 +87,7 @@ steps:
   - run: cargo clippy --all-targets -- -D warnings
   - run: pnpm --dir docs build`;
 
-export const errorExample = `$ cigen generate
-Error: cigen.yml (at workflows.ci.jobs.test.requires):
-unknown key \`requires\`: \`requires\` is now \`needs\`.`;
+export const errorExample = `$ cigen validate
+error: cigen.yml (at workflows.ci.jobs.test.requires):
+unknown key \`requires\`
+  help: \`requires\` is now \`needs\`.`;

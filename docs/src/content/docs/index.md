@@ -23,6 +23,7 @@ what to write instead.
 ## What works today
 
 - Both config layouts, with strict keys and errors that suggest a fix.
+- `cigen validate`, which lists every problem in a config, as text or JSON.
 - `cigen generate` for GitHub Actions and CircleCI.
 - `cigen hash`, which computes a job's hash from its inputs and the inputs cigen derives.
 - Skipping on GitHub Actions, using markers in the GitHub Actions cache.
