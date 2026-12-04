@@ -77,6 +77,12 @@ what GitHub would do with it.
   cigen and checks its checksum as it would from GitHub.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
+- **Cleanup:** the state directory (`mockci-*` in the temp directory, with each job's workspace and a copy of cigen,
+  hundreds of MB for a skip test) is deleted when the simulator drops. A test process that's killed (an interrupted
+  `cargo test`, a timeout) never drops it, so the directory holds an `owner` file with its process id, and each new
+  simulator deletes the directories whose owner isn't running (`crates/mockci/src/state.rs`). A kept directory has no
+  owner file, so nothing deletes it. Tests that need a path in the host's own `/tmp` make it with
+  `tempfile::Builder::tempdir_in("/tmp")`, so a failing test still deletes it.
 
 ## Strictness
 
