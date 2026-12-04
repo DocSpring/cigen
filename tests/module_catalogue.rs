@@ -7,14 +7,41 @@
 
 mod support;
 
-use cigen::modules::{ModuleSpec, REGISTRY, catalogue, load};
+use cigen::modules::{Context, ModuleSpec, REGISTRY, catalogue, load};
 use cigen::schema::{ModuleUse, Step};
+use serde_yaml::Value;
 use std::path::PathBuf;
 
 fn fixture(spec: &ModuleSpec) -> PathBuf {
     support::repo_root()
         .join("integration_tests")
         .join(format!("module_{}", spec.name))
+}
+
+/// The first job in the module's fixture that uses it: the module as it lists it, and its image.
+fn first_use(spec: &ModuleSpec) -> (ModuleUse, String) {
+    let text = std::fs::read_to_string(fixture(spec).join("cigen.yml")).unwrap();
+    let config: Value = serde_yaml::from_str(&text).unwrap();
+    let jobs = config["workflows"]
+        .as_mapping()
+        .into_iter()
+        .flat_map(|workflows| workflows.values())
+        .flat_map(|workflow| {
+            workflow["jobs"]
+                .as_mapping()
+                .into_iter()
+                .flat_map(|jobs| jobs.values())
+        });
+    for job in jobs {
+        for module in job["modules"].as_sequence().into_iter().flatten() {
+            let module: ModuleUse = serde_yaml::from_value(module.clone()).unwrap();
+            if module.name == spec.name {
+                let image = job["image"].as_str().unwrap_or_default().to_string();
+                return (module, image);
+            }
+        }
+    }
+    panic!("no job in {}'s fixture uses it", spec.name);
 }
 
 #[test]
@@ -118,12 +145,14 @@ fn every_module_has_a_golden_fixture_per_provider() {
 #[test]
 fn modules_pin_actions_to_commits() {
     for spec in REGISTRY {
+        let (module, image) = first_use(spec);
+        let root = fixture(spec);
         let module = load(
-            &ModuleUse {
-                name: spec.name.to_string(),
-                ..Default::default()
+            &module,
+            &Context {
+                root: &root,
+                image: &image,
             },
-            &fixture(spec),
         )
         .unwrap_or_else(|error| panic!("{}: {error:#}", spec.name));
         for provider in spec.providers {

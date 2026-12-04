@@ -1,9 +1,9 @@
 //! Modules applied to jobs: the steps they add when generating, and what they add to a job's
 //! hash.
-use super::{Expansion, Module, load};
+use super::{Context, Expansion, Module, load};
 use crate::inputs::canonical_json;
 use crate::schema::{CigenConfig, Job};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context as _, Result, bail};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -89,7 +89,12 @@ fn load_all(job_id: &str, job: &Job, root: &Path) -> Result<Vec<(String, Box<dyn
     let mut loaded: Vec<(String, Box<dyn Module>)> = Vec::new();
     let mut seen = BTreeSet::new();
     for module in &job.modules {
-        let configured = load(module, root).with_context(|| context(job_id, &module.name))?;
+        let job_context = Context {
+            root,
+            image: &job.image,
+        };
+        let configured =
+            load(module, &job_context).with_context(|| context(job_id, &module.name))?;
         let path = configured.resolved()["path"].to_string();
         if !seen.insert((module.name.clone(), path.clone())) {
             bail!(
