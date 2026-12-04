@@ -13,6 +13,8 @@ pnpm --dir docs build    # writes docs/dist
   fails if a page is missing there or listed but missing.
 - **Every page is also served as Markdown** at `/docs/<page>.md`, and `/llms.txt`, `/llms-full.txt` and `/install.md`
   are generated from the same files (`src/pages/`).
+- **`/install.sh`** is the repository's root `install.sh`, copied at build time (`src/lib/install-script.mjs`). Never add
+  a second copy in `public/`.
 - **YAML examples are tested.** `tests/docs_examples.rs` runs every YAML block in the docs and the README through
   `cigen generate`. Each block's first line says what it is: `# cigen.yml`, `# .cigen/<path>`, `# fragment` or
   `# generated: <path>`. A second line `# error: <text>` means the example must fail with that text. The homepage's

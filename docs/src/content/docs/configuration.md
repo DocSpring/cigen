@@ -1,6 +1,6 @@
 ---
 title: Configuration
-description: One schema in two layouts, strict keys, top-level keys, workflow settings and provider blocks.
+description: One schema in two layouts, strict keys, JSON schemas for editors, top-level keys, workflow settings and provider blocks.
 ---
 
 A cigen config is one document. You can keep it in a single `cigen.yml` file, or split the same document into files
@@ -97,6 +97,50 @@ workflows:
 
 Commands, steps and package specs still accept keys cigen doesn't know, and pass them through.
 
+## JSON schemas
+
+cigen publishes JSON schemas generated from the same types the loader uses, so they're as strict as cigen is: an unknown
+key is a schema error everywhere except inside provider blocks, commands, steps and package specs. Point your editor at
+one for completion and errors as you type.
+
+| Schema                                                                                                           | For                                                                    |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [`cigen.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/cigen.schema.json)       | `cigen.yml`, `.cigen/config.yml` and `.cigen/config/*.yml`             |
+| [`workflow.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/workflow.schema.json) | `.cigen/workflows/<name>.yml` and `.cigen/workflows/<name>/config.yml` |
+| [`job.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/job.schema.json)           | `.cigen/workflows/<name>/jobs/**/*.yml`                                |
+| [`command.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/command.schema.json)   | `.cigen/commands/<name>.yml`                                           |
+
+The top level of a config accepts a `$schema` key:
+
+```yaml
+# cigen.yml
+$schema: https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/cigen.schema.json
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        image: rust:latest
+        steps:
+          - run: cargo test
+```
+
+The other files don't, so name their schema in a comment that editors using the YAML language server read:
+
+```yaml
+# .cigen/config.yml
+provider: github
+```
+
+```yaml
+# .cigen/workflows/ci/jobs/test.yml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/job.schema.json
+image: rust:latest
+steps:
+  - run: cargo test
+```
+
 ## Top-level keys
 
 | Key            | What it is                                                                        |
@@ -108,7 +152,7 @@ Commands, steps and package specs still accept keys cigen doesn't know, and pass
 | `workflows`    | Workflows by name. Each holds its settings and its `jobs`.                        |
 | `github`       | Passed to the GitHub provider untouched.                                          |
 | `circleci`     | Passed to the CircleCI provider untouched.                                        |
-| `$schema`      | Ignored, so an editor can point at a JSON schema.                                 |
+| `$schema`      | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).         |
 
 A config with no `provider` is an error:
 
