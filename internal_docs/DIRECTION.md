@@ -304,8 +304,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
    implements the same protocol. The reference server is built (`crates/passstore`), and so is the client behind the
    trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
-   and `cigen record`. Still to come: opt-in config generates both (the GitHub Actions cache stays the default,
-   with byte-identical keys and hashes), and mockci scenarios for each failure mode and for fork pull requests.
+   and `cigen record`, and opt-in config (`pass_store:`) generates both (the GitHub Actions cache stays the default,
+   with byte-identical output). Still to come: mockci scenarios for each failure mode and for fork pull requests.
 5. S3/R2, then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
    (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.

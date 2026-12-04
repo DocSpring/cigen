@@ -59,7 +59,7 @@ pub(crate) fn build_jobs_mapping(
     if let Some(planning) = &planning {
         mapping.insert(
             planning.gate_name().into(),
-            Value::Mapping(planning.gate_job()),
+            Value::Mapping(planning.gate_job(context)?),
         );
     }
     Ok(mapping)
@@ -299,6 +299,7 @@ mod tests {
             config_file: "cigen.yml".into(),
             config_flag: String::new(),
             install: crate::context::Install::Job("build_cigen".into()),
+            pass_store: None,
         };
         let rendered = render_job(&job, &context, Some("build_cigen"), None).unwrap();
 

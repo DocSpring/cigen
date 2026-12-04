@@ -35,6 +35,9 @@ pub struct CigenConfig {
     /// How generated workflows get cigen onto the runner
     pub cigen_install: CigenInstall,
 
+    /// An HTTP pass-record store for `skip: planner` workflows, if the config names one
+    pub pass_store: Option<super::PassStoreConfig>,
+
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,
 

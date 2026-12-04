@@ -185,6 +185,42 @@ never starts leaves its outputs empty, and every job runs, while the gate still 
 ends `cancelled`, which makes GitHub mark the whole run failed, though the gate passes once every job has.) A run cancelled while the
 planner runs is cancelled whole, and the gate fails.
 
+### An HTTP pass store
+
+By default the planner and the gate keep passes in the GitHub Actions cache. A store that speaks cigen's pass-record
+protocol can keep them instead: one that never evicts after 7 days, that pull requests read `main`'s passes from in
+one lookup, and that only trusted runs can write to. Name it at the top of the config:
+
+```yaml
+# cigen.yml
+provider: github
+pass_store:
+  url: https://store.example.com/cigen
+  generation: 0 # bump it to start over: passes from another generation are never found
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      test:
+        image: rust:latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+```
+
+`cigen_plan` then looks every planned job up in one request (`cigen plan --github-decide --store-url`), and
+`cigen_gate` installs cigen and records the jobs that passed (`cigen record`). Both sign in with the run's GitHub OIDC
+token, so both jobs get `permissions: { id-token: write }`, and the planner `contents: read` to check out (add
+`actions: read` with a `cigen_install` job). The store decides each pass's scope from that token: a push to the default
+branch writes passes every run reads, and any other ref passes only it reads, so a pull request can't make `main` skip.
+The URL must be HTTPS. Jobs' hashes don't change.
+
+Every way the store can fail runs the job: no token, the store down or slower than 2 seconds a request (10 for the
+whole lookup), any answer but the protocol's. A record that fails, or a store over its quota, is a warning: the gate
+still judges the jobs alone. There's no hosted store yet: VisualCI's is planned, and you can run your own.
+
+### Jobs the planner leaves out
+
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
 they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that run GitHub's own matrix
 (`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), and the `cigen_install` job.

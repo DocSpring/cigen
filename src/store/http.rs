@@ -73,7 +73,7 @@ pub(super) fn agent(timeout: Duration) -> ureq::Agent {
 }
 
 /// Whether `url` may carry a token: HTTPS, or plain HTTP to this machine.
-pub(super) fn may_carry_token(url: &str) -> bool {
+pub fn may_carry_token(url: &str) -> bool {
     if url.starts_with("https://") {
         return true;
     }
