@@ -100,7 +100,7 @@ const trail = [
                 <strong>Loose Node versions aren't resolved</strong>, even in 0.2.1: <code>26</code> is hashed as
                 written, so a config pins exact versions and someone bumps them, where Vite's CI picks up each new
                 release by itself. Resolving Node versions from nodejs.org when hashing, as Rust channels already are,
-                is planned. Vite would also have to install Node through cigen's <code>node</code> module, not its
+                is planned (<a href="https://github.com/DocSpring/cigen/issues/115">#115</a>). Vite would also have to install Node through cigen's <code>node</code> module, not its
                 own step.
               </li>
               <li>
