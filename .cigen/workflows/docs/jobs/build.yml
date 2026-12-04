@@ -5,9 +5,9 @@ needs:
 
 steps:
   - name: Setup pnpm
+    # The version comes from the root package.json's `packageManager`; naming one here as well
+    # fails the action ("Multiple versions of pnpm specified").
     uses: pnpm/action-setup@v4
-    with:
-      version: 10
 
   - name: Setup Node.js
     uses: actions/setup-node@v4
