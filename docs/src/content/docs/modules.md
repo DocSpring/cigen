@@ -352,11 +352,13 @@ On GitHub Actions it uses `ruby/setup-ruby`, pinned to a commit, and caches with
 trigger that runs its own ref's code: `pull_request_target`, `issue_comment` and `workflow_run` can build a pull
 request's code in the default branch's cache scope. A version without a patch (`3.4`) resolves from the version list in
 the commit the module pins, which is in the job's hash, so it resolves the same way on every run on GitHub-hosted
-runners. When the version file is beside the `Gemfile`, setup-ruby reads it itself.
+runners. When the version file is beside the `Gemfile`, setup-ruby reads it itself, so the job installs what it says
+even before you regenerate the workflow (`cigen hash` warns until you do).
 
 On CircleCI, Ruby comes from the job's image: a `cimg/ruby` or `ruby` image whose tag is an exact version within the pin
 (`cimg/ruby:3.4.1` for `3.4`), or `version: preinstalled`. A tag like `cimg/ruby:3.4` is refused: it moves to each new
-patch release under the same text, and cigen would skip the job on a Ruby it never ran on. CircleCI's cache is shared by
+patch release under the same text, and cigen would skip the job on a Ruby it never ran on. With `version: preinstalled`
+only the image's name is hashed, so pin that image by an exact tag or a digest too. CircleCI's cache is shared by
 every branch, so each branch saves its gems under its own name, and `save_branch` never restores another branch's.
 
 A nightly build (`head`, `ruby-head`) and `system` are refused, since they change under the same name. `Gemfile`, the

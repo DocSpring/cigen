@@ -92,6 +92,11 @@ fn check(version: &str, source: &str) -> Result<()> {
             "{source} names `{version}`, but a Ruby version can only contain letters, digits and `._+-`, because it goes into a shell command; write a version such as `3.4.1`"
         );
     }
+    if version == "preinstalled" {
+        bail!(
+            "{source} names `preinstalled`, which only the module's `version:` parameter takes; set `version: preinstalled` and remove the version from the file, or write a version such as `3.4.1`"
+        );
+    }
     if version == "system" {
         bail!(
             "{source} names `system`, which is whatever Ruby the machine has, so cigen can't hash it; pin a version (such as `3.4.1`), or set `version: preinstalled` to use the image's or runner's Ruby"

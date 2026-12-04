@@ -143,25 +143,31 @@ fn only_a_trusted_trigger_saves_gems_on_github() {
     }
 }
 
+/// Bundler finds a path source's gemspecs with `{,*,*/*}.gemspec`, so `path: 'engines'` takes
+/// in `engines/billing/billing.gemspec`, one folder down.
 #[test]
 fn changing_a_path_gems_gemspec_reruns_the_job() {
-    let repo = files("github", "ubuntu-latest", ": { cache: false }");
-    repo.write(
-        "Gemfile.lock",
-        "PATH\n  remote: engines/billing\n  specs:\n    billing (0.1.0)\n\nGEM\n  specs:\n    rake (13.2.1)\n",
-    )
-    .write("engines/billing/billing.gemspec", "Gem::Specification.new\n")
-    .generate();
-    let mut sim = github_simulator(&repo);
-    let first = repo.commit("initial");
-    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
-    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    for remote in ["engines/billing", "engines"] {
+        let repo = files("github", "ubuntu-latest", ": { cache: false }");
+        repo.write(
+            "Gemfile.lock",
+            &format!(
+                "PATH\n  remote: {remote}\n  specs:\n    billing (0.1.0)\n\nGEM\n  specs:\n    rake (13.2.1)\n"
+            ),
+        )
+        .write("engines/billing/billing.gemspec", "Gem::Specification.new\n")
+        .generate();
+        let mut sim = github_simulator(&repo);
+        let first = repo.commit("initial");
+        assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+        assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
 
-    repo.write(
-        "engines/billing/billing.gemspec",
-        "Gem::Specification.new { |s| s.add_dependency 'money' }\n",
-    );
-    let changed = repo.commit("billing needs money");
-    let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
-    assert!(tests_ran(&run), "{run}");
+        repo.write(
+            "engines/billing/billing.gemspec",
+            "Gem::Specification.new { |s| s.add_dependency 'money' }\n",
+        );
+        let changed = repo.commit("billing needs money");
+        let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+        assert!(tests_ran(&run), "remote `{remote}`\n{run}");
+    }
 }

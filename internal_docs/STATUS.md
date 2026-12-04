@@ -191,8 +191,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     `version: preinstalled`); a step sets the same variables in `$BASH_ENV` and records the Ruby and OS release in
     `<path>/vendor/.cigen-ruby`; each branch saves under its own name and restores its own or `save_branch`'s gems.
     Inputs: `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
-    `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems (one outside the repository
-    is an error); never the installed gems.
+    `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
+    Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider

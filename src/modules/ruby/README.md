@@ -43,8 +43,9 @@ lockfile no longer names.
 **GitHub Actions**:
 
 1. With a pinned version, `ruby/setup-ruby`, pinned to a commit, with `working-directory: <path>` when `path` isn't `.`.
-   When the version comes from a file in `path`, setup-ruby reads that file itself, so a change to it takes effect
-   without regenerating the workflow; otherwise `ruby-version` is set to the version. A version without a patch (`3.4`)
+   When the version comes from a file in `path`, setup-ruby reads that file itself, so the job installs what the file
+   says even before the workflow is regenerated (`cigen hash` warns that the workflow is stale until it is); otherwise
+   `ruby-version` is set to the version. A version without a patch (`3.4`)
    or an engine alone (`jruby`) resolves from the version list in the commit the module pins, so the Ruby changes only
    when the module moves to a newer commit, which changes the job's hash. That holds on GitHub-hosted runners, which
    setup-ruby has builds for. `version: preinstalled` adds no setup step.
@@ -63,7 +64,9 @@ that names an exact Ruby within the pin (`cimg/ruby:3.4.1` or `cimg/ruby:3.4.1-b
 and names the tag to use. A tag like `3.4` moves to each new patch release under the same text, and only the text is
 hashed, so cigen would skip the job on a Ruby it never ran on; an image pinned by digest (`@sha256:…`) can't move, so its
 tag only has to match the pin. Any other image, or a version that isn't a number (`jruby-9.4`), needs
-`version: preinstalled`. Then:
+`version: preinstalled`. With `preinstalled`, cigen doesn't hash the Ruby itself, only the image's name, so pin the image
+by an exact tag or a digest: on a moving tag (`cimg/ruby:3.4`, `latest`), a new Ruby would skip on an older Ruby's pass.
+Then:
 
 1. A step that sets `BUNDLE_PATH`, `BUNDLE_FROZEN=true` and `BUNDLE_WITHOUT` in `$BASH_ENV`, so later steps'
    `bundle exec` find the gems, and records the Ruby the image runs and its OS release in `<path>/vendor/.cigen-ruby`.
@@ -77,7 +80,8 @@ tag only has to match the pin. Any other image, or a version that isn't a number
 
 The module adds `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
 `.tool-versions` in `path` and in each folder above it (Bundler walks up to find its Gemfile and config), and the
-gemspecs of the path gems the lockfile names (`gem 'billing', path: 'engines/billing'`). A path gem outside the
+gemspecs of the path gems the lockfile names (`gem 'billing', path: 'engines'`), found as Bundler finds them: with the
+source's `glob:`, else `{,*,*/*}.gemspec`, so a gem one folder down counts. A path gem outside the
 repository is an error. The installed gems are never an input. Its resolved parameters and its steps for every provider go into the job's hash, so a version
 change, a new setup-ruby commit or a change to `without` reruns the job.
 

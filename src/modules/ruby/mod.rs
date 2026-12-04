@@ -106,7 +106,7 @@ struct Ruby {
     /// The Gemfile and its lockfile, relative to the project root.
     gemfile: String,
     lockfile: String,
-    /// The folders of the lockfile's path gems, whose gemspecs Bundler reads.
+    /// Input patterns for the gemspecs of the lockfile's path gems, which Bundler reads.
     path_gems: Vec<String>,
     /// The only branch other branches restore gems from on CircleCI.
     save_branch: String,
@@ -136,7 +136,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     }
     shell::check_token("save_branch", &params.save_branch, "/")?;
     let path_gems = match std::fs::read_to_string(root.join(&lockfile)) {
-        Ok(text) => lockfile::path_sources(&text, &lockfile, &path)?,
+        Ok(text) => lockfile::gemspec_inputs(&text, &lockfile, &path)?,
         Err(_) => Vec::new(),
     };
     let circleci_image_error = expand::circleci_image_error(context.image, &version);
@@ -190,11 +190,7 @@ impl Module for Ruby {
     fn inputs(&self) -> Vec<String> {
         // The version file is in `path` or the root, so this covers it.
         let mut inputs = paths::in_dirs_up(&self.path, CONFIG_FILES);
-        inputs.extend(
-            self.path_gems
-                .iter()
-                .map(|dir| paths::anchored(dir, "*.gemspec")),
-        );
+        inputs.extend(self.path_gems.iter().cloned());
         inputs.sort();
         inputs.dedup();
         inputs

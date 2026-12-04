@@ -106,6 +106,8 @@ fn circleci_needs_an_image_tag_with_an_exact_ruby_within_the_pin() {
     assert!(error.contains("`cimg/ruby:3.4.1`"), "{error}");
     // 3.4.1 doesn't match 3.4.10.
     assert!(image_error("{}", &dir, "cimg/ruby:3.4.10").contains("doesn't have Ruby"));
+    let error = image_error("{}", &dir, "");
+    assert!(error.contains("the job has none"), "{error}");
     let error = image_error("{}", &dir, "cimg/base:current");
     assert!(error.contains("version: preinstalled"), "{error}");
     // A GitHub expansion never sees the CircleCI image's problem.

@@ -58,6 +58,12 @@ fn version_pins_are_checked() {
         message.starts_with("`.ruby-version` names `3.4 # comment`"),
         "{message}"
     );
+    let dir = project(&[APP[0], APP[1], (".ruby-version", "preinstalled\n")]);
+    let message = error(ruby("{}", &dir));
+    assert!(
+        message.contains("only the module's `version:` parameter takes"),
+        "{message}"
+    );
     for (file, contents) in [
         (".ruby-version", "system\n"),
         (".tool-versions", "ruby system\n"),

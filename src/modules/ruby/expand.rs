@@ -216,6 +216,11 @@ impl Ruby {
 pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
     let pinned = version.pinned()?;
     let pinned = pinned.strip_prefix("ruby-").unwrap_or(pinned);
+    if image.trim().is_empty() {
+        return Some(
+            "on CircleCI, Ruby comes from the job's image, and the job has none; set `image:` to a `cimg/ruby` image with an exact version (such as `cimg/ruby:3.4.1`), or to another image with `version: preinstalled`".to_string(),
+        );
+    }
     let (image, digest) = match image.split_once('@') {
         Some((image, _)) => (image, true),
         None => (image, false),
