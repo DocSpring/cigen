@@ -424,7 +424,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
     the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
     the merge group's result on `main` is in DIRECTION.md ("Merge queues").
-26. Resolved (PR #TBD): the CircleCI provider dropped every key of a job's `circleci:` block except `resource_class`,
+26. Resolved (PR #92): the CircleCI provider dropped every key of a job's `circleci:` block except `resource_class`,
     `parallelism` and `type`, without a warning, so `circleci: { environment: … }` vanished.
 
 <!-- 27 is PR #75's (the GitHub skip flow records a pass under any trigger). -->
