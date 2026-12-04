@@ -5,6 +5,7 @@
 //! open: a job it can't hash, or a config it can't plan, means jobs run.
 
 use super::hash::{ToHash, job_hashes};
+use super::pipeline_args::PipelineValueArgs;
 use super::plan_circleci;
 use super::plan_github::{self, GithubPlanArgs};
 use anyhow::{Context, Result, bail};
@@ -28,6 +29,10 @@ pub struct PlanArgs {
     /// its own hash step passes it to `cigen hash --matrix` (`build-linux={"os":"linux"}`)
     #[arg(long = "matrix", value_name = "NAME=JSON", requires = "jobs")]
     pub matrix: Vec<String>,
+
+    /// The pipeline values the jobs use, as their own hash steps pass them to `cigen hash`
+    #[command(flatten)]
+    pub pipeline: PipelineValueArgs,
 
     /// The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
     #[arg(long = "config")]
@@ -118,6 +123,7 @@ fn matrix_entries(args: &PlanArgs, jobs: &[PlannedJob]) -> Result<BTreeMap<Strin
 fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     let jobs: Vec<PlannedJob> = args.jobs.iter().map(|job| parse_job(job)).collect();
     let mut entries = matrix_entries(args, &jobs)?;
+    let pipeline = args.pipeline.parse()?;
     let to_hash: Vec<ToHash> = jobs
         .iter()
         .map(|job| ToHash {
@@ -128,7 +134,7 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
         .collect();
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> =
-        match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash) {
+        match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash, &pipeline) {
             Ok(hashes) => hashes.into_iter().map(Some).collect(),
             Err(error) => {
                 eprintln!(
