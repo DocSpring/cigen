@@ -293,3 +293,9 @@
     grid-column: 1;
   }
 }
+
+/* A page without the docs menu or contents, such as a case study. */
+.docs--single {
+  grid-template-columns: minmax(0, 48rem);
+  justify-content: center;
+}

@@ -1,3 +1,4 @@
+use super::matrix_entry::with_matrix_entry;
 use super::needs_hash;
 use anyhow::{Context, Result, bail};
 use cigen::schema::CigenConfig;
@@ -41,6 +42,11 @@ pub struct HashArgs {
     /// into the hash, so the hash covers the steps that config runs.
     #[arg(long = "modules-digest", requires = "job")]
     pub modules_digest: Option<String>,
+
+    /// The job's matrix entry as JSON (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own
+    /// matrix. It goes into the hash, so each entry has its own hash and pass marker.
+    #[arg(long = "matrix", requires = "job")]
+    pub matrix: Option<String>,
 }
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
@@ -130,7 +136,7 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     let mut file_hasher = FileHasher::new(persistent_cache.as_mut());
     let mut pattern_cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
-    let digest = hex::encode(job_digest(
+    let mut digest = job_digest(
         &config,
         &base_dir,
         job_id,
@@ -138,7 +144,11 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
         &mut file_hasher,
         &mut pattern_cache,
         &mut Vec::new(),
-    )?);
+    )?;
+    if let Some(entry) = &args.matrix {
+        digest = with_matrix_entry(&digest, entry)?;
+    }
+    let digest = hex::encode(digest);
 
     if let Some(name) = &args.output_name {
         write_github_output(name, &digest)?;

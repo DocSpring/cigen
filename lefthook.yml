@@ -51,7 +51,7 @@ pre-commit:
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
       run: |
-        if ! command -v actionlint &> /dev/null; then
+        if ! command -v actionlint > /dev/null 2>&1; then
           echo "actionlint not found. Please install it:"
           echo "  brew install actionlint"
           echo "  or"
