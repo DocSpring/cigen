@@ -182,13 +182,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
   blocks; `src/orchestrator/matrix.rs`). Inside an expression (in `${{ }}`, or an `if:` without it, which GitHub
-  reads as one) `matrix.<key>` becomes the value as a string literal (`src/orchestrator/matrix_expr.rs`). A command
+  reads as one) `matrix.<key>` becomes the value as a literal, a string quoted and a boolean or integer bare
+  (`src/orchestrator/matrix_expr.rs`). A condition is a step's `if:` or the job's `github: { if: }`; in one, a
+  `${{ matrix.<key> }}` with other text around it is an error. A command
   whose steps read the matrix is inlined into each instance and given its values; one that declares parameters and
   reads the matrix (steps or defaults) is an error (`src/orchestrator/matrix_commands.rs`). Matrix values keep their
   YAML type (`MatrixScalar`: a boolean or integer goes into an expression bare, a string quoted); a number with a
-  fraction, or a value with `${{` or `}}`, is an error. An unknown key, or a read other than `matrix.<key>`
-  (`toJSON(matrix)`, `matrix['os']`), is an error: no `matrix.` reference reaches a generated job, which has no
-  provider matrix to read.
+  fraction, a plain value YAML reads as something else (`0x10`, `+5`, `True`, `~`, empty, also through an alias;
+  checked in the config's text by `src/config/matrix_values.rs`), or a value with `${{` or `}}`, is an error. An
+  unknown key, or a read other than `matrix.<key>` (`toJSON(matrix)`, `matrix['os']`), is an error: no `matrix.`
+  reference reaches a generated job, which has no provider matrix to read.
   Config loading checks a matrix job's modules once per instance, and a job with both a cigen `matrix:` and a GitHub
   `strategy` is an error.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,

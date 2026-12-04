@@ -108,6 +108,8 @@ impl JobRun<'_> {
     /// Runs the steps and reports the job. A failed step fails the job; later steps run only
     /// if their `when` allows it.
     pub fn run(&mut self, name: &str, steps: &[Expanded]) -> Result<JobReport> {
+        let _temp =
+            crate::state::JobTemp::new([self.temp.clone(), self.tmp.clone()], self.sim.keep);
         self.prepare()?;
         let mut failed = false;
         let mut reports = Vec::new();
