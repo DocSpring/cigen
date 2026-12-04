@@ -97,6 +97,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                 |
 | `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                            |
 | `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                         |
+| `--matrix <json>`        | The job's matrix entry (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. Each entry gets its own hash.                  |
 
 Patterns that match no files hash to the word `empty`.
 

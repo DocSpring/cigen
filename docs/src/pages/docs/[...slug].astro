@@ -2,6 +2,7 @@
 import { render } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import { type Doc, docPath, href, orderedDocs, sections } from '../../lib/docs';
+import { breadcrumbs } from '../../lib/seo';
 import '../../styles/docs.css';
 
 export async function getStaticPaths() {
@@ -26,9 +27,19 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 const markdownPath = `/docs/${doc.id}.md`;
 const editUrl = `https://github.com/DocSpring/cigen/edit/main/docs/src/content/docs/${doc.id}.md`;
 const title = doc.id === 'index' ? 'cigen docs' : `${doc.data.title} · cigen docs`;
+const trail = [
+  { name: 'cigen', path: '/' },
+  { name: 'Docs', path: '/docs/' },
+  ...(doc.id === 'index' ? [] : [{ name: doc.data.title, path: docPath(doc) }]),
+];
 ---
 
-<Base title={title} description={doc.data.description} markdownPath={markdownPath}>
+<Base
+  title={title}
+  description={doc.data.description}
+  markdownPath={markdownPath}
+  jsonLd={[breadcrumbs(Astro.site, trail)]}
+>
   <div class="wrap docs">
     <aside class="docs__side">
       <details class="docs__menu" open>

@@ -48,6 +48,12 @@ useful escape hatch.
 Designed December 2026; not built. Today each job checks its own marker after it starts (STATUS, "What works"). This
 replaces that with a plan made once, before any job starts.
 
+A job that runs GitHub's own matrix (`github: { strategy }`) runs once per entry with one definition, so its pass
+records must be per entry (STATUS known problem 23). The plan has one output per job, so until the planner can
+enumerate a literal matrix it plans such a job as `run`, and each entry checks its own marker, keyed by
+`cigen hash --matrix`. A matrix built by an expression (`fromJSON(...)`) can't be enumerated before the job starts and
+always takes that path.
+
 ### The planned workflow
 
 Every generated GitHub workflow with skippable jobs gets two extra jobs, `cigen_plan` first and `cigen_gate` last:
