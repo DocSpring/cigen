@@ -50,7 +50,8 @@ because a job it leaves out never reports to `cigen_gate`), and so is any `type`
 `<< pipeline.* >>` value in any of these keys means the job always runs, as it does in steps. `parallelism` must be a
 whole number, not a parameter or a quoted string: cigen needs the count to record the job's pass and check each
 container in `cigen_gate`. The top-level `circleci:`
-block is merged into the config. Job ids starting with `cigen_` are reserved. `cigen_install: { job: ... }` is for
+block is merged into the config. Its `scheduled_pipeline_signal` names the pipeline value that tells the setup job a
+pipeline is scheduled (see [scheduled runs](/docs/skipping/#scheduled-runs)). Job ids starting with `cigen_` are reserved. `cigen_install: { job: ... }` is for
 GitHub Actions only: on CircleCI the setup job and each job download the cigen release that generated the config.
 
 CircleCI reads YAML 1.1, where an unquoted `yes`, `off`, `1_000`, `1:20`, `0755` or `007` is a boolean or a number,

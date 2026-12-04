@@ -3,7 +3,7 @@
 use crate::context::{CircleciContext, JobVariant};
 use crate::install::install_step;
 use crate::job::build_checkout_invocation;
-use crate::options::SelfCheckOptions;
+use crate::options::{ScheduledSignal, SelfCheckOptions};
 use crate::passes::{is_planned, lookup_step, plan_job_arg};
 use crate::yaml::run_step;
 use anyhow::Result;
@@ -40,7 +40,7 @@ pub(crate) fn build_setup_job(
         steps.push(hash_jobs_step(&planned, &context.config_flag));
         steps.extend(planned.iter().map(|job| lookup_step(job)));
     }
-    steps.push(plan_step());
+    steps.push(plan_step(context.scheduled_signal));
     steps.push(build_continuation_step(&context.raw_config));
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
@@ -88,18 +88,25 @@ cigen plan --hash-dir \"$dir\" {}{config_flag} || echo \"cigen plan failed, so e
     run_step("Hash jobs", &command, None)
 }
 
-/// Writes the config to continue with. `skip_cache` (or a failed plan) continues with every job.
-fn plan_step() -> Value {
-    let command = r#"set -eu
+/// Writes the config to continue with. `skip_cache`, a scheduled pipeline (which exists to catch
+/// what changed outside the inputs, so it never skips) or a failed plan continues with every job.
+fn plan_step(scheduled: ScheduledSignal) -> Value {
+    let command = format!(
+        r#"set -eu
 if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
+elif {}; then
+  echo "A scheduled pipeline, so every job runs"
+  cp .circleci/main.yml .circleci/planned.yml
 else
-  cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --hash-dir "${TMPDIR:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
+  cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes" --output .circleci/planned.yml \
     || cp .circleci/main.yml .circleci/planned.yml
 fi
-"#;
-    run_step("Plan jobs", command, None)
+"#,
+        scheduled.test()
+    );
+    run_step("Plan jobs", &command, None)
 }
 
 pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {

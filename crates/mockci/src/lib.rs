@@ -30,7 +30,7 @@ pub mod workflow;
 mod yaml;
 
 pub use checks::{Check, Checks};
-pub use circleci::PipelineReport;
+pub use circleci::{CircleciIntegration, PipelineReport};
 pub use db::CacheEvent;
 pub use event::Event;
 pub use oidc::{OidcClaims, OidcGrant, OidcProvider};

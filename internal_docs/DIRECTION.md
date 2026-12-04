@@ -548,6 +548,11 @@ skip.
 
 #### Scheduled pipelines on CircleCI (known problem 31)
 
+**Built in mockci, not yet verified against CircleCI.** The setup job's run-everything route, the
+`scheduled_pipeline_signal` setting and mockci's model of the trigger values are in (`setup_job.rs`,
+`tests/circleci_scheduled_pipelines.rs`). What's left is the throwaway-project check below, before a release settles
+the default. The rest of this section is the design as agreed.
+
 A scheduled run never skips on GitHub Actions. On CircleCI it still does: the setup workflow plans a scheduled pipeline
 like any other, so a nightly schedule that exists to catch a new compiler or a republished image skips every job whose
 hash already passed, and tests nothing. That's a false skip under the wrong trigger, the same class as #87.

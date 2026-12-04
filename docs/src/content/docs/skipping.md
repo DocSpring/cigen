@@ -137,7 +137,31 @@ A run started by `on: schedule` never skips: every job runs, and a pass records 
 finds out that something outside its hash changed under it, such as a new nightly compiler, a yanked dependency or a
 service image republished under the same tag. Pushes and pull requests after it skip as before.
 
-This is GitHub Actions only for now: a CircleCI scheduled pipeline still skips jobs that passed.
+A CircleCI scheduled pipeline does the same: its setup job continues with every job, as `skip_cache` does. CircleCI
+refuses a config that names a pipeline value its pipeline doesn't define, so the setup job reads one value, chosen with
+the top-level `circleci: { scheduled_pipeline_signal: ... }`:
+
+- `pipeline.trigger.type` (the default), which CircleCI Cloud defines for the GitHub App, GitHub OAuth and Bitbucket.
+- `pipeline.schedule.name`, for CircleCI Server.
+
+```yaml
+# cigen.yml
+provider: circleci
+circleci:
+  scheduled_pipeline_signal: pipeline.schedule.name
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: make test
+```
+
+The wrong choice fails loudly: CircleCI won't compile the config, so every pipeline fails, and nothing skips silently.
+Neither choice has been checked against a real CircleCI project yet, only against CircleCI's docs, so a release will
+confirm the default first.
 
 ## Merge queues
 
@@ -240,8 +264,7 @@ What to know:
   fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
   job that needs one, directly or through other jobs, since it may use what that job made.
 - **Each instance of a cigen `matrix:` job** always runs, as on GitHub Actions.
-- **A scheduled pipeline** skips jobs whose pass it finds, unlike a scheduled run on GitHub Actions, so a nightly
-  pipeline doesn't yet catch a new compiler or a republished image.
+- **A scheduled pipeline** runs every job, as on GitHub Actions (see [scheduled runs](#scheduled-runs)).
 - **Markers expire** 15 days after they're saved, like every CircleCI cache.
 - **If planning goes wrong** (a config that doesn't load, a job it can't hash), every job runs. Installing cigen is
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing

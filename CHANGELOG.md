@@ -20,6 +20,9 @@ Each release's section is its GitHub release notes.
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
 - A scheduled run (`on: schedule`) never skips, and still records its pass.
+- A CircleCI scheduled pipeline never skips either: its setup job continues with every job, and their passes record as
+  usual. It tells a schedule apart by `pipeline.trigger.type` (CircleCI Cloud); set
+  `circleci: { scheduled_pipeline_signal: pipeline.schedule.name }` on CircleCI Server.
 - `cigen replay` resolves floating channels as of each commit's date. `--no-resolve` treats them as never changing, for
   offline use, and says that overstates skips.
 - CircleCI jobs skip when their inputs already passed. The generated setup workflow installs cigen, looks up each job's
