@@ -259,7 +259,9 @@ five entry runs; the Windows entry always runs (below). Three of those entry run
 In minutes, using the median successful duration of each job in the window (Node 20 2.6, Node 22 2.3, Node 24 2.2, Node
 26 on Ubuntu 2.2, macOS 4.5, Windows 3.6, lint 1.2), the 27 skipped runs come to about 71 of roughly 1,860 job minutes
 (3.8%). A job cigen skips on GitHub Actions still starts a runner, checks out and hashes before it stops (in cigen's own
-CI that takes a median of 28 seconds), which a job Vite's filter skips doesn't.
+CI that takes a median of 28 seconds), which a job Vite's filter skips doesn't. The planner in 0.2.1 (`skip: planner`),
+which gives a skipped job no runner, wouldn't change that for `test`: it leaves out jobs that run GitHub's own matrix.
+Moving `test` to a cigen `matrix:` would let the planner plan each instance on its own.
 
 ### Commit by commit, against Vite's filter
 

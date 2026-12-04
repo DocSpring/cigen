@@ -65,18 +65,23 @@ impl JobReport {
     }
 
     /// The job's check run conclusion. It differs from [`JobReport::result`] only for a job with
-    /// job-level `continue-on-error` that failed: GitHub reports its check run (and the job, in
-    /// the API) as `failure`, while dependents see `success` and the run concludes `success`
-    /// (https://github.com/DocSpring/cigen/actions/runs/47341914933).
+    /// job-level `continue-on-error` that failed or timed out. One that failed: GitHub reports
+    /// its check run (and the job, in the API) as `failure`, while dependents see `success` and
+    /// the run concludes `success`
+    /// (https://github.com/DocSpring/cigen/actions/runs/47341914933). One that timed out:
+    /// dependents see `success` (checked on GitHub); its check run is taken to say `cancelled`,
+    /// as the job's own steps do, which hasn't been checked.
     pub fn check_conclusion(&self) -> Outcome {
-        let step_failed = self
-            .steps
-            .iter()
-            .any(|step| step.conclusion == Outcome::Failure);
-        if self.result == Outcome::Success && step_failed {
+        if self.result != Outcome::Success {
+            return self.result;
+        }
+        let stopped = |outcome| self.steps.iter().any(|step| step.conclusion == outcome);
+        if stopped(Outcome::Cancelled) {
+            Outcome::Cancelled
+        } else if stopped(Outcome::Failure) {
             Outcome::Failure
         } else {
-            self.result
+            Outcome::Success
         }
     }
 
