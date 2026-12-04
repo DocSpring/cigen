@@ -5,6 +5,7 @@
 //! reach the job unfilled), so a command that declares parameters and reads the matrix, in its
 //! steps or a parameter's default, is an error.
 
+use super::matrix::Place;
 use super::matrix_expr::{expression_bodies, outside_expressions, reads_matrix};
 use crate::schema::{CommandDefinition, Job, Step};
 use anyhow::{Result, bail};
@@ -84,23 +85,23 @@ fn reads(
         .parameters
         .values()
         .filter_map(|parameter| parameter.default.as_ref())
-        .any(|default| value_reads(default, false));
+        .any(|default| value_reads(default, Place::Other));
     defaults
         || command.steps.iter().any(|step| {
             let nested = command_reference(step, commands)
                 .is_some_and(|(nested, _)| reads(nested, commands, seen));
-            nested || serde_yaml::to_value(step).is_ok_and(|value| value_reads(&value, false))
+            nested || serde_yaml::to_value(step).is_ok_and(|value| value_reads(&value, Place::Step))
         })
 }
 
-fn value_reads(value: &Value, condition: bool) -> bool {
+fn value_reads(value: &Value, place: Place) -> bool {
     match value {
-        Value::String(text) => text_reads(text, condition),
-        Value::Sequence(items) => items.iter().any(|item| value_reads(item, false)),
+        Value::String(text) => text_reads(text, place == Place::Condition),
+        Value::Sequence(items) => items.iter().any(|item| value_reads(item, place.item())),
         Value::Mapping(map) => map
             .iter()
-            .any(|(key, item)| value_reads(item, key.as_str() == Some("if"))),
-        Value::Tagged(tagged) => value_reads(&tagged.value, condition),
+            .any(|(key, item)| value_reads(item, place.key(key))),
+        Value::Tagged(tagged) => value_reads(&tagged.value, place),
         _ => false,
     }
 }
