@@ -116,8 +116,8 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
   the job.
 - Floating Rust channels and the `node` module's loose Node versions are resolved (see
   [floating toolchains](/docs/skipping/#floating-toolchains)), but on GitHub `actions/setup-node` installs the newest
-  Node in the runner's tool cache, which can be older than the release the hash names. A job can pass on the older
-  Node and then skip on the newer one. Pin an exact Node version (`22.12.0`) where that matters.
+  release in its own manifest, which can lag nodejs.org by hours. A job that runs in that window passes on the older
+  Node and then skips on the newer one. Pin an exact Node version (`22.12.0`) where that matters.
 - Only the `rust` module's toolchain is resolved. A toolchain a step installs itself (`dtolnay/rust-toolchain@stable`,
   `rustup toolchain install nightly` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as the
   words in the step, so a new release doesn't rerun the job. Use the module, in a cigen

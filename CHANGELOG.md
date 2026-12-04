@@ -23,7 +23,9 @@ Each release's section is its GitHub release notes.
   fails, the job runs. `cigen explain` shows what each channel resolved to.
 - A loose Node version in the `node` module is resolved on GitHub too, from `nodejs.org/dist/index.json`
   (`CIGEN_NODE_DIST_URL` for a mirror): a new Node release that the version takes in reruns the jobs that use it. If
-  the index can't be fetched, the job runs with a warning. Replay resolves it as of each commit's date.
+  the index can't be fetched, or no release satisfies the version, the job runs with a warning. Replay resolves it as
+  of each commit's date. The module sets `check-latest: true` on `actions/setup-node` for a loose version, so the job
+  installs the newest release rather than an older Node in the runner's tool cache.
 - With a toolchain file, the `rust` module's install step also runs `rustup update` on the file's channel:
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.

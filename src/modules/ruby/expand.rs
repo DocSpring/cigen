@@ -24,6 +24,7 @@ use crate::modules::steps::{
     CACHE_RESTORE, CACHE_SAVE, cache_with, restore_cache, run, save_cache, step_id, uses,
     with_condition, with_id,
 };
+use crate::modules::versions::is_exact;
 use anyhow::{Result, bail};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
@@ -230,7 +231,7 @@ pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
         _ => (image, "latest"),
     };
     let exact = |name: &str| {
-        if exact_version(pinned).is_some() {
+        if is_exact(pinned) {
             format!("`{name}:{pinned}`")
         } else {
             format!("`{name}:{pinned}.<patch>`, with the newest `{pinned}` release")
@@ -260,21 +261,11 @@ pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
             exact(name)
         ));
     }
-    if !digest && exact_version(tag_version).is_none() {
+    if !digest && !is_exact(tag_version) {
         return Some(format!(
             "the job's image `{image}` names Ruby `{tag_version}`, a tag that moves to each new patch release while the job's hash stays the same, so cigen would skip the job on a Ruby it never ran on; use an exact version, such as {}",
             exact(name)
         ));
     }
     None
-}
-
-/// `version` if it's `X.Y.Z`.
-fn exact_version(version: &str) -> Option<&str> {
-    let parts: Vec<&str> = version.split('.').collect();
-    let exact = parts.len() == 3
-        && parts
-            .iter()
-            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()));
-    exact.then_some(version)
 }

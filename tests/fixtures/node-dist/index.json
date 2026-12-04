@@ -1,6 +1,6 @@
 [
-  {"version": "v24.1.0", "date": "2025-05-21", "files": ["linux-x64"], "lts": false},
-  {"version": "v22.16.0", "date": "2025-05-21", "files": ["linux-x64"], "lts": "Jod"},
+  {"version": "v24.1.0", "date": "2025-05-20", "files": ["linux-x64"], "lts": false},
+  {"version": "v22.16.0", "date": "2025-05-20", "files": ["linux-x64"], "lts": "Jod"},
   {"version": "v22.11.0", "date": "2024-10-29", "files": ["linux-x64"], "lts": "Jod"},
   {"version": "v20.19.2", "date": "2025-05-14", "files": ["linux-x64"], "lts": "Iron"},
   {"version": "v18.20.8", "date": "2025-03-27", "files": ["linux-x64"], "lts": "Hydrogen"}

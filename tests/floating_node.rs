@@ -66,7 +66,7 @@ fn publish(dist: &Path, releases: &[Release]) {
 
 const V20: Release = Release("v20.18.0", "2024-10-03", Some("Iron"));
 const V22_11: Release = Release("v22.11.0", "2024-10-29", Some("Jod"));
-const V22_12: Release = Release("v22.12.0", "2024-12-03", Some("Jod"));
+const V22_12: Release = Release("v22.12.0", "2024-12-02", Some("Jod"));
 const V23: Release = Release("v23.3.0", "2024-11-20", None);
 
 fn hash(repo: &Path, dist: &Path) -> (String, String) {
@@ -164,7 +164,7 @@ const DAY: i64 = 86_400;
 const START: i64 = 1_732_924_800; // 2024-11-30
 
 /// c1 on 30 November 2024, then README-only commits on 1 and 4 December, within the passes'
-/// seven days; Node 22.12.0 came out on 3 December.
+/// seven days; Node 22.12.0 came out on 2 December.
 fn history() -> (FixtureRepo, tempfile::TempDir) {
     let repo = FixtureRepo::new();
     repo.write("cigen.yml", &config("github", ""))
@@ -216,4 +216,19 @@ fn replay_without_the_release_index_fails_with_the_fix() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Node's release index"), "{stderr}");
     assert!(stderr.contains("--no-resolve"), "{stderr}");
+}
+
+/// A version no release satisfies can't be installed, so the job runs and says why.
+#[test]
+fn a_version_with_no_release_runs_the_job_with_a_warning() {
+    let repo = project("github", "", &[(".nvmrc", "24\n")]);
+    let dist = tempfile::tempdir().unwrap();
+    publish(dist.path(), &[V22_11, V20]);
+    let (first, warning) = hash(repo.path(), dist.path());
+    assert!(warning.contains("warning:"), "{warning}");
+    assert!(
+        warning.contains("no Node release satisfies it"),
+        "{warning}"
+    );
+    assert_ne!(hash(repo.path(), dist.path()).0, first);
 }

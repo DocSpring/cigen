@@ -3,8 +3,16 @@
 //! (`https://nodejs.org/dist/index.json`) that it takes in, as nvm and `actions/setup-node` read
 //! them. An exact version (`22.11.0`, `v22.11.0`) names one release and doesn't float.
 
+use super::{Resolution, Source, TIMEOUT, fetch, fixed, unresolved};
 use anyhow::{Context, Result, bail};
 use nodejs_semver::{Range, Version};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+/// Where Node's release index is: `CIGEN_NODE_DIST_URL` (a `file://` directory in tests), else
+/// `https://nodejs.org/dist`. The index is `index.json` there.
+const NODE_DIST_URL_VAR: &str = "CIGEN_NODE_DIST_URL";
+const NODE_DIST_URL: &str = "https://nodejs.org/dist";
 
 /// What a loose version takes in.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,9 +60,10 @@ pub fn parse_spec(spec: &str) -> Result<Option<NodeSpec>> {
     Ok(Some(parsed))
 }
 
-/// `X.Y.Z`, with nothing loose in it.
+/// `X.Y.Z`, with nothing loose in it, and maybe a prerelease or build suffix (`25.0.0-rc.1`).
 fn is_exact(version: &str) -> bool {
-    let parts: Vec<&str> = version.split('.').collect();
+    let core = version.split(['-', '+']).next().unwrap_or(version);
+    let parts: Vec<&str> = core.split('.').collect();
     parts.len() == 3
         && parts
             .iter()
@@ -128,63 +137,70 @@ impl NodeIndex {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const INDEX: &str = r#"[
-        {"version": "v23.3.0", "date": "2024-11-20", "lts": false},
-        {"version": "v22.12.0", "date": "2024-12-03", "lts": "Jod"},
-        {"version": "v22.11.0", "date": "2024-10-29", "lts": "Jod"},
-        {"version": "v22.10.0", "date": "2024-10-16", "lts": false},
-        {"version": "v20.18.1", "date": "2024-11-20", "lts": "Iron"},
-        {"version": "v20.18.0", "date": "2024-10-03", "lts": "Iron"}
-    ]"#;
-
-    fn newest(spec: &str, date: Option<&str>) -> Option<String> {
-        let index = NodeIndex::parse(INDEX).unwrap();
-        let spec = parse_spec(spec).unwrap().expect("a loose spec");
-        index.newest(&spec, date).map(|release| release.tag.clone())
-    }
-
-    #[test]
-    fn loose_versions_resolve_to_the_newest_release_they_take_in() {
-        assert_eq!(newest("22", None).as_deref(), Some("v22.12.0"));
-        assert_eq!(newest("v22", None).as_deref(), Some("v22.12.0"));
-        assert_eq!(newest("22.11", None).as_deref(), Some("v22.11.0"));
-        assert_eq!(newest("20.x", None).as_deref(), Some("v20.18.1"));
-        assert_eq!(newest(">=20 <23", None).as_deref(), Some("v22.12.0"));
-        assert_eq!(newest("^20.18.0 || ^23", None).as_deref(), Some("v23.3.0"));
-        assert_eq!(newest("node", None).as_deref(), Some("v23.3.0"));
-        assert_eq!(newest("lts/*", None).as_deref(), Some("v22.12.0"));
-        assert_eq!(newest("lts/Iron", None).as_deref(), Some("v20.18.1"));
-        assert_eq!(newest("24", None), None);
-    }
-
-    #[test]
-    fn a_date_leaves_out_later_releases() {
-        assert_eq!(
-            newest("22", Some("2024-11-01")).as_deref(),
-            Some("v22.11.0")
-        );
-        // v22.10.0 wasn't an LTS release, so `lts/*` on that day is Iron.
-        assert_eq!(
-            newest("lts/*", Some("2024-10-20")).as_deref(),
-            Some("v20.18.0")
-        );
-        assert_eq!(newest("22", Some("2024-01-01")), None);
-    }
-
-    #[test]
-    fn exact_versions_dont_float_and_unreadable_ones_are_errors() {
-        assert_eq!(parse_spec("22.11.0").unwrap(), None);
-        assert_eq!(parse_spec("v22.11.0\n").unwrap(), None);
-        for spec in ["lts/-1", "stable", "system", "lts/"] {
-            let error = parse_spec(spec).unwrap_err().to_string();
-            assert!(
-                error.contains("isn't a version cigen can resolve"),
-                "{spec}: {error}"
-            );
+/// A loose Node version: the newest release it takes in, from the index fetched once per
+/// process, or as of the replayed commit's date.
+pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
+    let name = format!("Node `{spec}`");
+    let parsed = match parse_spec(spec) {
+        Ok(Some(parsed)) => parsed,
+        Ok(None) => {
+            return Resolution {
+                value: spec.to_string(),
+                described: format!("{name}, an exact release"),
+            };
+        }
+        Err(error) => return unresolved(&name, &format!("{error:#}")),
+    };
+    let (index, date) = match source {
+        Source::Live => match live_node_index() {
+            Ok(index) => (index, None),
+            Err(error) => {
+                let resolution = unresolved(&name, error);
+                eprintln!("warning: {}", resolution.described);
+                return resolution;
+            }
+        },
+        Source::AsOf { date, channels } => match channels.node_index() {
+            Ok(index) => (index, Some(date.as_str())),
+            Err(error) => return unresolved(&name, error),
+        },
+        Source::Fixed { .. } => return fixed(&name),
+    };
+    let when = date.map_or(String::new(), |date| format!(" as of {date}"));
+    match index.newest(&parsed, date) {
+        Some(release) => Resolution {
+            value: release.tag.clone(),
+            described: format!(
+                "{name}{when} ({}, the newest release it takes in)",
+                release.tag
+            ),
+        },
+        // setup-node would fail to install it; the job runs, and says why.
+        None => {
+            let resolution = unresolved(&name, &format!("no Node release{when} satisfies it"));
+            if date.is_none() {
+                eprintln!("warning: {}", resolution.described);
+            }
+            resolution
         }
     }
 }
+
+/// Node's release index, fetched once per process with the short timeout: every hash step
+/// waits on it.
+fn live_node_index() -> std::result::Result<&'static NodeIndex, &'static str> {
+    static INDEX: OnceLock<std::result::Result<NodeIndex, String>> = OnceLock::new();
+    INDEX
+        .get_or_init(|| fetch_index(TIMEOUT).map_err(|error| format!("{error:#}")))
+        .as_ref()
+        .map_err(String::as_str)
+}
+
+/// The index, waiting at most `timeout`.
+pub(super) fn fetch_index(timeout: Duration) -> Result<NodeIndex> {
+    let text = fetch(NODE_DIST_URL_VAR, NODE_DIST_URL, "index.json", timeout)?;
+    NodeIndex::parse(&text)
+}
+
+#[cfg(test)]
+mod tests;

@@ -25,13 +25,8 @@ use serde::Serialize;
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use std::sync::OnceLock;
 use std::time::Duration;
 
-/// Where Node's release index is: `CIGEN_NODE_DIST_URL` (a `file://` directory in tests), else
-/// `https://nodejs.org/dist`. The index is `index.json` there.
-const NODE_DIST_URL_VAR: &str = "CIGEN_NODE_DIST_URL";
-const NODE_DIST_URL: &str = "https://nodejs.org/dist";
 pub(super) const TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const INDEX_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -108,9 +103,9 @@ impl ReplayChannels {
             .map_err(String::as_str)
     }
 
-    fn node_index(&self) -> std::result::Result<&NodeIndex, &str> {
+    pub(super) fn node_index(&self) -> std::result::Result<&NodeIndex, &str> {
         self.node_index
-            .get_or_init(|| fetch_node_index().map_err(|error| format!("{error:#}")))
+            .get_or_init(|| node::fetch_index(INDEX_TIMEOUT).map_err(|error| format!("{error:#}")))
             .as_ref()
             .map_err(String::as_str)
     }
@@ -157,7 +152,7 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     }
     let FloatingPin { toolchain, channel } = pin;
     if toolchain == "node" {
-        return resolve_node(channel, &source);
+        return node::resolve(channel, &source);
     }
     match source {
         Source::Live => rust::live(channel),
@@ -169,75 +164,11 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     }
 }
 
-fn fixed(name: &str) -> Resolution {
+pub(super) fn fixed(name: &str) -> Resolution {
     Resolution {
         value: "not resolved".to_string(),
         described: format!("{name}, by name only (not resolved)"),
     }
-}
-
-/// A loose Node version: the newest release it takes in, from the index fetched once per
-/// process, or as of the replayed commit's date.
-fn resolve_node(spec: &str, source: &Source) -> Resolution {
-    let name = format!("Node `{spec}`");
-    let parsed = match node::parse_spec(spec) {
-        Ok(Some(parsed)) => parsed,
-        Ok(None) => {
-            return Resolution {
-                value: spec.to_string(),
-                described: format!("{name}, an exact release"),
-            };
-        }
-        Err(error) => return unresolved(&name, &format!("{error:#}")),
-    };
-    let (index, date) = match source {
-        Source::Live => match live_node_index() {
-            Ok(index) => (index, None),
-            Err(error) => {
-                let resolution = unresolved(&name, error);
-                eprintln!("warning: {}", resolution.described);
-                return resolution;
-            }
-        },
-        Source::AsOf { date, channels } => match channels.node_index() {
-            Ok(index) => (index, Some(date.as_str())),
-            Err(error) => return unresolved(&name, error),
-        },
-        Source::Fixed { .. } => return fixed(&name),
-    };
-    let when = date.map_or(String::new(), |date| format!(" as of {date}"));
-    match index.newest(&parsed, date) {
-        Some(release) => Resolution {
-            value: release.tag.clone(),
-            described: format!(
-                "{name}{when} ({}, the newest release it takes in)",
-                release.tag
-            ),
-        },
-        None => Resolution {
-            value: "no release".to_string(),
-            described: format!("{name}, which no Node release{when} satisfies"),
-        },
-    }
-}
-
-/// Node's release index, fetched once per process.
-fn live_node_index() -> std::result::Result<&'static NodeIndex, &'static str> {
-    static INDEX: OnceLock<std::result::Result<NodeIndex, String>> = OnceLock::new();
-    INDEX
-        .get_or_init(|| fetch_node_index().map_err(|error| format!("{error:#}")))
-        .as_ref()
-        .map_err(String::as_str)
-}
-
-fn fetch_node_index() -> Result<NodeIndex> {
-    let text = fetch(
-        NODE_DIST_URL_VAR,
-        NODE_DIST_URL,
-        "index.json",
-        INDEX_TIMEOUT,
-    )?;
-    NodeIndex::parse(&text)
 }
 
 /// A value no other run hashes, so no pass matches it and the job runs.
@@ -256,7 +187,12 @@ pub(super) fn unresolved(name: &str, error: &str) -> Resolution {
 }
 
 /// The text at `path` under the base URL in `base_var`, else `default`.
-fn fetch(base_var: &str, default: &str, path: &str, timeout: Duration) -> Result<String> {
+pub(super) fn fetch(
+    base_var: &str,
+    default: &str,
+    path: &str,
+    timeout: Duration,
+) -> Result<String> {
     let base = std::env::var(base_var).unwrap_or_else(|_| default.to_string());
     let url = format!("{}/{path}", base.trim_end_matches('/'));
     if let Some(local) = url.strip_prefix("file://") {

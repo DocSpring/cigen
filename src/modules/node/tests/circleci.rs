@@ -71,10 +71,16 @@ fn circleci_needs_an_image_tag_with_an_exact_node_the_pin_takes_in() {
             "{image}: {message}"
         );
         assert!(
-            message.contains(":22.<minor>.<patch>`"),
+            message.contains(":22.<minor>.<patch>"),
             "{image}: {message}"
         );
     }
+    // The suggestion keeps the image's variant.
+    let message = error("node:20.18.0-alpine");
+    assert!(
+        message.contains("`node:22.<minor>.<patch>-alpine`"),
+        "{message}"
+    );
     let message = error("cimg/node:20.18.0");
     assert!(message.contains("doesn't have Node `22`"), "{message}");
     // GitHub doesn't care about the image.
@@ -108,4 +114,45 @@ fn yarn_berry_on_circleci_caches_the_global_and_the_project_cache() {
             "save: node-v1-{{ arch }}-yarn-{{ checksum \"web/yarn.lock\" }} ~/.yarn/berry/cache,web/.yarn/cache"
         ]
     );
+}
+
+/// A range pin (`version:`, or `engines.node`) takes any exact tag within it, a digest-pinned
+/// line wholly within it, and refuses a moving tag as moving.
+#[test]
+fn circleci_checks_an_image_tag_against_a_range_pin() {
+    let dir = project(&[
+        ("package.json", r#"{"packageManager": "pnpm@9.15.0"}"#),
+        ("pnpm-lock.yaml", ""),
+    ]);
+    let check = |pin: &str, image: &str| {
+        node_on(&format!("{{ version: '{pin}' }}"), &dir, image)
+            .unwrap()
+            .expand("circleci")
+            .map(|_| ())
+            .map_err(|error| format!("{error:#}"))
+    };
+    for pin in ["^22", "22.x", ">=20 <23"] {
+        assert!(check(pin, "cimg/node:22.11.0").is_ok(), "{pin}");
+        assert!(
+            check(pin, "cimg/node:22@sha256:0123abcd").is_ok(),
+            "{pin}: a digest pins the image"
+        );
+        let error = check(pin, "cimg/node:22").unwrap_err();
+        assert!(
+            error.contains("moves to each new release"),
+            "{pin}: {error}"
+        );
+        let error = check(pin, "cimg/node:24.1.0").unwrap_err();
+        assert!(error.contains("doesn't have Node"), "{pin}: {error}");
+    }
+    // A line that strays outside the pin: moving without a digest, outside it with one.
+    let error = check("^22.11", "cimg/node:22").unwrap_err();
+    assert!(error.contains("moves to each new release"), "{error}");
+    let error = check("^22.11", "cimg/node:22@sha256:0123abcd").unwrap_err();
+    assert!(error.contains("doesn't have Node"), "{error}");
+    // An exact pin: only that release, and a moving tag that includes it is moving.
+    assert!(check("22.11.0", "node:22.11.0-alpine").is_ok());
+    let error = check("22.11.0", "node:22-alpine").unwrap_err();
+    assert!(error.contains("moves to each new release"), "{error}");
+    assert!(error.contains("`node:22.11.0-alpine`"), "{error}");
 }

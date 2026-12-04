@@ -82,7 +82,7 @@ fn pnpm_on_github() {
         [
             format!("Install pnpm: {PNPM_SETUP} {{}}"),
             format!(
-                "Set up Node: {SETUP_NODE} {{\"cache\":\"pnpm\",\"cache-dependency-path\":\"pnpm-lock.yaml\",\"node-version-file\":\".nvmrc\"}}"
+                "Set up Node: {SETUP_NODE} {{\"cache\":\"pnpm\",\"cache-dependency-path\":\"pnpm-lock.yaml\",\"check-latest\":true,\"node-version-file\":\".nvmrc\"}}"
             ),
             "Install dependencies: pnpm install --frozen-lockfile".to_string(),
         ]
@@ -194,10 +194,9 @@ fn without_a_version_file_engines_pins_node() {
     );
     let steps = summary(&module.expand("github").unwrap().before);
     assert!(
-        steps
-            .iter()
-            .any(|step| step.starts_with("Set up Node")
-                && step.contains(r#""node-version":">=20 <23""#)),
+        steps.iter().any(|step| step.starts_with("Set up Node")
+            && step.contains(r#""node-version":">=20 <23""#)
+            && step.contains(r#""check-latest":true"#)),
         "{steps:?}"
     );
     // On CircleCI, the image's exact version must be one the range takes in.

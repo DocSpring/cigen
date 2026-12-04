@@ -139,8 +139,10 @@ job.
 
 - An exact version (`22.12.0`) isn't fetched. A version cigen can't read (`lts/-1`, `stable`) is an error.
 - If the index can't be fetched, the hash step warns and the job runs, as for Rust.
-- `actions/setup-node` installs the newest Node in the runner's tool cache, which can lag the index, so a job can pass
-  on an older Node than its hash names. Pin an exact version where that matters.
+- A version no release satisfies runs the job with a warning, since setup-node couldn't install it.
+- The module sets `check-latest: true` on `actions/setup-node` for a loose version, so it installs the newest release
+  in its own manifest rather than an older Node in the runner's tool cache. The manifest can lag nodejs.org by hours,
+  and a job that runs then can pass on an older Node than its hash names. Pin an exact version where that matters.
 - `CIGEN_NODE_DIST_URL` points at a mirror with an `index.json` in the same format.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.

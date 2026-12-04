@@ -108,8 +108,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `CIGEN_RUST_DIST_URL` (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it.
   The `node` module's loose version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as
   `engines.node`'s `>=20 <23`; `node.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL` (default
-  `https://nodejs.org/dist`, once per process) and hash the newest release, prereleases left out, that the version takes
-  in (`v22.12.0`), or `no release`. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
+  `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out, that the
+  version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. Setup-node gets
+  `check-latest: true` for a loose version. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
   failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.
@@ -613,10 +614,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
     false skip.
 34. On GitHub, a loose Node version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest release in
-    nodejs.org's index, but `actions/setup-node` installs the newest one in the runner's tool cache, or in its own
-    manifest, which lags nodejs.org. So a job can pass on an older Node than its hash names, and then keep skipping on
-    the newer one once the runner has it. Installing exactly the resolved version, from the hash step's output, comes
-    after #90 (#115). Pin an exact version where that matters.
+    nodejs.org's index, but `actions/setup-node` installs the newest one in its own manifest (the module sets
+    `check-latest: true`, so not an older one in the runner's tool cache), and that manifest lags nodejs.org by hours.
+    A job that runs in that window passes on an older Node than its hash names, and then keeps skipping on the newer
+    one. Installing exactly the resolved version, from the hash step's output, comes after #90 (#115). Pin an exact
+    version where that matters.
 
 ## Next
 

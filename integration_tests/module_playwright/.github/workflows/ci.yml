@@ -62,7 +62,7 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest 6ea8fef39961944d \
+          --modules-digest 483aacb757f3f2cf \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -91,6 +91,7 @@ jobs:
       with:
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
+        check-latest: true
         node-version-file: .nvmrc
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
@@ -191,7 +192,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest febc900e7de3296f \
+          --modules-digest 265c4ddde4a387bf \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -220,6 +221,7 @@ jobs:
       with:
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
+        check-latest: true
         node-version-file: .nvmrc
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies

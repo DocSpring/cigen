@@ -19,6 +19,7 @@ mod service;
 pub mod services;
 mod shell;
 mod steps;
+mod versions;
 
 pub use expand::{JobModules, expand_jobs, for_job};
 pub use problem::Problem;
