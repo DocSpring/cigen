@@ -6,5 +6,6 @@ pub mod modules;
 pub mod orchestrator;
 pub mod pathspec;
 pub mod plugin;
+pub mod replay;
 pub mod schema;
 pub mod yaml11;

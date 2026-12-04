@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen validate, generate, hash, explain, expand and plan, with every option.
+description: cigen validate, generate, hash, explain, expand, plan and replay, with every option.
 ---
 
 ```text
@@ -273,6 +273,16 @@ runs GitHub's own matrix gets a warning: its hash is the job's, which no entry's
 | `--circleci-continue <file>` | The CircleCI config to continue with.                                                             |
 | `--passed <dir>`             | A directory holding a file named after each job whose pass was found.                             |
 | `--output <file>`            | Where to write the planned config.                                                                |
+
+## `cigen replay`
+
+Estimates how many job runs cigen would have skipped over the project's git history, with no CI. It's an estimate from
+a model that assumes every run passed. See [estimate skipping](/docs/replay/) for the model and every option.
+
+```sh
+cigen replay --last 100 --workflow ci
+cigen replay --last 200 --config ../my-cigen.yml --format json
+```
 
 ## Environment
 

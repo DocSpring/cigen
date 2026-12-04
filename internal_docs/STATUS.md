@@ -32,6 +32,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   scalar YAML 1.1 reads differently (`src/yaml11/`, with saphyr-parser for scalar styles) means the config continues
   unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
   `cigen_` are config errors. No generated config calls it yet.
+  `cigen replay (<from>..<to> | --last N) [--config <path>] [--workflow <name>] [--no-expiry] [--durations <file>]
+[--format text|json]` (`src/replay/`) estimates skipping from git history: it checks each first-parent commit out in
+  a temporary worktree, hashes every job with `hashing::hash_job` (modules and `needs` included, as in CI; git runs
+  through `cigen::git::command`), and counts a run as skipped when the same job and
+  hash ran on an earlier commit and its marker hasn't gone 7 days unused (by commit date; a hit refreshes it). It
+  assumes every run passed (no CI history is read), doesn't model workflow triggers, pull requests or matrix
+  combinations, and says so in its output. `--config` applies one config to every commit, for projects whose history
+  has none; otherwise commits with no config, or one this cigen can't load, are listed and left out of the counts.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -207,6 +215,11 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
   config (text, JSON and `generate`'s matching errors), and `validate`, `explain`, `hash --job` and `expand` on a
   small project. Refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage` and review the diff.
+- `tests/replay.rs`: `cigen replay` over histories built in the test, with exact counts: an unchanged input skips, a
+  change outside the inputs skips, a lockfile change (a derived input) runs, a revert skips, a job definition change
+  runs, a marker expires after 7 idle days and a hit refreshes it, a range replays first-parent commits only,
+  `--config` applies to a history with no config, `--workflow` filters, and durations give minutes saved.
+- `tests/replay_needs.rs`: a job reruns when a job it `needs` changed.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
