@@ -129,6 +129,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
 
     resolve_sibling_needs(&mut config.jobs, &broken);
     errors.extend(check_input_groups(&config));
+    errors.extend(super::skip_mode::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     let errors: Vec<ConfigError> = errors

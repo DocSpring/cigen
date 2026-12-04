@@ -1,0 +1,48 @@
+# A workflow planned before any job starts (`skip: planner`): the planner skips jobs that
+# passed with the same inputs, and `cigen_gate` is the one required check.
+provider: github
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      build:
+        image: rust:latest
+        inputs: ["src/**", "Cargo.*"]
+        steps:
+          - run: cargo build
+      test:
+        image: rust:latest
+        needs: [build]
+        inputs: ["src/**", "tests/**"]
+        github:
+          if: github.actor != 'dependabot[bot]'
+        steps:
+          - run: cargo test
+      lint:
+        image: rust:latest
+        skip: in_job
+        inputs: ["src/**"]
+        steps:
+          - run: cargo clippy
+      platforms:
+        image: ubuntu-latest
+        needs: [build]
+        inputs: ["src/**"]
+        github:
+          strategy:
+            matrix:
+              target: [x86_64, aarch64]
+        steps:
+          - run: echo "${{ matrix.target }}"
+      toolchains:
+        image: rust:latest
+        inputs: ["src/**"]
+        matrix:
+          toolchain: [stable, beta]
+        steps:
+          - run: cargo +${{ matrix.toolchain }} test
+      notify:
+        image: ubuntu-latest
+        needs: [test]
+        steps:
+          - run: echo done
