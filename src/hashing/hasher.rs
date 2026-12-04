@@ -8,6 +8,7 @@ use super::job::{
     DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob, PatternFiles,
 };
 use super::needs;
+use super::pipeline::PipelineValues;
 use crate::inputs;
 use crate::pathspec::list_files;
 use crate::schema::CigenConfig;
@@ -25,6 +26,8 @@ pub(super) struct JobHasher<'a, 'f> {
     done: BTreeMap<String, Vec<u8>>,
     /// The jobs whose hashes are being computed, to catch a cycle in `needs`.
     chain: Vec<String>,
+    /// The pipeline values each job uses, mixed into its own digest.
+    pipeline: &'a PipelineValues,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -36,7 +39,14 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             patterns: PatternHasher::default(),
             done: BTreeMap::new(),
             chain: Vec::new(),
+            pipeline: &super::pipeline::NONE,
         }
+    }
+
+    /// Mixes the pipeline values each job uses into its digest.
+    pub fn with_pipeline_values(mut self, pipeline: &'a PipelineValues) -> Self {
+        self.pipeline = pipeline;
+        self
     }
 
     /// `job_id`'s hash and what went into it. `generated_modules` is the modules digest its CI
@@ -76,10 +86,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
     /// A needed cigen `matrix:` job, hashed instance by instance (see `matrix::instances_digest`).
     fn instances_digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
-        let (base_dir, chain) = (self.base_dir, &self.chain);
+        let (base_dir, chain, pipeline) = (self.base_dir, &self.chain, self.pipeline);
         let files = &mut *self.files;
         super::matrix::instances_digest(self.config, job_id, |config| {
-            let mut hasher = JobHasher::new(config, base_dir, files);
+            let mut hasher = JobHasher::new(config, base_dir, files).with_pipeline_values(pipeline);
             hasher.chain = chain.clone();
             Ok(hasher.compute(job_id, None)?.0)
         })
@@ -189,6 +199,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             Ok(digest)
         })?;
 
+        let pipeline_values = self.pipeline.used_by(job_id)?;
+        super::pipeline::mix(&mut hasher, &pipeline_values);
+
         let digest = hasher.finalize().to_vec();
         let explained = JobHash {
             job: job_id.to_string(),
@@ -206,6 +219,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 .as_ref()
                 .is_some_and(|block| block.contains_key("strategy")),
             matrix_entry: None,
+            pipeline_values,
             hash: hex::encode(&digest),
         };
         Ok((digest, explained))

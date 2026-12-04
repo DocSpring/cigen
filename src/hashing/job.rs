@@ -4,11 +4,13 @@
 use super::files::FileHasher;
 use super::hasher::JobHasher;
 use super::matrix;
+use super::pipeline::PipelineValues;
 use crate::config::{ConfigError, suggest};
 use crate::inputs::{LOCKFILES, PACKAGE_FILES, TOOLCHAIN_PINS};
 use crate::schema::CigenConfig;
 use anyhow::Result;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A job's hash and everything it covers.
@@ -29,6 +31,9 @@ pub struct JobHash {
     pub runs_matrix: bool,
     /// The matrix entry hashed in (`--matrix`), with its keys sorted
     pub matrix_entry: Option<serde_json::Value>,
+    /// The pipeline values the job uses, hashed in (`--pipeline-value`)
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pipeline_values: BTreeMap<String, String>,
     pub hash: String,
 }
 
@@ -114,7 +119,8 @@ pub struct NeededJob {
 /// passes (`--modules-digest`); without it, the digest this cigen computes is used. Either way
 /// it goes into the hash, with a warning when the generated one differs. `matrix_entry` is the
 /// job's matrix entry as JSON (`--matrix`), mixed into its hash; for a cigen `matrix:` job, the
-/// job is hashed as that entry's instance runs it (see `matrix`).
+/// job is hashed as that entry's instance runs it (see `matrix`). `pipeline` holds the pipeline
+/// values each job uses, mixed into its own digest (see `pipeline`).
 pub fn hash_job(
     config: &CigenConfig,
     job_id: &str,
@@ -122,6 +128,7 @@ pub fn hash_job(
     files: &mut FileHasher,
     modules_digest: Option<&str>,
     matrix_entry: Option<&str>,
+    pipeline: &PipelineValues,
 ) -> Result<JobHash> {
     let Some(job) = config.jobs.get(job_id) else {
         return Err(unknown_job(config, job_id).into());
@@ -135,8 +142,9 @@ pub fn hash_job(
         }
         _ => config,
     };
-    let (digest, mut explained) =
-        JobHasher::new(config, base_dir, files).explain(job_id, modules_digest)?;
+    let (digest, mut explained) = JobHasher::new(config, base_dir, files)
+        .with_pipeline_values(pipeline)
+        .explain(job_id, modules_digest)?;
     explained.runs_matrix |= cigen_matrix;
     if let Some(entry) = matrix_entry {
         explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);

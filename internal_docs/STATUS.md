@@ -22,6 +22,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
   job that runs GitHub's matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
+  `hash`, `plan` and `explain` take `--pipeline-value NAME=VALUE` and `--uses-pipeline-value JOB=NAME`
+  (`src/hashing/pipeline.rs`): each CircleCI pipeline value a job uses goes into that job's own digest, so the jobs that
+  need it change with it too, and a value a job uses that wasn't given makes it unhashable. The CircleCI provider doesn't
+  pass them yet: a job that uses pipeline values still always runs (DIRECTION.md, "Pipeline values on CircleCI").
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
   `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
@@ -281,6 +285,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/cigen_pipeline_values.rs`: `--pipeline-value` and `--uses-pipeline-value` on `cigen hash`, `plan` and `explain`:
+  a value a job uses changes its hash and the same value gives the same one (an empty value differs from none; quotes,
+  newlines, backslashes, `=` and `<nil>` are distinct values), a job that needs it changes with it, a job using none is
+  unchanged, a missing value is an error, and `plan` writes `cigen hash`'s hashes and keeps a job with a missing value and
+  the jobs that need it.
 - `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
   gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
   running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none

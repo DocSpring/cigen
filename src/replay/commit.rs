@@ -91,6 +91,7 @@ pub(super) fn replay_commit(
                     &mut files,
                     None,
                     instance.entry.as_deref(),
+                    &crate::hashing::PipelineValues::default(),
                 ) {
                     Ok(hash) => Ok(state.store.run(&name, &hash.hash, commit.time)),
                     // CI's hash step would fail too, and a failed run records no pass.
