@@ -21,7 +21,7 @@ workflows:
     let plugin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug");
 
     // Check if the plugin binary exists
-    let plugin_path = plugin_dir.join("cigen-provider-github");
+    let plugin_path = plugin_dir.join(cigen::plugin::provider_binary("github"));
     if !plugin_path.exists() {
         eprintln!(
             "Plugin binary not found at: {}. Build with 'cargo build' first.",
@@ -79,7 +79,7 @@ workflows:
     let config = cigen::config::from_str(yaml).expect("Failed to parse config");
 
     let plugin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug");
-    let plugin_path = plugin_dir.join("cigen-provider-github");
+    let plugin_path = plugin_dir.join(cigen::plugin::provider_binary("github"));
 
     if !plugin_path.exists() {
         eprintln!("Plugin binary not found. Build with 'cargo build' first. Skipping test.");

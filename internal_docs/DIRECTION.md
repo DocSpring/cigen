@@ -863,15 +863,17 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
   reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
   test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash.
-- **Path separators.** `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
+- **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
+  match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
+  matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
   gives `\` on Windows. A path compared with a glob or put into a digest is made `/` first, so the same file matches
   the same globs and hashes the same whichever way it was listed. A glob that silently matches nothing there would be a
   false skip.
 - **Case.** Windows paths are case-insensitive and Git for Windows sets `core.ignorecase`, but glob matching stays
   case-sensitive, as on Linux, so both hash the same file list. The false skip it leaves is a build that names a file
   in another case than git's (`include_str!("README.MD")` for `README.md`): an explicit input in the build's spelling
-  matches nothing, which is already an error. Two tracked paths that differ only in case can't both be checked out on
-  Windows; cigen warns about them.
+  matches nothing, and cigen doesn't report that (`cigen explain` shows "(no files)"). Two tracked paths that differ
+  only in case can't both be checked out on Windows; cigen doesn't warn about them yet.
 - **Symlinks.** With symlinks enabled, a tracked link checks out as a link, and cigen hashes it as on Linux (its text,
   where it resolves and what it reaches). A runner that can't make links checks it out as a file holding the link's
   text, which is also what the build reads there, so hashing the file's content stays right. Directory links and
@@ -897,9 +899,13 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 1. Confirm the runner facts with a throwaway workflow run. Done: see "Confirmed on both images" above.
 2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it. Done.
 3. Paths made `/` before matching and hashing, with Windows unit tests, and the `windows-latest` CI job running them.
+   Done.
 4. The Windows release targets and `install.sh` (archive check under Git Bash).
-5. The generated install step for Windows, and the smoke script in the `windows-latest` job.
-6. Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
+5. The generated install step for Windows, and the smoke script in the `windows-latest` job. `sha256sum` must read the archive from stdin
+   there: given a path with `\` in it (`RUNNER_TEMP` is `D:\a\_temp`), it puts a `\` before the hash, as the
+   `windows` job's protoc check found.
+6. The `windows` job stops waiting for `build_cigen` (it downloads the Linux binary it never runs, about two minutes).
+   Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
    setup.md, the case studies, STATUS known problems).
 
 ## Pipeline values on CircleCI

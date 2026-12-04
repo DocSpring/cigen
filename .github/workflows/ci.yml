@@ -91,10 +91,12 @@ jobs:
           --hit "test=${{ steps.lookup_test.outputs.cache-hit }}" \
           --always 'build_cigen=it builds the cigen the planner runs' \
           --always 'self_check=it has no inputs to check' \
+          --always 'windows=it has no inputs to check' \
           --needs clippy=build_cigen \
           --needs fmt=build_cigen \
           --needs self_check=build_cigen \
-          --needs test=build_cigen
+          --needs test=build_cigen \
+          --needs windows=build_cigen
       shell: bash
   build_cigen:
     runs-on: ubuntu-latest
@@ -345,6 +347,62 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+  windows:
+    runs-on: windows-latest
+    needs:
+    - build_cigen
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Download cigen binary
+      uses: actions/download-artifact@v4
+      with:
+        name: cigen-bin
+        path: .cigen/bin
+    - name: Prepare cigen binary
+      run: |
+        set -e
+        chmod +x .cigen/bin/*
+        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+      shell: bash
+    - name: Prepare Node runtime for actions
+      if: ${{ env.ACT == 'true' }}
+      run: |
+        set -e
+        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
+          apt-get update
+          apt-get install -y nodejs npm protobuf-compiler
+        fi
+      shell: bash
+    - name: Install protobuf compiler
+      run: |
+        set -euo pipefail
+        # protoc 36.2's win64 archive. The project publishes no checksums, so this is the
+        # SHA-256 of the archive as downloaded when it was pinned.
+        url=https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protoc-36.2-win64.zip
+        expected=f0c128dc0d8492eceece83bb459a4c0e316764b929ffbf1aa416357fd644edd3
+        dir="$RUNNER_TEMP/protoc"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 "$url" -o "$dir/protoc.zip"
+        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp), sha256sum puts a
+        # `\` before the hash.
+        actual=$(sha256sum < "$dir/protoc.zip" | cut -d ' ' -f 1)
+        if [ "$actual" != "$expected" ]; then
+          echo "protoc archive doesn't match its pinned checksum (got $actual)" >&2
+          exit 1
+        fi
+        unzip -q "$dir/protoc.zip" -d "$dir"
+        echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
+    - name: Library tests
+      run: cargo test -p cigen --lib
+      shell: bash
+    - name: Glob input tests
+      run: cargo test -p cigen --test glob_inputs
+      shell: bash
+    - name: Symlink input tests
+      run: cargo test -p cigen --test symlink_inputs
+      shell: bash
   cigen_gate:
     needs:
     - build_cigen
@@ -352,6 +410,7 @@ jobs:
     - fmt
     - self_check
     - test
+    - windows
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -411,5 +470,6 @@ jobs:
         echo 'fmt: ${{ needs.fmt.result }}'
         echo 'self_check: ${{ needs.self_check.result }}'
         echo 'test: ${{ needs.test.result }}'
+        echo 'windows: ${{ needs.windows.result }}'
         exit 1
       shell: bash
