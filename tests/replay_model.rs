@@ -58,15 +58,15 @@ fn with_several_providers_only_github_is_modelled() {
 }
 
 #[test]
-fn a_cigen_matrix_job_always_runs() {
+fn each_instance_of_a_cigen_matrix_job_skips_on_its_own() {
     let matrix = "        matrix:\n          rust: [stable, beta]\n";
     let repo = history(&config("github", "", &job("test", matrix)));
     let report = report(repo.path(), &["--last", "3"], &[]);
     for instance in ["test-stable", "test-beta"] {
-        assert_eq!(counts(&report, instance), (3, 0));
-        assert_eq!(report["jobs"][instance]["always_runs"], true);
+        assert_eq!(counts(&report, instance), (1, 2));
+        assert_eq!(report["jobs"][instance]["always_runs"], false);
     }
-    assert!(notes(&report).contains("STATUS known problem 16"));
+    assert!(!notes(&report).contains("known problem 16"));
 }
 
 #[test]
@@ -165,10 +165,10 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
         &["--last", "5"],
         &[],
     );
-    // Four always-running instances and lint: 25 runs, lint's 4 skips.
+    // Four instances and lint, each running once and skipping four times.
     assert_eq!(report["totals"]["job_runs"], 25);
-    assert_eq!(report["totals"]["skipped"], 4);
-    assert_eq!(counts(&report, "test-1_80"), (5, 0));
+    assert_eq!(report["totals"]["skipped"], 20);
+    assert_eq!(counts(&report, "test-1_80"), (1, 4));
     assert_eq!(counts(&report, "lint"), (1, 4));
 }
 

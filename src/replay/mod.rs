@@ -18,7 +18,6 @@ pub use history::Range;
 pub use model::GITHUB_EXPIRY_DAYS;
 pub use report::Report;
 
-use crate::skip_flow::AlwaysRuns;
 use anyhow::{Result, bail};
 use commit::State;
 use configs::CommitConfig;
@@ -217,13 +216,6 @@ fn notes(state: &State) -> Vec<String> {
         notes.push(
             "jobs and matrix entries on Windows runners always run: the generated skip steps assume \
              bash and there's no Windows release (DocSpring/cigen#45)."
-                .to_string(),
-        );
-    }
-    if state.always_runs.contains(&AlwaysRuns::CigenMatrix) {
-        notes.push(
-            "cigen `matrix:` jobs always run, each instance as a job of its own: their generated \
-             hash step can't run yet (STATUS known problem 16)."
                 .to_string(),
         );
     }

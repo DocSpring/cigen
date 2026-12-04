@@ -88,6 +88,25 @@ impl CigenConfig {
             }
         }
 
+        for (job_id, job) in &self.jobs {
+            let has_strategy = job
+                .github
+                .as_ref()
+                .is_some_and(|block| block.contains_key("strategy"));
+            if job.matrix.is_some() && has_strategy {
+                let workflow = job.workflow.as_deref().unwrap_or_default();
+                // Each instance's hash covers its cigen entry alone, so GitHub's entries would
+                // share one skip key.
+                errors.push(
+                    ConfigError::new(format!(
+                        "job `{job_id}` has both a cigen `matrix:` and a GitHub `strategy`"
+                    ))
+                    .at(&["workflows", workflow, "jobs", job_id, "matrix"])
+                    .suggest("Use one: put every dimension in `matrix:`, or every one in `github: { strategy: { matrix } }`."),
+                );
+            }
+        }
+
         let providers = self.get_providers();
         for (workflow_id, workflow) in &self.workflows {
             for (index, condition) in workflow.run_when.iter().enumerate() {

@@ -43,9 +43,9 @@ impl WorkflowOrchestrator {
         let mut expanded_jobs = BTreeMap::new();
         for (instance_id, concrete_job) in dag.jobs() {
             let mut job = concrete_job.job.clone();
-            // Ensure matrix is cleared so plugin doesn't try to expand it again, but remember
-            // the instance came from one (`crate::skip_flow`).
-            job.from_matrix = job.matrix.take().is_some();
+            // An instance has no matrix of its own; its hash step passes its entry instead.
+            job.matrix = None;
+            job.matrix_entry = concrete_job.matrix_values.clone();
             // `cigen hash --job` knows the job by its config id, not the name it's generated as.
             job.config_id = Some(concrete_job.job_id.clone());
             // Ensure stage is set to the concrete stage

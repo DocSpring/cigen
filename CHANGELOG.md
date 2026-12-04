@@ -14,6 +14,15 @@ Each release's section is its GitHub release notes.
 - `cigen validate` expands each job's modules for every provider, as `generate` does, so it reports what used to fail
   only at generation: a module that fails for one provider, two different services of one name, and a module listed
   before the one it needs.
+- A cigen `matrix:` job's instances get their entry's values wherever the job says `${{ matrix.<key> }}` (steps,
+  module parameters, `image`, `env` and the rest), so `rust: { toolchain: '${{ matrix.rust }}' }` installs each entry's
+  toolchain. A module checks each value as it checks a literal one. A job can't have both a cigen `matrix:` and a
+  GitHub `strategy`.
+
+### Skipping
+
+- Each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job is hashed as that
+  instance runs it, so changing one entry reruns only that entry. Instances used to run on every commit.
 
 ## 0.2.0
 

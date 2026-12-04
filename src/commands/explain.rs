@@ -24,8 +24,8 @@ pub struct ExplainArgs {
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
 
-    /// A matrix entry as JSON, for a job that runs GitHub's own matrix: the hash is that entry's,
-    /// as its CI hash step computes it
+    /// A matrix entry as JSON, for a job that runs a matrix (GitHub's own or a cigen `matrix:`):
+    /// the hash is that entry's, as its CI hash step computes it
     #[arg(long)]
     pub matrix: Option<String>,
 }
@@ -102,7 +102,7 @@ fn render(job: &JobHash) -> String {
     out.push_str(&format!("\nHash: {}\n", job.hash));
     if job.runs_matrix && job.matrix_entry.is_none() {
         out.push_str(
-            "\nThe job runs GitHub's matrix, and each entry is hashed in, so each entry's hash differs \
+            "\nThe job runs a matrix, and each entry is hashed in, so each entry's hash differs \
              from this one.\nPass --matrix '<entry as JSON>' to see an entry's hash.\n",
         );
     }

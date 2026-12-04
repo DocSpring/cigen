@@ -3,9 +3,44 @@
 //! (`${{ toJSON(matrix) }}`) to `cigen hash --matrix`, and the entry goes into the job's hash, so
 //! each entry has its own hash, skip key and pass marker. Otherwise an entry that failed could
 //! reuse the pass of one that succeeded.
+//!
+//! A cigen `matrix:` job is generated as one job per entry, each with the entry's values in its
+//! steps and modules. Its hash step passes that entry too, and the job is hashed as that instance
+//! runs it, so changing one entry leaves the other entries' hashes as they were.
 
-use anyhow::{Context, Result};
+use crate::orchestrator::{job_instances, matrix::describe};
+use crate::schema::CigenConfig;
+use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+/// `config` with the cigen `matrix:` job `job_id` replaced by its instance for `entry` (JSON).
+pub(super) fn instance_config(
+    config: &CigenConfig,
+    job_id: &str,
+    entry: &str,
+) -> Result<CigenConfig> {
+    let values: BTreeMap<String, String> = serde_json::from_str(entry).with_context(|| {
+        format!("`--matrix` must be an entry of job `{job_id}`'s `matrix:` as a JSON object of strings, got `{entry}`")
+    })?;
+    let instances = job_instances(config, job_id)?;
+    let Some(instance) = instances
+        .iter()
+        .find(|instance| instance.matrix_values == values)
+    else {
+        let entries: Vec<String> = instances
+            .iter()
+            .map(|instance| describe(&instance.matrix_values))
+            .collect();
+        bail!(
+            "`--matrix {entry}` isn't an entry of job `{job_id}`'s `matrix:`; its entries are {}",
+            entries.join(", ")
+        );
+    };
+    let mut config = config.clone();
+    config.jobs.insert(job_id.to_string(), instance.job.clone());
+    Ok(config)
+}
 
 /// `digest` with the matrix entry mixed in. The entry is JSON, compared with its keys sorted, so
 /// the same entry gives the same hash however GitHub orders it.

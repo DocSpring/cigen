@@ -2,6 +2,17 @@
 //! remaining steps on an exact hit, and record a marker when the job succeeds.
 use serde_yaml::{Mapping, Value};
 
+/// The matrix entry a job's hash covers.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Matrix {
+    None,
+    /// The job runs GitHub's own matrix (a `strategy` in its `github:` block): every entry runs
+    /// the same definition, so the hash step passes the entry GitHub gives it (`toJSON(matrix)`).
+    Provider,
+    /// The job is one instance of a cigen `matrix:` job: its entry, as JSON.
+    Entry(String),
+}
+
 pub(crate) struct SkipFlow {
     pub(crate) compute_step: Mapping,
     pub(crate) restore_step: Mapping,
@@ -15,22 +26,21 @@ pub(crate) struct SkipFlow {
 /// `config_flag` is what `cigen hash` needs to find the config (empty for the default names).
 /// `modules_digest` is the digest of the job's module expansions when it was generated, so the
 /// hash covers the steps this workflow runs even if a different cigen computes it.
-/// `matrix` is true for a job that runs GitHub's own matrix (a `strategy` in its `github:`
-/// block): every entry runs the same definition, so the hash step passes the entry
-/// (`toJSON(matrix)`) and each entry gets its own hash, skip key and pass marker.
+/// `matrix` says which matrix entry, if any, the hash step passes to `cigen hash --matrix`, so
+/// each entry gets its own hash, skip key and pass marker.
 pub(crate) fn build_skip_flow(
     job_id: &str,
     config_id: &str,
     config_flag: &str,
     modules_digest: &str,
-    matrix: bool,
+    matrix: &Matrix,
 ) -> SkipFlow {
     let digest_arg = if modules_digest.is_empty() {
         String::new()
     } else {
         format!("  --modules-digest {modules_digest} \\\n")
     };
-    let matrix_arg = if matrix {
+    let matrix_arg = if *matrix != Matrix::None {
         "  --matrix \"$CIGEN_MATRIX\" \\\n"
     } else {
         ""
@@ -64,13 +74,15 @@ pub(crate) fn build_skip_flow(
         Value::String("compute_hash".into()),
     );
     compute_step.insert(Value::String("run".into()), Value::String(compute_script));
-    if matrix {
+    let entry = match matrix {
+        Matrix::None => None,
+        Matrix::Provider => Some("${{ toJSON(matrix) }}".to_string()),
+        Matrix::Entry(json) => Some(json.clone()),
+    };
+    if let Some(entry) = entry {
         let mut env = Mapping::new();
         // In an environment variable, so the shell never parses the JSON.
-        env.insert(
-            Value::String("CIGEN_MATRIX".into()),
-            Value::String("${{ toJSON(matrix) }}".into()),
-        );
+        env.insert(Value::String("CIGEN_MATRIX".into()), Value::String(entry));
         compute_step.insert(Value::String("env".into()), Value::Mapping(env));
     }
 
@@ -169,7 +181,7 @@ mod tests {
 
     #[test]
     fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
-        let flow = build_skip_flow("clippy", "clippy", "", "", false);
+        let flow = build_skip_flow("clippy", "clippy", "", "", &Matrix::None);
         let with = flow
             .restore_step
             .get(Value::String("with".into()))

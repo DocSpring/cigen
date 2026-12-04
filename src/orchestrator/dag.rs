@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use petgraph::algo::{is_cyclic_directed, toposort};
 use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,17 +41,8 @@ impl JobDAG {
         let mut names = BTreeMap::new();
 
         // 1. Expand matrix jobs into concrete instances
-        for (job_id, job) in &config.jobs {
-            // Find workflow config
-            let workflow_name = job.workflow.as_deref().unwrap_or("main");
-            let workflow_config = config.workflows.get(workflow_name);
-            let default_config = WorkflowConfig::default();
-            let wf_config = workflow_config.unwrap_or(&default_config);
-
-            let instances = expand_matrix_job(job_id, job, wf_config)?;
-
-            for mut instance in instances {
-                instance.instance_id = job_names::provider_job_name(job_id, &instance.instance_id)?;
+        for job_id in config.jobs.keys() {
+            for instance in job_instances(config, job_id)? {
                 job_names::check_unique(
                     &mut names,
                     &instance.instance_id,
@@ -230,6 +221,22 @@ impl JobDAG {
     }
 }
 
+/// The instances of `job_id`, named as they're generated: the job itself, or one per entry of
+/// its `matrix:`.
+pub fn job_instances(config: &CigenConfig, job_id: &str) -> Result<Vec<ConcreteJob>> {
+    let job = &config.jobs[job_id];
+    let default_config = WorkflowConfig::default();
+    let wf_config = config
+        .workflows
+        .get(job.workflow.as_deref().unwrap_or("main"))
+        .unwrap_or(&default_config);
+    let mut instances = expand_matrix_job(job_id, job, wf_config)?;
+    for instance in &mut instances {
+        instance.instance_id = job_names::provider_job_name(job_id, &instance.instance_id)?;
+    }
+    Ok(instances)
+}
+
 /// Expand a job with matrix into multiple concrete instances
 fn expand_matrix_job(
     job_id: &str,
@@ -319,10 +326,12 @@ fn expand_matrix_job(
                     format!("{}{}", base_name_for_instance, suffix)
                 };
 
-                let mut substituted_job = job.clone();
-                for need in substituted_job.needs.iter_mut() {
-                    *need = substitute_matrix_in_string(need, row);
-                }
+                let substituted_job = super::matrix::substitute(job, row).with_context(|| {
+                    format!(
+                        "job `{job_id}`, matrix entry {}",
+                        super::matrix::describe(row)
+                    )
+                })?;
 
                 instances.push(ConcreteJob {
                     job_id: job_id.to_string(),
@@ -389,10 +398,13 @@ fn expand_matrix_job(
                     format!("{}{}", base_name_for_instance, suffix)
                 };
 
-                let mut substituted_job = job.clone();
-                for need in substituted_job.needs.iter_mut() {
-                    *need = substitute_matrix_in_string(need, &matrix_values);
-                }
+                let substituted_job =
+                    super::matrix::substitute(job, &matrix_values).with_context(|| {
+                        format!(
+                            "job `{job_id}`, matrix entry {}",
+                            super::matrix::describe(&matrix_values)
+                        )
+                    })?;
 
                 instances.push(ConcreteJob {
                     job_id: job_id.to_string(),
@@ -441,16 +453,6 @@ fn should_prefix(stage: &str, config: &WorkflowConfig) -> bool {
     } else {
         config.stage_prefix
     }
-}
-
-/// Perform matrix variable substitution in a string.
-fn substitute_matrix_in_string(input: &str, matrix: &BTreeMap<String, String>) -> String {
-    let mut result = input.to_string();
-    for (key, value) in matrix {
-        let pattern = format!("${{{{ matrix.{} }}}}", key);
-        result = result.replace(&pattern, value);
-    }
-    result
 }
 
 /// Generate cartesian product of matrix dimensions

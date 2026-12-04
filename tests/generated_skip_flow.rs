@@ -1,7 +1,6 @@
-//! Which generated jobs get a skip flow (`cigen::skip_flow`): a GitHub job with `inputs` does;
-//! the `cigen_install` job and every instance of a cigen `matrix:` job don't. A matrix instance's
-//! hash step would run `cigen hash --job test-stable`, which fails (STATUS known problem 16), so
-//! it runs on every commit instead.
+//! Which generated jobs get a skip flow (`cigen::skip_flow`): a GitHub job with `inputs` does,
+//! and so does each instance of a cigen `matrix:` job, whose hash step passes its entry; the
+//! `cigen_install` job doesn't.
 
 mod support;
 
@@ -58,10 +57,23 @@ fn only_jobs_cigen_can_hash_get_a_skip_flow() {
         !has_hash_step(&workflow, "build_cigen"),
         "the install job builds cigen, so it can't use it first"
     );
-    for instance in ["test-stable", "test-beta"] {
+    for (instance, entry) in [
+        ("test-stable", r#"{"rust":"stable"}"#),
+        ("test-beta", r#"{"rust":"beta"}"#),
+    ] {
         assert!(
-            !has_hash_step(&workflow, instance),
-            "`{instance}` is a matrix instance `cigen hash` doesn't know"
+            has_hash_step(&workflow, instance),
+            "`{instance}` has inputs"
         );
+        let step = workflow["jobs"][instance]["steps"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .find(|step| step["name"].as_str() == Some("Compute source hash"))
+            .unwrap();
+        let run = step["run"].as_str().unwrap();
+        assert!(run.contains("--job test \\\n"), "{run}");
+        assert!(run.contains("--matrix \"$CIGEN_MATRIX\""), "{run}");
+        assert_eq!(step["env"]["CIGEN_MATRIX"].as_str(), Some(entry));
     }
 }
