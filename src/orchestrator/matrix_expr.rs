@@ -69,11 +69,21 @@ pub fn substitute_text(text: &str, entry: &Entry, condition: bool) -> Result<Str
         );
     }
     // A condition that is one whole `${{ matrix.<key> }}` is an expression of its own, so the
-    // value goes in as a literal; spliced into other text it goes in as written.
+    // value goes in as a literal.
     let whole = condition && expressions(text).len() == 1 && {
         let (start, end) = expressions(text)[0];
         text[..start].trim().is_empty() && text[end..].trim().is_empty()
     };
+    if condition && !whole {
+        // Spliced into a condition's other text, the value would become code: `linux` reads as a
+        // name, a quote in it breaks the expression, and `true` compares as text.
+        if let Some(key) = expression_bodies(text).into_iter().find_map(matrix_key) {
+            bail!(
+                "`{}` puts `${{{{ matrix.{key} }}}}` inside other text in a condition; write the whole condition without `${{{{ }}}}` (`matrix.{key} == …`), or put every part inside one",
+                text.trim()
+            );
+        }
+    }
     let mut result = String::with_capacity(text.len());
     let mut last = 0;
     for (start, end) in expressions(text) {
@@ -208,7 +218,8 @@ fn is_key_char(c: char) -> bool {
 
 /// Whether `matrix` at `index` starts a name rather than ending one (`steps.matrix`, `my_matrix`).
 fn at_word_start(text: &str, index: usize) -> bool {
-    !text[..index].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '.')
+    // `-` is a name character in GitHub's expressions (`needs.setup-matrix`, `inputs.run-matrix`).
+    !text[..index].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
 /// The key of an expression that is exactly `matrix.<key>`.
@@ -284,11 +295,43 @@ mod tests {
     #[test]
     fn a_condition_of_one_whole_reference_gets_a_literal() {
         assert_eq!(sub("${{ matrix.os }}", true), "${{ 'linux' }}");
-        // Spliced into a condition's text, the value goes in as written.
+    }
+
+    #[test]
+    fn a_whole_reference_inside_a_conditions_text_is_refused() {
+        // Spliced in, the value would become code: `linux == 'linux'` names a context, a quote
+        // in the value breaks the expression, and `${{ matrix.e }} == true` compares text.
+        for text in [
+            "${{ matrix.os }} == 'linux'",
+            "'${{ matrix.os }}' == 'linux'",
+            "${{ matrix.experimental }} == true && ${{ success() }}",
+        ] {
+            let error = substitute_text(text, &entry(), true)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("puts `${{ matrix.") && error.contains("without `${{ }}`"),
+                "{text}: {error}"
+            );
+        }
+        // Outside a condition it's text, and the value goes in as written.
         assert_eq!(
-            sub("'${{ matrix.os }}' == 'linux'", true),
-            "'linux' == 'linux'"
+            sub("${{ matrix.os }} == 'linux'", false),
+            "linux == 'linux'"
         );
+    }
+
+    #[test]
+    fn a_name_with_a_dash_before_matrix_isnt_a_read() {
+        for text in [
+            "inputs.run-matrix == 'true'",
+            "needs.setup-matrix.outputs.x == 'y'",
+            "needs.setup-matrix.result == 'success' && matrix.os == 'linux'",
+        ] {
+            let expected = text.replace("&& matrix.os", "&& 'linux'");
+            assert_eq!(sub(text, true), expected, "{text}");
+        }
+        assert!(!reads_matrix(" needs.setup-matrix.outputs.x "));
     }
 
     #[test]
