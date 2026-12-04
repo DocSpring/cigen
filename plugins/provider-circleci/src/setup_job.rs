@@ -9,8 +9,10 @@ use crate::yaml::run_step;
 use anyhow::Result;
 use serde_yaml::{Mapping, Value};
 
-/// The setup job's and the gate's image: CircleCI's base image, which has curl and jq for the
-/// continuation orb.
+/// The setup job's and the gate's image, and the one a job with no `image` runs on: CircleCI's
+/// base image, which has curl and jq for the continuation orb. Changing it ships in a new cigen
+/// release, and every job hash starts with the cigen version (`src/hashing/hasher.rs`), so jobs
+/// that run on it run again rather than skip on a pass from the old image.
 pub(crate) const SETUP_IMAGE: &str = "cimg/base:2026.11";
 
 pub(crate) fn build_setup_job(

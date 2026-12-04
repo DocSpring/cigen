@@ -41,6 +41,14 @@ Each release's section is its GitHub release notes.
   is hashed as that instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes
   each of its instances, so it reruns when any one of them does. Instances used to run on every commit.
 
+### CircleCI
+
+- A job's `circleci:` block reaches the generated job (`working_directory`, `shell`, `machine` and the rest), its
+  `environment` merges with `env:`, and `context` and `serial-group` go on the workflow entry. 0.1.0 kept only
+  `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
+- A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.1.0 wrote `ubuntu-latest`, a GitHub
+  runner label, as its Docker image.
+
 ## 0.2.0
 
 cigen was rebuilt from 0.1.0 as a CI compiler whose job is skipping work that already passed. The config format changed,
