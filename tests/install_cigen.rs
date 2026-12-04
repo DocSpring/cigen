@@ -103,3 +103,29 @@ fn the_install_job_must_exist_and_share_a_workflow_with_jobs_that_skip() {
     assert!(!output.status.success());
     assert!(error.contains("is in another workflow"), "{error}");
 }
+
+/// An install job in a subdirectory is generated as `build`, but `cigen_install` names its
+/// config id. It must still be the install job, and never get a skip flow: it builds the cigen
+/// that flow would run.
+#[test]
+fn an_install_job_in_a_subdirectory_builds_cigen() {
+    let repo = fixture("provider: github\ncigen_install:\n  job: tools/build\n");
+    repo.write(
+        ".cigen/workflows/ci/jobs/tools/build.yml",
+        "image: rust:latest\ninputs: \"src/**\"\nsteps:\n  - run: mkdir -p out && cp prebuilt/cigen out/\n  - uses: actions/upload-artifact@v4\n    with:\n      name: cigen-bin\n      path: out\n",
+    )
+    .generate();
+    let workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
+            .unwrap();
+    let build_steps = serde_yaml::to_string(&workflow["jobs"]["build"]["steps"]).unwrap();
+    assert!(!build_steps.contains("cigen hash"), "{build_steps}");
+
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    sim.provide_file("prebuilt/cigen", env!("CARGO_BIN_EXE_cigen"));
+    let first = repo.commit("initial");
+    let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    assert_eq!(run.job("build").result, Outcome::Success, "{run}");
+    assert!(tests_ran(&run));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+}

@@ -46,6 +46,8 @@ impl WorkflowOrchestrator {
             // Ensure matrix is cleared so plugin doesn't try to expand it again, but remember
             // the instance came from one (`crate::skip_flow`).
             job.from_matrix = job.matrix.take().is_some();
+            // `cigen hash --job` knows the job by its config id, not the name it's generated as.
+            job.config_id = Some(concrete_job.job_id.clone());
             // Ensure stage is set to the concrete stage
             job.stage = Some(concrete_job.stage.clone());
 

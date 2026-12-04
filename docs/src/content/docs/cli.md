@@ -91,7 +91,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 
 | Option                   | What it does                                                                                                                              |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `--job <id>`             | Hash a job: its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                            |
+| `--job <id>`             | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).    |
 | `-p`, `--pattern <glob>` | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`. |
 | `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                        |
 | `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                 |

@@ -84,6 +84,11 @@ pub struct Job {
     /// One instance of a `matrix:` job, as the core expands it for a provider
     #[serde(skip)]
     pub from_matrix: bool,
+
+    /// The job's id in the config (`build/test`), set when the core expands jobs for a provider
+    /// and names them by what they're generated as (`test`, or `build_test` with `stage_prefix`)
+    #[serde(skip)]
+    pub config_id: Option<String>,
 }
 
 impl Job {

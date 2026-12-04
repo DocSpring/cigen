@@ -138,7 +138,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
     (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job and
     an instance of a cigen `matrix:` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
-    computes the job hash, an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
+    computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
+    is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. Generated `cigen` commands pass `--config` only
     when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
@@ -255,6 +256,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   the project, in `cigen replay` and `cigen hash`.
 - `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs, but not to the
   `cigen_install` job or a cigen `matrix:` job's instances.
+- `tests/skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run in mockci: their hash
+  step names the config id (`build/test`), not the generated name. `tests/install_cigen.rs` covers an install job in a
+  subdirectory, which builds cigen and gets no skip flow.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
