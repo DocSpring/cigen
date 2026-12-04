@@ -84,6 +84,11 @@ message CigenSchema {
   // The job that builds cigen and uploads it as the `cigen-bin` artifact; empty to install the
   // release that generated the workflow
   string cigen_install_job = 14;
+  // An HTTP pass-record store's base URL for `skip: planner` workflows; empty for the GitHub
+  // Actions cache
+  string pass_store_url = 15;
+  // The key generation for `pass_store_url`
+  uint32 pass_store_generation = 16;
 }
 
 message WorkflowDefinition {
