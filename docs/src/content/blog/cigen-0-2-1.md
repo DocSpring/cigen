@@ -9,9 +9,9 @@ draft: true
 
 <!--
 Draft until 0.2.1 is tagged. Before publishing:
-- Check the "Pending" items against what merged: the GitHub planner (#90), the CircleCI shallow checkout (#109). Move
-  each one that landed into its section (with its CHANGELOG entry as the source) and out of the list; delete the list
-  if both did. mockci changes (#101, #112) are test-harness only and stay out of the post.
+- Check the "Pending" item against what merged: the GitHub planner (#90). If it landed, move it into its own section
+  (with its CHANGELOG entry as the source) and delete the list. mockci changes (#101, #112) are test-harness only and
+  stay out of the post.
 - If #90 landed, rewrite the first known limit (a skipped GitHub job still starts a runner).
 - Check every link and the install line against the released docs, and set `published` to the release date.
 -->
@@ -36,7 +36,9 @@ A job with `parallelism` skips too. Its recorder job, `cigen_record_<job>`, runs
 saves the job's pass, so a job whose containers didn't all pass records nothing.
 
 A job's `circleci:` block now reaches the generated job (`working_directory`, `shell`, `machine` and the rest), and a
-job with no `image` runs in `cimg/base`, where 0.2.0 wrote a GitHub runner label as its image.
+job with no `image` runs in `cimg/base`, where 0.2.0 wrote a GitHub runner label as its image. The shallow checkout
+(`checkout: { shallow: true }`) fails when it can't check out the pipeline's commit, where it used to check out the
+branch's tip, which can be a newer commit.
 
 ## A new Rust release reruns the jobs that use it
 
@@ -100,12 +102,10 @@ and step `env` values may be numbers or booleans. The full list is in the
 
 ## Pending
 
-These are in review and may make 0.2.1:
+This is in review and may make 0.2.1:
 
 - A planner for GitHub Actions (`skip: planner`), so a job whose pass exists never gets a runner
   ([#90](https://github.com/DocSpring/cigen/pull/90)).
-- On CircleCI, the shallow checkout fails when it can't check out the pipeline's commit, where it currently checks out
-  the branch's tip, which can be a newer commit ([#109](https://github.com/DocSpring/cigen/pull/109)).
 
 ## What doesn't work yet
 
