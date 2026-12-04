@@ -196,6 +196,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li><code>cigen explain</code> and <code>expand</code> for agents</li>
           <li>Skipping on GitHub Actions, with markers in its cache</li>
           <li>Skipping on CircleCI, in a setup workflow</li>
+          <li>Prebuilt binaries for Linux and macOS, with a one-line installer</li>
           <li>Generated workflows install a checksum-checked cigen release</li>
           <li>Deterministic output</li>
           <li>Modules for Rust and Node</li>
@@ -204,7 +205,6 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
-          <li>The v0.2.0 release, the first those workflows can install</li>
           <li>A planner job, so skipped jobs never start a runner</li>
           <li>More modules: services and caches</li>
           <li><code>cigen plan</code>: which jobs will run or skip, and why</li>

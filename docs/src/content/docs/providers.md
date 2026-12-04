@@ -47,6 +47,11 @@ CircleCI reads YAML 1.1, where an unquoted `yes`, `off`, `1_000`, `1:20`, `0755`
 and `2026-12-04` is a date. The provider writes every string that YAML 1.1 would read as something else in single
 quotes (`RUN_SLOW: 'yes'`), so CircleCI sees the string you wrote.
 
+CircleCI 2.1 reads `<<` in any string as the start of a tag such as `<< pipeline.git.branch >>`, so a shell heredoc
+(`cat <<EOF`) or here-string (`<<<`) fails the pipeline with "Unclosed '<<' tag". `cigen generate` stops first, names the
+job and step, and says to write `\<<`, which CircleCI turns back into `<<`. It checks this whether or not the `circleci`
+CLI is installed.
+
 When the `circleci` CLI is on your `PATH`, the provider runs `circleci config validate` on what it generates and fails if
 CircleCI rejects it. Without the CLI it skips that check, so a config can generate on one machine and fail on another.
 

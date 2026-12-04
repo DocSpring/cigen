@@ -61,6 +61,10 @@ pub struct CommitResult {
     /// older version), so it's left out of the counts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config_error: Option<String>,
+    /// The `--config` config's modules don't fit this commit (no `Cargo.toml` yet for the rust
+    /// module), so CI's hash step would fail and every job runs: it's counted, every job as ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module_error: Option<String>,
     /// The commit's config doesn't generate for GitHub, the only provider replay models, so it's
     /// left out of the counts.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -81,6 +85,7 @@ impl CommitResult {
             skipped: Vec::new(),
             no_config: false,
             config_error: None,
+            module_error: None,
             no_github: false,
             hash_errors: Vec::new(),
         }

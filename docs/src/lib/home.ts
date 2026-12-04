@@ -15,8 +15,7 @@ const cigenVersion = (() => {
   return version;
 })();
 
-export const installCommand =
-  "cargo install --locked --git https://github.com/DocSpring/cigen cigen cigen-provider-github cigen-provider-circleci";
+export const installCommand = "curl -fsSL https://cigen.dev/install.sh | sh";
 
 /** An example second push: one Rust file changed. */
 export const run = {

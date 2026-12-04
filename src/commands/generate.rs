@@ -83,46 +83,68 @@ fn project_root(config_path: &Path) -> PathBuf {
     }
 }
 
-/// Determine where plugin binaries are located
+/// Where the provider plugins are: `CIGEN_PLUGIN_DIR`, else beside the running `cigen` (where
+/// install.sh and the release archives put them, and where cargo builds them), else the system
+/// plugin directory. Nothing depends on where cigen was compiled.
 fn determine_plugin_dir() -> PathBuf {
-    // Respect explicit plugin directory override
-    if let Ok(dir) = std::env::var("CIGEN_PLUGIN_DIR")
-        && !dir.trim().is_empty()
-    {
+    plugin_dir(
+        std::env::var_os("CIGEN_PLUGIN_DIR"),
+        std::env::current_exe().ok(),
+        Path::new(SYSTEM_PLUGIN_DIR),
+    )
+}
+
+const SYSTEM_PLUGIN_DIR: &str = "/usr/local/lib/cigen/plugins";
+
+fn plugin_dir(
+    configured: Option<std::ffi::OsString>,
+    exe: Option<PathBuf>,
+    system: &Path,
+) -> PathBuf {
+    if let Some(dir) = configured.filter(|dir| !dir.is_empty()) {
         return PathBuf::from(dir);
     }
-
-    // Default installation path for packaged binaries
-    let installed_dir = PathBuf::from("/usr/local/lib/cigen/plugins");
-    if installed_dir.exists() {
-        return installed_dir;
+    let beside_exe = exe.and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let has_providers = |dir: &Path| {
+        ["cigen-provider-github", "cigen-provider-circleci"]
+            .iter()
+            .any(|name| dir.join(name).is_file())
+    };
+    match beside_exe {
+        Some(dir) if has_providers(&dir) => dir,
+        _ if system.is_dir() => system.to_path_buf(),
+        Some(dir) => dir,
+        None => PathBuf::from("."),
     }
-
-    // In development, use target/debug
-    // In production, use the same directory as the cigen binary
-
-    // Check if we're in development (target/debug or target/release exists)
-    let cargo_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let debug_dir = cargo_dir.join("target/debug");
-    let release_dir = cargo_dir.join("target/release");
-
-    if debug_dir.exists() {
-        return debug_dir;
-    } else if release_dir.exists() {
-        return release_dir;
-    }
-
-    // Production: same directory as binary
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::project_root;
+    use super::{plugin_dir, project_root};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn plugins_are_found_beside_cigen_before_the_system_directory() {
+        let bin = tempfile::tempdir().unwrap();
+        let system = tempfile::tempdir().unwrap();
+        let exe = Some(bin.path().join("cigen"));
+
+        // No providers beside cigen: the system directory, when it exists.
+        assert_eq!(plugin_dir(None, exe.clone(), system.path()), system.path());
+        let missing = system.path().join("missing");
+        assert_eq!(plugin_dir(None, exe.clone(), &missing), bin.path());
+
+        std::fs::write(bin.path().join("cigen-provider-github"), "").unwrap();
+        assert_eq!(plugin_dir(None, exe.clone(), system.path()), bin.path());
+
+        // CIGEN_PLUGIN_DIR wins; an empty value is ignored.
+        let configured = Some("/opt/plugins".into());
+        assert_eq!(
+            plugin_dir(configured, exe.clone(), system.path()),
+            Path::new("/opt/plugins")
+        );
+        assert_eq!(plugin_dir(Some("".into()), exe, system.path()), bin.path());
+    }
 
     #[test]
     fn the_project_root_holds_the_config() {

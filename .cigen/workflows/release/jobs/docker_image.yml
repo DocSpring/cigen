@@ -1,3 +1,4 @@
+# Runs after a tag's release is published (release_create is skipped on manual runs, so this is too).
 image: ubuntu-latest
 
 needs:

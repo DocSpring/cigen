@@ -21,13 +21,14 @@ mod pipeline_values;
 mod setup_config;
 mod setup_job;
 mod steps;
+mod tags;
 mod yaml;
 
 use context::build_circleci_fragments;
 use yaml::make_diagnostic;
 
 const PLUGIN_NAME: &str = "provider/circleci";
-const PLUGIN_VERSION: &str = "0.1.0";
+const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROTOCOL_VERSION: u32 = 1;
 
 fn main() -> Result<()> {

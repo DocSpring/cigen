@@ -69,6 +69,7 @@ pub(crate) fn build_circleci_fragments(
 
     // 1. Generate .circleci/config.yml (setup workflow)
     let setup_config = generate_setup_config(&context)?;
+    crate::tags::check(&setup_config, ".circleci/config.yml")?;
     // CircleCI reads YAML 1.1: quote the strings it would read as booleans or numbers.
     let setup_yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&setup_config)?)?;
 
@@ -86,6 +87,7 @@ pub(crate) fn build_circleci_fragments(
 
     // 2. Generate .circleci/main.yml (main workflow)
     let main_config = generate_main_config(&context)?;
+    crate::tags::check(&main_config, ".circleci/main.yml")?;
     let main_yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&main_config)?)?;
     validate_config_content(&main_yaml).context("Validation failed for main config")?;
 

@@ -35,7 +35,6 @@ what to write instead.
 
 ## Not built yet
 
-- **Prebuilt binaries.** The current code installs from source with `cargo install`.
 - **A planner job**, so that a skipped job never starts a runner. Today a skipped GitHub job still starts, checks out
   and stops early.
 - **Hosted pass records on VisualCI**, visible across branches and never evicted.

@@ -73,6 +73,24 @@ impl Report {
             }
         }
 
+        let unfit: Vec<&CommitResult> = self
+            .commits
+            .iter()
+            .filter(|c| c.module_error.is_some())
+            .collect();
+        if let Some(first) = unfit.first() {
+            let _ = writeln!(
+                out,
+                "  {} don't fit the config's modules, so CI's hash step would fail there: every job \
+                 is counted as ran. The first, {}:",
+                unfit.len(),
+                short(&first.sha)
+            );
+            for line in first.module_error.iter().flat_map(|e| e.lines()) {
+                let _ = writeln!(out, "    {line}");
+            }
+        }
+
         let no_github = self.commits.iter().filter(|c| c.no_github).count();
         if no_github > 0 {
             let _ = writeln!(
@@ -104,8 +122,13 @@ impl Report {
                 } else if commit.no_github {
                     "no GitHub provider".to_string()
                 } else {
+                    let unfit = if commit.module_error.is_some() {
+                        " (the config's modules don't fit: counted as ran)"
+                    } else {
+                        ""
+                    };
                     format!(
-                        "ran {}; skipped {}",
+                        "ran {}; skipped {}{unfit}",
                         list(&commit.ran),
                         list(&commit.skipped)
                     )

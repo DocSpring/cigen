@@ -1,4 +1,6 @@
-# Dynamic runs-on from matrix
+# Builds cigen and both providers for one target and packs them as cigen-<target>.tar.gz with a
+# .sha256 beside it. These names are a contract: install.sh and the generated install step
+# download them. Each native build is installed with install.sh and run before it's uploaded.
 image: ${{ matrix.os }}
 
 checkout:
@@ -13,65 +15,81 @@ steps:
         const script = require('./.github/wait-for-checks.js');
         await script({ github, context, core });
 
-  - name: Install Rust
-    uses: dtolnay/rust-toolchain@stable
-    with:
-      targets: ${{ matrix.target }}
-
   - run:
-      name: Install Linux build dependencies
+      name: Install Rust
       command: |
         set -e
-        sudo apt-get update
-        sudo apt-get install -y protobuf-compiler
-    if: runner.os == 'Linux'
-
-  - name: Install cross (for cross-compilation)
-    if: matrix.use-cross
-    run: cargo install cross --git https://github.com/cross-rs/cross
+        if ! command -v rustup >/dev/null 2>&1; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+        # Installs the toolchain rust-toolchain.toml pins, with this target.
+        rustup target add "${{ matrix.target }}"
 
   - run:
-      name: Build binary
+      name: Install build dependencies
       command: |
         set -e
-        if [ "${{ matrix.use-cross }}" = "true" ]; then
-          cross build --release --target ${{ matrix.target }} --bin cigen
+        if [ "$RUNNER_OS" = "Linux" ]; then
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler musl-tools
         else
-          cargo build --release --target ${{ matrix.target }} --bin cigen
+          brew install protobuf
         fi
 
   - run:
-      name: Create archive
+      name: Build
+      command: |
+        cargo build --release --locked --target "${{ matrix.target }}" \
+          -p cigen -p cigen-provider-github -p cigen-provider-circleci --bins
+
+  - run:
+      name: Package
       command: |
         set -e
-        cd "target/${{ matrix.target }}/release"
-        tar czf "../../../${{ matrix.name }}.tar.gz" cigen
-        cd ../../../
-        echo "ASSET_PATH=${{ matrix.name }}.tar.gz" >> "$GITHUB_ENV"
+        asset="cigen-${{ matrix.target }}.tar.gz"
+        mkdir -p dist
+        tar -czf "dist/$asset" -C "target/${{ matrix.target }}/release" \
+          cigen cigen-provider-github cigen-provider-circleci
+        (cd dist && shasum -a 256 "$asset" > "$asset.sha256")
+        cat "dist/$asset.sha256"
 
-  - name: Upload artifact
+  - run:
+      name: Check the archive with install.sh
+      # The x86_64 macOS build can't run on an arm64 runner.
+      if: matrix.target != 'x86_64-apple-darwin'
+      command: |
+        set -e
+        if [ "$RUNNER_OS" = "Linux" ]; then
+          file "target/${{ matrix.target }}/release/cigen" | grep -E 'static(ally|-pie) linked'
+        fi
+        CIGEN_DOWNLOAD_URL="file://$PWD/dist" CIGEN_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+        "$RUNNER_TEMP/bin/cigen" --version
+        fixture=integration_tests/circleci_node_simple_inline
+        CIGEN_SKIP_CIRCLECI_CLI=1 "$RUNNER_TEMP/bin/cigen" generate \
+          --config "$fixture/.cigen" --output "$RUNNER_TEMP/out"
+        diff -r "$fixture/.circleci" "$RUNNER_TEMP/out/.circleci"
+
+  - name: Upload
     uses: actions/upload-artifact@v4
     with:
-      name: ${{ matrix.name }}
-      path: ${{ env.ASSET_PATH }}
+      name: cigen-${{ matrix.target }}
+      path: dist/
+      if-no-files-found: error
 
 github:
+  permissions:
+    contents: read
   strategy:
     fail-fast: false
     matrix:
       include:
-        # macOS builds
-        - os: macos-latest
-          target: x86_64-apple-darwin
-          name: cigen-macos-amd64
+        - os: ubuntu-latest
+          target: x86_64-unknown-linux-musl
+        - os: ubuntu-24.04-arm
+          target: aarch64-unknown-linux-musl
         - os: macos-latest
           target: aarch64-apple-darwin
-          name: cigen-macos-arm64
-        # Linux builds
-        - os: ubuntu-latest
-          target: x86_64-unknown-linux-gnu
-          name: cigen-linux-amd64
-        - os: ubuntu-latest
-          target: aarch64-unknown-linux-gnu
-          name: cigen-linux-arm64
-          use-cross: true
+        - os: macos-latest
+          target: x86_64-apple-darwin
