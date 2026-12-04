@@ -69,7 +69,7 @@ file and the key, and says what to write instead:
 
 ```yaml
 # cigen.yml
-# error: unknown key `stpes`: did you mean `steps`?
+# error: did you mean `steps`?
 provider: github
 workflows:
   ci:

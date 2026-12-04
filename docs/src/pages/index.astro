@@ -188,6 +188,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
         <p class="label">Built</p>
         <ul class="ticks">
           <li>One schema in two layouts, with strict keys</li>
+          <li><code>cigen validate</code>, with errors as JSON for agents</li>
           <li>GitHub Actions and CircleCI generation</li>
           <li><code>cigen hash</code> with derived inputs</li>
           <li>Skipping on GitHub Actions, with markers in its cache</li>
