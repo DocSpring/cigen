@@ -56,7 +56,7 @@ steps:
         ## Installation
 
         ### One-liner (Linux/macOS)
-            curl -fsSL https://docspring.github.io/cigen/install.sh | sh
+            curl -fsSL https://cigen.dev/install.sh | sh
 
         ### Direct downloads
         - macOS (Intel): https://github.com/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}/cigen-macos-amd64.tar.gz

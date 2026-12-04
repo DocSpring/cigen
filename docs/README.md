@@ -26,8 +26,8 @@ pnpm --dir docs build    # writes docs/dist
 - **The homepage** is `src/pages/index.astro`, with its content in `src/lib/home.ts`. Design tokens are in
   `src/styles/tokens.css`; colours and fonts are always referenced through them.
 - **Base path.** The site defaults to `https://cigen.dev/`. `CIGEN_SITE_URL` and `CIGEN_SITE_BASE` build it for another
-  address (the workflow sets them for `https://docspring.github.io/cigen/` until the domain points at Pages). Write
-  links in Markdown as `/docs/...`; the build adds the base.
+  address, such as a fork's Pages site under `/<repo>/`. Write links in Markdown as `/docs/...`; the build adds the
+  base.
 - **Search and social cards.** `src/layouts/Base.astro` writes each page's canonical URL, Open Graph and Twitter tags
   and any JSON-LD it's given (`src/lib/seo.ts` builds SoftwareApplication, BreadcrumbList and Article objects). Every
   page gets a generated 1200×630 card at `/og/<path>.png` (`src/pages/og/`, drawn by `src/lib/og-card.ts` with
