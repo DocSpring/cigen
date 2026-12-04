@@ -1,7 +1,9 @@
 //! The `rust` module: installs the toolchain `rust-toolchain.toml` names (or a channel), adds
 //! components and targets, and caches cargo's downloads and `target/`.
 use super::shell::check_token;
-use super::{Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params};
+use super::{
+    Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params,
+};
 use crate::schema::{
     RestoreCacheDefinition, RunCommand, RunStep, SaveCacheDefinition, Step, UsesStep,
 };
@@ -95,7 +97,8 @@ struct Rust {
     lockfile: String,
 }
 
-fn load(params: &Mapping, root: &Path) -> Result<Box<dyn Module>> {
+fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
+    let root = context.root;
     let params: Params = parse_params(params)?;
     let path = module_path(&params.path, root)?;
     if !root.join(in_path(&path, "Cargo.toml")).is_file() {

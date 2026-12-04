@@ -14,7 +14,7 @@ fn project(files: &[&str]) -> TempDir {
 
 fn rust(params: &str, dir: &TempDir) -> Result<Box<dyn Module>> {
     let params: Mapping = serde_yaml::from_str(params).unwrap();
-    load(&params, dir.path())
+    load(&params, &super::super::Context::project(dir.path()))
 }
 
 fn run_command(step: &Step) -> &str {
