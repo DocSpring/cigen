@@ -164,7 +164,10 @@ CircleCI can't skip a job from inside it, so the decision is made before the job
    `circleci/continuation` orb continues the pipeline with it. A marker counts only if it holds the job's current hash.
    A passed job stays when a job that needs it runs.
 4. Each job with `inputs` hashes itself before its steps, and after they all pass saves its marker, a copy of its hash,
-   under that hash.
+   under that hash. A job with `parallelism` leaves that to its recorder job, `cigen_record_<job>`, which requires it,
+   so it runs only when every container passed. The recorder checks out, hashes the job as the setup job does, in the
+   setup job's image, and saves the marker. `cigen plan` leaves a recorder out with its job, and `cigen_gate` doesn't
+   check it: a recorder that fails leaves no marker, so the job runs next time.
 
 `cigen_gate` requires every job with any finished status, so it runs even when one fails, and passes only if every job
 it checks left a marker in the workspace. Make it the one required check: skipped jobs don't appear at all on CircleCI.
@@ -193,7 +196,6 @@ What to know:
 - **Fork builds** reuse `main`'s passes and never record their own.
 - **Anyone who can push** can still write a pass that `main` will trust: CircleCI's cache is shared by every branch, so a
   branch whose config saves a cache under `main`'s key isn't stopped.
-- **A job with `parallelism`** always runs, because one container passing doesn't mean the job did.
 - **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in its
   definition (its steps, a command it runs, its environment, its image or a service's image) always runs: CircleCI
   fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every

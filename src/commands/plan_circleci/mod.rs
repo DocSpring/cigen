@@ -164,10 +164,9 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
         // so neither keeps a job.
         let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (_, entries) in &workflows {
-            for entry in entries
-                .iter()
-                .filter(|entry| !gates.contains(&entry.name) && !recorders.contains_key(&entry.name))
-            {
+            for entry in entries.iter().filter(|entry| {
+                !gates.contains(&entry.name) && !recorders.contains_key(&entry.name)
+            }) {
                 for required in entry.requires()? {
                     dependents
                         .entry(required)

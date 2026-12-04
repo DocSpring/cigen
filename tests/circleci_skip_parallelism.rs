@@ -79,7 +79,10 @@ fn every_container_passing_records_one_pass_that_skips_the_job_and_its_recorder(
 
     let report = run(&mut sim, &first);
     assert_eq!(gate(&report), Outcome::Success, "{report}");
-    assert!(report.ran("test") && report.ran("cigen_record_test"), "{report}");
+    assert!(
+        report.ran("test") && report.ran("cigen_record_test"),
+        "{report}"
+    );
     // The job needs `build`, so its hash covers build's: the recorder must still save exactly
     // the key the setup job looks up.
     assert_eq!(
@@ -89,7 +92,9 @@ fn every_container_passing_records_one_pass_that_skips_the_job_and_its_recorder(
     );
     let test = report.job("test");
     assert!(
-        test.steps.iter().all(|step| !step.name.starts_with("Record pass")),
+        test.steps
+            .iter()
+            .all(|step| !step.name.starts_with("Record pass")),
         "a container never records the job's pass itself: {report}"
     );
 
@@ -111,10 +116,16 @@ fn a_changed_input_runs_the_job_and_its_recorder_again() {
     let mut sim = simulator(&repo);
     run(&mut sim, &repo.commit("initial"));
 
-    repo.write("tests/test.sh", "echo \"testing more on $CIRCLE_NODE_INDEX\"\n");
+    repo.write(
+        "tests/test.sh",
+        "echo \"testing more on $CIRCLE_NODE_INDEX\"\n",
+    );
     let changed = repo.commit("change the tests");
     let report = run(&mut sim, &changed);
-    assert!(report.ran("test") && report.ran("cigen_record_test"), "{report}");
+    assert!(
+        report.ran("test") && report.ran("cigen_record_test"),
+        "{report}"
+    );
 
     let report = run(&mut sim, &changed);
     assert!(!report.ran("test"), "{report}");

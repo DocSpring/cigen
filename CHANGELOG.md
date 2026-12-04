@@ -28,7 +28,9 @@ Each release's section is its GitHub release notes.
   with `cigen plan`. `cigen_gate` (`cigen_gate_<workflow>` with several workflows) stands for the skipped jobs as the
   one required check. A fork build records no pass. `cigen plan --job` takes `<name>:<id>` when the name a job runs as
   differs from its config id.
-- On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
+- On CircleCI, a job with `parallelism` skips too. Its recorder job, `cigen_record_<job>`, runs once every container
+  has passed and saves the job's pass; `cigen_gate` doesn't check it, and a recorder that fails leaves no pass.
+- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
   and each instance of a cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can
   push can still write a pass that `main` will trust.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
