@@ -7,7 +7,9 @@
 //!   prefix match, and empty on a miss.
 //! - Entries are immutable: saving a key that already exists in the scope does nothing.
 //! - Saves go to the run's own ref only.
-//! - Entries not used for 7 days are evicted.
+//! - Entries not used for 7 days are evicted. A `lookup-only` restore reports what it found
+//!   without copying files, and counts as a use like a restore (GitHub doesn't document
+//!   whether it does).
 //! - The version is derived from the cached paths, so a save and a restore of different
 //!   paths never see each other.
 
@@ -59,6 +61,7 @@ pub fn version(paths: &[String]) -> String {
 }
 
 impl Cache<'_> {
+    /// Looks the key up and, unless `lookup_only`, copies the entry's files into `workspace`.
     pub fn restore(
         &self,
         workspace: &Path,
@@ -66,13 +69,15 @@ impl Cache<'_> {
         restore_keys: &[String],
         paths: &[String],
         scopes: &[String],
+        lookup_only: bool,
     ) -> Result<Restored> {
+        let action = if lookup_only { "lookup" } else { "restore" };
         self.db
             .evict_idle_cache_entries(self.now, EVICTION_SECONDS)?;
         let version = version(paths);
         let found = self.lookup(key, restore_keys, &version, scopes)?;
         let Some(entry) = found else {
-            self.record("restore", key, None, None, "miss")?;
+            self.record(action, key, None, None, "miss")?;
             return Ok(Restored {
                 cache_hit: String::new(),
                 matched_key: None,
@@ -81,13 +86,13 @@ impl Cache<'_> {
         self.db.touch_cache_entry(entry.id, self.now)?;
         for (index, path) in paths.iter().enumerate() {
             let stored = self.blob_path(entry.id, index);
-            if stored.exists() {
+            if !lookup_only && stored.exists() {
                 copy_tree(&stored, &workspace.join(path), workspace)?;
             }
         }
         let exact = entry.key == key;
         let result = if exact { "hit" } else { "partial" };
-        self.record("restore", key, Some(&entry.key), Some(&entry.scope), result)?;
+        self.record(action, key, Some(&entry.key), Some(&entry.scope), result)?;
         Ok(Restored {
             cache_hit: exact.to_string(),
             matched_key: Some(entry.key),

@@ -1,6 +1,7 @@
 //! What a simulated run did, for tests to assert on.
 
 use crate::db::CacheEvent;
+use crate::event::Event;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -41,6 +42,8 @@ pub struct StepReport {
 #[derive(Debug, Clone)]
 pub struct JobReport {
     pub id: String,
+    /// The check run's name: the job's `name:`, or its id.
+    pub name: String,
     pub result: Outcome,
     pub steps: Vec<StepReport>,
     pub outputs: BTreeMap<String, String>,
@@ -87,10 +90,20 @@ impl fmt::Display for JobReport {
 #[derive(Debug, Clone)]
 pub struct RunReport {
     pub run_id: i64,
+    /// `github.run_attempt`: 1, then one more for each re-run.
+    pub attempt: u32,
     /// False when the workflow's `on:` doesn't match the event; no jobs ran.
     pub triggered: bool,
     pub conclusion: Outcome,
     pub jobs: BTreeMap<String, JobReport>,
+    /// The workflow and event, so the run can be re-run (GitHub Actions runs only).
+    pub(crate) origin: Option<RunOrigin>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct RunOrigin {
+    pub workflow: String,
+    pub event: Event,
 }
 
 impl RunReport {
@@ -103,7 +116,11 @@ impl RunReport {
 
 impl fmt::Display for RunReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "run {}: {}", self.run_id, self.conclusion)?;
+        writeln!(
+            f,
+            "run {} (attempt {}): {}",
+            self.run_id, self.attempt, self.conclusion
+        )?;
         for job in self.jobs.values() {
             write!(f, "{job}")?;
         }
