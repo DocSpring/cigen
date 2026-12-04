@@ -96,6 +96,14 @@ Changing a link's target reruns the job, even when the target is outside the job
 directory stopped `cigen hash` ("Is a directory"), so every job whose inputs included one failed (#97). A link that
 leaves the project or dangles now hashes instead of failing.
 
+## The node module follows patches and local packages
+
+The `node` module now hashes the files that `package.json` and `pnpm-workspace.yaml` point the install at, wherever they
+are in the project: pnpm's `patchedDependencies`, Yarn's `patch:` paths, `file:` tarballs and directories, a `link:` or
+`portal:` package's `package.json`, and Yarn's `exec:` scripts, followed into each local package's own manifest. In
+0.2.0, a patch outside `patches/` or a vendored tarball could change without rerunning the job. A referenced file git
+doesn't track, or a reference cigen can't read, makes the job run every time, with a warning.
+
 ## New modules
 
 - **`services`** runs Postgres, Redis or MySQL beside the job, waits until each accepts connections, and sets the
@@ -114,6 +122,8 @@ and step `env` values may be numbers or booleans. The full list is in the
 
 - Every job runs once after upgrading: cigen's version is part of every hash. Jobs that use the `rust` module with a
   floating toolchain will also rerun with each Rust release from now on.
+- The `node` module fails generation when a dependency spec, patch or override names a path outside the project
+  (`file:/opt/lib`, `link:~/lib`), since cigen can't hash it. Move it into the project.
 - Jobs whose `node` module has a loose Node version get a new hash once, and again with each matching Node release.
 - On CircleCI, the `node` module needs the job's image tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`): a moving tag (`cimg/node:22`, `node:lts`) fails generation, since the job would keep skipping
