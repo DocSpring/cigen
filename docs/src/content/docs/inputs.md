@@ -56,6 +56,11 @@ inputs changed.
 A file name with no `/` matches that name in every directory: `Cargo.lock` includes `tools/Cargo.lock`. Write
 `/Cargo.lock` for the root one only.
 
+Separate directories with `/`, on Windows too. In a glob `\` escapes the next character (`docs/\[x\].md` is the file
+`docs/[x].md`), so `docs\guide` would match nothing and the job would skip whatever changed there. cigen refuses a `\`
+that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
+spelling.
+
 ## `input_groups`
 
 Named lists of globs at the top level. A job refers to one as `@name`. A group can include other groups. A reference to
@@ -138,8 +143,10 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
   beside the directory it points to.
 - A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
   the job.
-- A Node version range (`.nvmrc` with `20`, `lts/*`) isn't resolved, so a new Node release doesn't rerun the job.
-  Floating Rust channels are resolved (see [floating toolchains](/docs/skipping/#floating-toolchains)).
+- Floating Rust channels and the `node` module's loose Node versions are resolved (see
+  [floating toolchains](/docs/skipping/#floating-toolchains)), but on GitHub `actions/setup-node` installs the newest
+  release in its own manifest, which can lag nodejs.org by hours. A job that runs in that window passes on the older
+  Node and then skips on the newer one. Pin an exact Node version (`22.12.0`) where that matters.
 - Only the `rust` module's toolchain is resolved. A toolchain a step installs itself (`dtolnay/rust-toolchain@stable`,
   `rustup toolchain install nightly` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as the
   words in the step, so a new release doesn't rerun the job. Use the module, in a cigen

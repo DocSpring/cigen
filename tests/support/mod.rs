@@ -42,12 +42,22 @@ pub fn rust_dist_url() -> String {
     )
 }
 
+/// The stand-in for Node's release index, as a `file://` URL.
+pub fn node_dist_url() -> String {
+    format!(
+        "file://{}",
+        repo_root().join("tests/fixtures/node-dist").display()
+    )
+}
+
 /// A `cigen` command that finds freshly built provider binaries, and resolves floating
-/// toolchains from `rust_dist_url()` (a test can set `CIGEN_RUST_DIST_URL` again to override).
+/// toolchains from `rust_dist_url()` and `node_dist_url()` (a test can set
+/// `CIGEN_RUST_DIST_URL` or `CIGEN_NODE_DIST_URL` again to override).
 pub fn cigen() -> Command {
     let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
     cmd.env("CIGEN_PLUGIN_DIR", plugin_dir())
-        .env("CIGEN_RUST_DIST_URL", rust_dist_url());
+        .env("CIGEN_RUST_DIST_URL", rust_dist_url())
+        .env("CIGEN_NODE_DIST_URL", node_dist_url());
     // `cigen hash` runs git. Inside a git hook, inherited GIT_DIR and GIT_INDEX_FILE would
     // point it at this repository instead of the test's.
     for (name, _) in std::env::vars_os() {
@@ -76,7 +86,8 @@ fn build_providers() -> PathBuf {
         .expect("cigen binary has a parent directory")
         .to_path_buf();
     for package in PROVIDER_PACKAGES {
-        let binary = dir.join(package);
+        let provider = package.trim_start_matches("cigen-provider-");
+        let binary = dir.join(cigen::plugin::provider_binary(provider));
         assert!(
             binary.exists(),
             "expected provider binary at {}",
