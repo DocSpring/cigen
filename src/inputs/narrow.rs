@@ -3,7 +3,7 @@
 //! of its modules and of the commands it visibly runs, and every family when it runs anything
 //! cigen can't see into.
 use super::families::FAMILIES;
-use super::shell::{Reader, Seen, is_shell};
+use super::shell::{Reader, Seen, StepDir, is_shell};
 use crate::schema::{CigenConfig, Job, RunCommand, Step};
 use anyhow::Result;
 use serde_yaml::Value;
@@ -21,6 +21,8 @@ pub struct Choices {
     pub families: Vec<FamilyChoice>,
     /// Scripts and `package.json` files read for a narrowed job, relative to the project root.
     pub files_read: BTreeSet<String>,
+    /// Each family a narrowed job runs and the directories it runs in, relative to the root.
+    pub family_dirs: BTreeSet<(&'static str, String)>,
 }
 
 /// Whether a job gets a family's files, and why.
@@ -59,16 +61,23 @@ pub fn choose(
             .or_insert_with(|| format!("module `{}`", module.name));
     }
     let mut files_read = BTreeSet::new();
+    let mut family_dirs = BTreeSet::new();
     let seen = if narrow {
         let mut reader = Reader::new(root);
         let defaults = defaults::for_job(config, job);
         if let Some(shell) = defaults.shell.iter().find(|shell| !is_shell(shell)) {
             reader.opaque(format!("steps in `shell: {shell}`"));
         }
+        if let Some(why) = &defaults.unreadable_runner {
+            reader.opaque(why.clone());
+        }
         let context = Context {
             commands,
             root,
-            dir: defaults.dir.as_deref(),
+            dir: defaults
+                .dir
+                .as_deref()
+                .map_or(StepDir::Root, StepDir::Named),
         };
         read_steps(&mut reader, &job.steps, "a step", &context);
         for name in commands {
@@ -83,6 +92,7 @@ pub fn choose(
             read_package_scripts(&mut reader, root)?;
         }
         files_read = reader.files_read().clone();
+        family_dirs = std::mem::take(&mut reader.dirs);
         reader.seen
     } else {
         Vec::new()
@@ -124,6 +134,7 @@ pub fn choose(
     Ok(Choices {
         families,
         files_read,
+        family_dirs,
     })
 }
 
@@ -132,7 +143,7 @@ struct Context<'a> {
     commands: &'a BTreeSet<String>,
     root: &'a Path,
     /// The job's default working directory (GitHub's `defaults.run.working-directory`).
-    dir: Option<&'a str>,
+    dir: StepDir<'a>,
 }
 
 fn read_steps(reader: &mut Reader, steps: &[Step], origin: &str, context: &Context) {
@@ -159,7 +170,7 @@ pub(super) fn read_run(
     command: &str,
     origin: &str,
     keys: &BTreeMap<String, Value>,
-    default_dir: Option<&str>,
+    default_dir: StepDir,
 ) {
     if let Some(shell) = keys.get("shell") {
         match shell.as_str() {
@@ -172,7 +183,7 @@ pub(super) fn read_run(
         .find_map(|key| keys.get(*key));
     match dir {
         None => reader.step(command, origin, default_dir),
-        Some(Value::String(dir)) => reader.step(command, origin, Some(dir)),
+        Some(Value::String(dir)) => reader.step(command, origin, StepDir::Named(dir)),
         Some(other) => reader.opaque(format!(
             "a step in {origin} with `working-directory: {}`",
             yaml(other)
@@ -204,7 +215,7 @@ fn read_custom(reader: &mut Reader, value: &Value, origin: &str, commands: &BTre
             .iter()
             .filter_map(|(key, value)| Some((key.as_str()?.to_string(), value.clone())))
             .collect();
-        return read_run(reader, run, origin, &keys, None);
+        return read_run(reader, run, origin, &keys, StepDir::Root);
     }
     reader.opaque(format!("a step cigen doesn't know in {origin}"));
 }
@@ -245,7 +256,7 @@ fn read_package_scripts(reader: &mut Reader, root: &Path) -> Result<()> {
         for (name, script) in scripts {
             let origin = format!("the `{name}` script in `{relative}`");
             match script.as_str() {
-                Some(text) => reader.step(text, &origin, Some(dir).filter(|d| !d.is_empty())),
+                Some(text) => reader.step(text, &origin, StepDir::Named(dir)),
                 None => reader.opaque(origin),
             }
         }

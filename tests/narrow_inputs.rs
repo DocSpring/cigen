@@ -169,21 +169,8 @@ fn every_packages_scripts_count_as_commands() {
     ));
 }
 
-/// The job's hash, before and after `path` changes.
 fn hash_changes_after_changing(repo: &FixtureRepo, path: &str) -> bool {
-    let hash = || {
-        let output = support::cigen()
-            .current_dir(repo.path())
-            .args(["hash", "--job", "test", "--config", ".cigen"])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let before = hash();
-    let contents = std::fs::read_to_string(repo.path().join(path)).unwrap();
-    repo.write(path, &format!("{contents}# changed\n"));
-    before != hash()
+    repo.hash_changes_after_changing("test", path)
 }
 
 #[test]

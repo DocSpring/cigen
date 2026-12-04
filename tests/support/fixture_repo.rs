@@ -42,6 +42,25 @@ impl FixtureRepo {
         self
     }
 
+    /// `cigen hash` for `job`, as the generated workflow runs it.
+    pub fn hash(&self, job: &str) -> String {
+        let output = super::cigen()
+            .current_dir(self.path())
+            .args(["hash", "--job", job, "--config", ".cigen"])
+            .output()
+            .expect("run cigen hash");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).expect("utf-8 hash")
+    }
+
+    /// Whether `job`'s hash changes when a line is added to `path`.
+    pub fn hash_changes_after_changing(&self, job: &str, path: &str) -> bool {
+        let before = self.hash(job);
+        let contents = std::fs::read_to_string(self.path().join(path)).unwrap_or_default();
+        self.write(path, &format!("{contents}# changed\n"));
+        before != self.hash(job)
+    }
+
     /// Commits everything and returns the new commit's sha.
     pub fn commit(&self, message: &str) -> String {
         self.git(&["add", "--all"]);

@@ -72,12 +72,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   family's pins and lockfiles (go, java, node, php, python, ruby, rust, terraform), modules or not. With
   `narrow_inputs: true` (top level, or per job, where a job's value wins) a job gets only its modules' families, the
   families whose commands it visibly runs, and every family as soon as it runs anything cigen can't see into. The
-  shared pins (`.mise.toml`, `mise.toml`, `.tool-versions`) go into every job either way. cigen reads run steps
+  shared pins (`.tool-versions` and mise's config files) go into every job either way. cigen reads run steps
   (including used commands and local composite actions), the shell scripts they run or source, in the directory they
   run in (`working-directory`, GitHub's `defaults.run`, literal `cd`s), and, when a Node package manager runs, the
-  scripts of every `package.json` in the project; every file it read becomes an input. Unknown commands and actions,
-  `sh -c`, commands from variables, a `cd` it can't follow and a step in a non-POSIX `shell:` count as opaque. Each
-  family's choice carries its reason (`FamilyChoice`), ready for `cigen explain`.
+  scripts of every `package.json` in the project; every file it read becomes an input. A family's pins and lockfiles
+  count in each directory its commands ran in, and the directories above. Runners (`bundle exec`, `npx`, `uv run`,
+  `find -exec`, `timeout`) are read for the command they run (`src/inputs/shell/arguments.rs`). Opaque: unknown
+  commands, aliases and actions; subcommands that run project code (`cargo run`, `cargo xtask`, `go generate`); `sh -c`
+  and `bash -lc`; `trap`; commands from variables; commands hidden in arguments (`git rebase --exec`, awk `system`, sed
+  `e`, `${X:-$(cmd)}`, `<(cmd)`); a `<<` that isn't a readable heredoc; a `cd` it can't follow (including one in a
+  subshell, pipeline or function) before a script or a family command; a non-POSIX `shell:`; a Windows runner or one
+  chosen by an expression. Each family's choice carries its reason (`FamilyChoice`), ready for `cigen explain`.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
@@ -147,7 +152,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/narrow_inputs.rs`: in mockci, a narrowed job skips when another toolchain's lockfile changes and reruns
   when its own, a shared pin, a script it runs or a `package.json` whose scripts it runs changes; scripts resolve in
   the step's working directory and after `cd`; an opaque command, a non-POSIX `shell:` or a job that opts out gets
-  every family.
+  every family. `tests/narrow_inputs_readers.rs` checks the hash for default working directories, Windows runners,
+  CircleCI orb steps, known, unknown and local actions, pins in the directory a toolchain runs in, and the newer pin
+  files; the shell reader's unit tests (`src/inputs/shell/tests/`) cover each false skip the review of PR #26 found.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
@@ -212,6 +219,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     with git's message on any other git error.
 22. Resolved (PR #30): a job's hash didn't include the jobs it `needs`, so a change to `build`'s inputs alone left a
     `test` that uses its artifact skipping.
+23. A narrowed job trusts a toolchain's own commands to use only that toolchain: a Rake task that runs `yarn`, or a
+    test suite that starts `node`, doesn't bring Node's lockfile unless the job also runs a Node command or uses its
+    module. cigen can't read inside those programs; the docs tell users to name the toolchain or opt out.
 
 ## Next
 

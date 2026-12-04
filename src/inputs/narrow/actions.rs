@@ -1,7 +1,7 @@
 //! GitHub actions in a narrowed job: known actions by name, local composite actions by their
 //! steps, and anything else is opaque.
 use super::read_run;
-use crate::inputs::shell::{Reader, Seen};
+use crate::inputs::shell::{Reader, Seen, StepDir};
 use serde_yaml::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -76,7 +76,7 @@ fn read_local_action(reader: &mut Reader, path: &str, root: &Path, visited: &mut
                 .iter()
                 .filter_map(|(key, value)| Some((key.as_str()?.to_string(), value.clone())))
                 .collect();
-            read_run(reader, run, &origin, &keys, None);
+            read_run(reader, run, &origin, &keys, StepDir::Root);
         } else if let Some(Value::String(uses)) = step.get("uses") {
             read_action(reader, uses, root, visited);
         }

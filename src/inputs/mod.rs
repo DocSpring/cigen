@@ -13,8 +13,9 @@
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager` and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), by toolchain family
 //!   (`families`). Every job gets every family unless it sets `narrow_inputs`;
-//!   a narrowed job gets the families it visibly uses (`narrow`). `.tool-versions` and
-//!   `mise.toml` pin any tool, so every job gets them.
+//!   a narrowed job gets the families it visibly uses (`narrow`), with their files in each
+//!   directory their commands ran in and the directories above. `.tool-versions` and mise's
+//!   config files pin any tool, so every job gets them.
 //! - **Modules**: each module's resolved parameters and its steps for every provider, and the
 //!   files it contributes (see `crate::modules`).
 
@@ -123,19 +124,43 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     for value in &steps {
         files_named(value, project_root, &mut files)?;
     }
-    files.extend(choices.files_read);
-    let pins = FAMILIES
-        .iter()
-        .filter(|family| included(family.name))
-        .flat_map(|family| family.files.iter())
-        .chain(SHARED_PINS);
-    for pin in pins {
-        if project_root.join(pin).is_file() {
-            files.insert((*pin).to_string());
+    files.extend(choices.files_read.iter().cloned());
+    // Pins and lockfiles in the root, and in each directory a family's commands ran in and the
+    // directories above it, where the toolchain looks for them too.
+    let mut pins: BTreeSet<(String, &str)> = BTreeSet::new();
+    for family in FAMILIES.iter().filter(|family| included(family.name)) {
+        let dirs = choices
+            .family_dirs
+            .iter()
+            .filter(|(name, _)| *name == family.name)
+            .flat_map(|(_, dir)| ancestors(dir));
+        for dir in std::iter::once(String::new()).chain(dirs) {
+            for pin in family.files.iter().chain(SHARED_PINS) {
+                pins.insert((dir.clone(), pin));
+            }
+        }
+    }
+    for pin in SHARED_PINS {
+        pins.insert((String::new(), pin));
+    }
+    for (dir, pin) in pins {
+        let path = if dir.is_empty() {
+            (*pin).to_string()
+        } else {
+            format!("{dir}/{pin}")
+        };
+        if project_root.join(&path).is_file() {
+            files.insert(path);
         }
     }
     derived.files = files.into_iter().collect();
     Ok(derived)
+}
+
+/// `dir` and the directories above it, short of the root: `web/app` gives `web/app` and `web`.
+fn ancestors(dir: &str) -> Vec<String> {
+    let parts: Vec<&str> = dir.split('/').filter(|part| !part.is_empty()).collect();
+    (1..=parts.len()).map(|n| parts[..n].join("/")).collect()
 }
 
 /// Commands the job's steps use, directly or through other commands. A step uses a command by

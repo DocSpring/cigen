@@ -80,7 +80,6 @@ pub(super) const NEUTRAL: &[&str] = &[
     "test",
     "touch",
     "tr",
-    "trap",
     "true",
     "type",
     "umask",

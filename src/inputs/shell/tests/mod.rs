@@ -1,12 +1,12 @@
 use super::*;
 use std::fs;
 
-fn read(text: &str, files: &[(&str, &str)]) -> Vec<Seen> {
+pub(super) fn read(text: &str, files: &[(&str, &str)]) -> Vec<Seen> {
     read_in(text, files, None)
 }
 
 /// Reads `text` as a step run in `step_dir`.
-fn read_in(text: &str, files: &[(&str, &str)], step_dir: Option<&str>) -> Vec<Seen> {
+pub(super) fn read_in(text: &str, files: &[(&str, &str)], step_dir: Option<&str>) -> Vec<Seen> {
     let dir = tempfile::tempdir().unwrap();
     for (path, contents) in files {
         let path = dir.path().join(path);
@@ -14,11 +14,15 @@ fn read_in(text: &str, files: &[(&str, &str)], step_dir: Option<&str>) -> Vec<Se
         fs::write(path, contents).unwrap();
     }
     let mut reader = Reader::new(dir.path());
-    reader.step(text, "a step", step_dir);
+    reader.step(
+        text,
+        "a step",
+        step_dir.map_or(StepDir::Root, StepDir::Named),
+    );
     reader.seen
 }
 
-fn families(seen: &[Seen]) -> Vec<&'static str> {
+pub(super) fn families(seen: &[Seen]) -> Vec<&'static str> {
     let mut names: Vec<&str> = seen
         .iter()
         .filter_map(|seen| match seen {
@@ -31,7 +35,7 @@ fn families(seen: &[Seen]) -> Vec<&'static str> {
     names
 }
 
-fn opaque(seen: &[Seen]) -> bool {
+pub(super) fn opaque(seen: &[Seen]) -> bool {
     seen.iter().any(|seen| matches!(seen, Seen::Opaque(_)))
 }
 
@@ -46,7 +50,7 @@ fn family_commands_are_found_in_any_position() {
         "cargo-nextest run",
         "timeout 10m cargo test",
     ] {
-        let seen = read(text, &[]);
+        let seen = read(text, &[("crates/.keep", "")]);
         assert_eq!(families(&seen), ["rust"], "{text}: {seen:?}");
         assert!(!opaque(&seen), "{text}: {seen:?}");
     }
@@ -110,7 +114,7 @@ fn comments_are_ignored() {
 }
 
 /// The same script name in two directories: the root's runs nothing, `web`'s runs Bundler.
-const TWO_CHECKS: &[(&str, &str)] = &[
+pub(super) const TWO_CHECKS: &[(&str, &str)] = &[
     ("check.sh", "echo fine\n"),
     ("web/check.sh", "bundle exec rake\n"),
     ("web/sub/.keep", ""),
@@ -167,3 +171,5 @@ fn a_bare_command_runs_from_path_not_the_directory() {
     let files = [("check", "#!/bin/sh\necho fine\n")];
     assert!(opaque(&read("check", &files)));
 }
+
+mod hidden;

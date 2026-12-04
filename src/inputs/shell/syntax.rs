@@ -92,18 +92,6 @@ pub(super) fn strip_comment(line: &str) -> &str {
     line
 }
 
-/// The terminator of a heredoc that starts on this line (`<<EOF`, `<<-'EOF'`).
-pub(super) fn heredoc_tag(line: &str) -> Option<String> {
-    let after = line.split("<<").nth(1)?;
-    let after = after.strip_prefix('-').unwrap_or(after).trim_start();
-    let tag: String = after
-        .trim_start_matches(['\'', '"'])
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-        .collect();
-    (!tag.is_empty()).then_some(tag)
-}
-
 pub(super) fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -113,4 +101,33 @@ pub(super) fn is_assignment(word: &str) -> bool {
 pub(super) fn is_redirect_operator(word: &str) -> bool {
     let operator = word.trim_start_matches(|c: char| c.is_ascii_digit());
     matches!(operator, ">" | ">>" | "<" | "<<<")
+}
+
+/// A segment's words, split on whitespace outside quotes, with the quotes removed. An
+/// unclosed quote runs to the end.
+pub(super) fn words(segment: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote: Option<char> = None;
+    let mut chars = segment.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some('"') | None, '\\') => {
+                if let Some(next) = chars.next() {
+                    word.get_or_insert_with(String::new).push(next);
+                }
+            }
+            (Some(_), c) => word.get_or_insert_with(String::new).push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                word.get_or_insert_with(String::new);
+            }
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, c) => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    words.extend(word);
+    words.retain(|word| !word.is_empty());
+    words
 }

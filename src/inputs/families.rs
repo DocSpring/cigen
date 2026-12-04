@@ -14,18 +14,32 @@ pub struct Family {
 }
 
 /// Files that can pin any tool (and put shims in front of every command): in every job.
-pub const SHARED_PINS: &[&str] = &[".mise.toml", ".tool-versions", "mise.toml"];
+pub const SHARED_PINS: &[&str] = &[
+    ".config/mise.toml",
+    ".config/mise/config.toml",
+    ".mise.local.toml",
+    ".mise.toml",
+    ".mise/config.toml",
+    ".tool-versions",
+    "mise.local.toml",
+    "mise.toml",
+    "mise/config.toml",
+];
 
 pub const FAMILIES: &[Family] = &[
     Family {
         name: "go",
-        files: &[".go-version", "go.sum"],
+        files: &[".go-version", "go.mod", "go.sum", "go.work", "go.work.sum"],
         commands: &["go", "gofmt"],
         prefixes: &[],
     },
     Family {
         name: "java",
-        files: &[".java-version"],
+        files: &[
+            ".java-version",
+            ".mvn/wrapper/maven-wrapper.properties",
+            "gradle/wrapper/gradle-wrapper.properties",
+        ],
         commands: &["gradle", "java", "javac", "mvn"],
         prefixes: &[],
     },
@@ -33,7 +47,9 @@ pub const FAMILIES: &[Family] = &[
         name: "node",
         files: &[
             ".node-version",
+            ".npmrc",
             ".nvmrc",
+            ".yarnrc.yml",
             "bun.lock",
             "bun.lockb",
             "package-lock.json",
@@ -75,7 +91,7 @@ pub const FAMILIES: &[Family] = &[
     },
     Family {
         name: "terraform",
-        files: &[".terraform-version"],
+        files: &[".terraform-version", ".terraform.lock.hcl"],
         commands: &["terraform"],
         prefixes: &[],
     },
