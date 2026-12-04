@@ -15,7 +15,7 @@ pub(super) fn with_matrix_entry(digest: &[u8], entry: &str) -> Result<Vec<u8>> {
             "`--matrix` must be the job's matrix entry as JSON (`${{{{ toJSON(matrix) }}}}`), got `{entry}`"
         )
     })?;
-    let canonical = cigen::inputs::canonical_json(&value)?;
+    let canonical = crate::inputs::canonical_json(&value)?;
     let mut hasher = Sha256::new();
     hasher.update(digest);
     hasher.update(b"\0matrix\0");
