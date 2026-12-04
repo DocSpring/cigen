@@ -62,7 +62,7 @@ impl JobDirs<'_> {
 /// Whether `path` stays inside `base` once symlinks are followed: the deepest part of it that
 /// exists, resolved, must be inside `base`, resolved. A step can `ln -s` a host directory into
 /// the job, and a path through that link would reach the host.
-fn really_inside(path: &Path, base: &Path) -> bool {
+pub fn really_inside(path: &Path, base: &Path) -> bool {
     let Ok(real_base) = base.canonicalize() else {
         return true; // nothing exists yet, so nothing can be a link
     };

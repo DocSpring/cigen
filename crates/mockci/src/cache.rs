@@ -179,12 +179,6 @@ pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
     let root = root
         .canonicalize()
         .with_context(|| format!("resolving {}", root.display()))?;
-    if destination
-        .symlink_metadata()
-        .is_ok_and(|m| m.file_type().is_symlink())
-    {
-        std::fs::remove_file(destination)?;
-    }
     let inside = |path: &Path| -> Result<()> {
         let existing = path
             .ancestors()
@@ -199,6 +193,15 @@ pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
         }
         Ok(())
     };
+    // Check before removing anything: a symlink at the destination is replaced only when its
+    // directory is inside `root`.
+    if destination
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        inside(destination.parent().context("a destination has a parent")?)?;
+        std::fs::remove_file(destination)?;
+    }
     inside(destination)?;
     if !metadata.is_dir() {
         if let Some(parent) = destination.parent() {
@@ -245,4 +248,22 @@ fn copy_entry(source: &Path, target: &Path, is_symlink: bool) -> Result<()> {
             .with_context(|| format!("copying {} to {}", source.display(), target.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_tree;
+
+    #[test]
+    fn a_symlink_outside_root_is_refused_and_left_in_place() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let source = root.path().join("source");
+        std::fs::write(&source, "x").unwrap();
+        let victim = outside.path().join("victim");
+        std::os::unix::fs::symlink("anywhere", &victim).unwrap();
+        let error = copy_tree(&source, &victim, root.path()).unwrap_err();
+        assert!(format!("{error:#}").contains("outside"), "{error:#}");
+        assert!(victim.symlink_metadata().unwrap().file_type().is_symlink());
+    }
 }

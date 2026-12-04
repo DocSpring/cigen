@@ -6,6 +6,7 @@ use super::continuation;
 use super::job::{JobRun, StepResult};
 use super::params::Expanded;
 use super::template;
+use super::workspace;
 use crate::cache::copy_tree;
 use crate::yaml::{check_keys, optional_scalar, scalar};
 use anyhow::{Context, Result, bail};
@@ -29,6 +30,8 @@ pub fn execute(job: &mut JobRun, step: &Expanded, index: usize) -> Result<(Strin
         "checkout" => checkout(job, &step.body),
         "restore_cache" => restore_cache(job, &step.body),
         "save_cache" => save_cache(job, &step.body),
+        "persist_to_workspace" => workspace::persist(job, &step.body),
+        "attach_workspace" => workspace::attach(job, &step.body),
         "continuation/continue" => continuation::run_continue(job, &step.body),
         "continuation/finish" => continuation::run_finish(job, &step.body),
         other => bail!("mockci doesn't model step `{other}`"),
