@@ -1,6 +1,6 @@
 # cigen
 
-**CI that skips the jobs that already passed.**
+**CI that skips the jobs that already passed.** Docs: [cigen.dev](https://cigen.dev/)
 
 Most pushes touch a handful of files, and CI runs every job anyway: the full test suite after a typo fix in the README,
 or the docs build after a change that never went near the docs. cigen compiles one config into native GitHub
@@ -88,9 +88,9 @@ workflows:
 - `cigen validate --format json` reports every problem at once as data: file, line, key path, message and fix.
 - JSON Schemas for every config file are in [schemas/v1/](schemas/v1/), for editors and agents that validate as they
   write.
-- The docs are Markdown for agents too: [llms.txt](https://docspring.github.io/cigen/llms.txt),
-  [llms-full.txt](https://docspring.github.io/cigen/llms-full.txt), and
-  [install.md](https://docspring.github.io/cigen/install.md), a setup guide an agent can follow from start to finish.
+- The docs are Markdown for agents too: [llms.txt](https://cigen.dev/llms.txt),
+  [llms-full.txt](https://cigen.dev/llms-full.txt), and [install.md](https://cigen.dev/install.md), a setup guide an
+  agent can follow from start to finish.
 - Generated files say so in their header, with the command that regenerates them.
 
 ## Modules
@@ -133,7 +133,7 @@ cargo install --locked --git https://github.com/DocSpring/cigen \
 ```
 
 The providers are separate binaries that cigen finds beside its own. Prebuilt binaries and a one-line installer come
-with v0.2.0. Then follow the [quick start](https://docspring.github.io/cigen/docs/quick-start/).
+with v0.2.0. Then follow the [quick start](https://cigen.dev/docs/quick-start/).
 
 ## Status
 

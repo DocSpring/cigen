@@ -6,8 +6,8 @@ import { defineConfig } from 'astro/config'
 import { baseLinks } from './src/lib/base-links.mjs'
 import { installScript } from './src/lib/install-script.mjs'
 
-// The site is served from https://cigen.dev/. Until that domain points at GitHub Pages, the
-// docs workflow builds it for https://docspring.github.io/cigen/ by setting both variables.
+// The site is served from https://cigen.dev/. CIGEN_SITE_URL and CIGEN_SITE_BASE build it for
+// another address, such as a fork's GitHub Pages under /<repo>/.
 const site = process.env.CIGEN_SITE_URL || 'https://cigen.dev'
 const base = process.env.CIGEN_SITE_BASE || '/'
 

@@ -30,9 +30,6 @@ jobs:
     runs-on: ubuntu-latest
     needs:
     - ci_gate
-    env:
-      CIGEN_SITE_BASE: /cigen/
-      CIGEN_SITE_URL: https://docspring.github.io
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -90,7 +87,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: https://docspring.github.io/cigen/
+      url: https://cigen.dev/
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     needs:
