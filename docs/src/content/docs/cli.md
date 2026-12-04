@@ -93,7 +93,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `--job <id>`             | Hash a job: its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                            |
 | `-p`, `--pattern <glob>` | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`. |
-| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`.                                                                                 |
+| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                        |
 | `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                 |
 | `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                            |
 | `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                         |
@@ -111,13 +111,13 @@ cigen explain test
 cigen explain test --format json   # the same, as data
 ```
 
-| Option                  | What it does                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `<job>`                 | The job's id.                                                                     |
-| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`.                                     |
-| `--base-dir <dir>`      | The project root, where input patterns and step paths are looked up. Default `.`. |
-| `--format <format>`     | `text` (the default) or `json`.                                                   |
-| `--matrix <json>`       | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.    |
+| Option                  | What it does                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `<job>`                 | The job's id.                                                                                          |
+| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`. |
+| `--base-dir <dir>`      | The project root, where input patterns and step paths are looked up. Default `.`.                      |
+| `--format <format>`     | `text` (the default) or `json`.                                                                        |
+| `--matrix <json>`       | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.                         |
 
 For this config:
 

@@ -131,7 +131,8 @@ Everything the estimate assumes, and which way each assumption moves the number:
   counted, so it counts as one run per commit, and the output names it.
 - **A cigen `matrix:` job is one job per instance** (`test-1_80`, `test-1_81`), as generated, and each always runs.
 - **A job or matrix entry on a Windows runner always runs**: the generated skip steps assume bash, and there's no
-  Windows release yet.
+  Windows release yet. A runner counts as Windows when any of its `runs-on` labels starts with `windows`
+  (`windows-latest`, or `[self-hosted, windows]`).
 - **A job cigen can't hash at a commit counts as ran there**, as CI's hash step would fail and record no pass. The
   output lists each one with its commit (`hash_errors` in JSON).
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
@@ -145,7 +146,8 @@ while it checks commits out.
 
 A project that has never used cigen has no config in its history. Write one, keep it outside the repository's history
 (or uncommitted), and pass it with `--config`. Replay then applies that config to every commit and hashes each commit's
-own files:
+own files. Its modules are checked against the replayed repository, wherever the config file is, and again at each
+commit: a commit they don't fit (no `Cargo.toml` yet for the `rust` module) is listed with `config_error` and left out.
 
 ```sh
 cigen replay --last 200 --config ../my-cigen.yml --workflow ci --durations ../durations.json

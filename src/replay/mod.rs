@@ -65,7 +65,9 @@ pub fn replay(options: &Options) -> Result<Report> {
     let Some(first) = commits.first() else {
         bail!("no commits to replay in that range");
     };
-    let fixed = options.config.as_deref().map(configs::fixed).transpose()?;
+    if let Some(path) = &options.config {
+        configs::check_fixed(path, &options.repo)?;
+    }
     let branch = history::branch(&options.repo, &options.range);
     // Another handler (a second replay in one process) is already in place: keep it.
     let _ = ctrlc::set_handler(|| INTERRUPTED.store(true, Ordering::SeqCst));
@@ -93,28 +95,29 @@ pub fn replay(options: &Options) -> Result<Report> {
         }
         worktree.checkout(&commit.sha)?;
         let own;
-        let config = match &fixed {
-            Some(config) => config,
-            None => match configs::own(worktree.path())? {
-                CommitConfig::Loaded(config) => {
-                    own = *config;
-                    &own
-                }
-                CommitConfig::Missing => {
-                    results.push(CommitResult {
-                        no_config: true,
-                        ..CommitResult::new(commit)
-                    });
-                    continue;
-                }
-                CommitConfig::Broken(error) => {
-                    results.push(CommitResult {
-                        config_error: Some(error),
-                        ..CommitResult::new(commit)
-                    });
-                    continue;
-                }
-            },
+        let loaded = match &options.config {
+            Some(path) => configs::fixed(path, worktree.path()),
+            None => configs::own(worktree.path())?,
+        };
+        let config = match loaded {
+            CommitConfig::Loaded(config) => {
+                own = *config;
+                &own
+            }
+            CommitConfig::Missing => {
+                results.push(CommitResult {
+                    no_config: true,
+                    ..CommitResult::new(commit)
+                });
+                continue;
+            }
+            CommitConfig::Broken(error) => {
+                results.push(CommitResult {
+                    config_error: Some(error),
+                    ..CommitResult::new(commit)
+                });
+                continue;
+            }
         };
         if !config.providers.iter().any(|provider| provider == "github") {
             results.push(CommitResult {

@@ -23,10 +23,11 @@ pub struct Entries {
 /// The runs of `job` on one push: one, or one per entry of its GitHub `strategy.matrix`.
 pub fn entries(job: &Job) -> Entries {
     let block = job.github.as_ref();
-    let runner = block
-        .and_then(|b| b.get("runs-on"))
-        .and_then(Value::as_str)
-        .unwrap_or(&job.image);
+    let runner = match block.and_then(|b| b.get("runs-on")) {
+        Some(runs_on) => labels(runs_on),
+        None => vec![job.image.clone()],
+    };
+    let runner = runner.as_slice();
     let matrix = block
         .and_then(|b| b.get("strategy"))
         .and_then(|s| s.get("matrix"));
@@ -119,21 +120,39 @@ fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
     Some(combos)
 }
 
-/// Whether `runner`, with `${{ matrix.<key> }}` filled in from `entry`, is a Windows runner.
-fn is_windows(runner: &str, entry: &Mapping) -> bool {
-    let mut runner = runner.to_string();
-    for (key, value) in entry {
-        let (Some(key), Some(value)) = (key.as_str(), value.as_str()) else {
-            continue;
-        };
-        for form in [
-            format!("${{{{ matrix.{key} }}}}"),
-            format!("${{{{matrix.{key}}}}}"),
-        ] {
-            runner = runner.replace(&form, value);
-        }
+/// The labels of a `runs-on`: a label, a list of them (`[self-hosted, windows]`), or a mapping
+/// with `labels:` (and maybe `group:`).
+fn labels(runs_on: &Value) -> Vec<String> {
+    match runs_on {
+        Value::String(label) => vec![label.clone()],
+        Value::Sequence(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        Value::Mapping(map) => map.get("labels").map(labels).unwrap_or_default(),
+        _ => Vec::new(),
     }
-    runner.trim().starts_with("windows")
+}
+
+/// Whether any of the runner's labels, with `${{ matrix.<key> }}` filled in from `entry`, names
+/// a Windows runner (`windows-latest`, or `windows` among a self-hosted runner's labels).
+fn is_windows(runner: &[String], entry: &Mapping) -> bool {
+    runner.iter().any(|label| {
+        let mut label = label.clone();
+        for (key, value) in entry {
+            let (Some(key), Some(value)) = (key.as_str(), value.as_str()) else {
+                continue;
+            };
+            for form in [
+                format!("${{{{ matrix.{key} }}}}"),
+                format!("${{{{matrix.{key}}}}}"),
+            ] {
+                label = label.replace(&form, value);
+            }
+        }
+        label.trim().to_ascii_lowercase().starts_with("windows")
+    })
 }
 
 /// The instances the core expands a cigen `matrix:` job into, by name (`test-1_80`, ...).
@@ -229,5 +248,21 @@ mod tests {
             "  strategy:\n    matrix:\n      include:\n        - { os: ubuntu-latest }\n        - { os: windows-latest }\n        - { os: windows-11-arm }\n",
         ));
         assert_eq!((entries.count, entries.windows), (3, 2));
+    }
+
+    #[test]
+    fn a_windows_label_among_several_is_a_windows_runner() {
+        for runs_on in [
+            "[self-hosted, windows, x64]",
+            "{ group: builders, labels: [windows-2025] }",
+            "[self-hosted, '${{ matrix.os }}']",
+        ] {
+            let github = format!(
+                "  runs-on: {runs_on}\n  strategy:\n    matrix:\n      os: [windows-latest]\n"
+            );
+            assert_eq!(entries(&job(&github)).windows, 1, "{runs_on}");
+        }
+        let linux = job("  runs-on: [self-hosted, linux]\n");
+        assert_eq!(entries(&linux).windows, 0);
     }
 }
