@@ -4,7 +4,7 @@
 mod common;
 
 use cigen_passstore::{RECORDING_EVENTS, Scope};
-use common::{KEY, claims, lookup, record, send, store, token};
+use common::{KEY, claims, lookup, record, send, send_anonymous, store, token};
 use serde_json::json;
 
 fn scopes(store: &cigen_passstore::PassStore) -> Vec<Scope> {
@@ -158,4 +158,55 @@ fn requests_without_a_valid_token_or_body_are_refused() {
     assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 400);
     assert_eq!(record(&store, &main, "not-a-cigen-key"), 400);
     assert_eq!(record(&store, &main, "cigen/one/0/test/9f2c"), 400);
+}
+
+/// A fork pull request has no token: naming a public repository, its lookup gets that
+/// repository's trusted passes and nothing else; a private repository's, nothing. It can never
+/// record.
+#[test]
+fn a_tokenless_lookup_reads_a_public_repositorys_trusted_passes_only() {
+    let store = store();
+    let main = token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
+    assert_eq!(record(&store, &main, KEY), 201);
+    let other = "cigen/1/0/lint/9f2c";
+    let pr = token(
+        &store,
+        &claims(1, "pull_request", "refs/pull/1/merge"),
+        "cigen",
+    );
+    assert_eq!(record(&store, &pr, other), 201);
+
+    let body = json!({ "keys": [KEY, other], "repository_id": 1 }).to_string();
+    let (status, _) = send_anonymous(store.url(), "/v1/lookup", &body);
+    assert_eq!(status, 401, "private until set_public");
+
+    store.set_public(1);
+    let (status, answer) = send_anonymous(store.url(), "/v1/lookup", &body);
+    assert_eq!(status, 200, "{answer}");
+    let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    let keys: Vec<&str> = answer["passed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pass| pass["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, [KEY], "trusted passes only, never a pull request's");
+
+    let (status, _) = send_anonymous(
+        store.url(),
+        "/v1/lookup",
+        &json!({ "keys": [KEY] }).to_string(),
+    );
+    assert_eq!(status, 401, "a tokenless lookup must name the repository");
+    let (status, _) = send_anonymous(
+        store.url(),
+        "/v1/lookup",
+        &json!({ "keys": [KEY], "repository_id": 2 }).to_string(),
+    );
+    assert_eq!(status, 401, "another repository isn't public");
+    let record_body = json!({ "key": other, "job": "lint", "repository_id": 1 }).to_string();
+    assert_eq!(
+        send_anonymous(store.url(), "/v1/record", &record_body).0,
+        401
+    );
 }

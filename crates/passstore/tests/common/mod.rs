@@ -26,6 +26,21 @@ pub fn send(url: &str, method: &str, path: &str, token: &str, body: &str) -> (u1
     response(stream)
 }
 
+/// Sends a POST with no `Authorization` header, as a fork pull request's job would: the status
+/// and the body.
+pub fn send_anonymous(url: &str, path: &str, body: &str) -> (u16, String) {
+    let address = url.trim_start_matches("http://");
+    let mut stream = TcpStream::connect(address).unwrap();
+    write!(
+        stream,
+        "POST {path} HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    response(stream)
+}
+
 /// Reads a whole response: its status (0 if none) and body.
 pub fn response(mut stream: TcpStream) -> (u16, String) {
     stream
