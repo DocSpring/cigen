@@ -888,26 +888,30 @@ it already has, and the setup job's plan and the job agree by construction, sinc
 (`--pipeline-value JOB=NAME`), and the hashing step's environment carries the values of the job and every job it needs,
 transitively. The tests assert that a dependent reruns when only its need's value changes.
 
-**Getting the value to `cigen hash` unchanged.** The value never passes through a shell. The step that hashes (the
-job's own hash step, a recorder's, and the setup job's `Hash jobs` step) gets one environment variable per value:
+**Getting the value to `cigen hash` unchanged.** The value never passes through `environment:`, where CircleCI sets an
+empty value to `<nil>` (so `""` and a literal `<nil>` would hash alike), and never sits inside a shell string. The step
+that hashes (the job's own hash step, a recorder's, and the setup job's `Hash jobs` step) reads each value from a quoted
+heredoc, as the setup job's parameters step does (#125), and passes it as one argument:
 
-```yaml
-# generated: .circleci/main.yml (fragment)
-- run:
-    name: Hash job
-    environment:
-      CIGEN_PIPELINE_VALUE_PARAMETERS_SUITE: << pipeline.parameters.suite >>
-    command: cigen hash --job test --pipeline-value test=pipeline.parameters.suite ...
+```sh
+# generated: the hash step's command (fragment)
+v0=$(cat \<<'CIGEN_PARAMETER_VALUE_END_5f0c2a9e'
+<< pipeline.parameters.suite >>
+CIGEN_PARAMETER_VALUE_END_5f0c2a9e
+printf .)
+v0=${v0%.}
+v0=${v0%?}
+cigen hash --job test --pipeline-value "pipeline.parameters.suite=$v0" \
+  --uses-pipeline-value build=pipeline.parameters.suite ...
 ```
 
-`--pipeline-value JOB=NAME`, on both `cigen hash` and `cigen plan` (like `--matrix JOB=ENTRY`), reads the variable named
-after `NAME` (`CIGEN_PIPELINE_VALUE_` and the rest of the name upper-cased, every character but a letter or digit
-becoming `_`; two names that map to the same variable are a generate error). A variable set to the empty string is the
-value `""`. An unset variable is an error for that job: `cigen hash` fails, so the job runs as any job that can't hash
-does, and `cigen plan` counts the job (and every job that needs it) as unhashable and keeps it, so the setup job never
-skips on a value it couldn't read. The values go into the job's digest as their own section (`\0pipeline\0`, then each
-name and its length-prefixed value, sorted by name), and the matrix entry is mixed in on top, so no matrix entry can
-collide with a pipeline value.
+`cigen hash`, `cigen plan` and `cigen explain` take `--pipeline-value NAME=VALUE` (the first `=` ends the name; the value
+is the rest, whatever it holds) and `--uses-pipeline-value JOB=NAME` (by config id; built in the core, PR "pipeline
+values core"). A value a job uses that no `--pipeline-value` gives is an error for that job: `cigen hash` fails, so the
+job runs as any job that can't hash does, and `cigen plan` counts the job, and every job that needs it, as unhashable and
+keeps it, so the setup job never skips on a value it couldn't read. An empty value is a value, unlike none at all. The
+values go into the job's digest as their own section (`\0pipeline\0`, then each name and its length-prefixed value,
+sorted by name), and the matrix entry is mixed in on top, so no matrix entry can collide with a pipeline value.
 
 **The value's exact text** doesn't have to be predicted, only equal in both places. The setup job and the job see the
 value compiled by CircleCI from the same text, so a boolean is `true` in both, a parameter left unset is its default in

@@ -2,6 +2,7 @@ mod expand;
 mod explain;
 mod generate;
 mod hash;
+mod pipeline_args;
 mod plan;
 mod plan_circleci;
 mod replay;

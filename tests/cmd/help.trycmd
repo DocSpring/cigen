@@ -47,12 +47,14 @@ Arguments:
   <JOB>  The job's id
 
 Options:
-  -c, --config <CONFIG>      The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
-      --base-dir <BASE_DIR>  The project root, where input patterns and step paths are looked up [default: .]
-      --format <FORMAT>      Output format [default: text] [possible values: text, json]
-      --matrix <MATRIX>      A matrix entry as JSON, for a job that runs a matrix (GitHub's own or a cigen `matrix:`): the hash is that entry's, as its CI hash step computes it
-  -v, --verbose...           Enable verbose output (use -vv for debug output)
-  -h, --help                 Print help
+  -c, --config <CONFIG>                 The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+      --base-dir <BASE_DIR>             The project root, where input patterns and step paths are looked up [default: .]
+      --format <FORMAT>                 Output format [default: text] [possible values: text, json]
+      --matrix <MATRIX>                 A matrix entry as JSON, for a job that runs a matrix (GitHub's own or a cigen `matrix:`): the hash is that entry's, as its CI hash step computes it
+      --pipeline-value <NAME=VALUE>     A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
+      --uses-pipeline-value <JOB=NAME>  A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
+  -v, --verbose...                      Enable verbose output (use -vv for debug output)
+  -h, --help                            Print help
 
 ```
 
@@ -119,6 +121,10 @@ Options:
           The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's instance runs it. It goes into the hash, so each entry has its own hash and pass marker
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --pipeline-value <NAME=VALUE>
+          A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
+      --uses-pipeline-value <JOB=NAME>
+          A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
   -h, --help
           Print help
 
@@ -145,15 +151,17 @@ Plan a setup job: hash jobs, then write the config to continue with, without the
 Usage: cigen plan [OPTIONS]
 
 Options:
-      --hash-dir <DIR>            Write each `--job`'s hash to `<dir>/<name>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
-      --job <NAME[:ID][=DIGEST]>  A job to hash: the name it runs as, its config id if that differs, and the digest its own hash step passes (`test:build/test=4f1c`)
-      --matrix <NAME=JSON>        The matrix entry, as JSON, of a `--job` that is one instance of a cigen `matrix:` job, as its own hash step passes it to `cigen hash --matrix` (`build-linux={"os":"linux"}`)
-      --config <CONFIG>           The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
-      --base-dir <BASE_DIR>       The directory job inputs are relative to [default: .]
-      --circleci-continue <FILE>  The CircleCI config to continue with (the generated `.circleci/main.yml`)
-      --passed <DIR>              A directory holding a file named after each job whose pass was found
-      --output <FILE>             Where to write the planned config
-  -v, --verbose...                Enable verbose output (use -vv for debug output)
-  -h, --help                      Print help
+      --hash-dir <DIR>                  Write each `--job`'s hash to `<dir>/<name>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
+      --job <NAME[:ID][=DIGEST]>        A job to hash: the name it runs as, its config id if that differs, and the digest its own hash step passes (`test:build/test=4f1c`)
+      --matrix <NAME=JSON>              The matrix entry, as JSON, of a `--job` that is one instance of a cigen `matrix:` job, as its own hash step passes it to `cigen hash --matrix` (`build-linux={"os":"linux"}`)
+      --pipeline-value <NAME=VALUE>     A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
+      --uses-pipeline-value <JOB=NAME>  A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
+      --config <CONFIG>                 The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+      --base-dir <BASE_DIR>             The directory job inputs are relative to [default: .]
+      --circleci-continue <FILE>        The CircleCI config to continue with (the generated `.circleci/main.yml`)
+  -v, --verbose...                      Enable verbose output (use -vv for debug output)
+      --passed <DIR>                    A directory holding a file named after each job whose pass was found
+      --output <FILE>                   Where to write the planned config
+  -h, --help                            Print help
 
 ```

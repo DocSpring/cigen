@@ -8,9 +8,11 @@ mod job;
 mod links;
 mod matrix;
 mod needs;
+mod pipeline;
 
 pub use files::{FileHasher, HashCache};
 pub use job::{
     DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob, PatternFiles,
     hash_job,
 };
+pub use pipeline::PipelineValues;
