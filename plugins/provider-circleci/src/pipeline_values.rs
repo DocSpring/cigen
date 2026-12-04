@@ -253,10 +253,9 @@ fn walk_names(value: &Value, steps: bool, flag: &mut dyn FnMut(&str)) {
                             if matches!(
                                 parameter.get("type").and_then(Value::as_str),
                                 Some("executor" | "steps")
-                            ) {
-                                if let Some(default) = parameter.get("default") {
-                                    walk_strings(default, flag);
-                                }
+                            ) && let Some(default) = parameter.get("default")
+                            {
+                                walk_strings(default, flag);
                             }
                         }
                     }
