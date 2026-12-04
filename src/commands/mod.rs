@@ -1,8 +1,6 @@
 mod explain;
 mod generate;
 mod hash;
-mod matrix_entry;
-mod needs_hash;
 pub mod report;
 mod validate;
 

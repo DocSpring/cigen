@@ -14,9 +14,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json]` shows what the job's hash covers:
   its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts by label,
   files with their reason: toolchain pin, lockfile or named in a step, and the patterns the job's modules contribute
-  with their files), what else is hashed, and the hash. Job hashing lives in `src/hashing/`, and `hash --job` and
-  `explain` both call `hashing::hash_job`, so the two always agree. `explain` hashes as `hash --job` does without
-  `--modules-digest`, so for a job with modules its hash isn't the one the generated workflow computes.
+  with their files), the jobs it `needs` with their hashes, what else is hashed, and the hash. Job hashing lives in
+  `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the two always agree.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -49,7 +48,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   top level allows `$schema`. `tests/json_schema.rs`
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
-- **Derived inputs** (`src/inputs.rs`, `src/commands/needs_hash.rs`): `cigen hash --job` adds, on top of a job's
+- **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
   `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
   commands it uses (through other commands too), the services it names, the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
@@ -137,8 +136,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
   (`GIT_TEST_ASSUME_DIFFERENT_OWNER`), at the repository root and in a subdirectory, matches the hash computed as its
   owner.
-- `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files, in
-  JSON and text, and its hash equals `cigen hash --job`'s before and after an input changes.
+- `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files and
+  the jobs a job needs, in JSON and text, and its hash equals `cigen hash --job`'s before and after an input, a module
+  input or a needed job changes.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.

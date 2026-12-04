@@ -75,6 +75,13 @@ fn render(job: &JobHash) -> String {
         push_pattern(&mut out, "  ", pattern, "from a module, ");
     }
 
+    if !job.needs.is_empty() {
+        out.push_str("\nNeeds (each job's own hash):\n");
+        for need in &job.needs {
+            out.push_str(&format!("  {} {}\n", need.job, need.hash));
+        }
+    }
+
     out.push_str("\nAlso hashed:\n");
     for item in &job.also_hashed {
         out.push_str(&format!("  {item}\n"));

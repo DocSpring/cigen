@@ -173,3 +173,37 @@ fn module_inputs_are_listed_and_move_the_hash() {
     assert_ne!(before, after);
     assert_eq!(explain_json(&repo)["hash"], after.as_str());
 }
+
+#[test]
+fn the_jobs_a_job_needs_are_listed_with_their_hashes() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        inputs: ['build/**']\n        steps: [{ run: make }]\n      test:\n        needs: [build]\n        inputs: ['src/**']\n        steps: [{ run: make test }]\n",
+    )
+    .write("build/version", "1\n")
+    .write("src/lib.rs", "pub fn one() {}\n");
+    repo.commit("initial");
+
+    let build = run(&repo, &["hash", "--job", "build"]).trim().to_string();
+    let explained = explain_json(&repo);
+    assert_eq!(
+        explained["needs"],
+        json!([{ "job": "build", "hash": build }])
+    );
+    let text = run(&repo, &["explain", "test"]);
+    assert!(
+        text.contains(&format!(
+            "\nNeeds (each job's own hash):\n  build {build}\n"
+        )),
+        "{text}"
+    );
+
+    // A change to what `build` hashes moves `test`'s hash, in explain and hash --job alike.
+    let before = explained["hash"].as_str().unwrap().to_string();
+    repo.write("build/version", "2\n");
+    repo.commit("change build");
+    let after = run(&repo, &["hash", "--job", "test"]).trim().to_string();
+    assert_ne!(before, after);
+    assert_eq!(explain_json(&repo)["hash"], after.as_str());
+}
