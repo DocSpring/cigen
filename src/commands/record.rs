@@ -4,7 +4,7 @@
 //! job that runs it stays green. Only `push`, `pull_request`, `merge_group`, `workflow_dispatch`
 //! and `schedule` runs record; under any other event it records nothing.
 
-use super::store_env::{key, run_identity, store};
+use super::store_env::{key, run_identity, token_store, unplannable};
 use anyhow::{Context, Result};
 use cigen::store::{PassRecord, PassStore as _, Recorded};
 use clap::Args;
@@ -41,7 +41,8 @@ pub fn record_command(args: RecordArgs) -> Result<()> {
         );
         return Ok(());
     }
-    let store = match store(&args.store_url) {
+    // Only a token can record: without one, say so once, not once per job.
+    let store = match token_store(&args.store_url) {
         Ok(Some(store)) => store,
         Ok(None) => {
             println!(
@@ -55,9 +56,18 @@ pub fn record_command(args: RecordArgs) -> Result<()> {
         }
     };
     for (name, hash) in jobs {
-        let Some(key) = key(args.generation, name, hash) else {
-            println!("cigen record: `{name}` has no plannable hash ({hash}), so it isn't recorded");
-            continue;
+        let key = match key(args.generation, name, hash) {
+            Ok(key) => key,
+            Err(_) if unplannable(hash) => {
+                println!(
+                    "cigen record: `{name}` didn't pass or can't be planned, so it isn't recorded"
+                );
+                continue;
+            }
+            Err(error) => {
+                println!("::warning title=cigen record::`{name}` wasn't recorded: {error:#}");
+                continue;
+            }
         };
         let record = PassRecord {
             job: name.to_string(),

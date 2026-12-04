@@ -101,7 +101,20 @@ fn plan(
     git_ref: &str,
     token: bool,
 ) -> (String, String) {
+    plan_with(store, dir, event, git_ref, token, |_| {})
+}
+
+/// `plan`, after `tweak` changes the job's command (its environment).
+fn plan_with(
+    store: &PassStore,
+    dir: &Path,
+    event: &str,
+    git_ref: &str,
+    token: bool,
+    tweak: impl FnOnce(&mut assert_cmd::Command),
+) -> (String, String) {
     let (mut command, path) = job(store, dir, event, git_ref, token);
+    tweak(&mut command);
     let output = command
         .args([
             "plan",
@@ -160,6 +173,8 @@ fn a_pull_requests_pass_never_makes_main_skip() {
 #[test]
 fn untrusted_events_and_tokenless_runs_record_nothing() {
     let store = store();
+    // The store would take anything, so only `cigen record` can stop these.
+    store.set_mode(Mode::AcceptAll);
     let dir = tempfile::tempdir().unwrap();
     for event in ["issue_comment", "pull_request_target", "workflow_run"] {
         let said = record(&store, dir.path(), event, MAIN);
@@ -178,6 +193,28 @@ fn untrusted_events_and_tokenless_runs_record_nothing() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(store.passes().is_empty(), "{:?}", store.passes());
+    // An untrusted run doesn't even ask for a token.
+    assert_eq!(store.token_requests(), 0);
+    assert_eq!(store.record_requests(), 0);
+}
+
+/// Without a store to ask (the token request fails, or there's neither a token request nor a
+/// repository id), every job runs, even with `main`'s pass in the store.
+#[test]
+fn no_way_to_ask_the_store_runs_every_job() {
+    let store = store();
+    let dir = tempfile::tempdir().unwrap();
+    record(&store, dir.path(), "push", MAIN);
+    assert_eq!(plan(&store, dir.path(), "push", MAIN, true).0, "skip");
+
+    store.set_mode(Mode::OidcDown);
+    assert_eq!(plan(&store, dir.path(), "push", MAIN, true).0, "run");
+    store.set_mode(Mode::Normal);
+
+    let (test, _) = plan_with(&store, dir.path(), "push", MAIN, false, |command| {
+        command.env_remove("GITHUB_REPOSITORY_ID");
+    });
+    assert_eq!(test, "run");
 }
 
 #[test]
@@ -238,4 +275,58 @@ fn a_job_the_gate_passes_no_hash_is_never_recorded() {
     assert!(output.status.success(), "{output:?}");
     let jobs: Vec<String> = store.passes().iter().map(|pass| pass.key.clone()).collect();
     assert_eq!(jobs, [format!("cigen/1/0/test/{HASH}")], "{output:?}");
+}
+
+#[test]
+fn a_job_named_twice_is_an_error() {
+    let store = store();
+    let dir = tempfile::tempdir().unwrap();
+    for flag in ["--hash", "--hit"] {
+        let (mut command, _) = job(&store, dir.path(), "push", MAIN, true);
+        command.args(["plan", "--github-decide", "--github-job", "test"]);
+        if flag == "--hash" {
+            command.args(["--store-url", store.url()]);
+        }
+        let output = command
+            .args([flag, &format!("test={HASH}"), flag, "test=other"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{flag}: {output:?}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("names `test` twice"), "{flag}: {error}");
+    }
+}
+
+/// What `cigen record` says: a job it can't key, once per job; a run without a token, once.
+#[test]
+fn record_says_why_each_job_isnt_recorded() {
+    let store = store();
+    let dir = tempfile::tempdir().unwrap();
+    let said = |token: bool| {
+        let (mut command, _) = job(&store, dir.path(), "push", MAIN, token);
+        let output = command
+            .args(["record", "--store-url", store.url()])
+            .args(["--job", &format!("bad.name={HASH}"), "--job", "test="])
+            .args(["--job", &format!("lint={HASH}")])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let with_token = said(true);
+    assert!(
+        with_token.contains("::warning title=cigen record::`bad.name` wasn't recorded"),
+        "{with_token}"
+    );
+    assert!(
+        with_token.contains("`test` didn't pass or can't be planned"),
+        "{with_token}"
+    );
+    assert!(
+        with_token.contains("recorded cigen/1/0/lint/"),
+        "{with_token}"
+    );
+    let without = said(false);
+    assert_eq!(without.matches("no OIDC token").count(), 1, "{without}");
+    assert!(!without.contains("recorded cigen/"), "{without}");
 }

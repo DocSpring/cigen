@@ -179,14 +179,18 @@ POST <base>/v1/lookup  {"keys": ["cigen/1/0/test/9f2c…", …]}   (at most 256 
   → 200 {"passed": [{"key", "scope", "sha", "ref", "run_url", "recorded_at", "cigen_version"}]}
 POST <base>/v1/record  {"key", "job", "sha", "ref", "run_url", "run_attempt", "cigen_version"}
   → 201 (or 200 if this scope already has the key; a record is never changed)
-     {"recorded": true}, or {"recorded": false} when it wasn't kept (quotas, below); no body means true
+     {"recorded": true}, or {"recorded": false} when it wasn't kept (quotas, below); no body, or an object
+     without `recorded`, means true; any other body is an error
 ```
 
 Being listed in `passed` is the pass: there's no per-pass flag, and a key that has no pass is left out. Each key
 appears at most once, and only keys the request asked about. `key`, `scope`, `sha` and `ref` are required strings;
 `run_url`, `recorded_at` (when the store recorded it, as the store writes it) and `cigen_version` are optional. Lookup
 passes don't name the job: the key does. `scope` is `"trusted"` or `"ref"`, so "why did this skip?" can say where the
-pass came from. The client follows no redirects and sends a token only over HTTPS (or to `localhost`).
+pass came from. The client follows no redirects and sends a token only over HTTPS, or plain HTTP to `localhost`, `127.0.0.1` or `[::1]`
+(then bypassing any proxy in the environment), and never to a URL with user info (`http://localhost@evil.com` is a
+request to `evil.com`). A tokenless lookup reads trusted passes only: a `ref` pass in its answer is a miss. A real server takes a record's `sha` and `ref` from the token's claims, never from its body, which the run can
+spoof: promotion on merge trusts the recorded `sha`.
 
 **Auth and scope: the server decides, never the request.** On GitHub Actions the client sends a GitHub OIDC token
 (audience `cigen`). Elsewhere it sends an API token. The server reads the token's claims, `repository_id`,

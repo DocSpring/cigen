@@ -399,11 +399,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   every failure mode makes a lookup an error within its timeout; a broken store's record is an error and a full one's
   `Recorded::No`; a lookup of 602 keys goes in batches and is a miss when the batches run past the deadline; a redirect
   to a server claiming a pass is a miss and never reaches it; another scope, a duplicate key and a missing or non-string
-  `sha` or `ref` are misses; `recorded` must be a bool; a tokenless record, an out-of-time lookup and a token over plain
-  HTTP to another host send nothing; `Debug` never prints the token. `tests/cigen_store_plan.rs`: the same
-  through the `cigen` binary with a job's environment: `main`'s recorded pass skips on `main` and pull requests, a pull
-  request's never on `main`, untrusted events and tokenless runs record nothing, every failure mode plans the job to run
-  within the deadline, and every failed record still exits 0.
+  `sha` or `ref` are misses; `recorded` must be a bool, and a body that isn't an object is an error; a tokenless record,
+  an out-of-time lookup and a token over plain HTTP to another host, or to one named only in the URL's user info
+  (`http://localhost@127.0.0.2`), send nothing; a tokenless lookup ignores a `ref` pass; `Debug` never prints the
+  token. `tests/store_http_proxy.rs`: plain HTTP to this machine bypasses `HTTP_PROXY` and `ALL_PROXY`.
+  `tests/cigen_store_plan.rs`: the same through the `cigen` binary with a job's environment: `main`'s recorded pass
+  skips on `main` and pull requests, a pull request's never on `main`, untrusted events and tokenless runs record
+  nothing, every failure mode plans the job to run within the deadline, and every failed record still exits 0.
 - `tests/github_pass_store.rs`: `pass_store:` changes no job's hash or definition; without it the planner uses the
   Actions cache and nothing names a store; with it the planner looks up with `--store-url`, `--generation` and every
   job's `--hash`, and no cache step, and the gate records with `cigen record` (`continue-on-error`) before the check

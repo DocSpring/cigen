@@ -266,7 +266,12 @@ struct Fake {
 }
 
 fn fake(response: String) -> Fake {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    fake_at("127.0.0.1", response)
+}
+
+/// A fake store listening on `address` (`127.0.0.2` is this machine too, on Linux).
+fn fake_at(address: &str, response: String) -> Fake {
+    let listener = TcpListener::bind(format!("{address}:0")).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let requests = Arc::new(AtomicUsize::new(0));
     let counter = requests.clone();
@@ -357,6 +362,11 @@ fn recorded_must_be_true_or_false() {
         ("", Some(Recorded::Yes)),
         (r#"{"recorded": "false"}"#, None),
         (r#"{"recorded": 0}"#, None),
+        // No `recorded` means it was kept; a body that isn't an object is no answer.
+        ("{}", Some(Recorded::Yes)),
+        (r#"{"recorded": null}"#, None),
+        ("[]", None),
+        ("123", None),
     ] {
         let server = fake(json_response("201 Created", body));
         let result =
@@ -388,7 +398,7 @@ fn some_requests_never_reach_the_store() {
     let error = remote
         .lookup(&run("push", MAIN), &[key("test")])
         .unwrap_err();
-    assert!(format!("{error:#}").contains("isn't HTTPS"), "{error:#}");
+    assert!(format!("{error:#}").contains("can't carry"), "{error:#}");
     assert_eq!(server.requests.load(Ordering::SeqCst), 0);
 }
 
@@ -398,4 +408,81 @@ fn debug_output_never_shows_the_token() {
     let printed = format!("{store:?}");
     assert!(!printed.contains("secret-token-value"), "{printed}");
     assert!(printed.contains("redacted"), "{printed}");
+}
+
+/// `http://localhost@host` is a request to `host`: no token goes over plain HTTP to a URL that
+/// names this machine only in its user info.
+#[test]
+fn a_url_that_only_names_this_machine_in_its_user_info_gets_no_token() {
+    let elsewhere = fake_at("127.0.0.2", passes(&[GOOD]));
+    let port = elsewhere.url.rsplit(':').next().unwrap();
+    for userinfo in [
+        "localhost",
+        "localhost:pw",
+        "localhost:80",
+        "127.0.0.1:x",
+        "[::1]",
+        "[::1]:x",
+    ] {
+        let url = format!("http://{userinfo}@127.0.0.2:{port}");
+        let error = token_store(&url)
+            .lookup(&run("push", MAIN), &[key("test")])
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("can't carry"),
+            "{url}: {error:#}"
+        );
+        // Not even over HTTPS: user info in a store's URL is never right.
+        let https = format!("https://{userinfo}@store.example");
+        let error = token_store(&https)
+            .lookup(&run("push", MAIN), &[key("test")])
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("can't carry"),
+            "{https}: {error:#}"
+        );
+    }
+    assert_eq!(elsewhere.requests.load(Ordering::SeqCst), 0);
+    // The same machine, named properly, gets it.
+    for host in ["localhost", "127.0.0.1"] {
+        let local = fake(passes(&[GOOD]));
+        let url = local.url.replace("127.0.0.1", host);
+        let found = token_store(&url)
+            .lookup(&run("push", MAIN), &[key("test")])
+            .unwrap();
+        assert_eq!(found.len(), 1, "{url}");
+    }
+}
+
+/// A tokenless (fork) lookup reads trusted passes only: a `ref` pass the store sends anyway is
+/// a miss.
+#[test]
+fn a_tokenless_lookup_ignores_a_ref_pass() {
+    let server = fake(passes(&[
+        r#"{"key": "KEY", "scope": "ref", "sha": "abc", "ref": "refs/pull/1/merge"}"#,
+    ]));
+    let fork = HttpStore::new(
+        &server.url,
+        Auth::Anonymous {
+            repository_id: REPOSITORY,
+        },
+    );
+    assert!(
+        fork.lookup(&run("pull_request", PR), &[key("test")])
+            .unwrap()
+            .is_empty()
+    );
+    let server = fake(passes(&[GOOD]));
+    let fork = HttpStore::new(
+        &server.url,
+        Auth::Anonymous {
+            repository_id: REPOSITORY,
+        },
+    );
+    assert_eq!(
+        fork.lookup(&run("pull_request", PR), &[key("test")])
+            .unwrap()
+            .len(),
+        1
+    );
 }

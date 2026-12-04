@@ -14,12 +14,16 @@ fn env(name: &str) -> String {
 
 /// The run, from `GITHUB_*` variables.
 pub fn run_identity() -> RunIdentity {
-    let run_url = format!(
-        "{}/{}/actions/runs/{}",
+    let parts = [
         env("GITHUB_SERVER_URL"),
         env("GITHUB_REPOSITORY"),
-        env("GITHUB_RUN_ID")
-    );
+        env("GITHUB_RUN_ID"),
+    ];
+    let run_url = if parts.iter().any(String::is_empty) {
+        String::new()
+    } else {
+        format!("{}/{}/actions/runs/{}", parts[0], parts[1], parts[2])
+    };
     RunIdentity {
         event: env("GITHUB_EVENT_NAME"),
         git_ref: env("GITHUB_REF"),
@@ -30,11 +34,16 @@ pub fn run_identity() -> RunIdentity {
     }
 }
 
+/// The store at `url`, signed in with the run's OIDC token, or `None` without a token request.
+pub fn token_store(url: &str) -> Result<Option<HttpStore>> {
+    Ok(github_oidc_token(CALL_TIMEOUT)?.map(|token| HttpStore::new(url, Auth::Token(token))))
+}
+
 /// The store at `url`, signed in with the run's OIDC token; without a token request, an
 /// anonymous store for `GITHUB_REPOSITORY_ID`; with neither, `None`.
 pub fn store(url: &str) -> Result<Option<HttpStore>> {
-    if let Some(token) = github_oidc_token(CALL_TIMEOUT)? {
-        return Ok(Some(HttpStore::new(url, Auth::Token(token))));
+    if let Some(store) = token_store(url)? {
+        return Ok(Some(store));
     }
     Ok(env("GITHUB_REPOSITORY_ID")
         .parse()
@@ -42,7 +51,13 @@ pub fn store(url: &str) -> Result<Option<HttpStore>> {
         .map(|repository_id| HttpStore::new(url, Auth::Anonymous { repository_id })))
 }
 
-/// Job `name`'s key at `hash`, or `None` for a hash no pass can have (`unplanned-…`).
-pub fn key(generation: u32, name: &str, hash: &str) -> Option<PassKey> {
-    PassKey::new(SCHEME, generation, name, hash).ok()
+/// Job `name`'s key at `hash`: an error for a hash no pass can have (`unplanned-…`, or empty
+/// for a job that didn't pass) or a name a key can't hold.
+pub fn key(generation: u32, name: &str, hash: &str) -> Result<PassKey> {
+    PassKey::new(SCHEME, generation, name, hash)
+}
+
+/// Whether `hash` is one no pass can have: empty, or an unplannable job's `unplanned-…`.
+pub fn unplannable(hash: &str) -> bool {
+    hash.is_empty() || hash.starts_with("unplanned")
 }

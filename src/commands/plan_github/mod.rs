@@ -175,13 +175,16 @@ fn hashes(
         .collect())
 }
 
+/// `<name>=<value>` flags, each name at most once.
 fn pairs(values: &[String], flag: &str) -> Result<Vec<(String, String)>> {
+    let mut seen = std::collections::BTreeSet::new();
     values
         .iter()
         .map(|pair| {
             let (name, value) = pair
                 .split_once('=')
                 .with_context(|| format!("`--{flag} {pair}` should be `<name>=<value>`"))?;
+            anyhow::ensure!(seen.insert(name), "`--{flag}` names `{name}` twice");
             Ok((name.to_string(), value.to_string()))
         })
         .collect()
