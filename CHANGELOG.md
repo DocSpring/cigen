@@ -43,6 +43,8 @@ Each release's section is its GitHub release notes.
 - A job's `circleci:` block reaches the generated job (`working_directory`, `shell`, `machine` and the rest), its
   `environment` merges with `env:`, and `context` and `serial-group` go on the workflow entry. 0.1.0 kept only
   `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
+- A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.1.0 wrote `ubuntu-latest`, a GitHub
+  runner label, as its Docker image.
 
 ## 0.2.0
 

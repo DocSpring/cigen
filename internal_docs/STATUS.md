@@ -474,9 +474,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     is always `main`.
 29. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
     cache, and one container passing doesn't mean the job did. The gate still checks every container.
-30. A CircleCI job with no `image` and no executor in its `circleci:` block runs in `ubuntu-latest`, the default
-    `image`, as a Docker image, which doesn't exist, so CircleCI fails the job. The default is a GitHub runner label;
-    the CircleCI provider should refuse it with a fix instead.
+30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
+    the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
+    pinned `cimg/base`.
 
 ## Next
 
