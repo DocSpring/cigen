@@ -924,13 +924,14 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    `D:\...` as a remote host). It installs from Git Bash and from MSYS2's and Cygwin's shells, and a checksum that isn't
    64 characters never matches.
 6. The `windows` job stops waiting for `build_cigen` (it downloaded the Linux binary it never runs, about two minutes).
-   Done: in `cigen_install: job` mode a job on another OS than the install job (`cigen::schema::runner_oses`, which
-   replay shares), or on a runner cigen can't resolve, takes no cigen from it, and such a job with `inputs` is a
-   generate error. It can skip once it has a Windows cigen to hash with: a
-   Windows build in the install job, or the release install. Then the planner leaves Windows jobs out (CRLF), replay
-   counts Windows runs as skipping like any other (with `cigen_install: { job }`, a run on another OS than the install
-   job always runs), and the docs lose their Windows caveats. Done. The case studies and the 0.2.1 post are marketing's
-   to rerun.
+   Done: in `cigen_install: job` mode a job on another OS or architecture than the install job
+   (`cigen::schema::can_run_build`, which replay shares), or on a runner cigen can't resolve, takes no cigen from it,
+   and such a job with `inputs` is a generate error; when cigen can't tell the install job's platform, only Linux jobs
+   may have `inputs`. It can skip once it has a Windows cigen to hash with: a Windows build in the install job, or the
+   release install from 0.2.1, the first release with Windows builds. Then the planner leaves Windows jobs out (CRLF),
+   replay counts Windows runs as skipping like any other (except a run that can't run the install job's build, and
+   every Windows run when the cigen it models has no Windows release), and the docs lose their Windows caveats. Done.
+   The case studies and the 0.2.1 post are marketing's to rerun, after the 0.2.1 version bump.
 
 ## Pipeline values on CircleCI
 

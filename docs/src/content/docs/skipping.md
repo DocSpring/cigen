@@ -116,15 +116,20 @@ workflows:
           - run: cargo test
 ```
 
-The install job's build runs only on its own OS. A job on another one (Windows or macOS, when the install job runs on
-Linux), or one whose runner is an expression cigen can't resolve (`runs-on: ${{ inputs.runner }}`), neither waits for
-the install job nor downloads its artifact, and it can't have `inputs`: `cigen generate` refuses them, since its hash
-step would run that build. A GitHub matrix whose entries pick the runner (`${{ matrix.os }}`) counts each entry. Run
-such a job on every commit, or leave out `cigen_install` so every job installs the release for its own runner. cigen
-reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted runner's
-labels); any other runner, a runner group without `labels:` included, counts as Linux. When cigen can't tell the
-install job's own OS (its runner is an expression, or a matrix over several OSes), it counts every job as able to run
-its build.
+The install job's build runs only on its own OS and architecture. A job on another one (Windows or macOS, or an Arm
+runner, when the install job runs on Linux x64), or one whose runner is an expression cigen can't resolve (`runs-on:
+${{ inputs.runner }}`), neither waits for the install job nor downloads its artifact, and it can't have `inputs`:
+`cigen generate` refuses them, since its hash step would run that build. A GitHub matrix whose entries pick the runner
+(`${{ matrix.os }}`) counts each entry. Run such a job on every commit, or leave out `cigen_install` so every job
+installs the release for its own runner.
+
+cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted
+runner's labels); any other runner, a runner group without `labels:` included, counts as Linux. It reads the
+architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
+older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
+A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the install
+job's own platform (its runner is an expression, or a matrix over several), only Linux jobs may take its build:
+`cigen generate` refuses `inputs` on any other job.
 
 ## The planner
 
