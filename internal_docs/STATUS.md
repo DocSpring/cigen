@@ -370,7 +370,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 14. Resolved (PR #21): generated hash steps ran `cigen hash --config .cigen`, which failed in a `cigen.yml` project.
 15. Resolved (PR #21): the generated GitHub workflow header named `.cigen/workflows/` and a `cargo run` command
     whatever the layout.
-16. Resolved (PR #TBD): `matrix` expanded a job into one job per combination, named `<job>-<values>`, but the values
+16. Resolved (PR #88): `matrix` expanded a job into one job per combination, named `<job>-<values>`, but the values
     never reached the job's steps or modules, and `cigen hash` didn't know the instances (`test-stable`), so every
     instance ran on every commit. Each instance now gets its entry's values wherever the job says
     `${{ matrix.<key> }}` and passes its entry to `cigen hash --matrix`, which hashes the job as that instance runs it,
