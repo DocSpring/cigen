@@ -539,7 +539,7 @@ STATUS.md and the skipping docs. What's left:
 
 - **Install the Node the hash names.** The `node` module's loose versions are resolved from
   `https://nodejs.org/dist/index.json` (#115), but `actions/setup-node` still installs the tool cache's Node (STATUS
-  known problem 33). After #90, setup-node gets the exact resolved version from the hash step's output (the spec only
+  known problem 34). After #90, setup-node gets the exact resolved version from the hash step's output (the spec only
   for a job with no hash step), a planned job installs exactly what the plan hashed, and an unresolved run records no
   pass a resolved run can match.
 - **Outside the hash, and documented:** the runner image (`ubuntu-latest`), floating container tags (`rust:latest`),
