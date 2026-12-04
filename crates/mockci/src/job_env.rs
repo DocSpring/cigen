@@ -18,6 +18,7 @@ pub(crate) fn defaults(ctx: &JobContext, job: &Job) -> BTreeMap<String, String> 
         ("GITHUB_RUN_ATTEMPT".into(), ctx.attempt.to_string()),
         ("GITHUB_SHA".into(), ctx.event.sha().into()),
         ("GITHUB_WORKSPACE".into(), workspace),
+        ("HOME".into(), ctx.home.to_string_lossy().into_owned()),
         ("RUNNER_OS".into(), "Linux".into()),
         (
             "RUNNER_TEMP".into(),

@@ -22,6 +22,8 @@ pub struct JobContext<'a> {
     pub job_row: i64,
     pub workspace: PathBuf,
     pub temp: PathBuf,
+    /// The job's `HOME`, empty at the start of every job like a fresh hosted runner's.
+    pub home: PathBuf,
 }
 
 impl JobContext<'_> {
@@ -54,6 +56,7 @@ struct State {
 pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> Result<JobReport> {
     std::fs::create_dir_all(&ctx.workspace)?;
     std::fs::create_dir_all(&ctx.temp)?;
+    std::fs::create_dir_all(&ctx.home)?;
     let github =
         ctx.event
             .github_context(&ctx.workspace.to_string_lossy(), ctx.run_id, ctx.attempt);
@@ -87,8 +90,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         } else {
             match post {
                 PostStep::CacheSave { key, paths } => {
-                    ctx.cache()
-                        .save(&ctx.workspace, &key, &paths, &ctx.save_scope())?;
+                    ctx.cache().save(&key, &paths, &ctx.save_scope())?;
                     Outcome::Success
                 }
             }

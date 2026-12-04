@@ -1,0 +1,40 @@
+//! mockci gives each job its own empty `HOME`, as a hosted runner does, and caches paths
+//! under `~/` there.
+
+mod support;
+
+use cigen_mockci::{Event, Simulator};
+use support::fixture_repo::FixtureRepo;
+
+const WORKFLOW: &str = ".github/workflows/ci.yml";
+
+const CACHE: &str = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+
+fn push(sha: &str) -> Event {
+    Event::Push {
+        branch: "main".into(),
+        sha: sha.into(),
+    }
+}
+
+#[test]
+fn each_job_has_its_own_home_and_caches_paths_under_it() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        WORKFLOW,
+        &format!(
+            "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {CACHE}\n        with:\n          path: ~/.cache/tool\n          key: tool-v1\n      - name: Use the cache\n        run: |\n          test \"$HOME\" != \"$HOST_HOME\"\n          if [ -f ~/.cache/tool/built ]; then echo restored; else echo empty; fi\n          mkdir -p ~/.cache/tool\n          echo yes > ~/.cache/tool/built\n"
+        ),
+    );
+    let sha = repo.commit("initial");
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    sim.runner_env("HOST_HOME", &std::env::var("HOME").unwrap());
+
+    let first = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    let log = &first.job("test").step("Use the cache").log;
+    assert!(log.contains("empty"), "{first}");
+
+    let second = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    let log = &second.job("test").step("Use the cache").log;
+    assert!(log.contains("restored"), "{second}");
+}
