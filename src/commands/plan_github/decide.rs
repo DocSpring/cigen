@@ -89,8 +89,9 @@ fn first_decision(lookups: &Lookups, hit: &str) -> Decision {
                 reason: "passed before with this hash".into(),
             },
             "false" => run("no pass for this hash"),
-            // `continue-on-error` leaves it unset when the lookup failed.
-            _ => run("the lookup failed or didn't run"),
+            // A lookup-only restore leaves it unset on a miss, and `continue-on-error` leaves it
+            // unset when the lookup failed.
+            _ => run("no pass for this hash, or the lookup failed"),
         }
     }
 }
@@ -137,7 +138,10 @@ mod tests {
             &[],
         ));
         assert_eq!(skipped(&plan), ["hit"]);
-        assert_eq!(plan["failed"].reason, "the lookup failed or didn't run");
+        assert_eq!(
+            plan["failed"].reason,
+            "no pass for this hash, or the lookup failed"
+        );
     }
 
     #[test]

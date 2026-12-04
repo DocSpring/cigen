@@ -7,7 +7,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 - **CLI** (`src/main.rs`): `cigen generate [--config <dir|file>] [--output <dir>]` and `cigen hash` (file-pattern and
   per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support; `--expect <hash>` prints a warning annotation when a job's hash
-  differs from a planner's, and nothing calls it yet). Without `--output`, generated files go in the
+  differs from the planner's, and a planned job passes the planner's hash to it). Without `--output`, generated files go in the
   project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
   the config and exits non-zero with every problem it found; `--format json` prints
   `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
@@ -27,7 +27,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
-  the step summary). Nothing generates a planner yet (PR #90).
+  the step summary). The GitHub provider generates the planner for a workflow with `skip: planner`
+  (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest`) hashes the planned jobs, looks each
+  up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
+  each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
+  everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it; and `cigen_gate` (on
+  `ubuntu-latest`, `if: always()`) fails unless every job succeeded or was skipped, and records and saves the pass of
+  each planned job that succeeded, under the hash the job output, on the recording triggers only. The gate saves rather
+  than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
+  has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
+  and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
+  options differ from its own, and the `cigen_install` job; the planner runs every job those need. (PR #90.)
   `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
   config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
   left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
@@ -241,6 +251,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   report a match without downloading; "re-run all jobs" and "re-run failed jobs" make the next attempt (failed jobs and
   their dependents run again, the rest keep their outputs and artifacts); the checks report shows what branch
   protection sees, and today's in-job flow reports a skipped job's check as a success, never "skipped".
+- `tests/planner_scenarios.rs`: the generated planner in mockci. A job that passed gets no runner and the gate stays
+  green; a change runs its jobs, every job that needs them and every job they need; a lookup that fails runs the job; a
+  planner that crashes while hashing or deciding, or never runs, runs everything green; the gate fails on a failed job
+  and is never skipped; "re-run all jobs" runs everything and "re-run failed jobs" records the job that passed the
+  second time; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; and no job
+  ever prints `--expect`'s warning. Cancelled jobs aren't modelled in mockci, so the gate's handling of `cancelled` is
+  tested only by its condition in the golden file. `tests/planner_hashes.rs` runs each golden fixture's generated
+  planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
   test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
@@ -375,8 +393,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. Patches in a folder of the project's own
    (outside `patches/` and `.yarn/patches/`) aren't added. Toolchain pins and lockfiles go into every job, so a
    `yarn.lock` change reruns Rust jobs.
-2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
-   The planner job in DIRECTION.md replaces it.
+2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
+   still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix always
+   runs under the planner (each entry checks its own pass in the job), and the planner costs a runner on the critical
+   path.
 3. Markers in the GitHub Actions cache inherit its limits: scoped by branch (a pull request's pass is invisible to
    `main`), evicted after 7 days unused or sooner once the repository's cache passes its size limit (10 GB by default;
    oldest first), one lookup per job. `cigen replay` models the 7 days but not the limit.

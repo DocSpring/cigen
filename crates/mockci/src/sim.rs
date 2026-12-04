@@ -27,6 +27,8 @@ pub struct Simulator {
     /// Files placed in the workspace after checkout, like tools baked into a runner image.
     pub(crate) files: Vec<(String, PathBuf)>,
     pub(crate) stubs: BTreeMap<String, BTreeMap<String, String>>,
+    /// Actions whose every step fails, with the log line it prints.
+    pub(crate) failing: BTreeMap<String, String>,
     pub(crate) secrets: BTreeMap<String, String>,
     /// Commands on every step's `PATH`, like tools installed in a runner image.
     pub(crate) bin_dir: PathBuf,
@@ -59,6 +61,7 @@ impl Simulator {
             default_branch: "main".into(),
             files: Vec::new(),
             stubs: BTreeMap::new(),
+            failing: BTreeMap::new(),
             secrets: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
@@ -86,6 +89,13 @@ impl Simulator {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
         self.stubs.insert(name.to_string(), outputs);
+        self
+    }
+
+    /// Makes every `uses: <name>@...` step fail with `message`, setting no outputs: a cache
+    /// service that's down, a registry that refuses. Takes precedence over a stub.
+    pub fn fail_action(&mut self, name: &str, message: &str) -> &mut Self {
+        self.failing.insert(name.to_string(), message.to_string());
         self
     }
 

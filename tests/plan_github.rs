@@ -129,7 +129,7 @@ fn decide_writes_every_plan_and_says_why() {
         "{summary}"
     );
     assert!(
-        summary.contains("| `lint` | run | the lookup failed or didn't run |"),
+        summary.contains("| `lint` | run | no pass for this hash, or the lookup failed |"),
         "{summary}"
     );
 

@@ -74,6 +74,9 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     let (name, version) = uses
         .split_once('@')
         .with_context(|| format!("`uses: {uses}` needs a version (`@v4`)"))?;
+    if let Some(message) = ctx.sim.failing.get(name) {
+        return Ok(ActionResult::failed(format!("{name}@{version}: {message}")));
+    }
     if let Some(outputs) = ctx.sim.stubs.get(name) {
         let mut result = ActionResult::ok(format!("stubbed {name}@{version}"));
         result.outputs = outputs.clone();
