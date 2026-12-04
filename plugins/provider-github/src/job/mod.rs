@@ -47,7 +47,7 @@ pub(crate) fn build_jobs_mapping(
     if let Some(planning) = &planning {
         mapping.insert(
             planning.gate_name().into(),
-            Value::Mapping(planning.gate_job()),
+            Value::Mapping(planning.gate_job(context)?),
         );
     }
     Ok(mapping)

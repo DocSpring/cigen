@@ -9,6 +9,7 @@ mod install;
 mod job;
 pub mod json;
 mod module_use;
+mod pass_store;
 mod step;
 mod step_parse;
 mod workflow;
@@ -20,6 +21,7 @@ pub use github_runner::is_container_image;
 pub use install::CigenInstall;
 pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
+pub use pass_store::PassStoreConfig;
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
