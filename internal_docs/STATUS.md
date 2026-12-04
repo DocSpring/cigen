@@ -203,7 +203,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     with git's message on any other git error.
 22. Resolved (PR #30): a job's hash didn't include the jobs it `needs`, so a change to `build`'s inputs alone left a
     `test` that uses its artifact skipping.
-23. Resolved (PR #MATRIXPR): a job running GitHub's own matrix through `github: { strategy }` gave every entry the
+23. Resolved (PR #51): a job running GitHub's own matrix through `github: { strategy }` gave every entry the
     same hash and skip key, so an entry that failed reused the pass of one that succeeded (#43). The generated hash
     step now passes `toJSON(matrix)` to `cigen hash --matrix`, which mixes the entry into the job's hash. The CircleCI
     provider can't express a matrix or job parameters through its passthrough, and cigen's own `matrix:` gives each
