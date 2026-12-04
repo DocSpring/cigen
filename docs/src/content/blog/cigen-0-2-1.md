@@ -9,16 +9,18 @@ draft: true
 
 <!--
 Draft until 0.2.1 is tagged. Before publishing:
-- Check the "Pending" items against what merged: the GitHub planner job (#90), passes for CircleCI jobs with
-  `parallelism` (#99), symlink hashing (#100). Move each one that landed into its section and out of the list; delete
-  the list if all three did.
+- Check the "Pending" items against what merged: the GitHub planner (#90), the CircleCI shallow checkout (#109), the
+  ruby module (#108), CircleCI per-instance matrix skipping. Move each one that landed into its section (with its
+  CHANGELOG entry as the source) and out of the list; delete the list if all of them did. mockci changes (#101, merged; #112) are test-harness only and stay out of the post.
 - If #90 landed, rewrite the first known limit (a skipped GitHub job still starts a runner).
+- If CircleCI per-instance matrix skipping landed, take "each instance of a cigen `matrix:` job" out of the CircleCI
+  limit.
 - Check every link and the install line against the released docs, and set `published` to the release date.
 -->
 
-cigen 0.2.1 is out. The [0.2.0 release](/blog/cigen-0-2-0/) skipped jobs on GitHub Actions only. This one adds
-CircleCI, fixes the false skip we warned about in 0.2.0's limits (a new Rust release didn't rerun anything), and makes
-matrix entries skip one by one.
+cigen 0.2.1 is out. The [0.2.0 release](/blog/cigen-0-2-0/) skipped jobs on GitHub Actions only. This one adds CircleCI,
+fixes the false skip we warned about in 0.2.0's limits (a new Rust release didn't rerun anything), and makes matrix
+entries skip one by one.
 
 ```sh
 curl -fsSL https://cigen.dev/install.sh | sh
@@ -28,9 +30,12 @@ curl -fsSL https://cigen.dev/install.sh | sh
 
 CircleCI can't skip a job from inside it, so cigen decides before the jobs exist. The generated setup workflow installs
 cigen, hashes every job, looks up each hash in the CircleCI cache (on the pipeline's branch, then `main`), and continues
-the pipeline without the jobs that already passed. A skipped job never starts, so it costs nothing. `cigen_gate`
-stands for the skipped jobs as the one required check, since a job that's left out doesn't appear in CircleCI at all.
+the pipeline without the jobs that already passed. A skipped job never starts, so it costs nothing. `cigen_gate` stands
+for the skipped jobs as the one required check, since a job that's left out doesn't appear in CircleCI at all.
 [Skipping on CircleCI](/docs/skipping/#on-circleci) has the details.
+
+A job with `parallelism` skips too. Its recorder job, `cigen_record_<job>`, runs once every container has passed and
+saves the job's pass, so a job whose containers didn't all pass records nothing.
 
 A job's `circleci:` block now reaches the generated job (`working_directory`, `shell`, `machine` and the rest), and a
 job with no `image` runs in `cimg/base`, where 0.2.0 wrote a GitHub runner label as its image.
@@ -53,12 +58,23 @@ entry reruns only that entry. In 0.2.0 every instance ran on every commit. Insta
 anywhere the job says `${{ matrix.<key> }}`, including module parameters, so `rust: { toolchain: '${{ matrix.rust }}' }`
 installs each entry's toolchain.
 
+An `if:` that reads the matrix (`if: matrix.target != ''`) gets each instance's value too, and so does a command whose
+steps read the matrix. Values may be strings, booleans or integers. A read cigen can't fill in, such as
+`toJSON(matrix)`, is an error, so no `matrix.` reference reaches a generated job.
+
 ## Which runs record a pass
 
 On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
 `schedule`. Under `issue_comment`, `pull_request_target`, `workflow_run` and the rest, a job runs on input it doesn't
 control, usually with `main`'s cache, so it may skip on a pass but never saves one. A scheduled run never skips: a
 nightly build exists to catch what changed outside the repository.
+
+## Symlinks hash by what they point at
+
+A tracked symlink now hashes by where it points and what it points at: a file's content, or the files under a directory.
+Changing a link's target reruns the job, even when the target is outside the job's inputs. In 0.2.0 a link to a
+directory stopped `cigen hash` ("Is a directory"), so every job whose inputs included one failed (#97). A link that
+leaves the project or dangles now hashes instead of failing.
 
 ## New modules
 
@@ -78,22 +94,27 @@ and step `env` values may be numbers or booleans. The full list is in the
 - The `rust` module refuses a `rust-toolchain.toml` with no `channel`, because rustup would fall back to whatever the
   runner has. Add `channel = "stable"` (or a version) under `[toolchain]`.
 - On CircleCI, enable dynamic config ("setup workflows") in the project's settings, and make `cigen_gate` the required
-  check.
+  check. `parallelism` must be a whole number: a parameter (`<< parameters.n >>`) or a quoted string is an error, since
+  cigen needs the count to check every container.
 
 ## Pending
 
-These may land before 0.2.1 is tagged:
+These are in review and may make 0.2.1:
 
-- A planner job for GitHub Actions, so skipped jobs never start a runner (#90).
-- Passes for CircleCI jobs with `parallelism` (#99).
-- Hashing tracked symlinks, which currently stops `cigen hash` when a link points at a directory (#97, #100).
+- A planner for GitHub Actions (`skip: planner`), so a job whose pass exists never gets a runner
+  ([#90](https://github.com/DocSpring/cigen/pull/90)).
+- On CircleCI, the shallow checkout fails when it can't check out the pipeline's commit, where it currently checks out
+  the branch's tip, which can be a newer commit ([#109](https://github.com/DocSpring/cigen/pull/109)).
+- A `ruby` module: installs Ruby, runs a frozen `bundle install` and caches the gems
+  ([#108](https://github.com/DocSpring/cigen/pull/108)).
+- On CircleCI, each instance of a cigen `matrix:` job skipping on its own.
 
 ## What doesn't work yet
 
 - On GitHub Actions, a skipped job still starts a runner: it checks out, installs cigen and hashes before it skips.
-- On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
-  and each instance of a cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can
-  push can still write a pass that `main` will trust.
+- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does, and each instance of a
+  cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can push can still write a
+  pass that `main` will trust.
 - A CircleCI scheduled pipeline still skips jobs that passed: the never-skip-on-schedule rule is GitHub's only.
 - A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)).
 - Passes live in each provider's cache: scoped by branch, evicted after 7 days unused on GitHub and 15 days after saving

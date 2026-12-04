@@ -192,22 +192,22 @@ fn write_github_output(name: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-/// One job for `job_hashes`: its id in the config, and the modules digest and matrix entry its
-/// hash step passes (`--modules-digest`, `--matrix`).
-pub struct HashRequest {
-    pub id: String,
+/// A job for `job_hashes`: its config id, the modules digest its generated hash step passes,
+/// and, for one instance of a cigen `matrix:` job, its entry as JSON (`--matrix`).
+pub struct ToHash {
+    pub config_id: String,
     pub modules_digest: Option<String>,
     pub matrix_entry: Option<String>,
 }
 
-/// Hashes several jobs with one config load and one file cache, for `cigen plan`. Each job gets
-/// the hash `cigen hash --job` gives it, in the order asked; a job it can't hash gets its error,
-/// so the others still get theirs. Instances of a cigen `matrix:` job share an id and differ by
-/// their entry.
+/// Hashes several jobs with one config load and one file cache, for `cigen plan` (`--hash-dir`
+/// and `--github-hashes`). Each job gets the hash `cigen hash --job` gives it with the same
+/// arguments, in order; a job it can't hash gets its error, so the others still get theirs.
+/// Instances of a cigen `matrix:` job share a config id and differ by their entry.
 pub fn job_hashes(
     base_dir: &Path,
     config: Option<&Path>,
-    jobs: &[HashRequest],
+    jobs: &[ToHash],
 ) -> Result<Vec<Result<JobHash>>> {
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
@@ -222,7 +222,7 @@ pub fn job_hashes(
         .map(|job| {
             hash_job(
                 &config,
-                &job.id,
+                &job.config_id,
                 &root,
                 &mut file_hasher,
                 job.modules_digest.as_deref(),
