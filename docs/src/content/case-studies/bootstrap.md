@@ -341,7 +341,8 @@ and 12 `package.json` or the lockfile, and docs depends on all of those while li
 - **One branch.** Only `main`'s first-parent history is replayed. Pull requests aren't modelled; in CI they can reuse
   the passes `main` records, so this undercounts their skips.
 - **Only workflows that run on every push count.** Replay reads each workflow's `on` and leaves out any with path
-  filters, tags only or other branches. None of the seven is left out: each runs on every push to `main`.
+  filters, tags only or other branches, and any job with its own `if:`. None is left out: each of the seven runs on
+  every push to `main`, and no job has an `if:`.
 - **A pass expires after 7 days unused**, as GitHub's cache evicts it, measured by commit dates. Turning expiry off
   gives the same numbers: Bootstrap commits often enough that a pass is never idle for 7 days. GitHub's cache also has a
   size limit per repository (10 GB by default), and a repository that fills it loses markers sooner; the replay doesn't

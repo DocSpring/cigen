@@ -364,8 +364,8 @@ can't skip yet (see below), so they always run. Several of the entries that skip
   push run of the ci workflow. The other came in the same push as the commit after it.
 - **Every run passed.** A real failure means the next commit runs the job again, so real CI would skip a little less.
 - **One branch.** Only `master`'s first-parent history is replayed. Pull requests aren't modelled.
-- **Pushes only.** Replay reads the workflow's `on`: `ci` runs on every push to `master`, so it counts. Its nightly
-  schedule isn't replayed. See the next section for why skipping it would be wrong anyway.
+- **Pushes only.** Replay reads the workflow's `on`: `ci` runs on every push to `master`, so it counts. No job has an
+  `if:` of its own, so none is left out (its `if:` conditions are on steps). Its nightly schedule isn't replayed. See the next section for why skipping it would be wrong anyway.
 - **A pass expires after 7 days unused**, as GitHub's cache evicts it, measured by commit dates. This matters for
   ripgrep: with expiry turned off (`--no-expiry`), 290 runs skip (12.6%). In the summer months a commit came every week
   or two, so passes expired between commits.
