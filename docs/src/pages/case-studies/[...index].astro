@@ -1,0 +1,57 @@
+---
+import Base from '../../layouts/Base.astro';
+import { CASE_STUDIES_INDEX, type CaseStudy, caseStudies, caseStudyPath } from '../../lib/case-studies';
+import { href } from '../../lib/docs';
+import { breadcrumbs } from '../../lib/seo';
+import '../../styles/docs.css';
+
+// The index is built only once a study is published, so there's never an empty page to index.
+export async function getStaticPaths() {
+  const studies = await caseStudies();
+  return studies.length > 0 ? [{ params: { index: undefined }, props: { studies } }] : [];
+}
+
+interface Props {
+  studies: CaseStudy[];
+}
+
+const { studies } = Astro.props;
+const trail = [
+  { name: 'cigen', path: '/' },
+  { name: 'Case studies', path: '/case-studies/' },
+];
+---
+
+<Base
+  title={CASE_STUDIES_INDEX.title}
+  description={CASE_STUDIES_INDEX.description}
+  jsonLd={[breadcrumbs(Astro.site, trail)]}
+>
+  <div class="wrap docs docs--single">
+    <article class="docs__main">
+      <header class="docs__head">
+        <h1>Case studies</h1>
+        <p class="docs__lede">
+          Open source projects converted to cigen in our own forks, without changing the projects. Each study shows the
+          whole config, estimates how many job runs cigen would have skipped over the project's recent history, says
+          exactly how, and lists what the conversion found missing in cigen.
+        </p>
+      </header>
+      <ul class="cards">
+        {
+          studies.map((study) => (
+            <li>
+              <a href={href(caseStudyPath(study))}>
+                <strong>
+                  {study.data.title}
+                  {study.data.draft && ' (draft)'}
+                </strong>
+                <span>{study.data.description}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </article>
+  </div>
+</Base>

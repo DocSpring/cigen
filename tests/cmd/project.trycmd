@@ -1,0 +1,191 @@
+A small project (`project.in/`): one job with an input group, a command and a script.
+
+```console
+$ cigen validate
+.cigen is valid: 1 job(s) in 1 workflow(s).
+
+```
+
+What the job's hash covers. The hash is the one `cigen hash --job test` prints.
+
+```console
+$ cigen explain test
+Job `test` in workflow `ci`
+
+Declared inputs:
+  @rust
+    Cargo.toml (1 file)
+      Cargo.toml
+    src/**/*.rs (1 file)
+      src/lib.rs
+
+Derived inputs:
+  command:setup
+  Cargo.lock (lockfile)
+  scripts/check.sh (named in a step)
+  **/package.json (every package.json, no files)
+
+Also hashed:
+  cigen [..]
+  the job's definition (workflows.ci.jobs.test)
+  the settings of workflow `ci`
+
+Hash: [..]
+
+```
+
+```console
+$ cigen hash --job test
+[..]
+
+```
+
+```console
+$ cigen explain test --format json
+{
+  "job": "test",
+  "workflow": "ci",
+  "inputs": [
+    {
+      "entry": "@rust",
+      "patterns": [
+        {
+          "pattern": "Cargo.toml",
+          "files": [
+            "Cargo.toml"
+          ]
+        },
+        {
+          "pattern": "src/**/*.rs",
+          "files": [
+            "src/lib.rs"
+          ]
+        }
+      ]
+    }
+  ],
+  "derived": {
+    "config": [
+      "command:setup"
+    ],
+    "files": [
+      {
+        "path": "Cargo.lock",
+        "reason": "lockfile"
+      },
+      {
+        "path": "scripts/check.sh",
+        "reason": "named in a step"
+      }
+    ],
+    "patterns": [
+      {
+        "pattern": "**/package.json",
+        "reason": "every package.json",
+        "files": []
+      }
+    ]
+  },
+  "needs": [],
+  "also_hashed": [
+    "cigen [..]",
+    "the job's definition (workflows.ci.jobs.test)",
+    "the settings of workflow `ci`"
+  ],
+  "runs_matrix": false,
+  "matrix_entry": null,
+  "hash": "[..]"
+}
+
+```
+
+```console
+$ cigen explain tset
+? failed
+error: there's no job named `tset`
+  help: did you mean `test`?
+
+The config has 1 problem. `cigen validate --format json` lists them as data.
+
+```
+
+The `.cigen/` directory as one `cigen.yml`:
+
+```console
+$ cigen expand
+provider: github
+input_groups:
+  rust:
+  - src/**/*.rs
+  - Cargo.toml
+commands:
+  setup:
+    steps:
+    - run: echo setting up
+workflows:
+  ci:
+    jobs:
+      test:
+        image: rust:latest
+        inputs:
+        - '@rust'
+        steps:
+        - setup
+        - run: sh scripts/check.sh
+    github:
+      on:
+        push:
+          branches:
+          - main
+
+```
+
+```console
+$ cigen expand --format json
+{
+  "commands": {
+    "setup": {
+      "steps": [
+        {
+          "run": "echo setting up"
+        }
+      ]
+    }
+  },
+  "input_groups": {
+    "rust": [
+      "src/**/*.rs",
+      "Cargo.toml"
+    ]
+  },
+  "provider": "github",
+  "workflows": {
+    "ci": {
+      "github": {
+        "on": {
+          "push": {
+            "branches": [
+              "main"
+            ]
+          }
+        }
+      },
+      "jobs": {
+        "test": {
+          "image": "rust:latest",
+          "inputs": [
+            "@rust"
+          ],
+          "steps": [
+            "setup",
+            {
+              "run": "sh scripts/check.sh"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+
+```

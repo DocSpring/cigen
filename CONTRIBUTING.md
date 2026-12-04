@@ -33,6 +33,9 @@ open an issue first so we can agree on the approach.
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff before committing.
 - **JSON schemas.** `schemas/v1/` is generated from the config types in `src/schema/`. Refresh it with
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`.
+- **CLI snapshots.** `tests/cmd/*.trycmd` hold the exact output of cigen commands, run by `tests/cli.rs`. After an
+  intended change to help text or output, refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage`
+  and review the diff before committing.
 - **cigen's own CI.** `.github/workflows/` is generated from `.cigen/`, so never edit it by hand. Change `.cigen/`, then
   run `cargo build --workspace && cargo run -- generate --config .cigen` (the build matters: `cargo run` alone doesn't
   rebuild the provider binaries) and commit both.

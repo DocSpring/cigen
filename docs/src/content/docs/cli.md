@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen validate, cigen generate, cigen hash, cigen explain and cigen plan, with every option.
+description: cigen validate, generate, hash, explain, expand and plan, with every option.
 ---
 
 ```text
@@ -182,6 +182,56 @@ With `--format json`, it prints one object with `job`, `workflow`, `inputs` (eac
 `files`), `derived` (`config` paths, and `files` and `patterns`, each with a `reason`), `needs` (each `job` with its
 `hash`), `also_hashed`, `runs_matrix`, `matrix_entry` (the entry given, or `null`) and `hash`. An unknown job is an
 error that suggests the closest id.
+
+## `cigen expand`
+
+Prints the whole config as one `cigen.yml`, the way the loader sees it: a `.cigen/` directory's files merged into one
+document. Use it to read a split config in one place, to turn a `.cigen/` directory into a single `cigen.yml`, or to
+hand an agent the whole config at once.
+
+```sh
+cigen expand                        # finds cigen.yml or .cigen/ in the current directory
+cigen expand --config .cigen > cigen.yml
+cigen expand --format json
+```
+
+| Option                  | What it does                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever the current directory has. |
+| `--format <format>`     | `yaml` (the default) or `json`.                                                                        |
+
+For a `.cigen/` directory with `config.yml`, `commands/setup.yml`, `workflows/ci.yml` and
+`workflows/ci/jobs/test.yml`:
+
+```text
+$ cigen expand
+provider: github
+input_groups:
+  rust:
+  - src/**/*.rs
+  - Cargo.lock
+commands:
+  setup:
+    steps:
+    - run: cargo fetch
+workflows:
+  ci:
+    jobs:
+      test:
+        image: rust:1.85
+        inputs:
+        - '@rust'
+        steps:
+        - setup
+        - run: cargo test
+    github:
+      on:
+      - push
+```
+
+The YAML loads to the same config as the directory, but comments aren't kept. Commands
+stay as references (`- setup`): expanding them into steps is the provider's job. The config is checked first, so a
+config with problems prints the same errors as `cigen validate` and nothing on stdout.
 
 ## `cigen plan`
 
