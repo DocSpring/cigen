@@ -296,18 +296,47 @@ fn values_in_checkout_options_and_in_keys_are_hashed() {
 #[test]
 fn a_pipeline_value_that_picks_a_step_or_executor_keeps_the_job_running() {
     let parameters = "  parameters:\n    e:\n      type: string\n      default: node/default\n";
-    let cases: [Case; 5] = [
+    let wrap = (
+        ".cigen/commands/wrap.yml",
+        "description: Wraps steps\nparameters:\n  inner:\n    type: steps\nsteps:\n  - steps: << parameters.inner >>\n",
+    );
+    let cases: [Case; 7] = [
+        (
+            "a step parameter holding steps",
+            parameters,
+            vec![
+                wrap,
+                (
+                    JOB,
+                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - wrap:\n      inner: [\"<< pipeline.parameters.e >>\"]\n",
+                ),
+            ],
+        ),
+        (
+            "a command's string parameter, which it may use as a step name",
+            parameters,
+            vec![
+                (
+                    ".cigen/commands/pick.yml",
+                    "description: Picks\nparameters:\n  name:\n    type: string\nsteps:\n  - run: echo << parameters.name >>\n",
+                ),
+                (
+                    JOB,
+                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - pick: { name: \"<< pipeline.parameters.e >>\" }\n",
+                ),
+            ],
+        ),
         (
             "a config command's step",
             parameters,
             vec![
                 (
-                    ".cigen/commands/pick.yml",
+                    ".cigen/commands/choose.yml",
                     "description: Picks\nsteps:\n  - \"<< pipeline.parameters.e >>\"\n",
                 ),
                 (
                     JOB,
-                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - pick\n",
+                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - choose\n",
                 ),
             ],
         ),

@@ -362,7 +362,8 @@ What to know:
   about 128 KiB is too long to pass on the command line: the job fails loudly rather than skipping.
 - **Some jobs always run,** and so does every job that needs one, since it may use what that job made: a job that uses
   `<< pipeline.id >>` or `<< pipeline.number >>` (they differ in every pipeline), a job where a pipeline value picks the
-  step or executor to use (`executor: << pipeline.parameters.executor >>`), and a job that uses anything from an orb
+  step or executor to use (`executor: << pipeline.parameters.executor >>`) or is passed to a command or orb step as a
+  parameter (which the command may use as a step name; a `run:` command using one is hashed as usual), and a job that uses anything from an orb
   (a command such as `node/install`, even passed to another command as a step parameter, or an executor such as
   `node/default`), whose own steps aren't in the config, so whether they read a pipeline value can't be seen. If you
   know an orb's commands read none, list it, pinned to an exact version, and its jobs skip again; moving the pin reruns

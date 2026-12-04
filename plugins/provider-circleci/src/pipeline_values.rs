@@ -210,27 +210,52 @@ fn scan_tag_names(value: &Value, steps: bool) -> Scan {
     scan
 }
 
-/// Calls `flag` with every step name (in `steps:` lists) and executor name in `value`.
+/// CircleCI's own steps: their parameters never name a step.
+const BUILT_IN_STEPS: &[&str] = &[
+    "add_ssh_keys",
+    "attach_workspace",
+    "checkout",
+    "deploy",
+    "persist_to_workspace",
+    "restore_cache",
+    "run",
+    "save_cache",
+    "setup_remote_docker",
+    "store_artifacts",
+    "store_test_results",
+    "unless",
+    "when",
+];
+
+/// Calls `flag` with every step name (in `steps:` lists), executor name, and string anywhere in
+/// the parameters of a step that isn't built in: a command or orb step can pass any parameter on
+/// as a step or executor name.
 fn walk_names(value: &Value, steps: bool, flag: &mut dyn FnMut(&str)) {
     match value {
         Value::String(text) if steps => flag(text),
         Value::Sequence(items) => items.iter().for_each(|item| walk_names(item, steps, flag)),
         Value::Mapping(map) => {
             for (key, inner) in map {
-                if let (true, Value::String(name)) = (steps, key) {
-                    flag(name);
+                let name = key.as_str().unwrap_or_default();
+                if steps {
+                    if let Value::String(name) = key {
+                        flag(name);
+                    }
+                    if !BUILT_IN_STEPS.contains(&name) {
+                        walk_strings(inner, flag);
+                        continue;
+                    }
                 }
-                let key = key.as_str().unwrap_or_default();
-                match (key, inner) {
-                    ("executor", Value::String(name)) => flag(name),
+                match (name, inner) {
+                    ("executor", Value::String(executor)) => flag(executor),
                     ("executor", Value::Mapping(executor)) => {
-                        if let Some(Value::String(name)) = executor.get("name") {
-                            flag(name);
+                        if let Some(Value::String(executor)) = executor.get("name") {
+                            flag(executor);
                         }
                     }
                     _ => {}
                 }
-                walk_names(inner, key == "steps", flag);
+                walk_names(inner, name == "steps", flag);
             }
         }
         Value::Tagged(tagged) => walk_names(&tagged.value, steps, flag),
