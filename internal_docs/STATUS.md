@@ -313,7 +313,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 4. Templating was removed in the October 2025 plugin rewrite, so `{{ ... }}` in commands passes through literally (see
    the `set_env` command in the `circleci_rails` fixture output).
 5. Resolved (PR #9): the JSON schemas in `schemas/v1/` are generated from the schema types.
-6. Resolved (PR #RELEASE): cigen finds its providers in `CIGEN_PLUGIN_DIR`, beside its own executable, or in
+6. Resolved (PR #23): cigen finds its providers in `CIGEN_PLUGIN_DIR`, beside its own executable, or in
    `/usr/local/lib/cigen/plugins`, never in a compile-time path.
 7. Resolved (PR #7, #11): both providers are split into modules under 300 lines.
 8. Resolved (PR #19, #22): the README and the docs site described old keys and features that don't exist.
