@@ -1,6 +1,7 @@
 //! `cigen explain <job>`: what a job's hash covers, and the hash itself.
 
 use super::hash::job_hash;
+use super::pipeline_args::PipelineValueArgs;
 use super::report::{OutputFormat, print_json};
 use anyhow::Result;
 use cigen::hashing::{JobHash, PatternFiles};
@@ -28,6 +29,9 @@ pub struct ExplainArgs {
     /// the hash is that entry's, as its CI hash step computes it
     #[arg(long)]
     pub matrix: Option<String>,
+
+    #[command(flatten)]
+    pub pipeline: PipelineValueArgs,
 }
 
 pub fn explain_command(args: ExplainArgs) -> Result<()> {
@@ -38,6 +42,7 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
         &args.job,
         None,
         args.matrix.as_deref(),
+        &args.pipeline.parse()?,
     )?;
     match args.format {
         OutputFormat::Json => print_json(&explained),
@@ -98,6 +103,9 @@ fn render(job: &JobHash) -> String {
     }
     if let Some(entry) = &job.matrix_entry {
         out.push_str(&format!("  the matrix entry {entry}\n"));
+    }
+    for (name, value) in &job.pipeline_values {
+        out.push_str(&format!("  the pipeline value {name} = {value:?}\n"));
     }
     out.push_str(&format!("\nHash: {}\n", job.hash));
     if job.runs_matrix && job.matrix_entry.is_none() {

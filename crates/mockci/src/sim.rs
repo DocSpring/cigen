@@ -4,13 +4,11 @@
 
 use crate::db::Db;
 use crate::event::Event;
-use crate::graph::{job_order, needs_context};
-use crate::job::{self, JobContext};
-use crate::job_if;
+use crate::interrupt::{Interrupt, Interruption};
 use crate::oidc::OidcProvider;
-use crate::report::{JobReport, Outcome, RunOrigin, RunReport};
+use crate::report::{Outcome, RunOrigin, RunReport};
 use crate::workflow::{self, Workflow};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -38,8 +36,8 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
-    /// The next run is cancelled when this job reaches this step: `(job id, step name)`.
-    pub(crate) cancel_at: Option<(String, String)>,
+    /// Where the next run is cancelled or times out.
+    pub(crate) interrupt: Option<Interrupt>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
     _state: TempDir,
@@ -72,7 +70,7 @@ impl Simulator {
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
-            cancel_at: None,
+            interrupt: None,
             keep,
             _state: state,
         })
@@ -155,7 +153,26 @@ impl Simulator {
     /// finished keep their results. Observed on GitHub: see MOCK_CI.md. It applies to the next
     /// run only.
     pub fn cancel_during(&mut self, job: &str, step: &str) -> &mut Self {
-        self.cancel_at = Some((job.to_string(), step.to_string()));
+        self.interrupt(job, step, Interruption::Cancel)
+    }
+
+    /// Times the next run (or re-run) out when job `job` reaches the step named `step`: the
+    /// step's own `timeout-minutes` runs out if it has one, else the job's, and the run fails
+    /// if neither sets one. A step that times out fails (`continue-on-error` applies). A job that
+    /// times out ends `cancelled`, its later steps running only with `always()` or `cancelled()`,
+    /// but the run isn't cancelled: jobs that need it are skipped unless their `if` has
+    /// `always()` or `!cancelled()`, and the run concludes `failure`. Observed on GitHub: see
+    /// MOCK_CI.md.
+    pub fn time_out_during(&mut self, job: &str, step: &str) -> &mut Self {
+        self.interrupt(job, step, Interruption::TimeOut)
+    }
+
+    fn interrupt(&mut self, job: &str, step: &str, kind: Interruption) -> &mut Self {
+        self.interrupt = Some(Interrupt {
+            job: job.to_string(),
+            step: step.to_string(),
+            kind,
+        });
         self
     }
 
@@ -196,115 +213,6 @@ impl Simulator {
     pub(crate) fn workflow_at(&self, workflow_path: &str, event: &Event) -> Result<Workflow> {
         let text = git_show(&self.repo, event.sha(), workflow_path)?;
         workflow::parse(&text).with_context(|| format!("in {workflow_path}"))
-    }
-
-    /// Runs one attempt of a triggered run. Jobs in `kept` aren't run again: their results and
-    /// outputs carry over, as for the jobs a "re-run failed jobs" leaves alone.
-    pub(crate) fn run_attempt(
-        &mut self,
-        workflow: &Workflow,
-        origin: RunOrigin,
-        run_id: i64,
-        attempt: u32,
-        kept: &BTreeMap<String, JobReport>,
-    ) -> Result<RunReport> {
-        let event = &origin.event;
-        if let Some(job) = workflow.jobs.values().find(|job| job.has_matrix) {
-            bail!("job `{}` uses a matrix, which mockci can't run yet", job.id);
-        }
-        let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        let github = event.github_context("", run_id, attempt);
-        let cancel_at = self.cancel_at.take();
-        let mut cancelled = false;
-        for id in job_order(workflow)? {
-            if let Some(report) = kept.get(&id) {
-                reports.insert(id, report.clone());
-                continue;
-            }
-            let job = &workflow.jobs[&id];
-            let needs = needs_context(&job.needs, &reports);
-            let job_row = self.db.start_job(run_id, attempt, &id)?;
-            let report = if job_if::should_run(workflow, job, &needs, &reports, &github, cancelled)?
-            {
-                let ctx = JobContext {
-                    sim: self,
-                    event,
-                    workflow_path: &origin.workflow,
-                    run_id,
-                    attempt,
-                    job_row,
-                    workspace: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("workspace"),
-                    temp: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("temp"),
-                    home: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("home"),
-                    cancel_at: cancel_at
-                        .as_ref()
-                        .filter(|(job, _)| *job == id && !cancelled)
-                        .map(|(_, step)| step.as_str()),
-                };
-                job::run(&ctx, workflow, job, &needs)?
-            } else {
-                JobReport {
-                    id: id.clone(),
-                    name: job.check_name(),
-                    // Once the run is cancelled, a job that doesn't run is cancelled, not skipped.
-                    result: if cancelled {
-                        Outcome::Cancelled
-                    } else {
-                        Outcome::Skipped
-                    },
-                    steps: Vec::new(),
-                    outputs: BTreeMap::new(),
-                    cache_events: Vec::new(),
-                }
-            };
-            for (position, step) in report.steps.iter().enumerate() {
-                self.db.record_step(
-                    job_row,
-                    position,
-                    &step.name,
-                    step.outcome.as_str(),
-                    step.conclusion.as_str(),
-                    &step.log,
-                )?;
-            }
-            self.db
-                .finish_job(job_row, report.check_conclusion().as_str())?;
-            if report.result == Outcome::Cancelled {
-                cancelled = true;
-            }
-            reports.insert(id, report);
-        }
-        if let Some((job, step)) = cancel_at.filter(|_| !cancelled) {
-            bail!("the run was to be cancelled at step `{step}` of job `{job}`, which never ran");
-        }
-        let conclusion = if cancelled {
-            Outcome::Cancelled
-        } else if reports.values().any(|job| job.result == Outcome::Failure) {
-            Outcome::Failure
-        } else {
-            Outcome::Success
-        };
-        self.db.finish_run(run_id, conclusion.as_str())?;
-        Ok(RunReport {
-            run_id,
-            attempt,
-            triggered: true,
-            conclusion,
-            jobs: reports,
-            origin: Some(origin),
-        })
     }
 }
 
