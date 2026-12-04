@@ -4,6 +4,7 @@
 mod error;
 mod layout;
 mod lower;
+mod modules;
 pub(crate) mod suggest;
 
 pub use error::{ConfigError, ConfigErrors};
@@ -48,7 +49,22 @@ fn holds_split_config(dir: &Path) -> bool {
 /// Loads and checks the config at `path` (a `cigen.yml` file or a `.cigen/` directory).
 pub fn load(path: &Path) -> Result<CigenConfig, ConfigErrors> {
     let document = read(path)?;
-    lower::lower(&document)
+    check(path, &document)
+}
+
+/// Lowers the document and runs every job's modules through the registry and the project.
+fn check(path: &Path, document: &layout::Document) -> Result<CigenConfig, ConfigErrors> {
+    let config = lower::lower(document)?;
+    let project_dir = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let errors = modules::check(&config, document, project_dir);
+    if errors.is_empty() {
+        Ok(config)
+    } else {
+        Err(ConfigErrors(errors))
+    }
 }
 
 /// Reads either layout into one document, refusing a project that has both.
@@ -81,7 +97,7 @@ fn read(path: &Path) -> Result<layout::Document, ConfigErrors> {
 /// way the loader merges them. The config is checked first, so the document always loads.
 pub fn expand(path: &Path) -> Result<serde_yaml::Mapping, ConfigErrors> {
     let document = read(path)?;
-    lower::lower(&document)?;
+    check(path, &document)?;
     Ok(document.root)
 }
 
