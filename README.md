@@ -62,7 +62,8 @@ You list the files a job reads under `inputs`, as globs or named groups. cigen a
 - scripts and local actions its steps name (`sh scripts/check.sh`, `uses: ./.github/actions/setup`);
 - every tracked `package.json`, since its scripts are what `npm run` runs;
 - lockfiles and toolchain pins (`rust-toolchain.toml`, `.nvmrc`);
-- what a floating Rust channel (`stable`, `nightly`) points to today, so a new release reruns the jobs that use it.
+- what a floating Rust channel (`stable`, `nightly`) or a loose Node version (`22`, `lts/*`) points to today, so a new
+  release reruns the jobs that use it.
 
 A job that skips when its inputs changed would turn a real failure into a green check, so every rule errs towards
 including too much. In a git repository only tracked files count, so build output never changes a hash.

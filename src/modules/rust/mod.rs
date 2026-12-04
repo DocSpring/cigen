@@ -298,7 +298,11 @@ impl Module for Rust {
         inputs
     }
 
-    fn floating(&self, root: &Path) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+    fn floating(
+        &self,
+        root: &Path,
+        _providers: &[String],
+    ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
         floating::pins(&self.toolchain, root)
     }
 

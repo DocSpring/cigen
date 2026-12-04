@@ -104,8 +104,9 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 Patterns that match no files hash to the word `empty`.
 
 A job that uses a floating Rust channel (`stable`, `nightly`, `1.80`) fetches what the channel points to now from
-`static.rust-lang.org` and hashes that, so a new release changes the hash. If the fetch fails, it warns and the hash is
-one no other run gets, so the job runs. See [floating toolchains](/docs/skipping/#floating-toolchains).
+`static.rust-lang.org` and hashes that, and one whose `node` module has a loose version on GitHub (`22`, `lts/*`, an
+`engines.node` range) hashes the newest release in `nodejs.org/dist/index.json` that the version takes in, so a new
+release changes the hash. If the fetch fails, it warns and the hash is one no other run gets, so the job runs. See [floating toolchains](/docs/skipping/#floating-toolchains).
 
 ## `cigen explain`
 
@@ -294,7 +295,8 @@ cigen replay --last 200 --config ../my-cigen.yml --format json
 
 ## Environment
 
-| Variable              | What it does                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `CIGEN_PLUGIN_DIR`    | The directory that holds the provider binaries.                                    |
-| `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`. |
+| Variable              | What it does                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `CIGEN_PLUGIN_DIR`    | The directory that holds the provider binaries.                                               |
+| `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`.            |
+| `CIGEN_NODE_DIST_URL` | Where loose Node versions are resolved (its `index.json`). Default `https://nodejs.org/dist`. |

@@ -152,8 +152,10 @@ pinned version, or any image with `version: preinstalled`; pnpm and Yarn come th
 `restore_cache` and `save_cache`. It adds every tracked `package.json` under `path`, and in `path` and each folder above
 it the lockfiles, workspace and package manager config, the pnpmfile, Yarn's plugins, releases and cache, patches and
 the version files, to the job's inputs, along with files the config names elsewhere (a `pnpmfile`, Yarn's `yarnPath`,
-plugins, `cacheFolder` and `patchFolder`). A loose version (`22`, `lts/*`, an `engines.node` range) resolves when the job
-runs, and only the spec is hashed, so a new Node release doesn't rerun a job that passed. Its full reference is
+plugins, `cacheFolder` and `patchFolder`). On GitHub a loose version (`22`, `lts/*`, an `engines.node` range) is hashed as
+the newest Node release it takes in, so a new release reruns the job (see
+[floating toolchains](/docs/skipping/#floating-toolchains)). On CircleCI the job's image must be tagged with an exact
+version the pin takes in (`cimg/node:22.12.0`). Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
 ## The `playwright` module

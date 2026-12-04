@@ -162,19 +162,38 @@ fn corepack(prefix: &str, persist: &str) -> String {
     )
 }
 
-/// On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image whose tag
-/// starts with the pinned version, or any image with `version: preinstalled`.
+/// On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image whose tag is an
+/// exact Node version (`22.11.0`, `22.11.0-browsers`) that the pin takes in, or any image with
+/// `version: preinstalled`. A tag like `22` moves to each new release under the same text, and
+/// only the text is hashed, so it would skip a job on a Node it never ran on. An image pinned
+/// by digest can't move, so its tag needs only to match the pin.
 pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
     let pinned = match version {
         Version::Preinstalled => return None,
         Version::File { version, .. }
         | Version::Given(version)
-        | Version::Engines { range: version, .. } => version.trim_start_matches('v').to_string(),
+        | Version::Engines { range: version, .. } => version.trim().to_string(),
     };
-    let image = image.split('@').next().unwrap_or(image);
+    let (image, digest) = match image.split_once('@') {
+        Some((image, _)) => (image, true),
+        None => (image, false),
+    };
     let (name, tag) = match image.rsplit_once(':') {
         Some((name, tag)) if !tag.contains('/') => (name, tag),
         _ => (image, "latest"),
+    };
+    let bare = pinned.trim_start_matches('v');
+    let exact = |name: &str| {
+        if exact_version(bare) {
+            format!("`{name}:{bare}`")
+        } else if bare.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            format!(
+                "`{name}:{}`, with the newest `{bare}` release",
+                placeholder(bare)
+            )
+        } else {
+            format!("`{name}:<version>`, with an exact version that `{pinned}` takes in")
+        }
     };
     let node_image = matches!(
         name.trim_start_matches("docker.io/"),
@@ -182,21 +201,67 @@ pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
     );
     if !node_image {
         return Some(format!(
-            "on CircleCI, Node comes from the job's image, and `{image}` isn't a `node` or `cimg/node` image; use one (such as `cimg/node:{pinned}`), or set `version: preinstalled` to use the Node it has"
+            "on CircleCI, Node comes from the job's image, and `{image}` isn't a `node` or `cimg/node` image; use one, such as {}, or set `version: preinstalled` to use the Node it has",
+            exact("cimg/node")
         ));
     }
-    let numeric = !pinned.is_empty() && pinned.chars().all(|c| c.is_ascii_digit() || c == '.');
-    if !numeric {
+    let spec = match crate::hashing::floating::node_spec(&pinned) {
+        Ok(Some(crate::hashing::floating::NodeSpec::Range(range))) => Some(range),
+        Ok(None) => None,
+        _ => {
+            return Some(format!(
+                "on CircleCI, Node comes from the job's image, and cigen can't check `{image}` against Node `{pinned}`; pin a version number or range, or set `version: preinstalled`"
+            ));
+        }
+    };
+    let tag_version = tag.split('-').next().unwrap_or(tag);
+    let within = match &spec {
+        // An exact pin: the tag must be that version.
+        None => tag_version == bare,
+        // A loose pin: any release it takes in. A moving tag (`22`) is checked as the version
+        // it names, so `22` is within `22`, and refused below for moving.
+        Some(range) => {
+            tag_version == bare
+                || nodejs_semver::Version::parse(tag_version)
+                    .is_ok_and(|version| range.satisfies(&version))
+                || placeholder_matches(tag_version, bare)
+        }
+    };
+    if !within {
         return Some(format!(
-            "on CircleCI, Node comes from the job's image, and cigen can't check `{image}` against Node `{pinned}`; pin a version number, or set `version: preinstalled`"
+            "the job's image `{image}` doesn't have Node `{pinned}`; use {}, or pin the image's version",
+            exact(name)
         ));
     }
-    let matches = tag == pinned
-        || tag.starts_with(&format!("{pinned}."))
-        || tag.starts_with(&format!("{pinned}-"));
-    (!matches).then(|| {
-        format!(
-            "the job's image `{image}` doesn't have Node `{pinned}`; change the image's tag to `{pinned}`, or the pinned version to the image's"
-        )
-    })
+    if !digest && !exact_version(tag_version) {
+        return Some(format!(
+            "the job's image `{image}` names Node `{tag_version}`, a tag that moves to each new release while the job's hash stays the same, so cigen would skip the job on a Node it never ran on; use an exact version, such as {}",
+            exact(name)
+        ));
+    }
+    None
+}
+
+/// `22` → `22.<minor>.<patch>`, `22.11` → `22.11.<patch>`: the parts an exact tag adds.
+fn placeholder(version: &str) -> String {
+    match version.split('.').count() {
+        1 => format!("{version}.<minor>.<patch>"),
+        2 => format!("{version}.<patch>"),
+        _ => version.to_string(),
+    }
+}
+
+/// Whether a moving tag (`22`, `22.11`) names a line within the pin `bare` (`22`): the same
+/// numbers, or more of them.
+fn placeholder_matches(tag: &str, bare: &str) -> bool {
+    tag.starts_with(&format!("{bare}.")) || tag == bare
+}
+
+/// `version` is `X.Y.Z`.
+fn exact_version(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
 }

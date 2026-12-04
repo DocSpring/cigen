@@ -200,12 +200,16 @@ fn without_a_version_file_engines_pins_node() {
                 && step.contains(r#""node-version":">=20 <23""#)),
         "{steps:?}"
     );
-    // A range can't be checked against a CircleCI image.
-    let circleci = node_on("{}", &dir, "cimg/node:22.11")
-        .unwrap()
-        .expand("circleci");
-    let message = format!("{:#}", circleci.expect_err("an error"));
-    assert!(message.contains("pin a version number"), "{message}");
+    // On CircleCI, the image's exact version must be one the range takes in.
+    for (image, ok) in [
+        ("cimg/node:22.11.0", true),
+        ("cimg/node:20.18.0", true),
+        ("cimg/node:23.0.0", false),
+        ("cimg/node:22.11", false),
+    ] {
+        let circleci = node_on("{}", &dir, image).unwrap().expand("circleci");
+        assert_eq!(circleci.is_ok(), ok, "{image}");
+    }
     let dir = project(&[
         (
             "package.json",
@@ -213,7 +217,7 @@ fn without_a_version_file_engines_pins_node() {
         ),
         ("pnpm-lock.yaml", ""),
     ]);
-    let module = node_on("{}", &dir, "cimg/node:22.11").unwrap();
+    let module = node_on("{}", &dir, "cimg/node:22.11.0").unwrap();
     assert!(module.expand("circleci").is_ok());
 
     // A version file wins: it's the exact version, engines the range the package accepts.

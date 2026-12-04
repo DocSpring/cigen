@@ -25,17 +25,23 @@ jobs:
 - The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Two in one directory, or a file and
   `version:`, are an error. `version: preinstalled` ignores them.
 - Without a version file, `engines.node` in `path`'s `package.json` pins Node: GitHub's `setup-node` takes the range
-  (`>=20 <23`) and installs the newest Node in it. On CircleCI the image must match, so `engines.node` must be a version
-  number there (`22`), not a range. A version file wins over `engines`: it's the exact version, and `engines` the range
+  (`>=20 <23`) and installs the newest Node in it. On CircleCI the image must match: its tag must be an exact version
+  in the range. A version file wins over `engines`: it's the exact version, and `engines` the range
   the package accepts.
 - pnpm and Yarn need a version in `packageManager` (Corepack's convention, such as `"packageManager": "pnpm@9.15.0"`).
   Without `packageManager`, the module uses npm, pnpm or Yarn by the one lockfile in `path`; two lockfiles are an
   error that names both. Bun isn't supported yet.
 - npm is the one bundled with the Node installed: a version in `"packageManager": "npm@<version>"` picks npm but isn't
   installed.
-- A loose version (`22`, `lts/*`, an `engines.node` range, `preinstalled`) is resolved when the job runs, and only the
-  version as written goes into the hash. A new Node release that the spec allows doesn't rerun a job that passed; pin
-  an exact version (`22.11.0`) where that matters.
+- On GitHub, a loose version (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an `engines.node` range) is hashed as the
+  newest release in `https://nodejs.org/dist/index.json` it takes in (`CIGEN_NODE_DIST_URL` for a mirror), so a new
+  Node release that the version allows reruns the job. If the index can't be fetched, the job runs. `setup-node`
+  installs the newest Node in the runner's tool cache, which can lag the index, so pin an exact version (`22.11.0`)
+  where the exact Node matters. A version cigen can't resolve (`lts/-1`, `stable`) is an error. `preinstalled` is the
+  runner's Node, outside the hash.
+- On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image tagged with an exact version the pin
+  takes in (`cimg/node:22.12.0` for `22`), never a tag that moves (`cimg/node:22`, `node:lts`). A digest pins the
+  image, so its tag only has to match. The image is in the hash, so a new tag reruns the job.
 - A frozen install and the cache need the lockfile; without one, set `install: false` and `cache: false`.
 
 ## What it adds to a job

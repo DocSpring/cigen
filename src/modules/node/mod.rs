@@ -242,6 +242,28 @@ impl Module for Node {
         inputs
     }
 
+    /// A loose version on GitHub, where setup-node installs it. On CircleCI the job's image
+    /// decides, and its tag, which names an exact version, is in the hash already.
+    fn floating(
+        &self,
+        _root: &Path,
+        providers: &[String],
+    ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        let spec = match &self.version {
+            Version::File { version, .. }
+            | Version::Given(version)
+            | Version::Engines { range: version, .. } => version,
+            Version::Preinstalled => return Ok(Vec::new()),
+        };
+        if !providers.iter().any(|provider| provider == "github") {
+            return Ok(Vec::new());
+        }
+        Ok(crate::hashing::floating::node_spec(spec)?
+            .map(|_| crate::hashing::floating::FloatingPin::node(spec.clone()))
+            .into_iter()
+            .collect())
+    }
+
     fn expand(&self, provider: &str) -> Result<Expansion> {
         match provider {
             "github" => Ok(self.github()),
