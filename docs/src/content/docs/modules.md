@@ -153,7 +153,56 @@ plugins, `cacheFolder` and `patchFolder`). A loose version (`22`, `lts/*`, an `e
 runs, and only the spec is hashed, so a new Node release doesn't rerun a job that passed. Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
+## The `playwright` module
+
+Installs Playwright's browsers and, on Linux, the system packages they need. It comes after `node` in the job's
+`modules:`, because Playwright runs from the `node_modules` that `node` installs; listed without `node` before it,
+generation fails and says so. Here the end-to-end tests are a package of their own:
+
+```json title="e2e/package.json"
+{
+  "private": true,
+  "devDependencies": { "@playwright/test": "1.49.0" }
+}
+```
+
+```json title="e2e/package-lock.json"
+{ "lockfileVersion": 3 }
+```
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      e2e:
+        image: ubuntu-24.04
+        modules:
+          - node: { path: e2e }
+          - playwright: { path: e2e, browsers: [chromium, firefox] }
+        inputs: ['src/**', 'e2e/tests/**']
+        steps:
+          - run: cd e2e && npx playwright test
+```
+
+| Parameter     | Default      | Meaning                                                                                                   |
+| ------------- | ------------ | --------------------------------------------------------------------------------------------------------- |
+| `browsers`    | `[chromium]` | the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge` |
+| `system_deps` | `true`       | install the system packages the browsers need (`--with-deps`)                                             |
+| `deb_cache`   | `true`       | keep those packages' `.deb` files in the cache (with `system_deps`)                                       |
+| `save_branch` | `main`       | the only branch that saves the `.deb` cache; other branches read it                                       |
+| `path`        | `.`          | the directory whose `package.json` depends on Playwright                                                  |
+
+It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it. On Linux, it tells apt to
+keep the `.deb` files it downloads for `playwright install-deps` in a cached directory, prunes that directory to the
+packages installed, and saves it only from `save_branch`, so pull requests and other branches read `main`'s packages
+and never write a cache of their own. It adds `package.json`, the lockfile and `playwright.config.*` to the job's
+inputs. GitHub Actions only, so far. Its full reference is
+[`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
+
 ## More modules
 
-Playwright, services (Postgres, an S3-compatible store), a shared compile cache and Ruby with Bundler come next. The
+Services (Postgres, an S3-compatible store), a shared compile cache and Ruby with Bundler come next. The
 [module catalogue](https://github.com/DocSpring/cigen/blob/main/src/modules/README.md) lists the ones that exist.
