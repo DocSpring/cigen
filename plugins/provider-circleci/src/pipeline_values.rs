@@ -61,13 +61,25 @@ impl PipelineUses {
 
 pub(crate) fn scan_jobs(context: &CircleciContext) -> Result<PipelineUses> {
     let commands = build_commands_map(context)?;
-    let orbs = &context.orbs_without_pipeline_values;
+    let aliases: BTreeSet<String> = context
+        .raw_config
+        .get("orbs")
+        .and_then(Value::as_mapping)
+        .into_iter()
+        .flatten()
+        .filter_map(|(alias, _)| alias.as_str().map(str::to_string))
+        .collect();
+    let orbs = OrbContext {
+        aliases,
+        pinned: &context.orbs_without_pipeline_values,
+        commands: &commands,
+    };
     // A command uses what its text and its steps use, and what the commands it runs use.
     let mut scans: BTreeMap<String, Scan> = BTreeMap::new();
     for (name, body) in &commands {
         if let Some(name) = name.as_str() {
             let mut scan = scan_value(body);
-            scan.add(&scan_orb_steps(body, &commands, orbs));
+            scan.add(&scan_orb_refs(body, &orbs));
             scans.insert(name.to_string(), scan);
         }
     }
@@ -104,10 +116,14 @@ pub(crate) fn scan_jobs(context: &CircleciContext) -> Result<PipelineUses> {
     for job in &context.schema.jobs {
         let steps = Value::Sequence(convert_steps_list(&job.steps)?);
         let mut scan = checkout.clone();
-        scan.add(&scan_value(&Value::Mapping(job_settings(job, context)?)));
-        scan.add(&scan_value(&Value::Mapping(workflow_entry_keys(job)?)));
-        scan.add(&scan_value(&steps));
-        scan.add(&scan_orb_steps(&steps, &commands, orbs));
+        for part in [
+            Value::Mapping(job_settings(job, context)?),
+            Value::Mapping(workflow_entry_keys(job)?),
+            steps.clone(),
+        ] {
+            scan.add(&scan_value(&part));
+            scan.add(&scan_orb_refs(&part, &orbs));
+        }
         for invoked in invoked(&steps) {
             if let Some(inner) = scans.get(&invoked) {
                 scan.add(inner);
@@ -144,53 +160,52 @@ pub(crate) fn scan_jobs(context: &CircleciContext) -> Result<PipelineUses> {
     Ok(uses)
 }
 
-/// Orb steps in `value` (a command body or a list of steps): a step named `<orb>/<command>`
-/// that isn't one of the config's commands. Its own steps aren't in the config, so it's opaque
-/// unless the orb is pinned and listed as reading no pipeline values.
-fn scan_orb_steps(value: &Value, commands: &Mapping, orbs: &PinnedOrbs) -> Scan {
+/// Orb references in `value`: any string or key anywhere in it (a step's name, a step parameter
+/// holding steps, an executor, a `when` condition) that starts with `<orb>/` for an orb in the
+/// config's `orbs:`. The orb's own steps and executors aren't in the config, so whether they use
+/// a pipeline value can't be seen: opaque, unless the orb is listed as reading none and pinned.
+/// A config command whose name happens to start the same way is the config's own. Over-counts
+/// (a `run:` of `node/build.sh` with a `node` orb): that only makes a job run.
+fn scan_orb_refs(value: &Value, context: &OrbContext) -> Scan {
     let mut scan = Scan::default();
-    let steps = match value {
-        Value::Mapping(map) => map.get("steps").cloned().unwrap_or(Value::Null),
-        other => other.clone(),
-    };
-    for name in step_names(&steps) {
-        let Some((orb, _)) = name.split_once('/') else {
-            continue;
-        };
-        if commands.contains_key(name.as_str()) || orbs.contains(orb) {
-            continue;
+    walk_strings(value, &mut |text| {
+        if scan.opaque.is_some() {
+            return;
         }
-        scan.opaque.get_or_insert_with(|| {
-            format!("the orb step `{name}`, whose steps aren't in the config")
-        });
-    }
+        let Some((orb, _)) = text.split_once('/') else {
+            return;
+        };
+        if context.aliases.contains(orb)
+            && !context.pinned.contains(orb)
+            && !context.commands.contains_key(text)
+        {
+            scan.opaque = Some(format!(
+                "`{text}` from the orb `{orb}`, whose steps and executors aren't in the config"
+            ));
+        }
+    });
     scan
 }
 
-/// The names of the steps in a list of steps, including those inside `when` and `unless`.
-fn step_names(steps: &Value) -> Vec<String> {
-    let mut names = Vec::new();
-    let Value::Sequence(items) = steps else {
-        return names;
-    };
-    for item in items {
-        match item {
-            Value::String(name) => names.push(name.clone()),
-            Value::Mapping(map) => {
-                for (key, body) in map {
-                    let Some(key) = key.as_str() else { continue };
-                    names.push(key.to_string());
-                    if (key == "when" || key == "unless")
-                        && let Some(inner) = body.get("steps")
-                    {
-                        names.extend(step_names(inner));
-                    }
-                }
-            }
-            _ => {}
-        }
+/// What `scan_orb_refs` needs: the orbs in `orbs:`, those listed and pinned, and the config's
+/// own commands.
+struct OrbContext<'a> {
+    aliases: BTreeSet<String>,
+    pinned: &'a PinnedOrbs,
+    commands: &'a Mapping,
+}
+
+fn walk_strings(value: &Value, visit: &mut dyn FnMut(&str)) {
+    match value {
+        Value::String(text) => visit(text),
+        Value::Sequence(items) => items.iter().for_each(|item| walk_strings(item, visit)),
+        Value::Mapping(map) => map.iter().for_each(|(key, inner)| {
+            walk_strings(key, visit);
+            walk_strings(inner, visit);
+        }),
+        Value::Tagged(tagged) => walk_strings(&tagged.value, visit),
+        _ => {}
     }
-    names
 }
 
 /// The names of the steps in `value` that could be commands: every step given by name. Over-

@@ -342,8 +342,9 @@ What to know:
   image, its `circleci:` block) skips per value: each value it uses goes into its hash, so a pass with one value never
   skips a run with another. A job that needs it reruns when the value changes too.
 - **Some jobs always run,** and so does every job that needs one, since it may use what that job made: a job that uses
-  `<< pipeline.id >>` or `<< pipeline.number >>` (they differ in every pipeline), and a job that runs an orb's command
-  (`node/install`), whose own steps aren't in the config, so whether they read a pipeline value can't be seen. If you
+  `<< pipeline.id >>` or `<< pipeline.number >>` (they differ in every pipeline), and a job that uses anything from an orb
+  (a command such as `node/install`, even passed to another command as a step parameter, or an executor such as
+  `node/default`), whose own steps aren't in the config, so whether they read a pipeline value can't be seen. If you
   know an orb's commands read none, list it, pinned to an exact version, and its jobs skip again; moving the pin reruns
   them:
 

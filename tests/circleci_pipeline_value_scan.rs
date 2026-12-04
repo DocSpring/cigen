@@ -150,3 +150,134 @@ fn a_listed_orb_must_be_pinned_to_an_exact_version() {
         );
     }
 }
+
+/// A config with `orbs:` (node unlisted unless `listed`) and these files, generated: the
+/// `jobs/job.yml` definition as written to `main.yml`.
+fn generated_job(circleci: &str, files: &[(&str, &str)]) -> String {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!("provider: circleci\ncircleci:\n  orbs:\n    node: circleci/node@5.2.0\n    aws: circleci/aws-cli@4.1.0\n{circleci}"),
+    )
+    .write("src/app.sh", "echo app\n");
+    for (path, text) in files {
+        repo.write(path, text);
+    }
+    repo.generate();
+    main_job(&repo, "job")
+}
+
+const JOB: &str = ".cigen/workflows/ci/jobs/job.yml";
+
+/// What a case is, the `circleci:` lines it adds, and its files.
+type Case = (
+    &'static str,
+    &'static str,
+    Vec<(&'static str, &'static str)>,
+);
+
+/// An orb's step or executor reached any way at all makes the job always run, unless its orb is
+/// listed and pinned: a step parameter holding it, a command running it, a `when` around it, or
+/// the job's executor.
+#[test]
+fn an_unlisted_orbs_step_or_executor_anywhere_in_a_job_keeps_it_running() {
+    let wrap = (
+        ".cigen/commands/wrap.yml",
+        "description: Wraps steps\nparameters:\n  inner:\n    type: steps\nsteps:\n  - steps: << parameters.inner >>\n",
+    );
+    let install = (
+        ".cigen/commands/install.yml",
+        "description: Installs\nsteps:\n  - node/install\n",
+    );
+    let cases: [Case; 5] = [
+        (
+            "a local command's step parameter",
+            "",
+            vec![
+                wrap,
+                (
+                    JOB,
+                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - wrap:\n      inner: [node/install]\n",
+                ),
+            ],
+        ),
+        (
+            "a listed orb's step parameter",
+            "  orbs_without_pipeline_values: [node]\n",
+            vec![(
+                JOB,
+                "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - node/install-packages:\n      x: [aws/setup]\n",
+            )],
+        ),
+        (
+            "a local command's own steps",
+            "",
+            vec![
+                install,
+                (
+                    JOB,
+                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - install\n",
+                ),
+            ],
+        ),
+        (
+            "a when step",
+            "",
+            vec![(
+                JOB,
+                "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - when:\n      condition: true\n      steps: [node/install]\n",
+            )],
+        ),
+        (
+            "the job's executor",
+            "",
+            vec![(
+                JOB,
+                "inputs: [\"src/**/*\"]\ncircleci:\n  executor: node/default\nsteps:\n  - run: echo hi\n",
+            )],
+        ),
+    ];
+    for (case, circleci, files) in cases {
+        let job = generated_job(circleci, &files);
+        assert!(!job.contains("cigen hash"), "{case}: {job}");
+    }
+    // Listed and pinned, the same executor is planned.
+    let job = generated_job(
+        "  orbs_without_pipeline_values: [node]\n",
+        &[(
+            JOB,
+            "inputs: [\"src/**/*\"]\ncircleci:\n  executor: node/default\nsteps:\n  - run: echo hi\n",
+        )],
+    );
+    assert!(job.contains("cigen hash"), "{job}");
+}
+
+/// A pipeline value in the checkout's options, or in a mapping's key, goes into the hash.
+#[test]
+fn values_in_checkout_options_and_in_keys_are_hashed() {
+    let parameters = "  parameters:\n    depth:\n      type: string\n      default: \"1\"\n";
+    let job = generated_job(
+        &format!(
+            "{parameters}  checkout:\n    fetch_options: --depth << pipeline.parameters.depth >>\n"
+        ),
+        &[(
+            JOB,
+            "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo hi\n",
+        )],
+    );
+    assert!(
+        job.contains("--uses-pipeline-value 'job=pipeline.parameters.depth'"),
+        "checkout: {job}"
+    );
+    let job = generated_job(
+        parameters,
+        &[(
+            JOB,
+            "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run:\n      command: echo hi\n      environment:\n        \"V_<< pipeline.parameters.depth >>\": x\n",
+        )],
+    );
+    assert!(
+        job.contains("--uses-pipeline-value 'job=pipeline.parameters.depth'"),
+        "key: {job}"
+    );
+}
