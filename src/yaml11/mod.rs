@@ -10,7 +10,7 @@ mod resolve;
 use anyhow::{Context, Result};
 use saphyr_parser::{Event, Parser, ScalarStyle};
 
-pub use resolve::reads_differently;
+pub use resolve::{is_string_in_yaml12, reads_differently};
 
 /// A plain scalar that YAML 1.1 reads differently from YAML 1.2.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +68,32 @@ pub fn plain_scalars_read_differently(text: &str) -> Result<Vec<Ambiguous>> {
     Ok(found)
 }
 
+/// `text` with each plain scalar that YAML 1.2 reads as a string but YAML 1.1 reads as
+/// something else written in single quotes, so both read the same string. Plain scalars that
+/// YAML 1.2 reads as a number or boolean are left alone: they weren't strings.
+pub fn quote_for_yaml11(text: &str) -> Result<String> {
+    let mut quoted = String::with_capacity(text.len());
+    let chars: Vec<char> = text.chars().collect();
+    let mut at = 0;
+    for found in plain_scalars_read_differently(text)? {
+        if !is_string_in_yaml12(&found.value) {
+            continue;
+        }
+        let spanned: String = chars[found.start..found.end].iter().collect();
+        if spanned != found.value {
+            // A plain scalar that spans lines: its text isn't its value. Leave it.
+            continue;
+        }
+        quoted.extend(&chars[at..found.start]);
+        quoted.push('\'');
+        quoted.push_str(&found.value.replace('\'', "''"));
+        quoted.push('\'');
+        at = found.end;
+    }
+    quoted.extend(&chars[at..]);
+    Ok(quoted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +116,33 @@ mod tests {
         let found = plain_scalars_read_differently(text).unwrap();
         let values: Vec<_> = found.iter().map(|a| (a.value.as_str(), a.line)).collect();
         assert_eq!(values, [("<<", 4), ("<<", 5)]);
+    }
+
+    #[test]
+    fn quotes_only_strings_yaml_1_1_would_reread() {
+        let text = "env:\n  RUN_SLOW: yes\n  RETRIES: 1_000\n  COUNT: 7\n  FLAG: true\n  NAME: plain\n  on: x\n  E: 1e3\n";
+        let quoted = quote_for_yaml11(text).unwrap();
+        assert_eq!(
+            quoted,
+            "env:\n  RUN_SLOW: 'yes'\n  RETRIES: '1_000'\n  COUNT: 7\n  FLAG: true\n  NAME: plain\n  'on': x\n  E: 1e3\n"
+        );
+        assert!(
+            plain_scalars_read_differently(&quoted)
+                .unwrap()
+                .iter()
+                .all(|a| a.value == "1e3")
+        );
+        let before: serde_yaml::Value = serde_yaml::from_str(text).unwrap();
+        let after: serde_yaml::Value = serde_yaml::from_str(&quoted).unwrap();
+        assert_eq!(before, after, "YAML 1.2 reads the same document");
+    }
+
+    #[test]
+    fn quotes_timestamps_octal_and_special_keys() {
+        let text = "env:\n  DATE: 2026-12-04\n  PAD: 007\n  EQ: =\n  MERGE: <<\n";
+        assert_eq!(
+            quote_for_yaml11(text).unwrap(),
+            "env:\n  DATE: '2026-12-04'\n  PAD: '007'\n  EQ: '='\n  MERGE: '<<'\n"
+        );
     }
 }

@@ -9,6 +9,11 @@ pub fn reads_differently(value: &str) -> bool {
     yaml11(value) != yaml12(value)
 }
 
+/// Whether YAML 1.2 reads the plain scalar `value` as a string.
+pub fn is_string_in_yaml12(value: &str) -> bool {
+    yaml12(value) == Meaning::Str
+}
+
 #[derive(Debug, PartialEq)]
 enum Meaning {
     Str,
