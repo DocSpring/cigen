@@ -445,7 +445,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
   `main`'s; repositories are apart; a repository with no default branch set has no trusted scope; only `push`,
   `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` may record (`issue_comment` and the rest can't);
-  grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; and the down,
+  grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; a fork's
+  pull request gets no token and no secrets, so it records nothing, while a tokenless lookup reads a public
+  repository's trusted passes only (never a pull request's, and nothing of a private repository); and the down,
   slow, garbage, wrong-key, error and quota modes each leave the job running and green. The scenario's steps play a
   client with curl. `tests/store_http.rs`: cigen's own client (`HttpStore`) against the same store: `main`'s pass is
   found by `main` and pull requests, a pull request's only by itself; untrusted events and tokenless runs never record;
