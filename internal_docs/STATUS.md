@@ -27,7 +27,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
-  the step summary). The GitHub provider generates the planner for a workflow with `skip: planner`
+  the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
   (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest`) hashes the planned jobs, looks each
   up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
   each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
@@ -258,7 +258,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   green; a change runs its jobs, every job that needs them and every job they need; a lookup that fails runs the job; a
   planner that crashes while hashing or deciding, or never runs, runs everything green; the gate fails on a failed job
   and is never skipped; "re-run all jobs" runs everything and "re-run failed jobs" records the job that passed the
-  second time; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; and no job
+  second time; a `schedule` run does every job and records it; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; and no job
   ever prints `--expect`'s warning. Cancelled jobs aren't modelled in mockci, so the gate's handling of `cancelled` is
   tested only by its condition in the golden file. `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.

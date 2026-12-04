@@ -138,8 +138,9 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   the hash each job's own `cigen hash --job` gives). It looks each hash up with a lookup-only `actions/cache/restore`
   under `cigen/1/0/<job>/<hash>`, then writes `run` or `skip` for every job at once (`cigen plan --github-decide`), with
   the reasons in the step summary. A job that a running job needs runs too, since a skipped job leaves no outputs or
-  artifacts behind. "Re-run all jobs" runs every job, and so does a `workflow_dispatch` run with a `cigen_force` input
-  set to `true`, if you add one to the workflow's `on:`.
+  artifacts behind. "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
+  code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
+  `on:`.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`). It fails unless every job in the workflow succeeded or
   was skipped, so a failed or cancelled job fails it. It's never skipped itself. It also records the pass of each
   planned job that succeeded, under the hash that job computed, on the same triggers that record in the per-job flow.

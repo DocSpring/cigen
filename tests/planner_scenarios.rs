@@ -336,3 +336,31 @@ fn a_jobs_own_if_still_applies() {
     green(&main);
     assert_eq!(ran(&main), PLANNED, "{main}");
 }
+
+#[test]
+fn a_scheduled_run_does_every_job_and_records_it() {
+    let repo = fixture_with(
+        "",
+        "        push: { branches: [main] }\n        pull_request: {}\n        \
+         schedule: [{ cron: '0 3 * * *' }]\n",
+    );
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    green(&run(&mut sim, &push(&sha)));
+    assert!(ran(&run(&mut sim, &push(&sha))).is_empty());
+
+    // Every job passed with these hashes, and the schedule still runs them all: it exists to
+    // run unchanged code again.
+    let nightly = Event::OnBranch {
+        name: "schedule".into(),
+        branch: "main".into(),
+        sha: sha.clone(),
+    };
+    let scheduled = run(&mut sim, &nightly);
+    green(&scheduled);
+    assert_eq!(ran(&scheduled), PLANNED, "{scheduled}");
+    assert!(
+        scheduled.job("cigen_gate").ran("Record test"),
+        "a schedule records its passes\n{scheduled}"
+    );
+}

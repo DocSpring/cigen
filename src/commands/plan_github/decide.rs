@@ -3,7 +3,9 @@
 //!
 //! - A job skips only on an exact hit (`cache-hit` exactly `true`). A miss, a lookup that failed
 //!   (its `continue-on-error` leaves `cache-hit` empty) or no lookup at all means it runs.
-//! - "Re-run all jobs" (`run_attempt > 1`) and a forced run plan every job to run.
+//! - "Re-run all jobs" (`run_attempt > 1`), a forced run and a scheduled run plan every job to
+//!   run. A schedule exists to run unchanged code again (against a new toolchain, say), so it
+//!   never skips.
 //! - Skips are closed under `needs`: a skipped job leaves no outputs or artifacts behind, so a job
 //!   skips only if every job that needs it skips too. A job the planner doesn't plan always runs.
 
@@ -28,6 +30,8 @@ pub struct Lookups {
     pub run_attempt: u32,
     /// Whether the run asked for every job to run (`cigen_force`)
     pub force: bool,
+    /// Whether a `schedule` trigger started the run
+    pub scheduled: bool,
 }
 
 pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
@@ -80,6 +84,8 @@ fn first_decision(lookups: &Lookups, hit: &str) -> Decision {
     };
     if lookups.force {
         run("the run asked for every job (`cigen_force`)")
+    } else if lookups.scheduled {
+        run("a scheduled run runs every job")
     } else if lookups.run_attempt > 1 {
         run("\"re-run all jobs\" runs every job")
     } else {
@@ -176,12 +182,15 @@ mod tests {
     }
 
     #[test]
-    fn rerun_all_and_force_run_everything() {
+    fn rerun_all_force_and_schedule_run_everything() {
         let mut input = lookups(&[("build", "true")], &[]);
         input.run_attempt = 2;
         assert!(skipped(&decide(&input)).is_empty());
         input.run_attempt = 1;
         input.force = true;
+        assert!(skipped(&decide(&input)).is_empty());
+        input.force = false;
+        input.scheduled = true;
         assert!(skipped(&decide(&input)).is_empty());
     }
 }

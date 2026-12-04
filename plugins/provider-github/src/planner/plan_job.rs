@@ -113,6 +113,7 @@ fn decide_step(planning: &Planning) -> Mapping {
     let mut args = vec![
         "--run-attempt \"$CIGEN_RUN_ATTEMPT\"".to_string(),
         "--force \"$CIGEN_FORCE\"".to_string(),
+        "--event \"$CIGEN_EVENT\"".to_string(),
     ];
     for name in planning.planned.keys() {
         args.push(format!("--github-job {name}"));
@@ -145,6 +146,8 @@ fn decide_step(planning: &Planning) -> Mapping {
         "CIGEN_FORCE".into(),
         "${{ github.event.inputs.cigen_force }}".into(),
     );
+    // A scheduled run runs every job: it exists to run unchanged code again.
+    env.insert("CIGEN_EVENT".into(), "${{ github.event_name }}".into());
     let mut step = Mapping::new();
     step.insert("name".into(), "Plan the jobs".into());
     step.insert("id".into(), "decide".into());

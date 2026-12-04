@@ -178,6 +178,8 @@ Options:
           `github.run_attempt`: above 1 ("re-run all jobs"), every job runs [default: 1]
       --force <FORCE>
           `true` runs every job (the `cigen_force` input); anything else doesn't [default: ]
+      --event <EVENT>
+          `github.event_name`: a `schedule` run runs every job [default: ]
   -h, --help
           Print help
 

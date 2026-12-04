@@ -295,7 +295,7 @@ job itself. A job it can't hash gets a one-off value no pass is recorded under, 
 `--github-decide` writes `plan_<name>=run` or `plan_<name>=skip` for every job at once, and a table of the reasons to the step
 summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and left it
 empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or artifacts
-behind. `--run-attempt` above 1 ("re-run all jobs") and `--force true` run every job.
+behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event schedule` run every job.
 
 | Option                                  | What it does                                                                     |
 | --------------------------------------- | -------------------------------------------------------------------------------- |
@@ -305,6 +305,7 @@ behind. `--run-attempt` above 1 ("re-run all jobs") and `--force true` run every
 | `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                             |
 | `--run-attempt <n>`                     | `github.run_attempt`.                                                            |
 | `--force <value>`                       | `true` runs every job.                                                           |
+| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                  |
 
 ## `cigen replay`
 

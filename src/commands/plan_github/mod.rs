@@ -54,6 +54,10 @@ pub struct GithubPlanArgs {
     /// `true` runs every job (the `cigen_force` input); anything else doesn't
     #[arg(long = "force", default_value = "")]
     pub force: String,
+
+    /// `github.event_name`: a `schedule` run runs every job
+    #[arg(long = "event", default_value = "")]
+    pub event: String,
 }
 
 impl GithubPlanArgs {
@@ -149,6 +153,7 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         // Anything but a plain number (empty, an expression GitHub didn't expand) is attempt 1.
         run_attempt: args.run_attempt.trim().parse().unwrap_or(1),
         force: args.force.trim() == "true",
+        scheduled: args.event.trim() == "schedule",
         ..Lookups::default()
     };
     for job in &args.github_jobs {
