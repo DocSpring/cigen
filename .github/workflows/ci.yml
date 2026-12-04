@@ -377,8 +377,8 @@ jobs:
     - name: Install protobuf compiler
       run: |
         set -euo pipefail
-        # protoc 36.2's win64 archive. The project publishes no checksums, so this is the
-        # SHA-256 of the archive as downloaded when it was pinned.
+        # protoc 36.2's win64 archive, checked against the SHA-256 GitHub lists for the release
+        # asset (its `digest`, from the releases API).
         url=https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protoc-36.2-win64.zip
         expected=f0c128dc0d8492eceece83bb459a4c0e316764b929ffbf1aa416357fd644edd3
         dir="$RUNNER_TEMP/protoc"
@@ -402,6 +402,9 @@ jobs:
       shell: bash
     - name: Symlink input tests
       run: cargo test -p cigen --test symlink_inputs
+      shell: bash
+    - name: Install and hash step tests
+      run: cargo test -p cigen --test install_step_scripts
       shell: bash
   cigen_gate:
     needs:

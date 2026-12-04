@@ -131,8 +131,8 @@ Everything the estimate assumes, and which way each assumption moves the number:
   counted, so it counts as one run per commit, and the output names it.
 - **A cigen `matrix:` job is one job per instance** (`test-1_80`, `test-1_81`), as generated, each hashed with its
   entry as its hash step does.
-- **A job or matrix entry on a Windows runner always runs**: there's no Windows release of cigen yet for the generated
-  skip steps to install. A runner counts as Windows when any of its `runs-on` labels starts with `windows`
+- **A job or matrix entry on a Windows runner always runs**: no cigen release has Windows builds for the install step
+  yet. A runner counts as Windows when any of its `runs-on` labels starts with `windows`
   (`windows-latest`, or `[self-hosted, windows]`).
 - **A job cigen can't hash at a commit counts as ran there**, as CI's hash step would fail and record no pass. The
   output lists each one with its commit (`hash_errors` in JSON).
