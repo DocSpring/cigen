@@ -189,7 +189,8 @@ appears at most once, and only keys the request asked about. `key`, `scope`, `sh
 passes don't name the job: the key does. `scope` is `"trusted"` or `"ref"`, so "why did this skip?" can say where the
 pass came from. The client follows no redirects and sends a token only over HTTPS, or plain HTTP to `localhost`, `127.0.0.1` or `[::1]`
 (then bypassing any proxy in the environment), and never to a URL with user info (`http://localhost@evil.com` is a
-request to `evil.com`). A tokenless lookup reads trusted passes only: a `ref` pass in its answer is a miss.
+request to `evil.com`). A tokenless lookup reads trusted passes only: a `ref` pass in its answer is a miss. A real server takes a record's `sha` and `ref` from the token's claims, never from its body, which the run can
+spoof: promotion on merge trusts the recorded `sha`.
 
 **Auth and scope: the server decides, never the request.** On GitHub Actions the client sends a GitHub OIDC token
 (audience `cigen`). Elsewhere it sends an API token. The server reads the token's claims, `repository_id`,
