@@ -139,6 +139,10 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused, one lookup per job. Under a merge queue, a changed job runs on the pull request, in the queue and on
   `main` (see [merge queues](#merge-queues)).
+- **Only use skipping on triggers that run their own branch's code** (`push`, `pull_request`, `merge_group`,
+  `workflow_dispatch`, `schedule`). A job records its pass under any trigger today, so a job in a workflow on
+  `issue_comment`, `pull_request_target` or `workflow_run` would save passes into `main`'s cache scope, which every
+  pull request reads, from code it didn't choose. Don't give such jobs `inputs` until generated jobs check the trigger.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.

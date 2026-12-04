@@ -180,13 +180,14 @@ POST <base>/v1/record  {"key", "job", "sha", "ref", "run_url", "run_attempt", "c
 
 **Auth and scope: the server decides, never the request.** On GitHub Actions the client sends a GitHub OIDC token
 (audience `cigen`). Elsewhere it sends an API token. The server reads the token's claims, `repository_id`,
-`repository_owner_id`, `ref`, `event_name` and `job_workflow_ref`, and assigns a scope:
+`repository_owner_id`, `ref` and `event_name`, and assigns a scope:
 
 - **trusted:** a push to the default branch or to a ref the account lists as trusted (release branches);
 - **ref:** every other ref, each in its own scope (`refs/pull/123/merge`).
 
-The repository and its owner are identified by `repository_id` and `repository_owner_id`, never by name, so a renamed
-or transferred repository keeps its passes, and a new repository with an old one's name can't read them.
+Passes belong to a repository by `repository_id` alone, never its name, so a renamed or transferred repository keeps its
+passes, and a new repository with an old one's name can't read them. `repository_owner_id` decides which account the
+repository is under (quotas, trusted refs, billing): a transfer moves its passes to the new owner's account.
 
 The token doesn't carry the default branch. The server learns it from its GitHub App installation, or from the public
 repository API (public repositories only). A private repository without the App needs its trusted refs listed on the
@@ -219,8 +220,16 @@ pull request's to use. Scoping has to be enforced by the store:
 - **S3/R2 and Redis:** static credentials can't tell one pull request from another. The credentials that write trusted
   passes live in a GitHub environment (`cigen-pass-write`) whose deployment branches are the trusted refs. Pull requests
   get read-only credentials, and their own passes go to the GitHub Actions cache, which scopes them.
-- **Triggers that run trusted code on untrusted input** (`pull_request_target`, `workflow_run`) never record. A planned
-  job under one of them is a generation error.
+- **Only triggers that run their own ref's code record:** `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
+  `schedule`. Every other trigger (`pull_request_target`, `workflow_run`, `issue_comment`, `check_run`,
+  `deployment_status`, `repository_dispatch`, …) runs a workflow from a trusted branch on input it doesn't control,
+  such as a pull request a `/test` comment checks out. Its ref is usually the default branch (the base branch for
+  `pull_request_target`), so if it could record, its passes would land in a scope trusted runs read. Every store needs
+  this, not only the HTTP one: under the GitHub Actions cache, an `issue_comment` run on `main` saves into the default
+  branch's scope, which every pull request and push reads. So the generated save or record step runs only when
+  `github.event_name` is one of the five; under any other trigger a job may skip but never records. The HTTP store also
+  refuses such records itself (403), whatever the client does. Today's in-job flow doesn't check yet (STATUS known
+  problem 27).
 - **Forced reruns.** "Re-run all jobs" reruns the planner with `github.run_attempt > 1`, and the planner then plans
   every job to run. "Re-run failed jobs" doesn't rerun the planner, which succeeded, so its outputs carry over, and only
   the failed jobs (which have no pass) run again. A `workflow_dispatch` input `cigen_force` plans every job to run.
@@ -290,9 +299,10 @@ skip-when-a-need-failed rule.
 - Built: `lookup-only` on `actions/cache/restore`, `github.run_attempt` with "re-run all" and "re-run failed" runs, and
   a checks report of what branch protection sees (success, skipped, failure or pending), so scenarios can assert that
   the gate is the only required check and is never skipped. See MOCK_CI.md.
-- Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target`, and environments with
-  deployment-branch rules.
-- The reference store, with a down mode, a slow mode and a garbage mode, plus OIDC-style claims set per run.
+- Built: the reference store (`crates/passstore`) with down, slow, garbage, wrong-key, error and quota modes, and OIDC
+  claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
+- Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target` runs in mockci, and
+  environments with deployment-branch rules.
 - Scenarios: a build input change makes the dependent test run; a dependency of a running job isn't skipped; store
   down, a crashed planner and a cancelled planner each run everything and end green; a pull request can't make `main`
   skip; a fork reads but never writes; "re-run all jobs" runs everything.
