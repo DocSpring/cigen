@@ -28,7 +28,8 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
         .file_name()
         .and_then(|name| name.to_str())
         .with_context(|| format!("Config path has no file name: {}", config_path.display()))?;
-    let result = runtime.block_on(orchestrator.execute(config, config_file))?;
+    let result =
+        runtime.block_on(orchestrator.execute(config, config_file, &project_root(&config_path)))?;
 
     // Write output files
     // Without --output, files go in the project the config belongs to, wherever cigen runs.

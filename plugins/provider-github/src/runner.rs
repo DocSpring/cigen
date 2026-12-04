@@ -8,7 +8,6 @@ pub(crate) fn job_needs_node_runtime(
     user_steps: &[Mapping],
     has_skip_flow: bool,
     has_download_step: bool,
-    package_cache_steps: &[Mapping],
 ) -> bool {
     // Skip flow uses actions/cache which needs Node
     if has_skip_flow {
@@ -17,11 +16,6 @@ pub(crate) fn job_needs_node_runtime(
 
     // Download artifact step needs Node
     if has_download_step {
-        return true;
-    }
-
-    // Package cache steps use actions/cache
-    if !package_cache_steps.is_empty() {
         return true;
     }
 

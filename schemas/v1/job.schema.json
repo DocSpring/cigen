@@ -67,14 +67,16 @@
       ],
       "default": null
     },
+    "modules": {
+      "description": "Modules the job uses, in order (see `crate::modules`)",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ModuleUse"
+      }
+    },
     "needs": {
       "description": "Jobs that must finish first",
       "$ref": "#/$defs/OneOrMany",
-      "default": []
-    },
-    "packages": {
-      "description": "Package managers to use",
-      "$ref": "#/$defs/Packages",
       "default": []
     },
     "services": {
@@ -142,6 +144,50 @@
         }
       ]
     },
+    "ModuleUse": {
+      "description": "A module: its name, or a one-key map from its name to its parameters",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "rust"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rust": {
+              "description": "Installs the Rust toolchain, its components and targets, and caches cargo's downloads and `target/`.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache the cargo registry, git dependencies and `target/` (default: `true`)"
+                },
+                "components": {
+                  "description": "components to add, such as `[clippy, rustfmt]` (default: `[]`)"
+                },
+                "path": {
+                  "description": "the workspace root, where `Cargo.toml` and `Cargo.lock` are (default: `.`)"
+                },
+                "targets": {
+                  "description": "targets to add, such as `[x86_64-unknown-linux-musl]` (default: `[]`)"
+                },
+                "toolchain": {
+                  "description": "a channel or version; setting it when a toolchain file exists is an error (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "maxProperties": 1,
+          "minProperties": 1
+        }
+      ]
+    },
     "OneOrMany": {
       "description": "A string or a list of strings.",
       "anyOf": [
@@ -152,68 +198,6 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
-        }
-      ]
-    },
-    "PackageRef": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "$ref": "#/$defs/PackageSpec"
-        }
-      ]
-    },
-    "PackageSpec": {
-      "description": "Package requirement for a job",
-      "type": "object",
-      "properties": {
-        "manager": {
-          "description": "Optional package manager override",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        },
-        "name": {
-          "description": "Logical package name (e.g., ruby, node)",
-          "type": "string"
-        },
-        "path": {
-          "description": "Directory to install or use the package manager from",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        },
-        "version": {
-          "description": "Explicit version requirement",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
-        }
-      },
-      "additionalProperties": true,
-      "required": [
-        "name"
-      ]
-    },
-    "Packages": {
-      "description": "A package name or spec, or a list of them (schema only: `deserialize_packages` reads it).",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/PackageRef"
-        },
-        {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PackageRef"
           }
         }
       ]
@@ -366,7 +350,7 @@
       "description": "Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are\npassed to the provider untouched, never dropped.",
       "anyOf": [
         {
-          "description": "Uses a module or action",
+          "description": "A provider's own reference, such as a GitHub action",
           "$ref": "#/$defs/UsesStep"
         },
         {
@@ -403,7 +387,7 @@
       ]
     },
     "UsesStep": {
-      "description": "Uses step (module invocation)",
+      "description": "A provider's own reference, such as a GitHub action (`uses: actions/checkout@v7`), passed\nthrough. Modules are listed under a job's `modules:`, never here.",
       "type": "object",
       "properties": {
         "if": {
@@ -415,18 +399,18 @@
           "default": null
         },
         "name": {
-          "description": "Step name (optional)",
+          "description": "Step name",
           "type": [
             "string",
             "null"
           ]
         },
         "uses": {
-          "description": "Module reference with version (e.g., docker/build@>=1.1)",
+          "description": "The reference, with its version (`actions/setup-node@v7`)",
           "type": "string"
         },
         "with": {
-          "description": "Module parameters",
+          "description": "Inputs",
           "type": "object",
           "additionalProperties": true,
           "default": {}

@@ -5,6 +5,7 @@ fn known_move(key: &str) -> Option<&'static str> {
     Some(match key {
         "requires" => "`requires` is now `needs`.",
         "source_files" => "`source_files` is now `inputs`.",
+        "packages" => "`packages` is now `modules`, such as `modules: [rust]`.",
         "source_file_groups" => "`source_file_groups` is now `input_groups`.",
         "environment" => {
             "use `env` for environment variables; a GitHub deployment environment goes in a `github:` block."

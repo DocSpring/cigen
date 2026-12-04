@@ -11,7 +11,14 @@ pub(crate) struct SkipFlow {
 }
 
 /// `config_flag` is what `cigen hash` needs to find the config (empty for the default names).
-pub(crate) fn build_skip_flow(job_id: &str, config_flag: &str) -> SkipFlow {
+/// `modules_digest` is the digest of the job's module expansions when it was generated, so the
+/// hash covers the steps this workflow runs even if a different cigen computes it.
+pub(crate) fn build_skip_flow(job_id: &str, config_flag: &str, modules_digest: &str) -> SkipFlow {
+    let digest_arg = if modules_digest.is_empty() {
+        String::new()
+    } else {
+        format!("  --modules-digest {modules_digest} \\\n")
+    };
     let compute_script = format!(
         concat!(
             "set -euo pipefail\n",
@@ -20,11 +27,13 @@ pub(crate) fn build_skip_flow(job_id: &str, config_flag: &str) -> SkipFlow {
             "./.cigen/bin/cigen hash \\\n",
             "  --job {job_id}{config_flag} \\\n",
             "  --base-dir . \\\n",
+            "{digest_arg}",
             "  --output job_hash \\\n",
             "  --cache .cigen/cache/file-hashes.json\n"
         ),
         job_id = job_id,
-        config_flag = config_flag
+        config_flag = config_flag,
+        digest_arg = digest_arg
     );
 
     let mut compute_step = Mapping::new();
@@ -133,7 +142,7 @@ mod tests {
 
     #[test]
     fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
-        let flow = build_skip_flow("clippy", "");
+        let flow = build_skip_flow("clippy", "", "");
         let with = flow
             .restore_step
             .get(Value::String("with".into()))

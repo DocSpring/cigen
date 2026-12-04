@@ -118,7 +118,6 @@ message JobDefinition {
   string id = 1;                       // Job identifier (e.g., "test")
   repeated string needs = 2;           // Job dependencies
   map<string, MatrixValue> matrix = 3; // Matrix dimensions
-  repeated string packages = 4;        // Package managers to use
   repeated Step steps = 5;             // Job steps
   SkipConfig skip_if = 6;              // Conditional skip rules
   string runner = 7;                   // Runner class
@@ -128,10 +127,11 @@ message JobDefinition {
   map<string, string> checkout = 11;   // Checkout overrides (serialized values)
   map<string, string> extra = 12;      // Additional metadata (serialized values)
   repeated string source_files = 13;   // Expanded source file patterns
-  repeated PackageSpec package_specs = 14;
   repeated string services = 15;       // Declared service containers
   repeated MatrixRow matrix_rows = 16; // Explicit matrix rows (alternative to dimensions)
   string stage = 17;                   // Stage this job belongs to
+  string modules_digest = 18;          // Digest of the job's module expansions, passed to `cigen hash`
+  reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 
 message MatrixRow {
@@ -202,14 +202,6 @@ message CacheDefinition {
 
 message RunnerDefinition {
   map<string, string> provider_config = 1;  // Provider-specific config
-}
-
-message PackageSpec {
-  string name = 1;
-  string manager = 2;
-  string path = 3;
-  string version = 4;
-  map<string, string> extra = 5;
 }
 
 message CommandDefinition {

@@ -11,7 +11,9 @@
 //!   in its directory. Files those files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on) and `package.json`'s `packageManager`, for every
-//!   job: cigen can't tell which tools a step runs. Modules will narrow this per toolchain.
+//!   job: cigen can't tell which tools a step runs.
+//! - **Modules**: each module's resolved parameters and its steps for every provider, and the
+//!   files it contributes (see `crate::modules`).
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result};
@@ -59,6 +61,10 @@ pub struct Derived {
     pub config: Vec<(String, String)>,
     /// Files relative to the project root, sorted.
     pub files: Vec<String>,
+    /// Patterns, relative to the project root, of files the job's modules contribute.
+    pub patterns: Vec<String>,
+    /// The digest of the job's module expansions (see `crate::modules::for_job`).
+    pub modules_digest: String,
 }
 
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
@@ -91,6 +97,10 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
                 .push((format!("provider:{provider}"), canonical_json(block)?));
         }
     }
+    let modules = crate::modules::for_job(config, job_id, project_root)?;
+    derived.config.extend(modules.entries);
+    derived.patterns = modules.inputs;
+    derived.modules_digest = modules.digest;
     if let Some(manager) = package_manager(project_root)? {
         derived
             .config
@@ -222,7 +232,7 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// A word as a path inside the project, or None for absolute paths and paths that leave it.
-fn project_path(word: &str) -> Option<String> {
+pub(crate) fn project_path(word: &str) -> Option<String> {
     let path = Path::new(word.strip_prefix("./").unwrap_or(word));
     let mut parts = Vec::new();
     for component in path.components() {

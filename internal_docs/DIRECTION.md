@@ -288,7 +288,7 @@ The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.r
 - has `README.md` and `SKILL.md`, the skill's frontmatter `name` matching the module and with a `description`;
 - documents exactly its parameters in its README's parameter table (the names come from the module's `parameters()`
   metadata, which also drives its error messages);
-- has a golden fixture for each provider it supports (`integration_tests/module_<name>_<provider>/`);
+- has a golden fixture, `integration_tests/module_<name>/`, that generates every provider it supports;
 - emits only actions pinned to commit SHAs;
 - expands with default parameters into a GitHub workflow that mockci's strict parser loads.
 

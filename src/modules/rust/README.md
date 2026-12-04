@@ -1,0 +1,66 @@
+# `rust` module
+
+Installs the Rust toolchain your project pins, adds components and targets, and caches cargo's downloads and `target/`.
+
+```yaml
+jobs:
+  clippy:
+    modules:
+      - rust: { components: [clippy] }
+    inputs: ['src/**']
+    steps:
+      - run: cargo clippy --all-targets -- -D warnings
+```
+
+## Parameters
+
+| Parameter    | Default                                                             | Meaning                                                                   |
+| ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `toolchain`  | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; setting it when a toolchain file exists is an error |
+| `components` | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                            |
+| `targets`    | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                     |
+| `cache`      | `true`                                                              | cache the cargo registry, git dependencies and `target/`                  |
+| `path`       | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are               |
+
+The toolchain file is the one rustup reads: the nearest `rust-toolchain` or `rust-toolchain.toml` in `path` or a
+directory above it, up to the project root. Two files in one directory, or a file and `toolchain:`, are an error.
+
+## What it adds to a job
+
+Both providers get a run step that installs the toolchain (GitHub's runners and the Rust images ship rustup):
+
+```yaml
+# With a toolchain file
+- name: Install Rust toolchain
+  run: |
+    rustup toolchain install
+    rustup component add clippy
+
+# Without one
+- name: Install Rust toolchain
+  run: |
+    rustup toolchain install stable --profile minimal --component clippy
+    rustup default stable
+```
+
+With `path`, the step starts with `cd <path>`.
+
+The cache, when `cache` is true:
+
+- **GitHub Actions**: `Swatinem/rust-cache`, with `workspaces: <path> -> target` when `path` isn't `.`.
+- **CircleCI**: `restore_cache` before the job's steps and `save_cache` after them, keyed by the architecture, the
+  toolchain file (or the channel) and `Cargo.lock` (or `Cargo.toml` when there's no lockfile), with a fallback to the
+  newest cache for the same toolchain. It saves `~/.cargo/registry`, `~/.cargo/git` and `<path>/target`.
+
+## Inputs
+
+The module adds these files, inside `path`, to the hash of every job that uses it: `Cargo.toml`, every tracked
+`**/Cargo.toml`, `Cargo.lock`, `rust-toolchain`, `rust-toolchain.toml`, `.cargo/config.toml` and `.cargo/config`, plus
+the toolchain file it found. Its parameters and the steps it adds go into the hash too, so a job reruns when either
+changes.
+
+## Pinned actions
+
+| Action                | Release | Commit                                     |
+| --------------------- | ------- | ------------------------------------------ |
+| `Swatinem/rust-cache` | v2.9.3  | `d1527c8f67ef9af357290475d4af4b0fab8f12e0` |

@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use crate::plugin::protocol::{
     self, CigenSchema, CommandDefinition as ProtoCommandDefinition,
     CommandParameter as ProtoCommandParameter, CustomStep, JobDefinition, MatrixRow, MatrixValue,
-    PackageSpec as ProtoPackageSpec, RestoreCacheStep, RunStep, SaveCacheStep, Step, StringList,
-    UsesStep, WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
+    RestoreCacheStep, RunStep, SaveCacheStep, Step, StringList, UsesStep,
+    WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
 };
 use crate::schema::{self, JobMatrix};
 use serde_yaml::{Mapping, Value};
@@ -132,7 +132,6 @@ fn job_to_proto(id: &str, job: &schema::Job, provider: &str) -> JobDefinition {
         needs: job.needs.clone(),
         matrix: matrix_dimensions_map,
         matrix_rows: matrix_rows_vec,
-        packages: job.packages.iter().map(|pkg| pkg.name.clone()).collect(),
         steps: job.steps.iter().map(step_to_proto).collect(),
         skip_if: None,
         runner: String::new(),
@@ -154,9 +153,9 @@ fn job_to_proto(id: &str, job: &schema::Job, provider: &str) -> JobDefinition {
             .map(mapping_to_string_map)
             .unwrap_or_default(),
         source_files: job.inputs.clone(),
-        package_specs: job.packages.iter().map(package_to_proto).collect(),
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
+        modules_digest: job.modules_digest.clone().unwrap_or_default(),
     }
 }
 
@@ -202,20 +201,6 @@ fn workflow_condition_to_proto(
     }
 }
 
-fn package_to_proto(package: &schema::PackageSpec) -> ProtoPackageSpec {
-    ProtoPackageSpec {
-        name: package.name.clone(),
-        manager: package.manager.clone().unwrap_or_default(),
-        path: package.path.clone().unwrap_or_default(),
-        version: package.version.clone().unwrap_or_default(),
-        extra: package
-            .extra
-            .iter()
-            .map(|(k, v)| (k.clone(), serialize_value(v)))
-            .collect(),
-    }
-}
-
 fn step_to_proto(step: &schema::Step) -> Step {
     match step {
         schema::Step::Run(run) => Step {
@@ -235,11 +220,8 @@ fn step_to_proto(step: &schema::Step) -> Step {
             })),
         },
         schema::Step::RestoreCache { restore_cache } => {
-            let key = restore_cache
-                .key
-                .clone()
-                .or_else(|| restore_cache.keys.first().cloned())
-                .unwrap_or_default();
+            // CircleCI takes `key` or `keys`; a step with `keys` gets only those.
+            let key = restore_cache.key.clone().unwrap_or_default();
             Step {
                 step_type: Some(protocol::step::StepType::RestoreCache(RestoreCacheStep {
                     name: restore_cache.name.clone().unwrap_or_default(),
@@ -359,7 +341,7 @@ mod tests {
 
     fn create_simple_config() -> schema::CigenConfig {
         let job: schema::Job =
-            serde_yaml::from_str("packages: [ruby]\nsteps:\n  - run: bundle exec rspec\n").unwrap();
+            serde_yaml::from_str("steps:\n  - run: bundle exec rspec\n").unwrap();
         schema::CigenConfig {
             providers: vec!["github".to_string()],
             jobs: BTreeMap::from([("test".to_string(), job)]),
@@ -375,8 +357,6 @@ mod tests {
         assert_eq!(proto.version, "1");
         assert_eq!(proto.jobs.len(), 1);
         assert_eq!(proto.jobs[0].id, "test");
-        assert_eq!(proto.jobs[0].packages, vec!["ruby"]);
-        assert_eq!(proto.jobs[0].package_specs.len(), 1);
         assert_eq!(proto.jobs[0].steps.len(), 1);
     }
 

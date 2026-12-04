@@ -55,7 +55,12 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
     let mut state = State {
         defaults: default_env(ctx, job),
         env: BTreeMap::new(),
-        path: Vec::new(),
+        // Commands the simulator provides come first, like tools in the runner image.
+        path: if ctx.sim.bin_dir.is_dir() {
+            vec![ctx.sim.bin_dir.to_string_lossy().into_owned()]
+        } else {
+            Vec::new()
+        },
         steps: BTreeMap::new(),
         failed: false,
         reports: Vec::new(),

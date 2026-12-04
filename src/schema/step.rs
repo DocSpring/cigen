@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(untagged)]
 pub enum Step {
-    /// Uses a module or action
+    /// A provider's own reference, such as a GitHub action
     Uses(UsesStep),
 
     /// Runs a command: `run: <command>` or `run: { name, command }`, with optional keys beside it
@@ -58,6 +58,16 @@ pub enum RunCommand {
     Options(RunStepOptions),
 }
 
+impl RunCommand {
+    /// The command, wherever it was written.
+    pub fn command(&self) -> &str {
+        match self {
+            RunCommand::Command(command) => command,
+            RunCommand::Options(options) => &options.command,
+        }
+    }
+}
+
 /// Run step options (for `run: { name, command }`)
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct RunStepOptions {
@@ -82,17 +92,18 @@ pub struct RunStepOptions {
     pub extra: BTreeMap<String, Value>,
 }
 
-/// Uses step (module invocation)
+/// A provider's own reference, such as a GitHub action (`uses: actions/checkout@v7`), passed
+/// through. Modules are listed under a job's `modules:`, never here.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct UsesStep {
-    /// Module reference with version (e.g., docker/build@>=1.1)
-    pub uses: String,
-
-    /// Step name (optional)
+    /// Step name
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 
-    /// Module parameters
+    /// The reference, with its version (`actions/setup-node@v7`)
+    pub uses: String,
+
+    /// Inputs
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]
     pub with: BTreeMap<String, serde_yaml::Value>,

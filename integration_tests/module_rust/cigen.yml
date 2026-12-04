@@ -1,0 +1,26 @@
+provider: [github, circleci]
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+    jobs:
+      clippy:
+        modules:
+          - rust: { components: [clippy] }
+        inputs: ["src/**"]
+        steps:
+          - run: cargo clippy --all-targets -- -D warnings
+      fmt:
+        modules:
+          - rust: { components: [rustfmt], cache: false }
+        inputs: ["src/**"]
+        steps:
+          - run: cargo fmt --check
+      app:
+        modules:
+          - rust: { path: crates/app, targets: [wasm32-unknown-unknown] }
+        inputs: ["crates/app/src/**"]
+        steps:
+          - run: cd crates/app && cargo build --target wasm32-unknown-unknown

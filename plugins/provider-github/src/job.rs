@@ -4,8 +4,7 @@ use crate::context::Context;
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
 use crate::setup::{
-    build_checkout_step, build_package_cache_steps, download_cigen_step, install_node_runtime_step,
-    make_cigen_executable_step,
+    build_checkout_step, download_cigen_step, install_node_runtime_step, make_cigen_executable_step,
 };
 use crate::skip::build_skip_flow;
 use crate::steps::apply_condition;
@@ -94,20 +93,19 @@ pub(crate) fn render_job(
     let skip_flow = if is_builder_job || !has_source_files {
         None
     } else {
-        Some(build_skip_flow(&job.id, &context.config_flag))
+        Some(build_skip_flow(
+            &job.id,
+            &context.config_flag,
+            &job.modules_digest,
+        ))
     };
 
     // Check what dependencies are actually needed
-    let package_cache_steps = build_package_cache_steps(job);
     let has_download_step = has_builder && !is_builder_job;
     let user_steps = render_steps(&job.steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
-    let needs_node_runtime = job_needs_node_runtime(
-        &user_steps,
-        skip_flow.is_some(),
-        has_download_step,
-        &package_cache_steps,
-    );
+    let needs_node_runtime =
+        job_needs_node_runtime(&user_steps, skip_flow.is_some(), has_download_step);
 
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 
@@ -139,14 +137,6 @@ pub(crate) fn render_job(
             apply_condition(&mut node_step, condition);
         }
         steps.push(Value::Mapping(node_step));
-    }
-
-    // Package cache steps (only if not skipped)
-    for mut cache_step in package_cache_steps.into_iter() {
-        if let Some(condition) = skip_condition {
-            apply_condition(&mut cache_step, condition);
-        }
-        steps.push(Value::Mapping(cache_step));
     }
 
     // PHASE 4: User-defined steps (only if not skipped)

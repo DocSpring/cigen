@@ -207,7 +207,7 @@
       "description": "Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are\npassed to the provider untouched, never dropped.",
       "anyOf": [
         {
-          "description": "Uses a module or action",
+          "description": "A provider's own reference, such as a GitHub action",
           "$ref": "#/$defs/UsesStep"
         },
         {
@@ -244,7 +244,7 @@
       ]
     },
     "UsesStep": {
-      "description": "Uses step (module invocation)",
+      "description": "A provider's own reference, such as a GitHub action (`uses: actions/checkout@v7`), passed\nthrough. Modules are listed under a job's `modules:`, never here.",
       "type": "object",
       "properties": {
         "if": {
@@ -256,18 +256,18 @@
           "default": null
         },
         "name": {
-          "description": "Step name (optional)",
+          "description": "Step name",
           "type": [
             "string",
             "null"
           ]
         },
         "uses": {
-          "description": "Module reference with version (e.g., docker/build@>=1.1)",
+          "description": "The reference, with its version (`actions/setup-node@v7`)",
           "type": "string"
         },
         "with": {
-          "description": "Module parameters",
+          "description": "Inputs",
           "type": "object",
           "additionalProperties": true,
           "default": {}
