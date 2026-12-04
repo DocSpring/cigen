@@ -44,18 +44,18 @@ impl Service {
 }
 
 /// Defines `services` in the config and names them in `job_id`'s `services:`. A service of the
-/// same name defined differently (at the top level or by another job's module) is an error.
-pub(super) fn add_to_job(
+/// same name defined differently (at the top level or by another job's module) is an error, which
+/// the caller puts in context.
+pub fn add_to_job(
     config: &mut CigenConfig,
     job_id: &str,
-    module: &str,
     services: BTreeMap<String, Service>,
 ) -> Result<()> {
     for (name, service) in services {
         let definition = service.definition();
         match config.services.get(name.as_str()) {
             Some(existing) if *existing != definition => bail!(
-                "job `{job_id}`, module `{module}`: there's already a different service named `{name}` (in the top-level `services`, or added by another job's module); give this one its own `name:`"
+                "there's already a different service named `{name}` (in the top-level `services`, or added by another job's module); give this one its own `name:`"
             ),
             Some(_) => {}
             None => {
@@ -70,7 +70,7 @@ pub(super) fn add_to_job(
             .find(|named| named.eq_ignore_ascii_case(&name))
         {
             bail!(
-                "job `{job_id}`, module `{module}`: the job names service `{named}` in its `services:` and the module adds `{name}`, which GitHub reads as the same id; remove it from `services:`, or give the module's service another `name:`"
+                "the job names service `{named}` in its `services:` and the module adds `{name}`, which GitHub reads as the same id; remove it from `services:`, or give the module's service another `name:`"
             );
         }
         job.services.push(name);
@@ -108,8 +108,8 @@ mod tests {
     #[test]
     fn a_service_is_defined_once_and_named_by_each_job() {
         let mut config = with_services("{}", &[]);
-        add_to_job(&mut config, "a", "services", postgres("postgres:17")).unwrap();
-        add_to_job(&mut config, "b", "services", postgres("postgres:17")).unwrap();
+        add_to_job(&mut config, "a", postgres("postgres:17")).unwrap();
+        add_to_job(&mut config, "b", postgres("postgres:17")).unwrap();
         assert_eq!(
             serde_yaml::to_string(&config.services).unwrap(),
             "postgres:\n  image: postgres:17\n  ports:\n  - '5432'\n"
@@ -121,15 +121,15 @@ mod tests {
     #[test]
     fn a_different_service_of_the_same_name_is_an_error() {
         let mut config = with_services("{}", &[]);
-        add_to_job(&mut config, "a", "services", postgres("postgres:17")).unwrap();
-        let error = add_to_job(&mut config, "b", "services", postgres("postgres:16")).unwrap_err();
+        add_to_job(&mut config, "a", postgres("postgres:17")).unwrap();
+        let error = add_to_job(&mut config, "b", postgres("postgres:16")).unwrap_err();
         assert!(
             error.to_string().contains("give this one its own `name:`"),
             "{error}"
         );
 
         let mut config = with_services("postgres: { image: postgres:15 }", &[]);
-        let error = add_to_job(&mut config, "a", "services", postgres("postgres:17")).unwrap_err();
+        let error = add_to_job(&mut config, "a", postgres("postgres:17")).unwrap_err();
         assert!(
             error.to_string().contains("already a different service"),
             "{error}"
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn a_job_that_names_the_service_itself_is_an_error() {
         let mut config = with_services("{}", &["Postgres"]);
-        let error = add_to_job(&mut config, "a", "services", postgres("postgres:17")).unwrap_err();
+        let error = add_to_job(&mut config, "a", postgres("postgres:17")).unwrap_err();
         assert!(
             error
                 .to_string()
