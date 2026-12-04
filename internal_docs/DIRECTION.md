@@ -543,8 +543,11 @@ and why (the default, a module, a command word and where it is, something opaque
 Floating Rust channels are resolved at hash time, and scheduled runs never skip: built in PR #83 and described in
 STATUS.md and the skipping docs. What's left:
 
-- **Node version ranges** (`lts/*`, `22`, `engines.node`) resolve the same way, from `https://nodejs.org/dist/index.json`,
-  as their own PR.
+- **Install the Node the hash names.** The `node` module's loose versions are resolved from
+  `https://nodejs.org/dist/index.json` (#115), but `actions/setup-node` installs the newest release in its own
+  manifest (`check-latest`), which lags nodejs.org by hours (STATUS known problem 36). After #90, setup-node gets the exact resolved version from the hash step's output (the spec only
+  for a job with no hash step), a planned job installs exactly what the plan hashed, and an unresolved run records no
+  pass a resolved run can match.
 - **Outside the hash, and documented:** the runner image (`ubuntu-latest`), floating container tags (`rust:latest`),
   and tools a step installs without a version (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe.
 
@@ -727,6 +730,35 @@ follows:
 
 Not yet: S3-compatible and other remotes (the next module work in STATUS), Windows runners (cigen's skip steps can't run
 there yet), C/C++ caching.
+
+**`mirror` (candidate)**: every image CI pulls comes from the repository's own copy on GitHub's container registry,
+pinned by digest, so an outage or rate limit at Docker Hub (or any upstream registry) can't fail CI. Planned after
+VisualCI moves onto cigen (see "Order of work"); GitHub only at first.
+
+Images reach a job in five ways, and the module covers each: service containers, the job's `container:`, `docker run`
+in a step, BuildKit builds, and the `FROM` lines of the Dockerfiles those builds use. It generates:
+
+- **`.github/mirror.txt`**, the list of images: one line per image, with the `name:tag` CI uses and the
+  `source@digest` it was copied from. The digest is the source's `linux/amd64` image manifest
+  (`crane digest --platform linux/amd64`), not its multi-platform index: copying a whole index multiplies the private
+  registry's storage, about tenfold in one real case, mostly Windows layers. A platform column can come later, if arm64
+  runners need one. The list is an input of every job that pulls a listed image, so moving an image to a new digest
+  reruns them, where today a moving tag is hashed as written (STATUS known problem 1).
+- **A mirror workflow** that runs only on `main`: it copies each listed image with `crane copy` (with retries) to
+  `ghcr.io/<org>/<repo>/mirror/<name>:<tag>`, checks that the copy's digest matches the list, runs again weekly to
+  repair anything missing, and deletes copies no longer listed once they're a week old. Because the repository's own
+  workflow creates the packages, the repository gets read access to them without any package settings, and a pull
+  request from a fork can pull them with its read-only token.
+- **Credentials and permissions**: `packages: read` on every job that pulls, `credentials` on its services and
+  `container:`, and a `docker/login-action` step before any step that pulls.
+- **BuildKit**: `build-contexts` that point each Dockerfile `FROM` at its mirror, so the Dockerfiles stay as they are
+  and a local build still pulls from Docker Hub; `driver-opts` for `docker/setup-buildx-action` so the builder pulls
+  through the same login.
+- **A pull helper for `docker run`**: a step that pulls the mirrored image with backoff before the command runs.
+
+Open questions: how the list is kept in step with the images a config names (generated from the config, or checked
+against it by `cigen validate`); what happens before the first mirror run on a new repository or a new image (fall
+back to the source, or fail with the fix); and CircleCI, whose jobs would need a registry login of their own.
 
 ### Building it
 

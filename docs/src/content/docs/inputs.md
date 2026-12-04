@@ -119,8 +119,10 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 - Paths in steps are looked up from the project root, so a step with a different working directory can miss its script.
 - A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
   the job.
-- A Node version range (`.nvmrc` with `20`, `lts/*`) isn't resolved, so a new Node release doesn't rerun the job.
-  Floating Rust channels are resolved (see [floating toolchains](/docs/skipping/#floating-toolchains)).
+- Floating Rust channels and the `node` module's loose Node versions are resolved (see
+  [floating toolchains](/docs/skipping/#floating-toolchains)), but on GitHub `actions/setup-node` installs the newest
+  release in its own manifest, which can lag nodejs.org by hours. A job that runs in that window passes on the older
+  Node and then skips on the newer one. Pin an exact Node version (`22.12.0`) where that matters.
 - Only the `rust` module's toolchain is resolved. A toolchain a step installs itself (`dtolnay/rust-toolchain@stable`,
   `rustup toolchain install nightly` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as the
   words in the step, so a new release doesn't rerun the job. Use the module, in a cigen

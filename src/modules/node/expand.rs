@@ -48,6 +48,14 @@ impl Node {
             }
             Version::Preinstalled => {}
         }
+        // setup-node takes any Node in the runner's tool cache that satisfies a loose version,
+        // and hosted images get new releases days or weeks late: without this the job runs on
+        // an older Node than the release its hash names, then skips on the newer one.
+        if let Some(version) = self.version.spec()
+            && matches!(crate::hashing::floating::node_spec(version), Ok(Some(_)))
+        {
+            with.insert("check-latest".to_string(), Value::from(true));
+        }
         if self.cache {
             with.insert(
                 "cache".to_string(),
@@ -160,43 +168,4 @@ fn corepack(prefix: &str, persist: &str) -> String {
          {prefix}/bin/corepack enable --install-directory {prefix}/bin\n\
          {persist}\n"
     )
-}
-
-/// On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image whose tag
-/// starts with the pinned version, or any image with `version: preinstalled`.
-pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
-    let pinned = match version {
-        Version::Preinstalled => return None,
-        Version::File { version, .. }
-        | Version::Given(version)
-        | Version::Engines { range: version, .. } => version.trim_start_matches('v').to_string(),
-    };
-    let image = image.split('@').next().unwrap_or(image);
-    let (name, tag) = match image.rsplit_once(':') {
-        Some((name, tag)) if !tag.contains('/') => (name, tag),
-        _ => (image, "latest"),
-    };
-    let node_image = matches!(
-        name.trim_start_matches("docker.io/"),
-        "node" | "library/node" | "cimg/node" | "circleci/node"
-    );
-    if !node_image {
-        return Some(format!(
-            "on CircleCI, Node comes from the job's image, and `{image}` isn't a `node` or `cimg/node` image; use one (such as `cimg/node:{pinned}`), or set `version: preinstalled` to use the Node it has"
-        ));
-    }
-    let numeric = !pinned.is_empty() && pinned.chars().all(|c| c.is_ascii_digit() || c == '.');
-    if !numeric {
-        return Some(format!(
-            "on CircleCI, Node comes from the job's image, and cigen can't check `{image}` against Node `{pinned}`; pin a version number, or set `version: preinstalled`"
-        ));
-    }
-    let matches = tag == pinned
-        || tag.starts_with(&format!("{pinned}."))
-        || tag.starts_with(&format!("{pinned}-"));
-    (!matches).then(|| {
-        format!(
-            "the job's image `{image}` doesn't have Node `{pinned}`; change the image's tag to `{pinned}`, or the pinned version to the image's"
-        )
-    })
 }
