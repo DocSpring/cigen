@@ -1,7 +1,7 @@
 //! The `playwright` module: Playwright's browsers, and on Linux the system packages they need,
 //! with those packages' `.deb` files kept in a cache that only one branch writes.
-use super::node::inputs::dirs_up;
 use super::node::manager::{self, Manager};
+use super::paths::dirs_up;
 use super::shell::check_token;
 use super::{
     Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params,

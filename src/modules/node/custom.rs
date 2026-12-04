@@ -3,8 +3,8 @@
 //! folders in `.yarnrc.yml`. They're read in `path` and every folder above it, and from every
 //! tracked `.yarnrc.yml` under `path`; each path is relative to the folder of the config that
 //! names it.
-use super::inputs::dirs_up;
 use crate::modules::in_path;
+use crate::modules::paths::dirs_up;
 use anyhow::{Result, bail};
 use serde_yaml::Value;
 use std::path::Path;
