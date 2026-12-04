@@ -371,3 +371,6 @@ jobs:
     - name: Glob input tests
       run: cargo test -p cigen --test glob_inputs
       shell: bash
+    - name: Symlink input tests
+      run: cargo test -p cigen --test symlink_inputs
+      shell: bash

@@ -78,7 +78,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     or parsed as YAML stops loading at that file.
   - A config must name its provider (`provider: github`, `provider: circleci`, or a list).
   - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
-    groups; cycles and unknown groups are errors), `services` (a job's `services:` must name a top-level service,
+    groups; cycles and unknown groups are errors; a `\` that doesn't escape a glob metacharacter is an error,
+    `pathspec::check_separators`, as `docs\guide` would match nothing), `services` (a job's `services:` must name a top-level service,
     checked before modules expand, with a hint when another job's module adds that name), `commands`,
     `workflows.<name>.jobs`, a job's `modules`. `packages` is an error that says to use `modules`.
   - Provider blocks are passed through unchanged: a job's `github:` or `circleci:` block becomes that provider's job

@@ -18,7 +18,10 @@ Each release's section is its GitHub release notes.
 
 - On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
   outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
-  or macOS. cigen looks for its provider plugins with the platform's executable suffix, `cigen-provider-github.exe` on
+  or macOS, except that `cigen explain` now shows a file named `a\b` as `a\b` where it showed `a/b`. A `\` in an
+  `inputs` glob or input group that doesn't escape a glob metacharacter is an error: `docs\guide` silently matched
+  nothing, since `\` escapes the next character, so editing those files never reran the job. cigen looks for its
+  provider plugins with the platform's executable suffix, `cigen-provider-github.exe` on
   Windows.
 - Every run step cigen generates on GitHub, and every run step a module adds there, says `shell: bash`. GitHub runs a
   step without one with PowerShell on Windows runners; this is the first step towards skipping there (#45), which still

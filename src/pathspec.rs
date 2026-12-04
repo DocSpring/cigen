@@ -31,9 +31,36 @@ pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// Refuses a `\` that doesn't escape a glob metacharacter (`\*`, `\?`, `\[`, `\]`, `\{`, `\}`,
+/// `\\`). In a glob `\` escapes the next character, so `docs\guide` (a Windows path) is
+/// `docsguide` and silently matches nothing: a false skip. `\**` is refused too: it's `docs\**`
+/// written with Windows' separator, not a literal `*` followed by a wildcard.
+pub fn check_separators(pattern: &str) -> Result<()> {
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            continue;
+        }
+        let escapes = match chars.next() {
+            Some('*') => chars.peek() != Some(&'*'),
+            Some('?' | '[' | ']' | '{' | '}' | '\\') => true,
+            _ => false,
+        };
+        if !escapes {
+            bail!(
+                "`{pattern}` has a `\\`, which escapes the next character in a glob: separate \
+                 directories with `/`, on Windows too (`{}`)",
+                pattern.replace('\\', "/")
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The root-relative globs `pattern` stands for: the files it matches, and everything under
 /// the directories it matches.
 fn globs(pattern: &str) -> Result<[String; 2]> {
+    check_separators(pattern)?;
     // A separator at the start anchors the glob, as in gitignore; `./x` counts as one.
     let (anchored, rest) = match pattern.strip_prefix("./").or(pattern.strip_prefix('/')) {
         Some(rest) => (true, rest),
@@ -183,8 +210,29 @@ fn files_on_disk(base_dir: &Path, pattern: &str, globs: &[String; 2]) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{globs, slash};
+    use super::{check_separators, globs, slash};
     use std::path::Path;
+
+    #[test]
+    fn a_windows_separator_is_refused_and_an_escape_is_not() {
+        for pattern in [r"docs\guide", r"docs\**", r"docs/guide\b.md", r"src\"] {
+            let error = check_separators(pattern).unwrap_err().to_string();
+            assert!(
+                error.contains("separate directories with `/`"),
+                "{pattern}: {error}"
+            );
+            assert!(globs(pattern).is_err(), "{pattern}");
+        }
+        assert!(
+            check_separators(r"docs\guide")
+                .unwrap_err()
+                .to_string()
+                .contains("(`docs/guide`)")
+        );
+        for pattern in [r"a\*.md", r"a\?", r"\[x\]", r"\{a\}", r"a\\b", "docs/**"] {
+            check_separators(pattern).unwrap_or_else(|error| panic!("{pattern}: {error}"));
+        }
+    }
 
     #[test]
     fn slash_joins_components_with_slashes() {

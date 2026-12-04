@@ -154,4 +154,44 @@ fn the_same_tree_hashes_the_same_in_git_and_outside_it() {
         tree(dir.path(), inputs);
         assert_eq!(hash(repo.path()), hash(dir.path()), "{inputs}");
     }
+    // `cigen hash --pattern` too: its digest names each file with `/`.
+    let pattern = |dir: &Path| -> String {
+        let output = support::cigen()
+            .args(["hash", "--pattern", "docs/**"])
+            .current_dir(dir)
+            .output()
+            .expect("run cigen hash --pattern");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    let repo = FixtureRepo::new();
+    tree(repo.path(), "'docs/**'");
+    repo.commit("tree");
+    let dir = tempfile::tempdir().unwrap();
+    tree(dir.path(), "'docs/**'");
+    assert_eq!(pattern(repo.path()), pattern(dir.path()));
+}
+
+/// A Windows path in `inputs` (`docs\guide`) would be a glob that matches nothing, since `\`
+/// escapes the next character, so editing the files it means would never rerun the job. It's an
+/// error instead.
+#[test]
+fn a_backslash_separator_in_inputs_is_an_error() {
+    for inputs in [r"'docs\guide'", r"'docs\**'", r"'docs/guide\b.md'"] {
+        let dir = tempfile::tempdir().unwrap();
+        tree(dir.path(), inputs);
+        for args in [&["hash", "--job", "check"][..], &["validate"][..]] {
+            let output = support::cigen()
+                .args(args)
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{inputs} {args:?}: {stderr}");
+            assert!(
+                stderr.contains("separate directories with `/`"),
+                "{inputs} {args:?}: {stderr}"
+            );
+        }
+    }
 }

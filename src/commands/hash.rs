@@ -76,7 +76,7 @@ fn hash_patterns(args: &HashArgs) -> Result<()> {
 
     for rel in &files {
         let file_hash = file_hasher.hash_file(&base_dir.join(rel), rel)?;
-        aggregate.update(rel.to_string_lossy().as_bytes());
+        aggregate.update(cigen::pathspec::slash(rel).as_bytes());
         aggregate.update([0u8]);
         aggregate.update(&file_hash);
     }
