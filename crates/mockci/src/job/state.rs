@@ -68,6 +68,8 @@ impl State {
                         ctx.sim
                             .secrets
                             .iter()
+                            // A fork pull request's run gets no secrets.
+                            .filter(|_| !ctx.sim.is_fork_run(ctx.event))
                             .map(|(k, v)| (k.clone(), Value::string(v.clone()))),
                     ),
                 ),
