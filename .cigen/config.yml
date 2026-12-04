@@ -1,5 +1,8 @@
 $schema: https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/cigen.schema.json
 provider: github
+# cigen's own CI tests the commit under review, so it builds cigen instead of downloading a release.
+cigen_install:
+  job: build_cigen
 input_groups:
   rust:
     - "src/**/*.rs"

@@ -6,6 +6,15 @@ use cigen::plugin::protocol::{CigenSchema, CommandDefinition};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
+/// How jobs get cigen onto the runner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Install {
+    /// Download the release with this version: the cigen that generated the workflow.
+    Release { version: String },
+    /// Take the `cigen-bin` artifact this job uploads.
+    Job(String),
+}
+
 pub(crate) struct Context<'a> {
     pub(crate) commands: &'a BTreeMap<String, CommandDefinition>,
     /// Top-level `services`, by name.
@@ -16,10 +25,12 @@ pub(crate) struct Context<'a> {
     pub(crate) config_file: String,
     /// What generated `cigen` commands append to find the config (empty for the default names).
     pub(crate) config_flag: String,
+    pub(crate) install: Install,
 }
 
 impl<'a> Context<'a> {
-    pub(crate) fn from_schema(schema: &'a CigenSchema) -> Result<Self> {
+    /// `core_version` is the version of the cigen that is generating, from the handshake.
+    pub(crate) fn from_schema(schema: &'a CigenSchema, core_version: &str) -> Result<Self> {
         // The core sends `services` and the top-level `github:` block's keys in one mapping.
         let mut raw = if schema.raw_config_yaml.trim().is_empty() {
             Mapping::new()
@@ -50,6 +61,23 @@ impl<'a> Context<'a> {
             workflow_defaults: raw,
             config_file: schema.config_file.clone(),
             config_flag: config_flag(&schema.config_file)?,
+            install: install(schema, core_version)?,
         })
     }
+}
+
+fn install(schema: &CigenSchema, core_version: &str) -> Result<Install> {
+    if !schema.cigen_install_job.is_empty() {
+        return Ok(Install::Job(schema.cigen_install_job.clone()));
+    }
+    let is_version = !core_version.is_empty()
+        && core_version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
+    if !is_version {
+        bail!("The core sent `{core_version}` as its version, which can't name a cigen release");
+    }
+    Ok(Install::Release {
+        version: core_version.to_string(),
+    })
 }

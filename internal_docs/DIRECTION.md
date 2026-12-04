@@ -10,7 +10,7 @@ An agent-first CI compiler whose main job is **skipping work that already passed
 - You write one small config in `.cigen/`.
 - `cigen generate` writes native provider config (`.github/workflows/*.yml`, later `.circleci/config.yml`), which is
   committed. It stays readable, deterministic and checked for drift in CI.
-- In CI, the same prebuilt `cigen` binary (released binaries, baked into base Docker images) runs in a cheap planner job:
+- In CI, the same released `cigen` binary (installed by a generated step) runs in a cheap planner job:
   it hashes each job's inputs, asks a pass-record store which jobs already passed, and the generated config never starts
   a runner for those.
 - Locally, agents get answers in a second without pushing: `cigen plan`, `cigen explain <job>`, `cigen expand <job>`.
@@ -387,6 +387,16 @@ An in-house, test-only CI simulator, so bugs like the constant skip-cache key ar
 - A conformance job runs the same scenarios on real GitHub Actions and Blacksmith and compares results, so the mock
   can't drift into encoding our own misunderstandings.
 - It stays a test harness: no UI, no scheduler, no remote runners.
+
+## Installing cigen on the runner
+
+Generated workflows download the release that generated them and check it against the release's `.sha256`. That
+catches a corrupt or truncated download, but the checksum comes from the same release, so it can't tell a replaced
+release from a real one (STATUS known problem 19). Two ways to check where the binary came from:
+
+- GitHub artifact attestations: `release.yml` attests each archive, and the install step checks the attestation.
+- `cigen generate` embeds the expected checksums of its own released version (four, one per target) in the step, so
+  the release's own `.sha256` is no longer trusted.
 
 ## Order of work
 

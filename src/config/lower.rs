@@ -3,7 +3,9 @@
 use super::error::{ConfigError, ConfigErrors};
 use super::layout::Document;
 use super::suggest;
-use crate::schema::{CigenConfig, CommandDefinition, ConfigDocument, Job, WorkflowConfig};
+use crate::schema::{
+    CigenConfig, CigenInstall, CommandDefinition, ConfigDocument, Job, WorkflowConfig,
+};
 use serde::de::DeserializeOwned;
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +25,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         }),
         input_groups: top.input_groups,
         services: top.services,
+        cigen_install: top.cigen_install,
         github: top.github,
         circleci: top.circleci,
         ..CigenConfig::default()
@@ -112,6 +115,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     resolve_sibling_needs(&mut config.jobs, &broken);
     errors.extend(check_input_groups(&config));
     errors.extend(config.validate(&broken));
+    errors.extend(check_cigen_install(&config, &broken));
     let errors: Vec<ConfigError> = errors
         .into_iter()
         .map(|error| locate(error, document))
@@ -223,6 +227,25 @@ fn resolve_sibling_needs(jobs: &mut BTreeMap<String, Job>, broken: &BTreeSet<Str
             }
         }
     }
+}
+
+/// The job `cigen_install` names must exist (a job that failed to parse has its own error).
+fn check_cigen_install(config: &CigenConfig, broken: &BTreeSet<String>) -> Option<ConfigError> {
+    let CigenInstall::Job(job) = &config.cigen_install else {
+        return None;
+    };
+    if config.jobs.contains_key(job) || broken.contains(job) {
+        return None;
+    }
+    Some(
+        ConfigError::new(format!(
+            "`cigen_install` names job `{job}`, which isn't defined"
+        ))
+        .at(&["cigen_install", "job"])
+        .suggest(
+            "Name the job that builds cigen and uploads it as the `cigen-bin` artifact, or use `cigen_install: release`.",
+        ),
+    )
 }
 
 fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {

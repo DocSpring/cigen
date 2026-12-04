@@ -192,6 +192,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li>GitHub Actions and CircleCI generation</li>
           <li><code>cigen hash</code> with derived inputs</li>
           <li>Skipping on GitHub Actions, with markers in its cache</li>
+          <li>Generated workflows install a checksum-checked cigen release</li>
           <li>Byte-for-byte deterministic output</li>
           <li>Modules, starting with <code>rust</code></li>
         </ul>
@@ -199,7 +200,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
-          <li>Prebuilt binaries, so skipping works in any repository</li>
+          <li>The v0.2.0 release, the first those workflows can install</li>
           <li>A planner job, so skipped jobs never start a runner</li>
           <li>More modules: Node, Playwright, services and caches</li>
           <li><code>cigen plan</code>, <code>explain</code> and <code>expand</code> for agents</li>

@@ -81,6 +81,9 @@ message CigenSchema {
   string raw_config_yaml = 12;
   // The config's path from the project root, as written after `--config` (`cigen.yml`, `.cigen`)
   string config_file = 13;
+  // The job that builds cigen and uploads it as the `cigen-bin` artifact; empty to install the
+  // release that generated the workflow
+  string cigen_install_job = 14;
 }
 
 message WorkflowDefinition {

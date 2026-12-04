@@ -28,6 +28,8 @@ pub struct Simulator {
     pub(crate) secrets: BTreeMap<String, String>,
     /// Commands on every step's `PATH`, like tools installed in a runner image.
     pub(crate) bin_dir: PathBuf,
+    /// Environment variables set on the runner itself, visible to every step.
+    pub(crate) runner_env: BTreeMap<String, String>,
     _state: TempDir,
 }
 
@@ -53,6 +55,7 @@ impl Simulator {
             stubs: BTreeMap::new(),
             secrets: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
+            runner_env: BTreeMap::new(),
             _state: state,
         })
     }
@@ -92,6 +95,12 @@ impl Simulator {
 
     pub fn secret(&mut self, name: &str, value: &str) -> &mut Self {
         self.secrets.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// Sets an environment variable on the runner, as a self-hosted runner's environment would.
+    pub fn runner_env(&mut self, name: &str, value: &str) -> &mut Self {
+        self.runner_env.insert(name.to_string(), value.to_string());
         self
     }
 

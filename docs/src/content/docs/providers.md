@@ -15,7 +15,8 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   workflow runs on pull requests and on pushes to `main`.
 - Each job gets `runs-on` from its `image`, or runs in a container on `ubuntu-latest` (see [jobs](/docs/jobs/#image)).
 - Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`.
-- Jobs with `inputs` get the [skip steps](/docs/skipping/).
+- Jobs with `inputs` get the [skip steps](/docs/skipping/), after a step that
+  [installs cigen](/docs/skipping/#installing-cigen-on-the-runner).
 - A job's `github:` block is merged into the generated job unchanged. The top-level `github:` block is merged into every
   workflow's top level; a key the workflow's own `github:` block sets wins, as a whole value.
 - A step that names a command is replaced by the command's steps, with `<< parameters.x >>` filled in (see
@@ -24,11 +25,6 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 - A step GitHub can't run, such as CircleCI's `restore_cache`, is an error that names the job and the step.
 - Steps keep every key they're given; a key a GitHub step can't have is an error (see
   [other step keys](/docs/steps-and-commands/#other-step-keys)).
-
-Not done yet on GitHub Actions:
-
-- A job named `build_cigen` is treated as the job that builds cigen for cigen's own CI: every other job needs it and
-  downloads its artifact. Don't use that name.
 
 ## CircleCI
 

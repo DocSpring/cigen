@@ -9,6 +9,7 @@ use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
 use super::command::CommandDefinition;
+use super::install::CigenInstall;
 use super::job::Job;
 use super::workflow::WorkflowConfig;
 
@@ -44,6 +45,11 @@ pub struct ConfigDocument {
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, WorkflowDocument>")]
     pub workflows: Mapping,
+
+    /// How generated workflows get cigen onto the runner: `release` (the default) or
+    /// `{ job: <id> }`
+    #[serde(default)]
+    pub cigen_install: CigenInstall,
 
     /// Top-level keys passed untouched to GitHub Actions
     #[serde(default)]

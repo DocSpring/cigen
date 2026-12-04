@@ -75,13 +75,13 @@ script a step runs. Change a file in `src/` and the hash changes. Change only `R
 
 ## What the workflow does
 
-Each job with `inputs` gets four extra steps: compute its hash, look for a marker under that hash in the GitHub Actions
-cache, skip the remaining steps if there is one, and record a marker when the job passes. [Skipping](/docs/skipping/)
-explains the rules.
+Each job with `inputs` gets a step that installs the cigen release that generated the workflow, then four extra steps:
+compute its hash, look for a marker under that hash in the GitHub Actions cache, skip the remaining steps if there is
+one, and record a marker when the job passes. [Skipping](/docs/skipping/) explains the rules.
 
-> **Not yet usable outside cigen's own repository.** The generated hash step runs a cigen binary at
-> `./.cigen/bin/cigen`. cigen's own CI builds one, but nothing installs it in other repositories yet. Until prebuilt
-> binaries ship, the workflow's hash step fails elsewhere. Jobs without `inputs` don't run cigen and work anywhere.
+> **Needs a release.** The install step downloads the release whose version generated the workflow. v0.2.0 will be
+> the first release with those archives; until then a workflow generated from source fails at that step. Jobs without
+> `inputs` don't run cigen and work anywhere.
 
 ## Next
 
