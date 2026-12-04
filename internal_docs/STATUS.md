@@ -465,7 +465,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   workflow in mockci against the reference store: `main`'s passes skip `main` and pull requests until an input changes,
   a pull request's never skip `main`, every store failure (down, slow, garbage, wrong key, 500, OIDC down) runs every
   job with the gate green, a full store records nothing, a failed job fails the gate and isn't recorded, a job without
-  its `cigen_passed` or hash isn't recorded, and a fork reads a public repository's trusted passes tokenlessly, runs
+  its `cigen_passed` or hash isn't recorded, nor one that fails after marking itself passed, a `workflow_run` skips
+  on `main`'s pass but never records, and a fork reads a public repository's trusted passes tokenlessly, runs
   everything for a private one, and never asks for a token or records.
 - `tests/github_pass_store.rs`: `pass_store:` changes no job's hash or definition; without it the planner uses the
   Actions cache and nothing names a store; with it the planner looks up with `--store-url`, `--generation` and every
