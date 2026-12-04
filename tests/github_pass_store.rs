@@ -150,7 +150,7 @@ fn a_pass_store_needs_https_and_a_planned_workflow() {
         (
             "pass_store:\n  url: http://store.example/cigen\n",
             JOBS,
-            "isn't an HTTPS URL",
+            "can't carry the run's token",
         ),
         (
             STORE,

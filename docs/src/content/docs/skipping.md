@@ -210,10 +210,11 @@ workflows:
 
 `cigen_plan` then looks every planned job up in one request (`cigen plan --github-decide --store-url`), and
 `cigen_gate` installs cigen and records the jobs that passed (`cigen record`). Both sign in with the run's GitHub OIDC
-token, so both jobs get `permissions: { id-token: write }`, and the planner `contents: read` to check out (add
-`actions: read` with a `cigen_install` job). The store decides each pass's scope from that token: a push to the default
+token, so both jobs get `permissions: { id-token: write }`, and the planner `contents: read` to check out (and
+`actions: read` with a `cigen_install` job). A workflow another one calls (`on: workflow_call`) gets only the permissions
+its caller grants, so the calling job must grant `id-token: write`. The store decides each pass's scope from that token: a push to the default
 branch writes passes every run reads, and any other ref passes only it reads, so a pull request can't make `main` skip.
-The URL must be HTTPS. Jobs' hashes don't change.
+The URL must be HTTPS, with no user info. Jobs' hashes don't change.
 
 Every way the store can fail runs the job: no token, the store down or slower than 2 seconds a request (10 for the
 whole lookup), any answer but the protocol's. A record that fails, or a store over its quota, is a warning: the gate

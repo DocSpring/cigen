@@ -294,7 +294,10 @@ fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec<ConfigErro
             document
                 .error_at(
                     &["pass_store", "url"],
-                    format!("`{}` isn't an HTTPS URL", store.url),
+                    format!(
+                        "`{}` can't carry the run's token: use an HTTPS URL with no user info",
+                        store.url
+                    ),
                 )
                 .suggest("Give the store's `https://` base URL: jobs send it their OIDC token."),
         );
