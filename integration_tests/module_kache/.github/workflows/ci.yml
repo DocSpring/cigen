@@ -54,6 +54,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -63,9 +64,10 @@ jobs:
         cigen hash \
           --job release \
           --base-dir . \
-          --modules-digest 2954550825228331 \
+          --modules-digest 732685919797bd38 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -76,6 +78,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -84,10 +87,12 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
         rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -95,6 +100,7 @@ jobs:
     - name: Configure kache
       run: |
         echo "KACHE_ADAPTIVE_INCREMENTAL=0" >> "$GITHUB_ENV"
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Set up kache
       uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
@@ -112,6 +118,7 @@ jobs:
         echo "::warning::kache's setup failed, so this job compiles without it"
         echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
       if: (steps.kache.outcome == 'failure') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      shell: bash
     - run: cargo build --release
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
@@ -128,6 +135,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
@@ -180,6 +188,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -189,9 +198,10 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 94f51eaac71ecec2 \
+          --modules-digest edb12f77aab4c5c8 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -202,6 +212,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -210,10 +221,12 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
         rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
@@ -221,6 +234,7 @@ jobs:
     - name: Configure kache
       run: |
         echo "KACHE_ADAPTIVE_INCREMENTAL=0" >> "$GITHUB_ENV"
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Set up kache
       uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
@@ -238,6 +252,7 @@ jobs:
         echo "::warning::kache's setup failed, so this job compiles without it"
         echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
       if: (steps.kache.outcome == 'failure') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      shell: bash
     - run: cargo test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
@@ -254,6 +269,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
