@@ -10,7 +10,7 @@ export const sections: { title: string; pages: string[] }[] = [
   { title: "Start", pages: ["index", "install", "quick-start"] },
   {
     title: "Configure",
-    pages: ["configuration", "jobs", "steps-and-commands", "inputs"],
+    pages: ["configuration", "jobs", "steps-and-commands", "inputs", "modules"],
   },
   { title: "Run", pages: ["skipping", "providers", "cli"] },
   { title: "Project", pages: ["roadmap"] },
