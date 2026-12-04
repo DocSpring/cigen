@@ -6,10 +6,9 @@ mod shell;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
-use serde_yaml::Mapping;
 use std::path::{Component, Path};
 
-pub(super) use moves::{Move, cd_moves};
+pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
@@ -70,6 +69,13 @@ impl Rules {
     /// `word` (quotes already removed) with the workspace, however it's written, as [`ROOT`].
     pub(super) fn rooted(&self, word: &str) -> String {
         let mut word = GITHUB_WORKSPACE.replace_all(word, ROOT).into_owned();
+        // The repository's top level, as git gives it, is the root too.
+        for toplevel in [
+            "$(git rev-parse --show-toplevel)",
+            "`git rev-parse --show-toplevel`",
+        ] {
+            word = replace_prefix(&word, toplevel);
+        }
         for spelling in self.circleci.iter().flatten() {
             word = replace_prefix(&word, spelling);
         }
@@ -151,22 +157,6 @@ fn join(dir: &str, path: &str) -> Option<String> {
         }
     }
     Some(parts.join("/"))
-}
-
-/// GitHub's `defaults.run.working-directory` in a `github:` block.
-pub(super) fn default_working_directory(
-    block: Option<&Mapping>,
-    rules: &Rules,
-    windows: bool,
-) -> Option<Place> {
-    let value = block?
-        .get("defaults")?
-        .get("run")?
-        .get("working-directory")?;
-    Some(match value.as_str() {
-        Some(text) => rules.directory("", &rules.rooted(&unquote(text, windows))),
-        None => Place::Unknown,
-    })
 }
 
 #[cfg(test)]

@@ -104,11 +104,16 @@ On top of the job's `inputs`, a job's hash covers:
   `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A word is looked up from the project root and
   from each directory the step may start in: its `working-directory` (a CircleCI run step's `working_directory`),
   GitHub's `defaults.run.working-directory` (the job's, the workflow's or the top-level `github:` block's), and any
-  directory a `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. Each `cd` is
-  followed from wherever earlier ones went (`cd tools && cd sub` reaches `tools/sub`), including directories the
-  script creates (`mkdir -p build && cd build && sh ../configure`), with quotes read as the shell reads them
-  (`cd "a b"` is one directory). A subshell, `popd` and `cd -` put the script back where it was. Under PowerShell or
-  cmd (a step's `shell`, `defaults.run.shell`, or a Windows runner), a backslash separates paths
+  directory a `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. cigen follows
+  the script as the shell runs it: each `cd` from wherever earlier ones went (`cd tools && cd sub` reaches
+  `tools/sub`), including directories the script creates (`mkdir -p build && cd build && sh ../configure`), with quotes
+  read as the shell reads them (`cd "a b"` is one directory). A command after `&&` or `||` runs only where the one
+  before succeeded or failed, each branch of an `if` starts where its condition went, and a `cd` that may not run
+  leaves the script in either place (`test -d app && cd app; sh x.sh` looks for `x.sh` in `app` and at the top). A
+  failing command stops the script under errexit (GitHub's default `bash -e` and `sh -e`, CircleCI's
+  `bash -eo pipefail`), and not without it (`shell: bash {0}`, `set +e`, PowerShell, cmd). A subshell, `popd` and
+  `cd -` put the script back where it was. Under PowerShell or cmd (a step's `shell`, `defaults.run.shell`, or a
+  Windows runner), a backslash separates paths
   (`cd tools\sub`). The workspace is the project root however it's written: GitHub's
   `${{ github.workspace }}` or `$GITHUB_WORKSPACE` (quoted or not), or the CircleCI job's `working_directory`
   (`~/project` by default) as `~/`, `$HOME/` or `/home/circleci/`. A local action
@@ -131,14 +136,16 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
   `cd "$(dirname "$0")"`, and the workspace followed by one: `${{ github.workspace }}/${{ matrix.package }}`), a glob
   (`cd build-*`), a path that leaves the project (`cd ..` from the root), an absolute, home or temporary path
   (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but the checkout's), and more than 64 directory changes in
-  one step. So does a change of directory cigen doesn't follow: a `cd` inside a quoted script or a substitution
-  (`bash -c 'cd a && make'`, `x=$(cd a && pwd)`), in a pipeline or in the background (`cd a | tee log`), followed by
-  `||` and anything but `exit`, `return` or `false`, in a `case` branch, `pushd -n`, a `popd` or `cd -` with nowhere
-  to go back to, and PowerShell's `Set-Location`. Write the directory as a project path (on GitHub,
-  `${{ github.workspace }}/<path>` too) to let the job skip.
-- A `cd` that may not run is followed as if it did: after `&&` (`test -d a && cd a`) or in an `if`.
-- A `cd` in a script the step runs, a function or an alias isn't seen.
-- `env -C`, `make -C`, `git -C` and the like change directory without a `cd`, and aren't followed.
+  one step, or more than 16 places the script may be in. So does a change of directory anywhere cigen doesn't model
+  exactly: it follows only plain sequences, `&&` and `||` lists, `if`, subshells, `pushd` and `popd`. A `cd` in a
+  loop, a function body (called or not), a `case` branch or a `{ }` group, in a pipeline or a list sent to the
+  background (`cd a && make &`), inside a quoted script or a substitution (`bash -c 'cd a && make'`,
+  `x=$(cd a && pwd)`), or in an alias makes the job always run, as do `CDPATH`, sourcing a project script
+  (`. ./tools/enter.sh`), `env -C`, `make -C`, `git -C`, `pushd -n`, a `popd` or `cd -` with nowhere to go back to,
+  PowerShell's `Set-Location`, and, on a runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a
+  backslash in a path. Write the directory as a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let
+  the job skip.
+- A `cd` in a script the step runs isn't seen.
 - A `cd` through a symbolic link is followed by name, so `cd link && sh ../check.sh` is looked up beside the link, not
   beside the directory it points to.
 - A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun

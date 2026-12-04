@@ -70,6 +70,15 @@ pub fn step(command: &str) -> String {
     format!("          - run:\n              name: Run tests\n              command: {command}\n")
 }
 
+/// A `run:` step with a multi-line `command`, as a YAML block, kept as written.
+pub fn block_step(command: &str) -> String {
+    let indented: String = command
+        .lines()
+        .map(|line| format!("                {line}\n"))
+        .collect();
+    format!("          - run:\n              name: Run tests\n              command: |\n{indented}")
+}
+
 /// `generate`'s warning for the job, or None.
 pub fn always_runs_warning(repo: &FixtureRepo) -> Option<String> {
     let output = super::cigen()

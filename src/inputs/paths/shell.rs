@@ -3,10 +3,9 @@
 //! `${ }` kept whole, and the operators that decide whether a `cd` lasts kept as words of their
 //! own.
 
-/// Separator words [`shell_tokens`] gives: `;` for `;`, `&&` and a newline, `||`, `|` for a pipe
-/// or a command sent to the background (`&`), whose `cd` doesn't last, and a subshell's `(` and
-/// `)`.
-pub(super) const SEPARATORS: &[&str] = &[";", "||", "|", "(", ")"];
+/// Separator words [`shell_tokens`] gives: `;` for `;` and a newline, `&&`, `||`, `|` for a
+/// pipe, `&` for a list sent to the background, and a subshell's `(` and `)`.
+pub(super) const SEPARATORS: &[&str] = &[";", "&&", "||", "|", "&", "(", ")"];
 
 /// `text` as shell words. Quotes are removed (`"$DIR"/a` is `$DIR/a`; `"a b"` is one word), a
 /// backslash keeps the next character, and `$( )`, `${ }` (and `${{ }}`) and backticks stay
@@ -60,12 +59,18 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
                 in_word = true;
                 word.push('/');
             }
+            // A backslash before a newline continues the line.
+            '\\' if next == Some('\n') => index += 1,
             '\\' => {
                 in_word = true;
                 if let Some(next) = next {
-                    if next != '\n' {
-                        word.push(next);
-                    }
+                    word.push(next);
+                    index += 1;
+                }
+            }
+            // A comment, where a word would start, runs to the end of the line.
+            '#' if !in_word => {
+                while index + 1 < chars.len() && chars[index + 1] != '\n' {
                     index += 1;
                 }
             }
@@ -86,12 +91,12 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
             }
             '&' | '|' if next == Some(c) => {
                 finish(&mut word, &mut in_word, &mut tokens);
-                separator(&mut tokens, if c == '&' { ";" } else { "||" });
+                separator(&mut tokens, if c == '&' { "&&" } else { "||" });
                 index += 1;
             }
             '&' | '|' => {
                 finish(&mut word, &mut in_word, &mut tokens);
-                separator(&mut tokens, "|");
+                separator(&mut tokens, if c == '&' { "&" } else { "|" });
             }
             ';' | '\n' => {
                 finish(&mut word, &mut in_word, &mut tokens);

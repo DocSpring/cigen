@@ -540,7 +540,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   substitution, the workspace followed by a variable, an expression or a glob (and CircleCI's checkout followed by a
   variable), a `cd` in a pipeline, a `popd` or `cd -` with nowhere to go, and absolute, home and runner temp paths on
   GitHub make the job always run; backslashes are separators under `shell: pwsh`, `shell: cmd` and a
-  `defaults.run.shell` of PowerShell.
+  `defaults.run.shell` of PowerShell. `tests/working_directory_allowlist.rs`: a `cd` that may not run (in an `if`,
+  after `&&`) is followed from both places, as is a `cd ..` after one that may fail and a `||` after a failed `if`; a
+  `cd` in a loop, a function (called or not), a `case` branch, a `{ }` group or the background, an alias, `CDPATH`,
+  sourcing a project script, `env -C`, `make -C` and `git -C` make the job always run; redirected `pushd` and `popd`,
+  a continued line, comments, a step named after a `cd` and `$(git rev-parse --show-toplevel)` give no warning.
+  `tests/working_directory_errexit.rs`: with errexit (the default, `bash`, `sh`, `bash -e {0}`) a failed `cd` stops
+  the script; without it (`bash {0}`, `sh {0}`, `set +e`, `set +o errexit`) the script carries on where it was; a
+  backslash in a `cd` or a `working-directory` on a runner from an expression makes the job always run.
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
   (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
   (`docs/src/content/blog/`) and the README, and the homepage's config, is run through `cigen generate`; examples of
@@ -613,19 +620,23 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
    steps are looked up from the root and from each directory the step may start in (its `working-directory` or a
-   CircleCI run step's `working_directory`, GitHub's `defaults.run.working-directory`, every directory the script's
-   moves reach in order, existing or not, and each `cd` target from any of them into directories that exist), with
-   shell quoting, subshells, `pushd`, `popd` and `cd -` modelled, backslashes as separators under PowerShell or cmd,
-   and `${{ github.workspace }}`, `$GITHUB_WORKSPACE` and the CircleCI job's `working_directory` in its spellings as
-   the root (`src/inputs/steps.rs`, `src/inputs/paths/shell.rs`). A job with a directory cigen can't place (a variable
-   or expression, alone or after the workspace, a glob, a path that leaves the project, an absolute, home or temporary
-   path, over 64 directory changes in a step) or a move it doesn't follow (a `cd` in a quoted script or substitution,
-   in a pipeline or the background, before `||` and anything but `exit`, `return` or `false`, in a `case` branch,
-   `pushd -n`, a `popd` or `cd -` with nowhere to go back to, `Set-Location`) always runs
-   (`AlwaysRuns::UnplacedDirectory`, decided from the config alone by following the moves in order), with a warning
-   from `cigen generate`. A `cd` that may not run (after `&&`, in an `if`) is followed as if it did; a `cd` in a
-   script the step runs, a function or an alias isn't seen; a `cd` through a symbolic link is followed by name, not to
-   where the link points; and `env -C`, `make -C` and `git -C` aren't followed. A moving image tag (`rust:latest`)
+   CircleCI run step's `working_directory`, GitHub's `defaults.run.working-directory`, every directory the script may
+   reach, existing or not, and each `cd` target from any of them into directories that exist). The script is followed
+   as the shell runs it, over a set of places (`src/inputs/steps/follow.rs`): `&&` and `||` run a command only where
+   the one before succeeded or failed, `if` branches start where their condition went, a `cd` that may not run leaves
+   the script in both places, errexit (the step's shell, `defaults.run.shell` or the runner; `set +e`) decides whether
+   a failing command stops it, and subshells, `pushd`, `popd` and `cd -` are modelled, with shell quoting,
+   backslashes as separators under PowerShell or cmd, and `${{ github.workspace }}`, `$GITHUB_WORKSPACE` and the
+   CircleCI job's `working_directory` in its spellings as the root (`src/inputs/paths/moves.rs`,
+   `src/inputs/paths/shell.rs`). Only those constructs are followed: a job with a directory cigen can't place (a
+   variable or expression, alone or after the workspace, a glob, a path that leaves the project, an absolute, home or
+   temporary path, over 64 directory changes in a step, over 16 places) or a change of directory anywhere else (a loop,
+   a function body, a `case` branch, a `{ }` group, a pipeline, the background, a quoted script or substitution, an
+   alias, `CDPATH`, sourcing a project script, `env -C`, `make -C`, `git -C`, `pushd -n`, a `popd` or `cd -` with
+   nowhere to go back to, `Set-Location`, a backslash on a runner cigen can't tell is Windows or not) always runs
+   (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning from `cigen generate`. A `cd` in a
+   script the step runs isn't seen, and a `cd` through a symbolic link is followed by name, not to where the link
+   points. A moving image tag (`rust:latest`)
    isn't resolved to a digest. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
    as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into

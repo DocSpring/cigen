@@ -60,14 +60,17 @@ Each release's section is its GitHub release notes.
 - A script a step names is found from the directory the step runs in, not only the project root: its
   `working-directory` (a CircleCI run step's `working_directory`), GitHub's `defaults.run.working-directory`, or a `cd`
   earlier in the step (`cd tools && sh check.sh`, followed through several `cd`s and into directories the script
-  creates, quotes read as the shell reads them, subshells, `pushd`, `popd` and `cd -` followed, and backslashes as
-  separators under PowerShell or cmd), with the workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
+  creates, quotes read as the shell reads them, subshells, `pushd`, `popd` and `cd -` followed, a `cd` that may not
+  run (after `&&`, in an `if`, or without errexit) leaving the script in both places, and backslashes as separators
+  under PowerShell or cmd), with the workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
   `working_directory` (`~/project`, `$HOME/project`, `/home/circleci/project`) counting as the root. Editing such a
   script used to leave the job skipping.
 - A job with a working directory or `cd` target cigen can't place (a variable such as `$APP_DIR` or an expression,
   alone or after the workspace, a glob, a path that leaves the project, an absolute, home or temporary path, or more
-  than 64 directory changes in a step), or a change of directory it doesn't follow (a `cd` inside `bash -c '…'` or
-  `$( )`, in a pipeline, before `||`, in a `case` branch), now always runs, and `cigen generate` warns about it.
+  than 64 directory changes in a step), or a change of directory anywhere but a plain sequence, a `&&` or `||` list,
+  an `if`, a subshell, `pushd` or `popd` (a `cd` in a loop, a function, a `case` branch, a pipeline, the background,
+  `bash -c '…'` or `$( )`, an alias, `CDPATH`, a sourced project script, `env -C`, `make -C`, `git -C`, or a
+  backslash on a runner that may or may not be Windows), now always runs, and `cigen generate` warns about it.
 - With GitHub's `defaults.run.working-directory` on a job or workflow, cigen's own steps (installing cigen, hashing,
   the skip check, recording) start in the workspace root (`working-directory: ${{ github.workspace }}`). They started
   in the default directory, where they couldn't find the config, and the job failed.

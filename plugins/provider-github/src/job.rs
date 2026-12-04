@@ -3,7 +3,7 @@
 use crate::context::{Context, Install};
 use crate::hash_step::compute_hash_step;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
-use crate::planner::{PASSED, PLAN_JOB, Planning};
+use crate::planner::{PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
@@ -14,6 +14,9 @@ use crate::yaml::{map_from_string_map, parse_yaml_value};
 use anyhow::{Context as _, bail};
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
+
+mod steps;
+use steps::{passed_step, with_shell};
 
 /// The workflow's `cigen_install` job, which builds the cigen its other jobs use, if it has one.
 pub(crate) fn install_job<'a>(
@@ -280,80 +283,5 @@ pub(crate) fn render_job(
     Ok(job_map)
 }
 
-/// A planned job's last step: sets `cigen_passed=true` only when every step before it succeeded.
-fn passed_step() -> Mapping {
-    let mut step = Mapping::new();
-    step.insert("name".into(), "Mark the job passed".into());
-    step.insert("id".into(), PASSED.into());
-    step.insert("if".into(), "${{ success() }}".into());
-    step.insert(
-        "run".into(),
-        Value::String(format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n")),
-    );
-    step
-}
-
-/// `step` with `shell:` if it's a run step and there is one. GitHub runs a step without
-/// `shell:` with PowerShell on Windows runners (Git Bash is `bash` there), and bash already on
-/// Linux and macOS, so every step cigen writes says `shell: bash`, except in a container job.
-fn with_shell(shell: Option<&str>, mut step: Mapping) -> Mapping {
-    if let Some(shell) = shell
-        && step.contains_key("run")
-    {
-        step.insert(Value::String("shell".into()), Value::String(shell.into()));
-    }
-    step
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn job_with_sources(id: &str, sources: &[&str]) -> JobDefinition {
-        JobDefinition {
-            id: id.to_string(),
-            image: "rust:latest".to_string(),
-            source_files: sources.iter().map(|s| s.to_string()).collect(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn builder_job_does_not_receive_download_step() {
-        let job = job_with_sources("build_cigen", &[]);
-        let commands = Default::default();
-        let context = Context {
-            commands: &commands,
-            services: Mapping::new(),
-            workflow_defaults: Mapping::new(),
-            config_file: "cigen.yml".into(),
-            config_flag: String::new(),
-            install: crate::context::Install::Job("build_cigen".into()),
-            workflow_working_directory: false,
-        };
-        let rendered = render_job(&job, &context, Some("build_cigen"), None).unwrap();
-
-        let steps_key = Value::String("steps".into());
-        let step_values: Vec<Value> = rendered
-            .get(&steps_key)
-            .and_then(Value::as_sequence)
-            .cloned()
-            .unwrap_or_default();
-
-        let name_key = Value::String("name".into());
-        let names: Vec<String> = step_values
-            .iter()
-            .filter_map(Value::as_mapping)
-            .filter_map(|mapping| mapping.get(&name_key))
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect();
-
-        assert!(names.contains(&"Checkout repository".to_string()));
-        assert!(
-            !names
-                .iter()
-                .any(|name| name == "Download cigen binary" || name == "Prepare cigen binary")
-        );
-    }
-}
+mod tests;
