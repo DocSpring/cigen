@@ -86,8 +86,8 @@ fn parallelism_must_be_a_whole_number_from_one() {
     }
 }
 
-/// `save` writes `~/stored/a` and an unreadable `~/stored/b`, then saves `~/stored`; `load`
-/// restores it.
+/// `save` writes `~/stored/a` and a FIFO `~/stored/b`, which mockci refuses to copy (even as
+/// root), then saves `~/stored`; `load` restores it.
 const PARTIAL_SAVE: &str = r#"version: 2.1
 jobs:
   save:
@@ -95,7 +95,7 @@ jobs:
     steps:
       - run:
           name: Write
-          command: mkdir -p ~/stored && echo a > ~/stored/a && echo b > ~/stored/b && chmod 000 ~/stored/b
+          command: mkdir -p ~/stored && echo a > ~/stored/a && mkfifo ~/stored/b
       - save_cache:
           key: partial
           paths: [~/stored]

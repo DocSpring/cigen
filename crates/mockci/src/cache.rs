@@ -262,8 +262,15 @@ pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
 }
 
 /// Copies one file or symlink, replacing whatever file or symlink is at `target` rather than
-/// writing through it.
+/// writing through it. A FIFO, socket or device is refused: copying one would block or read
+/// endlessly.
 fn copy_entry(source: &Path, target: &Path, is_symlink: bool) -> Result<()> {
+    if !is_symlink && !std::fs::symlink_metadata(source)?.is_file() {
+        bail!(
+            "mockci caches only files, directories and symlinks, and {} is none of them (a FIFO, socket or device)",
+            source.display()
+        );
+    }
     if let Ok(existing) = target.symlink_metadata()
         && !existing.is_dir()
     {
