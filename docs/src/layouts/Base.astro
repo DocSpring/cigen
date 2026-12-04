@@ -70,6 +70,12 @@ const image = siteUrl(Astro.site, `/og/${cardKey(Astro.url.pathname)}.png`);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       })();
     </script>
+    <!-- Privacy-friendly analytics by Plausible -->
+    <script is:inline async src="https://pa.docspring.com/js/pa-0THy7PnEO162JO3NIgm_j.js"></script>
+    <script is:inline>
+      window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
+      plausible.init()
+    </script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
