@@ -212,25 +212,12 @@ fn package_to_proto(package: &schema::PackageSpec) -> ProtoPackageSpec {
 
 fn step_to_proto(step: &schema::Step) -> Step {
     match step {
-        schema::Step::SimpleRun { run } => Step {
-            step_type: Some(protocol::step::StepType::Run(RunStep {
-                name: String::new(),
-                command: run.clone(),
-                env: BTreeMap::new(),
-                r#if: String::new(),
-            })),
-        },
-        schema::Step::RunWithOptions { run } => Step {
-            step_type: Some(protocol::step::StepType::Run(RunStep {
-                name: run.name.clone().unwrap_or_default(),
-                command: run.command.clone(),
-                env: run.env.clone().into_iter().collect(),
-                r#if: run.condition.clone().unwrap_or_default(),
-            })),
+        schema::Step::Run(run) => Step {
+            step_type: Some(protocol::step::StepType::Run(run_step_to_proto(run))),
         },
         schema::Step::Uses(uses) => Step {
             step_type: Some(protocol::step::StepType::Uses(UsesStep {
-                name: String::new(),
+                name: uses.name.clone().unwrap_or_default(),
                 module: uses.uses.clone(),
                 with: uses
                     .with
@@ -238,6 +225,7 @@ fn step_to_proto(step: &schema::Step) -> Step {
                     .map(|(k, v)| (k.clone(), serialize_value(v)))
                     .collect(),
                 r#if: uses.condition.clone().unwrap_or_default(),
+                extra: value_map_to_strings(&uses.extra),
             })),
         },
         schema::Step::RestoreCache { restore_cache } => {
@@ -282,6 +270,42 @@ fn step_to_proto(step: &schema::Step) -> Step {
             }
         }
     }
+}
+
+/// A run step's keys can sit beside `run:` (GitHub style) or inside it (CircleCI style); both
+/// end up in one protocol step. A key given in both places takes the value inside `run:`.
+fn run_step_to_proto(step: &schema::RunStep) -> RunStep {
+    let mut name = step.name.clone().unwrap_or_default();
+    let mut env: BTreeMap<String, String> = step.env.clone();
+    let mut condition = step.condition.clone().unwrap_or_default();
+    let mut extra = value_map_to_strings(&step.extra);
+    let command = match &step.run {
+        schema::RunCommand::Command(command) => command.clone(),
+        schema::RunCommand::Options(options) => {
+            if let Some(inner) = &options.name {
+                name = inner.clone();
+            }
+            env.extend(options.env.clone());
+            if let Some(inner) = &options.condition {
+                condition = inner.clone();
+            }
+            extra.extend(value_map_to_strings(&options.extra));
+            options.command.clone()
+        }
+    };
+    RunStep {
+        name,
+        command,
+        env,
+        r#if: condition,
+        extra,
+    }
+}
+
+fn value_map_to_strings(map: &BTreeMap<String, Value>) -> BTreeMap<String, String> {
+    map.iter()
+        .map(|(k, v)| (k.clone(), serialize_value(v)))
+        .collect()
 }
 
 fn step_kind(value: &Value) -> String {
@@ -352,9 +376,7 @@ mod tests {
 
     #[test]
     fn test_step_conversion() {
-        let simple_run = schema::Step::SimpleRun {
-            run: "echo hello".to_string(),
-        };
+        let simple_run: schema::Step = serde_yaml::from_str("run: echo hello").unwrap();
 
         let proto = step_to_proto(&simple_run);
         match proto.step_type {
@@ -383,5 +405,32 @@ store_artifacts:
             }
             other => panic!("Expected custom step, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn run_step_keys_beside_and_inside_run_are_kept() {
+        let step: schema::Step = serde_yaml::from_str(
+            "name: Outer\nshell: bash\nrun:\n  name: Inner\n  command: make\n  when: always\n",
+        )
+        .unwrap();
+        let Some(protocol::step::StepType::Run(run)) = step_to_proto(&step).step_type else {
+            panic!("Expected Run step");
+        };
+        assert_eq!(run.name, "Inner");
+        assert_eq!(run.command, "make");
+        assert_eq!(run.extra.get("shell").map(String::as_str), Some("bash"));
+        assert_eq!(run.extra.get("when").map(String::as_str), Some("always"));
+    }
+
+    #[test]
+    fn uses_steps_keep_their_name() {
+        let step: schema::Step =
+            serde_yaml::from_str("name: Setup Node.js\nuses: actions/setup-node@v4\nid: node\n")
+                .unwrap();
+        let Some(protocol::step::StepType::Uses(uses)) = step_to_proto(&step).step_type else {
+            panic!("Expected Uses step");
+        };
+        assert_eq!(uses.name, "Setup Node.js");
+        assert_eq!(uses.extra.get("id").map(String::as_str), Some("node"));
     }
 }

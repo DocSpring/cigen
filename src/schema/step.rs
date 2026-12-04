@@ -3,18 +3,16 @@ use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
-/// Job step
+/// Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are
+/// passed to the provider untouched, never dropped.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(untagged)]
 pub enum Step {
-    /// Uses a module
+    /// Uses a module or action
     Uses(UsesStep),
 
-    /// Simple run command
-    SimpleRun { run: String },
-
-    /// Run step with options (matches { run: { name, command } })
-    RunWithOptions { run: RunStepOptions },
+    /// Runs a command: `run: <command>` or `run: { name, command }`, with optional keys beside it
+    Run(RunStep),
 
     /// CircleCI restore_cache step
     RestoreCache {
@@ -24,27 +22,64 @@ pub enum Step {
     /// CircleCI save_cache step
     SaveCache { save_cache: SaveCacheDefinition },
 
-    /// Any other step type - preserved as raw YAML value
+    /// Any other step type (a command, or a provider-specific step) - preserved as raw YAML value
     Custom(#[schemars(with = "serde_json::Value")] Value),
 }
 
-/// Run step options (for complex run steps)
+/// A run step: `- name: Test` / `run: cargo test`, or `- run: { name: Test, command: cargo test }`
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+pub struct RunStep {
+    /// The command, or a mapping with the command and its options
+    pub run: RunCommand,
+
+    /// Step name (optional)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+
+    /// Environment variables for this step
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+
+    /// Conditional execution
+    #[serde(default, rename = "if", skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+
+    /// Every other key (`id`, `shell`, `working-directory`, ...), passed through untouched
+    #[serde(flatten)]
+    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// The value of `run:`
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(untagged)]
+pub enum RunCommand {
+    Command(String),
+    Options(RunStepOptions),
+}
+
+/// Run step options (for `run: { name, command }`)
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct RunStepOptions {
     /// Step name (optional)
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 
     /// Command to run
     pub command: String,
 
     /// Environment variables for this step
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
 
     /// Conditional execution
-    #[serde(default, rename = "if")]
+    #[serde(default, rename = "if", skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,
+
+    /// Every other key (`working_directory`, `when`, ...), passed through untouched
+    #[serde(flatten)]
+    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Uses step (module invocation)
@@ -52,6 +87,10 @@ pub struct RunStepOptions {
 pub struct UsesStep {
     /// Module reference with version (e.g., docker/build@>=1.1)
     pub uses: String,
+
+    /// Step name (optional)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 
     /// Module parameters
     #[serde(default)]
@@ -61,6 +100,11 @@ pub struct UsesStep {
     /// Conditional execution
     #[serde(default, rename = "if")]
     pub condition: Option<String>,
+
+    /// Every other key (`id`, `env`, `continue-on-error`, ...), passed through untouched
+    #[serde(flatten)]
+    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Artifact definition
@@ -121,10 +165,13 @@ mod tests {
 
         let step: Step = serde_yaml::from_str(yaml).unwrap();
         match step {
-            Step::SimpleRun { run } => {
+            Step::Run(RunStep {
+                run: RunCommand::Command(run),
+                ..
+            }) => {
                 assert_eq!(run, "bundle exec rspec");
             }
-            _ => panic!("Expected SimpleRun"),
+            _ => panic!("Expected a run step"),
         }
     }
 
@@ -138,11 +185,14 @@ run:
 
         let step: Step = serde_yaml::from_str(yaml).unwrap();
         match step {
-            Step::RunWithOptions { run } => {
+            Step::Run(RunStep {
+                run: RunCommand::Options(run),
+                ..
+            }) => {
                 assert_eq!(run.name, Some("Run tests".to_string()));
                 assert_eq!(run.command, "bundle exec rspec");
             }
-            _ => panic!("Expected RunWithOptions"),
+            _ => panic!("Expected a run step with options"),
         }
     }
 
@@ -210,5 +260,74 @@ store_artifacts:
             }
             _ => panic!("Expected Custom"),
         }
+    }
+
+    #[test]
+    fn run_steps_keep_their_name_and_every_other_key() {
+        let yaml = r#"
+name: Build
+id: build
+run: cargo build
+shell: bash
+working-directory: crates/core
+"#;
+        let step: Step = serde_yaml::from_str(yaml).unwrap();
+        let Step::Run(run) = step else {
+            panic!("Expected a run step, got {step:?}");
+        };
+        assert_eq!(run.name.as_deref(), Some("Build"));
+        assert_eq!(
+            run.extra.keys().collect::<Vec<_>>(),
+            vec!["id", "shell", "working-directory"]
+        );
+    }
+
+    #[test]
+    fn run_options_keep_every_other_key() {
+        let yaml = r#"
+run:
+  name: Serve
+  command: rails s
+  background: true
+"#;
+        let step: Step = serde_yaml::from_str(yaml).unwrap();
+        let Step::Run(RunStep {
+            run: RunCommand::Options(options),
+            ..
+        }) = step
+        else {
+            panic!("Expected a run step with options, got {step:?}");
+        };
+        assert_eq!(options.extra.get("background"), Some(&Value::Bool(true)));
+    }
+
+    #[test]
+    fn uses_steps_keep_their_name_and_every_other_key() {
+        let yaml = r#"
+name: Setup Node.js
+id: node
+uses: actions/setup-node@v4
+with:
+  node-version: "20"
+continue-on-error: true
+"#;
+        let step: Step = serde_yaml::from_str(yaml).unwrap();
+        let Step::Uses(uses) = step else {
+            panic!("Expected a uses step, got {step:?}");
+        };
+        assert_eq!(uses.name.as_deref(), Some("Setup Node.js"));
+        assert_eq!(
+            uses.extra.keys().collect::<Vec<_>>(),
+            vec!["continue-on-error", "id"]
+        );
+    }
+
+    #[test]
+    fn a_plain_run_step_serializes_as_before() {
+        let step: Step = serde_yaml::from_str("run: cargo test").unwrap();
+        assert_eq!(
+            serde_json::to_string(&step).unwrap(),
+            r#"{"run":"cargo test"}"#
+        );
     }
 }

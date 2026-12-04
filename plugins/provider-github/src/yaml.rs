@@ -20,7 +20,7 @@ pub(crate) fn make_diagnostic(workflow: &str, error: anyhow::Error) -> Diagnosti
         level: diagnostic::Level::Error as i32,
         code: "GITHUB_GENERATE_ERROR".to_string(),
         title: format!("Failed to generate workflow '{workflow}'"),
-        message: error.to_string(),
+        message: format!("{error:#}"),
         fix_hint: String::new(),
         loc: None,
     }

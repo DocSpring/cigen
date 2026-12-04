@@ -29,7 +29,8 @@ jobs:
         set -e
         apt-get update
         apt-get install -y nodejs npm protobuf-compiler
-    - uses: actions/cache@v4
+    - name: Restore target cache
+      uses: actions/cache@v4
       with:
         key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
         path: target/release

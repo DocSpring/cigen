@@ -84,6 +84,28 @@ fn changing_the_job_definition_runs() {
 }
 
 #[test]
+fn changing_any_key_of_a_step_runs() {
+    // Keys beside `run:` were once dropped before hashing, so changing one skipped the job.
+    let job = |shell: &str| {
+        format!(
+            "image: rust:latest\ninputs: \"@app\"\nsteps:\n  - name: Run tests\n    run: sh src/test.sh\n    shell: {shell}\n"
+        )
+    };
+    let repo = fixture();
+    repo.write(".cigen/workflows/ci/jobs/test.yml", &job("bash"))
+        .generate();
+    let mut sim = simulator(&repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write(".cigen/workflows/ci/jobs/test.yml", &job("sh"))
+        .generate();
+    let changed = repo.commit("change the step's shell");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
+}
+
+#[test]
 fn a_failed_job_records_no_pass_and_runs_again() {
     let repo = fixture();
     let mut sim = simulator(&repo);
