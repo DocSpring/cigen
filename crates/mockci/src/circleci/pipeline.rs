@@ -2,7 +2,7 @@
 //! continues with, or its own workflows; each workflow's jobs in `requires` order.
 
 use super::config::{self, Config, Workflow};
-use super::continuation::json_to_yaml;
+use super::env::{branch, pipeline_values};
 use super::job::{Continued, JobRun};
 use super::order::order;
 use super::params::{self, Values};
@@ -17,15 +17,6 @@ use serde_yaml::Value as Yaml;
 use std::collections::BTreeMap;
 
 pub const CONFIG_PATH: &str = ".circleci/config.yml";
-
-/// The branch CircleCI builds: a pull request builds its head branch's commit, so pass the
-/// head commit as the event's `sha`.
-fn branch(event: &Event) -> String {
-    match event {
-        Event::Push { branch, .. } => branch.clone(),
-        Event::PullRequest { head, .. } => head.clone(),
-    }
-}
 
 impl Simulator {
     /// Runs `.circleci/config.yml` as it is at the event's commit, as CircleCI would.
@@ -224,67 +215,6 @@ impl Simulator {
             jobs: reports,
         })
     }
-
-    /// The variables CircleCI sets in every job, then the project's environment variables
-    /// (the simulator's secrets and runner environment).
-    fn circleci_env(
-        &self,
-        event: &Event,
-        branch: &str,
-        job: &str,
-        run_id: i64,
-        job_row: i64,
-    ) -> BTreeMap<String, String> {
-        let repo_name = self
-            .repo
-            .file_name()
-            .map_or("repo".into(), |n| n.to_string_lossy().into_owned());
-        let mut env = BTreeMap::from([
-            ("CI".to_string(), "true".to_string()),
-            ("CIRCLECI".into(), "true".into()),
-            ("CIRCLE_BRANCH".into(), branch.to_string()),
-            ("CIRCLE_SHA1".into(), event.sha().to_string()),
-            ("CIRCLE_JOB".into(), job.to_string()),
-            ("CIRCLE_BUILD_NUM".into(), job_row.to_string()),
-            (
-                "CIRCLE_WORKFLOW_ID".into(),
-                format!("mockci-workflow-{run_id}"),
-            ),
-            (
-                "CIRCLE_REPOSITORY_URL".into(),
-                format!("file://{}", self.repo.display()),
-            ),
-            ("CIRCLE_PROJECT_USERNAME".into(), "mockci".into()),
-            ("CIRCLE_PROJECT_REPONAME".into(), repo_name.clone()),
-        ]);
-        if let Event::PullRequest { number, .. } = event {
-            env.insert("CIRCLE_PR_NUMBER".into(), number.to_string());
-            env.insert(
-                "CIRCLE_PULL_REQUEST".into(),
-                format!("https://github.com/mockci/{repo_name}/pull/{number}"),
-            );
-        }
-        env.extend(self.secrets.clone());
-        env.extend(self.runner_env.clone());
-        env
-    }
-}
-
-/// `<< pipeline.* >>` values for a config, from the parameters it was given.
-fn pipeline_values(
-    config: &Config,
-    given: &serde_json::Map<String, serde_json::Value>,
-    event: &Event,
-) -> Result<(Values, BTreeMap<String, String>)> {
-    let resolved = params::resolve(&config.parameters, &json_to_yaml(given)?, "the pipeline")?;
-    let mut values = Values::from([
-        ("pipeline.git.branch".to_string(), branch(event)),
-        ("pipeline.git.revision".to_string(), event.sha().to_string()),
-    ]);
-    for (name, value) in &resolved {
-        values.insert(format!("pipeline.parameters.{name}"), value.clone());
-    }
-    Ok((values, resolved))
 }
 
 /// A finished job's status, as `requires` names it. A blocked job ends as `not_run`.

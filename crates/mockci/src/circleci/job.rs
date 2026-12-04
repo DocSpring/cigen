@@ -37,7 +37,7 @@ pub struct JobRun<'a> {
     /// Where this job's `persist_to_workspace` layer goes.
     pub workspace: PathBuf,
     /// The layers of the jobs upstream of it, oldest first, for `attach_workspace`.
-    pub upstream: Vec<PathBuf>,
+    pub upstream: Vec<super::workspace::Layer>,
     /// Commands on `PATH` that stand in for CircleCI's own (`circleci step halt`).
     pub bin: PathBuf,
     pub env: BTreeMap<String, String>,
