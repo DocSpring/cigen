@@ -161,7 +161,9 @@ server), then S3/R2 and Redis.
 
 ### The protocol (specifies VisualCI's pass-record API)
 
-Key: `cigen/<scheme>/<generation>/<job id>/<hash>`.
+Key: `cigen/<scheme>/<generation>/<job id>/<hash>`, case-sensitive ASCII. `scheme` and `generation` are decimal numbers
+that fit in 32 bits, with no leading zero; the job id is the job's generated name (ASCII letters, digits, `-` and `_`);
+the hash is the 64-character lowercase hex SHA-256 `cigen hash` prints. A server may refuse any other key with a 400.
 
 - `scheme` changes only when the hashing changes, so a cigen upgrade that hashes the same way keeps old passes.
 - `generation` comes from the config (`skip.generation`, default 0). Bumping it purges every pass.
@@ -171,13 +173,24 @@ Over HTTP, JSON both ways. The client is configured with a base URL and no host 
 it (VisualCI will serve something like `https://api.visualci.com/cigen/`).
 
 ```text
+Authorization: Bearer <OIDC or API token>                      (left out only by a tokenless fork lookup)
 POST <base>/v1/lookup  {"keys": ["cigen/1/0/test/9f2c…", …]}   (at most 256 keys)
+                       + "repository_id": <number>, only when there's no token (forks, below)
   → 200 {"passed": [{"key", "scope", "sha", "ref", "run_url", "recorded_at", "cigen_version"}]}
 POST <base>/v1/record  {"key", "job", "sha", "ref", "run_url", "run_attempt", "cigen_version"}
   → 201 (or 200 if this scope already has the key; a record is never changed)
+     {"recorded": true}, or {"recorded": false} when it wasn't kept (quotas, below); no body, or an object
+     without `recorded`, means true; any other body is an error
 ```
 
-`scope` is `"trusted"` or `"ref"`, so "why did this skip?" can say where the pass came from.
+Being listed in `passed` is the pass: there's no per-pass flag, and a key that has no pass is left out. Each key
+appears at most once, and only keys the request asked about. `key`, `scope`, `sha` and `ref` are required strings;
+`run_url`, `recorded_at` (when the store recorded it, as the store writes it) and `cigen_version` are optional. Lookup
+passes don't name the job: the key does. `scope` is `"trusted"` or `"ref"`, so "why did this skip?" can say where the
+pass came from. The client follows no redirects and sends a token only over HTTPS, or plain HTTP to `localhost`, `127.0.0.1` or `[::1]`
+(then bypassing any proxy in the environment), and never to a URL with user info (`http://localhost@evil.com` is a
+request to `evil.com`). A tokenless lookup reads trusted passes only: a `ref` pass in its answer is a miss. A real server takes a record's `sha` and `ref` from the token's claims, never from its body, which the run can
+spoof: promotion on merge trusts the recorded `sha`.
 
 **Auth and scope: the server decides, never the request.** On GitHub Actions the client sends a GitHub OIDC token
 (audience `cigen`). Elsewhere it sends an API token. The server reads the token's claims, `repository_id`,
@@ -200,8 +213,8 @@ reads `main`'s passes, but `main` never reads a pull request's, and pull request
 - Whenever there's a token, the repository comes from it, never from the body. One repository can't read or write
   another's passes. The one exception is the tokenless fork read below.
 - A record holds hashes, job names and who wrote it (ref, commit, run link), never code.
-- **Errors fail open.** A timeout (2 seconds per call, no retries), any non-2xx response or a malformed body counts as
-  no passes, and the run still goes green.
+- **Errors fail open.** A timeout (2 seconds per call, 10 for a whole lookup, no retries), a redirect, any non-2xx
+  response or a body that breaks the rules above counts as no passes, and the run still goes green.
 - **Quotas.** The hosted store has per-owner quotas and rate limits. A record over quota comes back as a 429, or as a
   2xx with `"recorded": false`. The client treats both as "not recorded", and the job still succeeds.
 - **Expiry and purging.** A pass expires 30 days after its last hit. The store keeps history ("why did this run?")
@@ -293,7 +306,10 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
    its lookup. Keys move to the new format, so the first run after upgrading runs every job. Once cigen's own CI has
    run green on it for a while, `planner` becomes the default and `in_job` the opt-out.
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
-   implements the same protocol.
+   implements the same protocol. The reference server is built (`crates/passstore`), and so is the client behind the
+   trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
+   and `cigen record`. Still to come: opt-in config generates both (the GitHub Actions cache stays the default,
+   with byte-identical keys and hashes), and mockci scenarios for each failure mode and for fork pull requests.
 5. S3/R2, then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
    (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.
