@@ -75,7 +75,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   `if:`, and every job that needs it, is left out and listed (`src/replay/runs.rs`). Each instance of a cigen
   `matrix:` job counts as a job of its own, hashed with its entry, a GitHub `strategy.matrix` job counts one run per entry
   (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
-  and a run on a Windows runner never skips (DocSpring/cigen#45). A config with no GitHub provider is refused with
+  and a run on a Windows runner never skips (DocSpring/cigen#45). Each run's OS comes from `cigen::schema::runner_oses`:
+  a `container:` job, or one whose image is a container image, runs every matrix entry on Linux, so a job counted as
+  Linux here can be a Windows one on GitHub in three cases: `image: windows-latest` with a `container:`, `runs-on:
+  windows-latest` with a `container:` (both fail on GitHub, which runs container jobs only on Linux), and an image
+  with a tag or a registry such as `windows:ltsc2022`, which cigen reads as a container image. A config with no GitHub provider is refused with
   `--config` and left out per commit (replay models only GitHub workflows). A job it can't hash at a commit counts as ran there and is
   listed with the commit. It assumes every run passed and one push per commit, models no pull requests, and its notes
   say which way each assumption moves the number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a
@@ -510,7 +514,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   runs, each cigen `matrix:` instance skips on its own, a workflow behind a path filter or cigen's default trigger on another branch is left
   out unless named, a job it can't hash at one commit counts as ran there, a job with inputs at some commits isn't
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
-  entries always run; one from an expression counts as one and says so), and a job with an `if:` and the jobs that
+  entries always run; one from an expression counts as one and says so), a container job counts every entry of its
+  matrix (and a matrix with no entries none), and a job with an `if:` and the jobs that
   need it are left out.
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.

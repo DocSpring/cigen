@@ -123,7 +123,9 @@ the install job nor downloads its artifact, and it can't have `inputs`: `cigen g
 step would run that build. A GitHub matrix whose entries pick the runner (`${{ matrix.os }}`) counts each entry. Run
 such a job on every commit, or leave out `cigen_install` so every job installs the release for its own runner. cigen
 reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted runner's
-labels); any other runner, a runner group without `labels:` included, counts as Linux.
+labels); any other runner, a runner group without `labels:` included, counts as Linux. When cigen can't tell the
+install job's own OS (its runner is an expression, or a matrix over several OSes), it counts every job as able to run
+its build.
 
 ## The planner
 
