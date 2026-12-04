@@ -164,7 +164,8 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   (every branch shares it); each key in order matches as a prefix, newest save first; caches are immutable and expire 15
   days after they're saved; files restore to the paths they were saved from. A save that fails partway (it meets a FIFO,
   socket or device, which mockci refuses to copy) fails its step and stores nothing, so no key points at half a cache. Keys support `{{ checksum "file" }}`
-  (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}` and `{{ epoch }}`.
+  (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}`, `{{ epoch }}` and `{{ arch }}`
+  (the host's OS and CPU, the same for every job).
   `.Environment` sees only CircleCI's own variables and the project's: a job's or an image's `environment:`, or an
   unset name, renders as `<no value>` on CircleCI and makes a constant key, so mockci refuses it.
 - **Workspaces** (`src/circleci/workspace.rs`): `persist_to_workspace` adds a layer of the job's files (`paths`
