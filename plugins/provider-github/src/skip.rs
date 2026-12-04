@@ -1,0 +1,154 @@
+//! The skip flow: hash the job's inputs, look for a pass marker in the Actions cache, skip the
+//! remaining steps on an exact hit, and record a marker when the job succeeds.
+use serde_yaml::{Mapping, Value};
+
+pub(crate) struct SkipFlow {
+    pub(crate) compute_step: Mapping,
+    pub(crate) restore_step: Mapping,
+    pub(crate) skip_step: Mapping,
+    pub(crate) record_step: Mapping,
+    pub(crate) condition: String,
+}
+
+pub(crate) fn build_skip_flow(job_id: &str) -> SkipFlow {
+    let compute_script = format!(
+        concat!(
+            "set -euo pipefail\n",
+            "mkdir -p .cigen/skip-cache\n",
+            "mkdir -p .cigen/cache\n",
+            "./.cigen/bin/cigen hash \\\n",
+            "  --job {job_id} \\\n",
+            "  --config .cigen \\\n",
+            "  --base-dir . \\\n",
+            "  --output job_hash \\\n",
+            "  --cache .cigen/cache/file-hashes.json\n"
+        ),
+        job_id = job_id
+    );
+
+    let mut compute_step = Mapping::new();
+    compute_step.insert(
+        Value::String("name".into()),
+        Value::String("Compute source hash".into()),
+    );
+    compute_step.insert(
+        Value::String("id".into()),
+        Value::String("compute_hash".into()),
+    );
+    compute_step.insert(Value::String("run".into()), Value::String(compute_script));
+
+    let mut cache_with = Mapping::new();
+    cache_with.insert(
+        Value::String("path".into()),
+        Value::String(format!(".cigen/skip-cache/{job_id}")),
+    );
+    cache_with.insert(
+        Value::String("key".into()),
+        // `{{` and `}}` are escapes in format!, so a GitHub expression needs four braces.
+        Value::String(format!(
+            "job-skip-${{{{ runner.os }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
+        )),
+    );
+
+    let mut restore_step = Mapping::new();
+    restore_step.insert(
+        Value::String("name".into()),
+        Value::String("Restore skip cache".into()),
+    );
+    restore_step.insert(
+        Value::String("id".into()),
+        Value::String("job_skip_cache".into()),
+    );
+    restore_step.insert(
+        Value::String("uses".into()),
+        Value::String("actions/cache@v4".into()),
+    );
+    restore_step.insert(Value::String("with".into()), Value::Mapping(cache_with));
+    restore_step.insert(
+        Value::String("if".into()),
+        Value::String("${{ env.ACT != 'true' }}".into()),
+    );
+
+    let condition = "steps.job_skip_cache.outputs.cache-hit != 'true'".to_string();
+
+    let mut record_step = Mapping::new();
+    record_step.insert(
+        Value::String("name".into()),
+        Value::String("Record job completion".into()),
+    );
+    record_step.insert(
+        Value::String("if".into()),
+        Value::String(format!("success() && {condition}")),
+    );
+    record_step.insert(
+        Value::String("run".into()),
+        Value::String(format!(
+            "set -e
+HASH=\"${{JOB_HASH}}\"
+if [ -z \"$HASH\" ]; then
+  echo 'JOB_HASH missing' >&2
+  exit 1
+fi
+MARKER=.cigen/skip-cache/{job_id}/$HASH
+mkdir -p \"$(dirname \"$MARKER\")\"
+date > \"$MARKER\"
+"
+        )),
+    );
+
+    let mut record_env = Mapping::new();
+    record_env.insert(
+        Value::String("JOB_HASH".into()),
+        Value::String("${{ steps.compute_hash.outputs.job_hash }}".into()),
+    );
+    record_step.insert(Value::String("env".into()), Value::Mapping(record_env));
+
+    let mut skip_step = Mapping::new();
+    skip_step.insert(
+        Value::String("name".into()),
+        Value::String("Skip job (cached)".into()),
+    );
+    skip_step.insert(
+        Value::String("if".into()),
+        Value::String("steps.job_skip_cache.outputs.cache-hit == 'true'".into()),
+    );
+    skip_step.insert(
+        Value::String("run".into()),
+        Value::String("echo 'Job cache hit; skipping remaining steps.' && exit 0".into()),
+    );
+
+    SkipFlow {
+        compute_step,
+        restore_step,
+        skip_step,
+        record_step,
+        condition,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
+        let flow = build_skip_flow("clippy");
+        let with = flow
+            .restore_step
+            .get(Value::String("with".into()))
+            .and_then(Value::as_mapping)
+            .expect("restore step has `with`");
+
+        let key = with
+            .get(Value::String("key".into()))
+            .and_then(Value::as_str)
+            .expect("restore step has a cache key");
+        assert_eq!(
+            key,
+            "job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
+        );
+
+        // A prefix match would restore another hash's marker; only an exact hit may skip.
+        assert!(with.get(Value::String("restore-keys".into())).is_none());
+    }
+}
