@@ -31,8 +31,11 @@ exists gets no runner at all. A `cigen_gate` job, the one check to require, fail
 and records the passes of the jobs that ran. If the planner itself fails, every job runs.
 
 The cost is one small job (checkout, install and hashing) before any other job starts. Some jobs aren't planned and run
-as they would without it: jobs with no inputs, jobs that run GitHub's own matrix, and jobs whose `if:` calls
-`failure()`, `always()` or `cancelled()`. [The planner](/docs/skipping/#the-planner) has the details.
+as they would without it: jobs with no inputs, jobs that run GitHub's own matrix, jobs with `checkout` options, and jobs
+whose `if:` calls `failure()`, `always()` or `cancelled()`. Every job the first three need runs too, on every commit, so
+a `test` job without inputs or with a GitHub matrix keeps the `build` job it needs from ever skipping. Give it inputs,
+or use a cigen `matrix:` instead of GitHub's: each instance is planned on its own.
+[The planner](/docs/skipping/#the-planner) has the details.
 
 ## CircleCI jobs skip
 
@@ -115,8 +118,9 @@ and step `env` values may be numbers or booleans. The full list is in the
 ## What doesn't work yet
 
 - On GitHub Actions, the planner is opt-in. Without `skip: planner`, a skipped job still starts a runner. Under it, the
-  jobs it can't plan (no inputs, GitHub's own matrix, an `if:` with `failure()`, `always()` or `cancelled()`) still
-  start one and check their own pass.
+  jobs it can't plan (no inputs, GitHub's own matrix, `checkout` options, an `if:` with `failure()`, `always()` or
+  `cancelled()`) still start one, and every job the first three need runs on every commit. Giving a job inputs, or a
+  cigen `matrix:` in place of GitHub's, lets its needs skip.
 - On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
   cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
 - A CircleCI scheduled pipeline still skips jobs that passed: the never-skip-on-schedule rule is GitHub's only.
