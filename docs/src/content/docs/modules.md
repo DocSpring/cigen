@@ -51,7 +51,8 @@ after the job (CircleCI's `save_cache`) adds that step after the job's steps. Mo
 
 Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
-the job's file and the fix. It expands each module for every provider the config names, as `generate` does, so a module
+the job's file and the fix. From 0.2.1 (unreleased, on `main`), it expands each module for every provider the config
+names, as `generate` does, so a module
 that fails for one provider (`services` on CircleCI with no job `image`) or two jobs whose modules add different services
 of the same name fail `validate` too. An unknown name suggests the closest one:
 
@@ -207,6 +208,9 @@ pinned, so neither moves the hash. GitHub Actions only, so far. Its full referen
 [`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
 
 ## The `services` module
+
+> **Unreleased.** The `services` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it: there, define
+> services at the top level and name them in each job (see [services](/docs/jobs/#services)).
 
 Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables
 the job connects with:
