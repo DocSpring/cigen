@@ -109,6 +109,8 @@ pub(super) fn mix(hasher: &mut Sha256, used: &BTreeMap<String, String>) {
     hasher.update(b"\0pipeline\0");
     for (name, value) in used {
         hasher.update(name.as_bytes());
+        // Defence in depth: a name holds no control character, so the length prefix already
+        // marks where it ends.
         hasher.update([0u8]);
         hasher.update((value.len() as u64).to_le_bytes());
         hasher.update(value.as_bytes());
@@ -147,6 +149,7 @@ mod tests {
             "pipeline.a=b",
             "pipeline.a b",
             "pipeline.a\nb",
+            "pipeline.a\u{1}b",
             "pipeline.",
             "a.b",
         ] {
