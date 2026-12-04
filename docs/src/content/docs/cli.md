@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen validate, generate, hash, explain and expand, with every option.
+description: cigen validate, generate, hash, explain, expand and plan, with every option.
 ---
 
 ```text
@@ -232,6 +232,47 @@ workflows:
 The YAML loads to the same config as the directory, but comments aren't kept. Commands
 stay as references (`- setup`): expanding them into steps is the provider's job. The config is checked first, so a
 config with problems prints the same errors as `cigen validate` and nothing on stdout.
+
+## `cigen plan`
+
+The two halves of a CircleCI setup job that skips jobs which already passed. The CircleCI provider doesn't generate a
+setup job that calls it yet (see [providers](/docs/providers/)).
+
+```sh
+cigen plan --hash-dir /tmp/cigen/hashes --job build --job test=4f1c2a9e0b7d3e65
+cigen plan --circleci-continue .circleci/main.yml --passed /tmp/cigen/passed --hash-dir /tmp/cigen/hashes \
+  --output .circleci/planned.yml
+```
+
+With `--hash-dir` and `--job`, it writes each job's hash to `<dir>/<job>`, with no newline, as the job's own step writes
+it (`printf '%s'`), so the two files have the same checksum. Give a job as `<id>=<digest>` when its hash step passes `--modules-digest <digest>`. A job in a subdirectory
+(`build/compile`) gets a file in a subdirectory. A job it can't hash, or a config that doesn't load, gets a one-off
+value that no pass is recorded under, so the job runs; an id that would leave the directory gets no file, and its job
+runs. There's no `--matrix`: a job that runs GitHub's own matrix hashes each entry with `cigen hash --matrix`.
+
+With `--circleci-continue`, it writes the config to continue the pipeline with, without each job that has a file in
+the `--passed` directory. With `--hash-dir` too, a pass counts only if its file holds the job's hash from that
+directory. A passed job stays when a job that requires it runs, since that job may need what it produces, and an
+approval job goes when everything waiting on it does. The gate (`cigen_gate`, or `cigen_gate_<workflow>`) always stays,
+requiring only the jobs that remain, and the jobs it checks (`CIGEN_GATE_JOBS` in its `environment`) shrink to match.
+The planned config is JSON, which CircleCI reads as YAML: every string stays quoted, so `"yes"` or `"1:20"` keeps its
+meaning.
+
+It writes the config unchanged, so every job runs, when it can't plan it: a workflow entry with `matrix`, one name for
+different jobs in two workflows, a planned `requires` that would name a job no longer in its workflow, or an unquoted
+value that CircleCI's YAML 1.1 reads differently from YAML 1.2 (`no`, `on`, `1_000`, `1:20`, `0755`, `2026-12-04`, a bare `=` or `<<` value). A gate is a job
+named `cigen_gate` or `cigen_gate_<workflow>` with `CIGEN_GATE_JOBS` in its `environment`. With `--hash-dir`, a job that
+runs GitHub's own matrix gets a warning: its hash is the job's, which no entry's pass matches.
+
+| Option                       | What it does                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `--hash-dir <dir>`           | Write the hashes of the `--job`s here, or, with `--circleci-continue`, check passes against them. |
+| `--job <id>[=<digest>]`      | A job to hash. Repeat it for more jobs.                                                           |
+| `--config <path>`            | The config. Default: the one in `--base-dir`.                                                     |
+| `--base-dir <dir>`           | The project root that inputs are relative to. Default `.`.                                        |
+| `--circleci-continue <file>` | The CircleCI config to continue with.                                                             |
+| `--passed <dir>`             | A directory holding a file named after each job whose pass was found.                             |
+| `--output <file>`            | Where to write the planned config.                                                                |
 
 ## Environment
 

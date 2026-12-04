@@ -49,7 +49,8 @@ pub(crate) fn build_circleci_fragments(schema: &CigenSchema) -> Result<Vec<Fragm
 
     // 1. Generate .circleci/config.yml (setup workflow)
     let setup_config = generate_setup_config(&context)?;
-    let setup_yaml = serde_yaml::to_string(&setup_config)?;
+    // CircleCI reads YAML 1.1: quote the strings it would read as booleans or numbers.
+    let setup_yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&setup_config)?)?;
 
     if let Err(e) = validate_config_content(&setup_yaml) {
         bail!("Validation failed for setup config\nError: {}", e);
@@ -65,7 +66,7 @@ pub(crate) fn build_circleci_fragments(schema: &CigenSchema) -> Result<Vec<Fragm
 
     // 2. Generate .circleci/main.yml (main workflow)
     let main_config = generate_main_config(&context)?;
-    let main_yaml = serde_yaml::to_string(&main_config)?;
+    let main_yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&main_config)?)?;
     validate_config_content(&main_yaml).context("Validation failed for main config")?;
 
     fragments.push(Fragment {

@@ -220,3 +220,37 @@ workflows:
     assert_eq!(report.job("read").result, Outcome::Success, "{report}");
     assert!(log(&report, "read").contains("one"), "{report}");
 }
+
+#[test]
+fn a_workspace_carries_layers_downstream_from_the_jobs_that_persisted() {
+    let config = r#"version: 2.1
+jobs:
+  mark:
+    docker: [{ image: cimg/base:current }]
+    parameters: {}
+    steps:
+      - run: mkdir -p "$TMPDIR/gate" && touch "$TMPDIR/gate/$CIRCLE_JOB" && test "$CIRCLE_JOB" != bad
+      - persist_to_workspace: { root: /tmp/gate, paths: [.] }
+  gate:
+    docker: [{ image: cimg/base:current }]
+    steps:
+      - attach_workspace: { at: /tmp/gate }
+      - run: ls "$TMPDIR/gate"
+workflows:
+  ci:
+    jobs:
+      - mark: { name: good }
+      - mark: { name: bad }
+      - gate: { requires: [{ good: terminal }, { bad: terminal }] }
+"#
+    .replace("    parameters: {}\n", "");
+    let (repo, sha) = repo_with(&config);
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let report = run(&mut sim, "main", &sha);
+    let listing = report.job("gate").steps[1].log.clone();
+    assert!(listing.contains("good"), "{report}");
+    assert!(
+        !listing.contains("bad"),
+        "a failed job persisted nothing: {report}"
+    );
+}

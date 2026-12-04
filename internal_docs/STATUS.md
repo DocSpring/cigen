@@ -24,6 +24,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
+  `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
+  config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
+  left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
+  (`--circleci-continue`; with `--hash-dir`, a pass counts only if it holds the job's current hash). Both fail open: a
+  matrix entry, one name for different jobs in two workflows, a `requires` the plan would leave dangling, or a plain
+  scalar YAML 1.1 reads differently (`src/yaml11/`, with saphyr-parser for scalar styles) means the config continues
+  unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
+  `cigen_` are config errors. No generated config calls it yet.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -135,6 +143,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       that names the job and step.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb, meant to skip whole
     jobs using job-status markers in the CircleCI cache. The setup job can't run yet (known problem 13).
+    Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
+    (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
+    Of a job's `circleci:` block it keeps only `resource_class`, `parallelism` and `type` (known problem 26).
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
@@ -153,6 +164,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
+  gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
+  running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none
+  leave the hash directory. `tests/cigen_plan_circleci.rs`: merge keys, matrix entries, unresolvable `requires`,
+  values YAML 1.1 would reread (quoted, kept as written; unquoted, config unchanged), one name in two workflows, a
+  user job named like a gate, approvals with nothing after them, and passes checked against current hashes.
 - `tests/mockci_reruns.rs` and `tests/mockci_checks.rs`: mockci's groundwork for the planner. `lookup-only` restores
   report a match without downloading; "re-run all jobs" and "re-run failed jobs" make the next attempt (failed jobs and
   their dependents run again, the rest keep their outputs and artifacts); the checks report shows what branch
@@ -162,11 +179,17 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are),
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
-  days), setup workflows that continue once with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
+  days), workspaces (layers from upstream jobs, none from a job that failed first), setup workflows that continue once
+  with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
   what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
 - `tests/mockci_symlinks.rs`: in both modes, a cached directory symlink restores as a symlink, and a restore never
   writes through a symlink to outside the job; an artifact stores what its symlinks point to and leaves broken ones
   out, as upload-artifact does.
+- `tests/mockci_circleci_workspace_links.rs`: a persisted symlink attaches as a symlink; attaching replaces a
+  symlink in its way and refuses a destination that leaves the job.
+- `tests/mockci_circleci_workspace_paths.rs`: persisted paths that would reach the host (`.//<absolute path>`, through
+  a symlink) are refused before anything changes there, and attaching fails when concurrent jobs persisted the same
+  file but not when one is upstream of the other.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they
@@ -297,6 +320,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
     the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
     the merge group's result on `main` is in DIRECTION.md ("Merge queues").
+26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
+    `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
+    The docs said the block was merged; the job's top-level `env:` works.
 
 ## Next
 
