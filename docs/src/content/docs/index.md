@@ -34,6 +34,8 @@ what to write instead.
   run.
 - The planner on GitHub Actions, from 0.2.1 (unreleased, on `main`): with [`skip: planner`](/docs/skipping/#the-planner),
   jobs that already passed never start a runner, and `cigen_gate` is the one required check.
+- `cigen plan`, from 0.2.1 (unreleased, on `main`): what the GitHub planner would do with each job, on your machine, with
+  the key it looks up or why the job runs.
 - Deterministic output: generating twice gives the same bytes.
 
 ## Not built yet
