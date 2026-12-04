@@ -159,10 +159,10 @@ and step `env` values may be numbers or booleans. The full list is in the
   jobs it can't plan (no inputs, GitHub's own matrix, `checkout` options, an `if:` with `failure()`, `always()` or
   `cancelled()`) still start one, and every job the first three need runs on every commit. Giving a job inputs, or a
   cigen `matrix:` in place of GitHub's, lets its needs skip.
-- On CircleCI, a job that uses `<< pipeline.id >>` or `<< pipeline.number >>`, picks its executor with a pipeline value,
-  or uses an orb you haven't listed as reading no pipeline values always runs, and so does every job that needs one
-  ([skipping on CircleCI](/docs/skipping/#on-circleci)). CircleCI's cache is shared by every branch, so anyone who can
-  push can still write a pass that `main` will trust.
+- On CircleCI, some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>` or
+  `<< pipeline.number >>`, picks its executor with a pipeline value or uses an orb you haven't listed as reading no
+  pipeline values, and a few other uses ([skipping on CircleCI](/docs/skipping/#on-circleci)). CircleCI's cache is
+  shared by every branch, so anyone who can push can still write a pass that `main` will trust.
 - A CircleCI scheduled pipeline still skips jobs that passed: the never-skip-on-schedule rule is GitHub's only.
 - Passes live in each provider's cache: scoped by branch, evicted after 7 days unused on GitHub and 15 days after saving
   on CircleCI.
