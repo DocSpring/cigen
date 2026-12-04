@@ -24,10 +24,23 @@ what GitHub would do with it.
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
   exact hit, and go to the run's own ref; entries unused for 7 days are evicted. Symlinks are cached as symlinks, and a
   restore never writes through a symlink to outside the workspace. `actions/cache/restore` and `actions/cache/save` work
-  too.
+  too. `lookup-only: true` sets the same outputs (`cache-hit` and `cache-matched-key` on a match, nothing on a miss, as
+  the action's source does) and downloads nothing; it's recorded as a `lookup` event and, like a restore, counts as a
+  use for eviction (GitHub doesn't document whether it does).
 - **Artifacts:** `actions/upload-artifact` (a file as itself, a directory's contents, hidden files under a directory
   left out unless `include-hidden-files: true`, symlinks followed and broken ones left out, as its search does) and
-  `actions/download-artifact` by name, within a run.
+  `actions/download-artifact` by name, within a run. Each attempt of a run can upload a name once, and a download takes
+  the latest attempt that uploaded it.
+- **Attempts and re-runs:** `Simulator::rerun_all(&run)` and `Simulator::rerun_failed(&run)` make the next attempt of a
+  run, as the run page's buttons do: the same event, commit and ref, with `github.run_attempt` and `GITHUB_RUN_ATTEMPT`
+  one higher. "Re-run failed jobs" runs the failed jobs and every job that depends on them; the others keep their
+  results and outputs, and the jobs that run again use them. A run that never started, or has no failed job, can't be
+  re-run that way. Job-level `if:` sees the `github` context, so `if: github.run_attempt != '1'` works.
+- **Checks:** `RunReport::checks()` and `Checks::from_runs(&[...])` give what branch protection sees for a commit: each
+  check run by name (a job's `name:`, or its id) as `Success`, `Skipped`, `Failure` or `Pending` (nothing reported it,
+  such as a workflow that didn't start). A later run's check of a name replaces an earlier one's. `Checks::satisfies`
+  counts `Skipped` as passing, as GitHub does, which is why a scenario should assert a required check is never
+  skipped.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -115,6 +128,7 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 ```
 
 `cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
+`tests/mockci_reruns.rs` and `tests/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.
 
@@ -124,7 +138,8 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Matrices, `paths` filters, fork permissions and secrets, cache size limits, concurrency groups, reusable workflows and
+Matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, fork
+permissions and secrets, cache size limits, concurrency groups, reusable workflows and
 services. On CircleCI: workspaces, artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES runs(id),
+    attempt INTEGER NOT NULL,
     job_id TEXT NOT NULL,
     result TEXT
 );
@@ -52,8 +53,9 @@ CREATE TABLE IF NOT EXISTS cache_events (
 CREATE TABLE IF NOT EXISTS artifacts (
     id INTEGER PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES runs(id),
+    attempt INTEGER NOT NULL,
     name TEXT NOT NULL,
-    UNIQUE (run_id, name)
+    UNIQUE (run_id, attempt, name)
 );
 ";
 
@@ -109,10 +111,10 @@ impl Db {
         Ok(())
     }
 
-    pub fn start_job(&self, run_id: i64, job_id: &str) -> Result<i64> {
+    pub fn start_job(&self, run_id: i64, attempt: u32, job_id: &str) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO jobs (run_id, job_id) VALUES (?1, ?2)",
-            params![run_id, job_id],
+            "INSERT INTO jobs (run_id, attempt, job_id) VALUES (?1, ?2, ?3)",
+            params![run_id, attempt, job_id],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -263,23 +265,20 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn insert_artifact(&self, run_id: i64, name: &str) -> Result<()> {
+    pub fn insert_artifact(&self, run_id: i64, attempt: u32, name: &str) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO artifacts (run_id, name) VALUES (?1, ?2)",
-            params![run_id, name],
+            "INSERT INTO artifacts (run_id, attempt, name) VALUES (?1, ?2, ?3)",
+            params![run_id, attempt, name],
         )?;
         Ok(())
     }
 
-    pub fn artifact_exists(&self, run_id: i64, name: &str) -> Result<bool> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT 1 FROM artifacts WHERE run_id = ?1 AND name = ?2",
-                params![run_id, name],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some())
+    /// The latest attempt of the run, up to `attempt`, that uploaded an artifact named `name`.
+    pub fn artifact_attempt(&self, run_id: i64, attempt: u32, name: &str) -> Result<Option<u32>> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(attempt) FROM artifacts WHERE run_id = ?1 AND attempt <= ?2 AND name = ?3",
+            params![run_id, attempt, name],
+            |row| row.get(0),
+        )?)
     }
 }

@@ -16,6 +16,8 @@ pub struct JobContext<'a> {
     pub sim: &'a Simulator,
     pub event: &'a Event,
     pub run_id: i64,
+    /// `github.run_attempt`: 1, then one more for each re-run.
+    pub attempt: u32,
     pub job_row: i64,
     pub workspace: PathBuf,
     pub temp: PathBuf,
@@ -26,10 +28,12 @@ impl JobContext<'_> {
         self.event.git_ref()
     }
 
-    pub fn artifact_dir(&self, name: &str) -> PathBuf {
+    /// Where an attempt of this run keeps the artifact `name`.
+    pub fn artifact_dir(&self, attempt: u32, name: &str) -> PathBuf {
         self.sim
             .artifacts_dir
             .join(self.run_id.to_string())
+            .join(attempt.to_string())
             .join(name)
     }
 }
@@ -49,9 +53,9 @@ struct State {
 pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> Result<JobReport> {
     std::fs::create_dir_all(&ctx.workspace)?;
     std::fs::create_dir_all(&ctx.temp)?;
-    let github = ctx
-        .event
-        .github_context(&ctx.workspace.to_string_lossy(), ctx.run_id);
+    let github =
+        ctx.event
+            .github_context(&ctx.workspace.to_string_lossy(), ctx.run_id, ctx.attempt);
     let mut state = State {
         defaults: default_env(ctx, job),
         env: BTreeMap::new(),
@@ -110,6 +114,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
     };
     Ok(JobReport {
         id: job.id.clone(),
+        name: job.check_name(),
         result,
         steps: state.reports,
         outputs,
@@ -288,6 +293,7 @@ fn default_env(ctx: &JobContext, job: &Job) -> BTreeMap<String, String> {
         ("GITHUB_JOB".into(), job.id.clone()),
         ("GITHUB_REF".into(), ctx.event.git_ref()),
         ("GITHUB_RUN_ID".into(), ctx.run_id.to_string()),
+        ("GITHUB_RUN_ATTEMPT".into(), ctx.attempt.to_string()),
         ("GITHUB_SHA".into(), ctx.event.sha().into()),
         ("GITHUB_WORKSPACE".into(), workspace),
         ("RUNNER_OS".into(), "Linux".into()),

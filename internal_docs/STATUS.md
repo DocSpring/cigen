@@ -133,6 +133,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/mockci_reruns.rs` and `tests/mockci_checks.rs`: mockci's groundwork for the planner. `lookup-only` restores
+  report a match without downloading; "re-run all jobs" and "re-run failed jobs" make the next attempt (failed jobs and
+  their dependents run again, the rest keep their outputs and artifacts); the checks report shows what branch
+  protection sees, and today's in-job flow reports a skipped job's check as a success, never "skipped".
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
   `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
