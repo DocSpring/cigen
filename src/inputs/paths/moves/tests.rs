@@ -211,6 +211,8 @@ fn a_here_doc_body_is_skipped() {
             "{text}: {found:?}"
         );
     }
+    // Nor is a CircleCI parameter.
+    assert!(moves("echo << pipeline.parameters.e >>; cd tools").contains(&cd("tools")));
     // A here-string isn't a here-doc.
     assert!(moves("cat <<< 'x'; cd tools").contains(&cd("tools")));
 }

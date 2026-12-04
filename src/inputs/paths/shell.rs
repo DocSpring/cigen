@@ -114,7 +114,8 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
             '<' if !windows
                 && next == Some('<')
                 && chars.get(index + 2) != Some(&'<')
-                && !word.ends_with('<') =>
+                && !word.ends_with('<')
+                && !is_circleci_parameter(&chars[index..]) =>
             {
                 finish(&mut word, &mut in_word, &mut tokens);
                 let Some((delimiter, strip_tabs, end)) = here_doc_start(&chars, index + 2) else {
@@ -173,6 +174,23 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
         unreadable(&mut tokens, "a here-doc that never ends");
     }
     tokens
+}
+
+/// Whether `chars` starts with a CircleCI parameter (`<< pipeline.parameters.dir >>`), which
+/// CircleCI fills in before the shell runs: not a here-doc.
+fn is_circleci_parameter(chars: &[char]) -> bool {
+    let line: String = chars.iter().take_while(|c| **c != '\n').collect();
+    let Some(rest) = line.strip_prefix("<<") else {
+        return false;
+    };
+    let Some((name, _)) = rest.split_once(">>") else {
+        return false;
+    };
+    let name = name.trim();
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
 /// A here-doc's delimiter after `<<` (at `start`), quotes removed, whether it's `<<-`, and the
