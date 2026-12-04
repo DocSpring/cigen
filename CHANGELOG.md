@@ -6,6 +6,8 @@ Each release's section is its GitHub release notes.
 
 ### Upgrading
 
+- The `node` module fails generation when a dependency spec, patch or override names a path outside the project
+  (`file:/opt/lib`, `link:~/lib`): cigen can't hash it. Move it into the project.
 - A job that uses the `rust` module with a floating toolchain (`stable`, the default, or `beta`, `nightly`, `1.80`) now
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
 - A job whose `node` module has a loose Node version (`22`, `lts/*`, an `engines.node` range) on GitHub now hashes the
@@ -21,6 +23,13 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
+  outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
+  or macOS, except that `cigen explain` now shows a file named `a\b` as `a\b` where it showed `a/b`. A `\` in an
+  `inputs` glob or input group is an error unless it escapes a glob character in a glob that matches files (`\\` is
+  always refused): `docs\guide` or `src\*.rs` silently matched nothing, since `\` escapes the next character, so
+  editing those files never reran the job. cigen looks for its provider plugins with the platform's executable suffix,
+  `cigen-provider-github.exe` on Windows.
 - `skip: planner` on a GitHub workflow decides which jobs run before any starts: a `cigen_plan` job hashes every
   planned job and looks its pass up, a job whose pass exists gets no runner at all, and a `cigen_gate` job, the one
   check to require, fails when any job failed or was cancelled and records the passes. A planner that fails runs every
@@ -31,6 +40,11 @@ Each release's section is its GitHub release notes.
   step without one with PowerShell on Windows runners; this is the first step towards skipping there (#45), which still
   needs a Windows release. A job with a `container:` is the exception: its steps say no `shell:`, so they run with `sh`
   in the container as before, and an image without bash (alpine, busybox) keeps working.
+- The `node` module hashes the files `package.json` and `pnpm-workspace.yaml` point the install at, wherever they are
+  in the project: pnpm's `patchedDependencies`, Yarn's `patch:` paths, `file:` tarballs and directories, a `link:` or
+  `portal:` package's `package.json`, and Yarn's `exec:` scripts, followed into each local package's own manifest.
+  Before, a patch outside `patches/` or a vendored tarball changed without rerunning the job. A referenced file git
+  doesn't track (gitignored or missing), or a reference cigen can't read, makes the job run every time, with a warning.
 - A floating Rust channel is resolved when a job is hashed: `cigen hash` fetches the channel's current manifest checksum
   from `static.rust-lang.org`, so a new release reruns the jobs that use it instead of letting them skip. If the fetch
   fails, the job runs. `cigen explain` shows what each channel resolved to.
@@ -73,6 +87,12 @@ Each release's section is its GitHub release notes.
   directory), so changing its target reruns the job even when the target is outside the job's inputs. A link to a
   directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
   (#97).
+
+### Install
+
+- Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
+  and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2 or Cygwin (64-bit only:
+  `MINGW32` is refused). On Arm it reads the machine from `uname -s`, because Git Bash runs emulated as x64 there.
 
 ### Config
 

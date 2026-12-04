@@ -226,10 +226,11 @@ How to read it:
 - **The matrix is GitHub's own**, passed through in a `github:` block. cigen hashes each entry into the job's hash, so
   an entry that failed never reuses another entry's pass.
 - **The Node versions are exact.** Vite's matrix says `20`, `22`, `24` and `26`, and `pnpm/setup` installs the latest
-  release of each line. cigen hashes a version as it's written, and doesn't resolve a loose Node version to a release,
-  even in 0.2.1 (known problem 1 in cigen's status). With `26`, the jobs would keep skipping after Node 26.15 shipped.
-  So the config pins the latest of each line on 5 December 2026: 20.20.2, 22.23.5, 24.23.0 and 26.14.0. The cost is that
-  someone has to bump them, where Vite's CI picks up a new release by itself.
+  release of each line. From 0.2.1 (unreleased, on `main`), cigen's `node` module resolves a loose Node version to the
+  newest release when hashing, but Vite installs Node with `pnpm/setup` from a matrix value, and cigen hashes that value
+  as it's written. With `26`, the jobs would keep skipping after Node 26.15 shipped. So the config pins the latest of
+  each line on 5 December 2026: 20.20.2, 22.23.5, 24.23.0 and 26.14.0. The cost is that someone has to bump them, where
+  Vite's CI picks up a new release by itself.
 - **Lint's inputs are every tracked file.** oxlint and oxfmt check the whole tree, oxfmt formats YAML under `.github/`
   too, and the docs build reads `docs/`. So lint never skips, as now.
 - **The two reporting jobs keep their `if:`**, so they run as they do now. Replay leaves them out, because their `if:`
@@ -320,10 +321,12 @@ cigen replay --config path/to/cigen.yml --repo path/to/vite --last 100
   skipped lint on the `.github/workflows/bot.yml` commit. But oxfmt formats YAML, so that file was an input. That was
   our mistake, not cigen's, and it's the kind cigen can't catch: a tool that reads files nobody named. Lint now hashes
   every file.
-- **Node versions have to be pinned by hand**, as above: cigen doesn't resolve `26` to a release.
-- **The Windows entry can't run the generated steps** ([#45](https://github.com/DocSpring/cigen/issues/45)). The step
-  that installs cigen is a bash script and cigen has no Windows release, so as generated today the Windows entry fails
-  before Vite's own steps. This config can't go into Vite until that's fixed.
+- **Node versions have to be pinned by hand**, as above: cigen doesn't resolve a `26` that a step passes to its own
+  install. Installing Node through the `node` module, with a cigen `matrix:` for the versions, would let cigen resolve
+  them.
+- **The Windows entry can't run the generated steps** ([#45](https://github.com/DocSpring/cigen/issues/45)). Releases
+  from 0.2.1 have Windows builds, but the generated step that installs cigen doesn't fetch them yet, so as generated
+  today the Windows entry fails before Vite's own steps. This config can't go into Vite until that's fixed.
 
 ## What a maintainer would notice
 

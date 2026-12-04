@@ -155,4 +155,9 @@ fn circleci_checks_an_image_tag_against_a_range_pin() {
     let error = check("22.11.0", "node:22-alpine").unwrap_err();
     assert!(error.contains("moves to each new release"), "{error}");
     assert!(error.contains("`node:22.11.0-alpine`"), "{error}");
+    // An exact prerelease pin: its `-rc.1` is the version, not a variant.
+    assert!(check("25.0.0-rc.1", "node:25.0.0-rc.1").is_ok());
+    assert!(check("25.0.0-rc.1", "node:25.0.0-rc.1-alpine").is_ok());
+    let error = check("25.0.0-rc.1", "node:25.0.0-rc.2").unwrap_err();
+    assert!(error.contains("doesn't have Node"), "{error}");
 }

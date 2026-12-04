@@ -19,12 +19,20 @@ pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
         Some((name, tag)) if !tag.contains('/') => (name, tag),
         _ => (image, "latest"),
     };
-    // `22.11.0-alpine`: the version, and the variant a suggestion keeps.
-    let (tag_version, variant) = match tag.split_once('-') {
-        Some((version, variant)) => (version, format!("-{variant}")),
-        None => (tag, String::new()),
-    };
     let bare = pinned.trim_start_matches('v');
+    // `22.11.0-alpine`: the version, and the variant a suggestion keeps. An exact prerelease pin
+    // (`25.0.0-rc.1`) has a `-` of its own, so a tag that starts with it is that version.
+    let prerelease = bare
+        .split_once('-')
+        .is_some_and(|(version, _)| is_exact(version))
+        .then(|| tag.strip_prefix(bare))
+        .flatten()
+        .filter(|rest| rest.is_empty() || rest.starts_with('-'));
+    let (tag_version, variant) = match (prerelease, tag.split_once('-')) {
+        (Some(rest), _) => (bare, rest.to_string()),
+        (None, Some((version, variant))) => (version, format!("-{variant}")),
+        (None, None) => (tag, String::new()),
+    };
     let suggest = |name: &str| {
         if is_exact(bare) {
             format!("`{name}:{bare}{variant}`")

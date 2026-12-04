@@ -11,9 +11,28 @@ pub mod manager;
 pub mod protocol;
 pub mod stdio_transport;
 
+/// The file name of a provider's plugin binary on this platform: `cigen-provider-github`, or
+/// `cigen-provider-github.exe` on Windows.
+pub fn provider_binary(provider: &str) -> String {
+    format!("cigen-provider-{provider}{}", std::env::consts::EXE_SUFFIX)
+}
+
 // Re-export commonly used types
 pub use manager::PluginManager;
 pub use protocol::{
     plugin_client::PluginClient,
     plugin_server::{Plugin, PluginServer},
 };
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn provider_binaries_carry_the_platform_suffix() {
+        let expected = if cfg!(windows) {
+            "cigen-provider-github.exe"
+        } else {
+            "cigen-provider-github"
+        };
+        assert_eq!(super::provider_binary("github"), expected);
+    }
+}
