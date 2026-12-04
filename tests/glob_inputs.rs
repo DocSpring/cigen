@@ -172,26 +172,70 @@ fn the_same_tree_hashes_the_same_in_git_and_outside_it() {
     assert_eq!(pattern(repo.path()), pattern(dir.path()));
 }
 
-/// A Windows path in `inputs` (`docs\guide`) would be a glob that matches nothing, since `\`
-/// escapes the next character, so editing the files it means would never rerun the job. It's an
-/// error instead.
+/// A Windows path in `inputs` (`docs\guide`, `src\*.rs`) would be a glob that matches nothing,
+/// since `\` escapes the next character, so editing the files it means would never rerun the
+/// job. It's an error instead, in a git repository and outside one, and so is
+/// `cigen hash --pattern` with one.
 #[test]
 fn a_backslash_separator_in_inputs_is_an_error() {
-    for inputs in [r"'docs\guide'", r"'docs\**'", r"'docs/guide\b.md'"] {
+    for inputs in [
+        r"'docs\guide'",
+        r"'docs\**'",
+        r"'docs/guide\b.md'",
+        r"'src\*.rs'",
+        r"'docs\\guide'",
+        r"'docs\{guide}'",
+        r"'docs\[guide]'",
+    ] {
+        let repo = FixtureRepo::new();
+        tree(repo.path(), inputs);
+        repo.commit("tree");
         let dir = tempfile::tempdir().unwrap();
         tree(dir.path(), inputs);
-        for args in [&["hash", "--job", "check"][..], &["validate"][..]] {
-            let output = support::cigen()
-                .args(args)
-                .current_dir(dir.path())
-                .output()
-                .unwrap();
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(!output.status.success(), "{inputs} {args:?}: {stderr}");
-            assert!(
-                stderr.contains("separate directories with `/`"),
-                "{inputs} {args:?}: {stderr}"
-            );
+        for root in [repo.path(), dir.path()] {
+            for args in [&["hash", "--job", "check"][..], &["validate"][..]] {
+                let output = support::cigen()
+                    .args(args)
+                    .current_dir(root)
+                    .output()
+                    .unwrap();
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert!(!output.status.success(), "{inputs} {args:?}: {stderr}");
+                assert!(
+                    stderr.contains("separate directories with `/`"),
+                    "{inputs} {args:?}: {stderr}"
+                );
+            }
         }
     }
+    let output = support::cigen()
+        .args(["hash", "--pattern", r"src\*.rs"])
+        .current_dir(tempfile::tempdir().unwrap().path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+}
+
+/// A real escape still works: `docs/\[x\].md` names the file `docs/[x].md`.
+#[test]
+fn an_escaped_glob_character_still_matches_its_file() {
+    let inputs = r"'docs/\[x\].md'";
+    let check = |changes: bool, label: &str| assert!(changes, "{label}");
+    let in_git = {
+        let repo = FixtureRepo::new();
+        tree(repo.path(), inputs);
+        write(repo.path(), "docs/[x].md", "x");
+        repo.commit("tree");
+        let before = hash(repo.path());
+        write(repo.path(), "docs/[x].md", "changed");
+        repo.commit("change");
+        before != hash(repo.path())
+    };
+    check(in_git, "in git");
+    let dir = tempfile::tempdir().unwrap();
+    tree(dir.path(), inputs);
+    write(dir.path(), "docs/[x].md", "x");
+    let before = hash(dir.path());
+    write(dir.path(), "docs/[x].md", "changed");
+    check(before != hash(dir.path()), "outside git");
 }

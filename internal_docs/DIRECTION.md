@@ -826,8 +826,8 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
   test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash.
 - **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
-  match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter (`pathspec::check_separators`, at
-  `validate` and when hashing). `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
+  match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
+  matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
   gives `\` on Windows. A path compared with a glob or put into a digest is made `/` first, so the same file matches
   the same globs and hashes the same whichever way it was listed. A glob that silently matches nothing there would be a
   false skip.

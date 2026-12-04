@@ -2,6 +2,7 @@
 //! document split into files under `.cigen/` (see `layout`).
 
 mod error;
+mod input_matches;
 mod layout;
 mod lower;
 mod matrix_values;
@@ -76,6 +77,7 @@ fn check(document: &layout::Document, project_dir: &Path) -> Result<CigenConfig,
     let checked = modules::check(&config, document, project_dir);
     let mut errors = services::check(&config, document, &checked);
     errors.splice(0..0, checked.errors);
+    errors.extend(input_matches::check(&config, project_dir));
     if errors.is_empty() {
         Ok(config)
     } else {
