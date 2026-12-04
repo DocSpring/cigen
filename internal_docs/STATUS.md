@@ -228,6 +228,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; and the down,
   slow, garbage, wrong-key, error and quota modes each leave the job running and green. cigen has no store client yet:
   the scenario's steps play one with curl.
+- `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
+  skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
+  record.
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
   `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
@@ -408,13 +411,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
     `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
     The docs said the block was merged; the job's top-level `env:` works.
-27. The GitHub skip flow records a pass under any trigger. Its marker is saved by `actions/cache@v4`'s post step
-    whenever the job succeeds after a miss (`plugins/provider-github/src/skip.rs`), whatever `github.event_name` is,
-    and cigen passes any `on:` through. So a workflow on `issue_comment`, `pull_request_target`, `workflow_run` or
-    another trigger that runs on untrusted input saves markers into the default branch's cache scope, which every pull
-    request and push reads, and code from the pull request it checked out could write markers of its own choosing.
-    Only `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` should record (DIRECTION.md,
-    "Keeping untrusted runs from writing trusted passes").
+27. Resolved (PR #?): the GitHub skip flow recorded a pass under any trigger. Its marker was saved by
+    `actions/cache@v4`'s post step whenever the job succeeded after a miss, whatever `github.event_name` was, so a
+    workflow on `issue_comment`, `pull_request_target`, `workflow_run` or another trigger that runs on untrusted input
+    saved markers into the default branch's cache scope, which every pull request and push reads. The flow now restores
+    with `actions/cache/restore` and saves with an explicit `actions/cache/save` step, and both the record and save
+    steps run only for `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`
+    (`tests/skip_untrusted_triggers.rs`).
 
 ## Next
 

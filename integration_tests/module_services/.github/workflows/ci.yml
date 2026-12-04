@@ -77,7 +77,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/mysql
         key: job-skip-${{ runner.os }}-mysql-${{ steps.compute_hash.outputs.job_hash }}
@@ -105,7 +105,7 @@ jobs:
     - run: mysql -e 'select 1'
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Record job completion
-      if: success() && steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
         set -e
         HASH="${JOB_HASH}"
@@ -118,6 +118,12 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+    - name: Save skip cache
+      uses: actions/cache/save@v4
+      with:
+        path: .cigen/skip-cache/mysql
+        key: job-skip-${{ runner.os }}-mysql-${{ steps.compute_hash.outputs.job_hash }}
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
   test:
     runs-on: ubuntu-latest
     container:
@@ -191,7 +197,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/test
         key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
@@ -226,7 +232,7 @@ jobs:
     - run: psql -c 'select 1' && redis-cli -u "$REDIS_URL" ping
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Record job completion
-      if: success() && steps.job_skip_cache.outputs.cache-hit != 'true'
+      if: success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
         set -e
         HASH="${JOB_HASH}"
@@ -239,3 +245,9 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+    - name: Save skip cache
+      uses: actions/cache/save@v4
+      with:
+        path: .cigen/skip-cache/test
+        key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')

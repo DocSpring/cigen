@@ -39,7 +39,7 @@ steps, it hashes the job's inputs and looks that hash up in GitHub's cache:
       --cache .cigen/cache/file-hashes.json
 - name: Restore skip cache
   id: job_skip_cache
-  uses: actions/cache@v4
+  uses: actions/cache/restore@v4
   with:
     path: .cigen/skip-cache/test
     key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}

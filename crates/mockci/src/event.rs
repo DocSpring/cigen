@@ -26,14 +26,24 @@ pub enum Event {
         base: String,
         sha: String,
     },
+    /// Any other trigger, named `name`, running the workflow from `branch` at `sha`:
+    /// `issue_comment`, `schedule`, `workflow_run` and `repository_dispatch` on the default
+    /// branch, `pull_request_target` on the pull request's base, `workflow_dispatch` on the branch
+    /// it was dispatched on. Its ref, and so its cache scope, is the branch's.
+    OnBranch {
+        name: String,
+        branch: String,
+        sha: String,
+    },
 }
 
 impl Event {
-    pub fn name(&self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Event::Push { .. } => "push",
             Event::PullRequest { .. } => "pull_request",
             Event::MergeGroup { .. } => "merge_group",
+            Event::OnBranch { name, .. } => name,
         }
     }
 
@@ -41,13 +51,16 @@ impl Event {
         match self {
             Event::Push { sha, .. }
             | Event::PullRequest { sha, .. }
-            | Event::MergeGroup { sha, .. } => sha,
+            | Event::MergeGroup { sha, .. }
+            | Event::OnBranch { sha, .. } => sha,
         }
     }
 
     pub fn git_ref(&self) -> String {
         match self {
-            Event::Push { branch, .. } => format!("refs/heads/{branch}"),
+            Event::Push { branch, .. } | Event::OnBranch { branch, .. } => {
+                format!("refs/heads/{branch}")
+            }
             Event::PullRequest { number, .. } => format!("refs/pull/{number}/merge"),
             Event::MergeGroup { .. } => format!("refs/heads/{}", self.ref_name()),
         }
@@ -56,7 +69,7 @@ impl Event {
     /// `github.ref_name`.
     pub(crate) fn ref_name(&self) -> String {
         match self {
-            Event::Push { branch, .. } => branch.clone(),
+            Event::Push { branch, .. } | Event::OnBranch { branch, .. } => branch.clone(),
             Event::PullRequest { number, .. } => format!("{number}/merge"),
             Event::MergeGroup { number, base, sha } => {
                 format!("gh-readonly-queue/{base}/pr-{number}-{sha}")
@@ -82,7 +95,9 @@ impl Event {
     pub fn github_context(&self, workspace: &str, run_id: i64, attempt: u32) -> Value {
         let ref_name = self.ref_name();
         let (head_ref, base_ref) = match self {
-            Event::Push { .. } | Event::MergeGroup { .. } => (String::new(), String::new()),
+            Event::Push { .. } | Event::MergeGroup { .. } | Event::OnBranch { .. } => {
+                (String::new(), String::new())
+            }
             Event::PullRequest { head, base, .. } => (head.clone(), base.clone()),
         };
         Value::object([
@@ -126,6 +141,17 @@ impl Event {
         let branch = match self {
             Event::Push { branch, .. } => branch,
             Event::PullRequest { base, .. } | Event::MergeGroup { base, .. } => base,
+            Event::OnBranch { name, .. } => {
+                // Their filters (`types`, `inputs`, `workflows`, `cron`) don't decide anything
+                // mockci models; branch filters mean different things for each.
+                if filters
+                    .keys()
+                    .any(|key| key.as_str().is_some_and(|k| k.starts_with("branches")))
+                {
+                    bail!("mockci doesn't model branch filters on `{name}` yet");
+                }
+                return Ok(true);
+            }
         };
         if let Some(patterns) = filters.get("branches") {
             return any_match(patterns, branch);
@@ -216,5 +242,23 @@ mod tests {
                 .triggers(&on("merge_group:\n  branches: [main]\n"))
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn another_trigger_runs_on_its_branch_and_saves_to_its_scope() {
+        let event = Event::OnBranch {
+            name: "issue_comment".into(),
+            branch: "main".into(),
+            sha: "abc".into(),
+        };
+        assert_eq!(event.name(), "issue_comment");
+        assert_eq!(event.cache_scopes("main"), ["refs/heads/main"]);
+        assert!(
+            event
+                .triggers(&on("issue_comment:\n  types: [created]\n"))
+                .unwrap()
+        );
+        assert!(event.triggers(&on("[push, issue_comment]")).unwrap());
+        assert!(!event.triggers(&on("push: {}\n")).unwrap());
     }
 }
