@@ -19,21 +19,28 @@ impl JobDirs<'_> {
         if path.split('/').any(|part| part == "..") {
             bail!("mockci runs steps on the host, so {what} `{path}` can't use `..`");
         }
-        if path == "~" {
-            return Ok(self.home.to_path_buf());
+        if path.contains("//") {
+            bail!("mockci runs steps on the host, so {what} `{path}` can't use `//`");
         }
-        if let Some(rest) = path.strip_prefix("~/") {
-            return Ok(self.home.join(rest));
-        }
-        if let Some(rest) = path.strip_prefix("/tmp/") {
-            return Ok(self.tmp.join(rest));
-        }
-        if path.starts_with('/') || path.starts_with('~') {
+        let (base, rest) = if path == "~" {
+            (self.home, "")
+        } else if let Some(rest) = path.strip_prefix("~/") {
+            (self.home, rest)
+        } else if let Some(rest) = path.strip_prefix("/tmp/") {
+            (self.tmp, rest)
+        } else if path.starts_with('/') || path.starts_with('~') {
             bail!(
                 "mockci runs steps on the host, so it can't use {what} `{path}`: use a path under `~`, `/tmp` or the working directory"
             );
+        } else {
+            (self.working_directory, path)
+        };
+        let resolved = base.join(rest);
+        // `rest` is relative and has no `..`, but check anyway: nothing may land outside `base`.
+        if rest.starts_with('/') || !resolved.starts_with(base) {
+            bail!("mockci runs steps on the host, so {what} `{path}` must stay inside the job");
         }
-        Ok(self.working_directory.join(path))
+        Ok(resolved)
     }
 
     /// How a job names `path`: `~/x` or `/tmp/x`. CircleCI restores a cache to the path it was

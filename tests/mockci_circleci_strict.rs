@@ -148,3 +148,30 @@ fn generated_circleci_config_uses_no_environment_in_keys() {
         }
     }
 }
+
+/// A step that writes a literal `/tmp` path reaches the host's `/tmp`; saving that path from
+/// the job's own `/tmp` would silently find nothing, so it's an error that names the fix.
+#[test]
+fn saving_a_tmp_path_a_step_wrote_on_the_host_is_an_error() {
+    let unique = format!("mockci-host-{}", std::process::id());
+    let steps = format!(
+        "      - run: mkdir -p /tmp/{unique} && touch /tmp/{unique}/x\n      - save_cache: {{ key: k, paths: [/tmp/{unique}] }}\n"
+    );
+    let error = error_for(&job("", &steps));
+    let _ = std::fs::remove_dir_all(format!("/tmp/{unique}"));
+    assert!(error.contains("TMPDIR"), "{error}");
+}
+
+/// "If filters exclude all dependencies of a job, that job doesn't execute either", and that
+/// carries on down the workflow. A job with one requirement left still runs.
+#[test]
+fn a_job_whose_requirements_the_filters_all_leave_out_doesnt_run() {
+    let config = "version: 2.1\njobs:\n  only:\n    docker: [{ image: cimg/base:current }]\n    steps: [{ run: \"true\" }]\nworkflows:\n  ci:\n    jobs:\n      - only: { name: release, filters: { branches: { only: release } } }\n      - only: { name: plain }\n      - only: { name: after-release, requires: [release] }\n      - only: { name: after-that, requires: [after-release] }\n      - only: { name: after-both, requires: [release, plain] }\n";
+    let (repo, sha) = repo_with(config);
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let report = sim.run_circleci(&push_to("main", &sha)).unwrap();
+    let jobs = &report.workflows["ci"].jobs;
+    assert!(!jobs.contains_key("after-release"), "{report}");
+    assert!(!jobs.contains_key("after-that"), "{report}");
+    assert!(report.ran("after-both"), "{report}");
+}

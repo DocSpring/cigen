@@ -174,8 +174,6 @@ workflows:
       - pass: { name: on-failure, requires: [{ fail: failed }] }
       - pass: { name: gate, requires: [{ fail: terminal }, { after-fail: terminal }] }
       - pass: { name: not-run-only, requires: [{ after-fail: not_run }] }
-      - pass: { name: main-only, filters: { branches: { only: main } } }
-      - pass: { name: needs-main-only, requires: [main-only] }
 "#;
 
 #[test]
@@ -190,18 +188,6 @@ fn requires_can_name_statuses_and_a_blocked_job_ends_not_run() {
         "terminal includes failed and not_run: {report}"
     );
     assert!(report.ran("not-run-only"), "{report}");
-}
-
-#[test]
-fn a_required_job_the_branch_filters_leave_out_is_ignored() {
-    let (repo, sha) = repo_with(REQUIRES);
-    let mut sim = Simulator::new(repo.path()).unwrap();
-    let report = run(&mut sim, "feature", &sha);
-    assert!(
-        !report.workflows["ci"].jobs.contains_key("main-only"),
-        "{report}"
-    );
-    assert!(report.ran("needs-main-only"), "{report}");
 }
 
 #[test]

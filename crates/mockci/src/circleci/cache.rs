@@ -72,6 +72,13 @@ impl Cache<'_> {
             .iter()
             .map(|path| self.dirs.logical(path))
             .collect::<Result<Vec<_>>>()?;
+        for (path, logical) in paths.iter().zip(&logical) {
+            if logical.starts_with("/tmp/") && !path.exists() && Path::new(logical).exists() {
+                bail!(
+                    "`save_cache` of `{logical}`: the job's /tmp has no `{logical}`, but the host's does, so a step wrote to the host. Steps reach the job's /tmp through `${{TMPDIR:-/tmp}}`"
+                );
+            }
+        }
         if !paths.iter().any(|path| path.exists()) {
             self.record("save", key, None, "no-files")?;
             return Ok(format!("No files to save for key: {key}"));

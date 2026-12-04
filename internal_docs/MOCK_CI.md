@@ -63,7 +63,8 @@ and the parameters they saw. It shares the simulator's repository, clock, record
 - **Jobs and steps:** workflow `requires` order, with statuses (`build: failed`, `build: [success, failed]`,
   `build: terminal`; plain `build` means `success`). A job whose requirements aren't met is blocked, reported as
   skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
-  as on CircleCI. Branch `only` and `ignore` filters take exact names. Steps: `checkout`, `run`
+  as on CircleCI, unless they leave out every job it requires: then it doesn't run either, and neither do the jobs that
+  lose all their requirements that way. Branch `only` and `ignore` filters take exact names. Steps: `checkout`, `run`
   (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`), step
   `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
@@ -84,13 +85,13 @@ and the parameters they saw. It shares the simulator's repository, clock, record
 
 Steps run on the host, so every path a config names (cache paths, `checksum` files, `checkout` and step directories,
 `working_directory`, the continuation's `configuration_path` and parameters file) resolves through one function
-(`src/circleci/paths.rs`), which refuses any `..` and any absolute path outside `/tmp`. A job's `working_directory`
-must start with `~`. A step that writes to a literal `/tmp` path
-reaches the host's: config meant to run in mockci writes to `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. It also
-fails on unknown keys, orbs other than `continuation`, executors other than `docker`, job parameters, glob cache paths,
-regular expressions in branch filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and
-a cache key template it can't render.
-The `docker` image is checked but not used.
+(`src/circleci/paths.rs`), which refuses `..`, `//` and any absolute path outside `/tmp`, and checks that the result
+stays inside the job. A job's `working_directory` must start with `~`. A step that writes to a literal `/tmp` path
+reaches the host's: config meant to run in mockci writes to `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a
+`/tmp` path that's missing from the job's `/tmp` but present on the host is an error that says so. It also fails on
+unknown keys, orbs other than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular
+expressions in branch filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache
+key template it can't render. The `docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this.
 

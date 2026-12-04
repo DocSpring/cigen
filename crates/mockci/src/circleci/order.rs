@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The workflow's jobs that pass their branch filters, in `requires` order (alphabetical
 /// among jobs ready at the same time). A required job the filters leave out is ignored, as
-/// CircleCI ignores it.
+/// CircleCI ignores it, unless the filters leave out every job a job requires: then that job
+/// doesn't run either.
 pub fn order<'a>(workflow: &'a Workflow, branch: &str) -> Result<Vec<&'a WorkflowJob>> {
     let mut by_name = BTreeMap::new();
     for entry in &workflow.jobs {
@@ -21,7 +22,28 @@ pub fn order<'a>(workflow: &'a Workflow, branch: &str) -> Result<Vec<&'a Workflo
             included.insert(*name, *entry);
         }
     }
-    for entry in included.values() {
+    // A job all of whose requirements the filters leave out doesn't run either, and neither
+    // do the jobs that then lose all of theirs.
+    loop {
+        let orphaned: Vec<&str> = included
+            .iter()
+            .filter(|(_, entry)| {
+                !entry.requires.is_empty()
+                    && entry
+                        .requires
+                        .iter()
+                        .all(|need| !included.contains_key(need.job.as_str()))
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        if orphaned.is_empty() {
+            break;
+        }
+        for name in orphaned {
+            included.remove(name);
+        }
+    }
+    for entry in by_name.values() {
         for need in &entry.requires {
             if !by_name.contains_key(need.job.as_str()) {
                 bail!(
