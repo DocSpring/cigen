@@ -65,8 +65,8 @@ failed keeps running until its inputs pass, whatever the next commit touches.
   running everything is acceptable.
 - **A Buildkite generator script**: you need logic a static config can't express. You can hash inputs and look up
   earlier passes in that script yourself; you'd be writing the part cigen does, without its tests.
-- **cigen**: GitHub Actions today, CircleCI once its setup job runs, when skipping should follow what passed rather than
-  what changed.
+- **cigen**: GitHub Actions today and CircleCI from 0.2.1, when skipping should follow what passed rather than what
+  changed.
 
 ## What cigen can't do yet
 

@@ -21,10 +21,12 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green.
 4. **Record job completion** and **Save skip cache.** If every step passed, a marker is saved under that key
-   (`actions/cache/save`), so the next run with the same hash skips. Only runs that test their own branch's code record:
-   `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`. Under any other trigger (`issue_comment`,
-   `pull_request_target`, `workflow_run`, …) a job runs on input it doesn't control, and its ref is usually `main`,
-   whose cache every pull request reads, so it may skip on a pass but never saves one.
+   (`actions/cache/save`), so the next run with the same hash skips. From 0.2.1 (unreleased, on `main`), only runs that
+   test their own branch's code record: `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`.
+   Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`, …) a job runs on input it doesn't
+   control, and its ref is usually `main`, whose cache every pull request reads, so it may skip on a pass but never
+   saves one. In 0.2.0, one `actions/cache` step restores and saves, and a passing job records under any trigger: if a
+   workflow runs on one of those other triggers, don't give its jobs `inputs` until 0.2.1.
 
 The generated steps look like this (trimmed):
 
@@ -149,6 +151,9 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 
 ## On CircleCI
 
+> **Unreleased.** Skipping on CircleCI works on `main` and comes in 0.2.1. In 0.2.0, the generated setup job can't run
+> end to end, so CircleCI jobs don't skip: generate CircleCI config without skipping, or use GitHub Actions.
+
 CircleCI can't skip a job from inside it, so the decision is made before the jobs exist, in a setup workflow:
 
 1. The setup job (on `cimg/base`) installs the cigen release that generated the config, then hashes every job with
@@ -193,6 +198,7 @@ What to know:
   definition (its steps, a command it runs, its environment, its image or a service's image) always runs: CircleCI
   fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
   job that needs one, directly or through other jobs, since it may use what that job made.
+- **Each instance of a cigen `matrix:` job** always runs, as on GitHub Actions.
 - **Markers expire** 15 days after they're saved, like every CircleCI cache.
 - **If planning goes wrong** (a config that doesn't load, a job it can't hash), every job runs. Installing cigen is
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing

@@ -23,9 +23,20 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
-- Each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job is hashed as that
-  instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes each of its
-  instances, so it reruns when any one of them does. Instances used to run on every commit.
+- CircleCI jobs skip when their inputs already passed. The generated setup workflow installs cigen, looks up each job's
+  pass in the CircleCI cache (on its own branch, then `main`) and continues the pipeline without the jobs that passed,
+  with `cigen plan`. `cigen_gate` (`cigen_gate_<workflow>` with several workflows) stands for the skipped jobs as the
+  one required check. A fork build records no pass. `cigen plan --job` takes `<name>:<id>` when the name a job runs as
+  differs from its config id.
+- On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
+  and each instance of a cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can
+  push can still write a pass that `main` will trust.
+- On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
+  `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
+  never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
+- On GitHub Actions, each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job
+  is hashed as that instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes
+  each of its instances, so it reruns when any one of them does. Instances used to run on every commit.
 
 ## 0.2.0
 
@@ -41,12 +52,10 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 
 ### Known limits
 
-- On GitHub Actions, a skipped job still starts a runner: it checks out, installs cigen and hashes before it skips. A
-  planner job that decides before any job starts is planned.
-- Passes live in the GitHub Actions cache or the CircleCI cache, so they're scoped by branch (a branch also reuses
-  `main`'s). GitHub evicts them after 7 days unused.
-- On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
-  and each instance of a cigen `matrix:` job always run.
+- A skipped job still starts a runner: it checks out, installs cigen and hashes before it skips. A planner job that
+  decides before any job starts is planned.
+- CircleCI jobs don't skip yet.
+- Passes live in the GitHub Actions cache, so they're scoped by branch and evicted after 7 days unused.
 
 ### Commands
 
@@ -61,8 +70,8 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   has none, and `--format json` prints the result as data. It's an estimate from a model, and the
   [docs](https://cigen.dev/docs/replay/) say what the model assumes.
 - `cigen plan` is the two halves of a CircleCI setup job that skips jobs which already passed: it writes each job's
-  hash, then the config to continue the pipeline with, without the jobs that passed. The CircleCI provider's generated
-  setup job calls it.
+  hash, then the config to continue the pipeline with, without the jobs that passed. The CircleCI provider doesn't
+  generate a setup job that calls it yet, so CircleCI jobs don't skip in this release.
 
 ### Config
 
@@ -115,9 +124,6 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 
 ### CircleCI
 
-- Jobs skip when their inputs already passed. A generated setup workflow installs cigen, looks up each job's pass in
-  the CircleCI cache (on its own branch, then `main`) and continues the pipeline without the jobs that passed.
-  `cigen_gate` stands for the skipped jobs in branch protection. A fork build records no pass.
 - Strings that CircleCI's YAML 1.1 would read as something else (`yes`, `no`, `1_000`, `1:20`) are quoted in the
   generated config, so they stay strings.
 - A literal `<<` in a generated CircleCI string (a shell heredoc such as `cat <<EOF`) that isn't a `<< pipeline.* >>`,

@@ -144,7 +144,8 @@ directory with a file per job), generates the same GitHub Actions and CircleCI c
 has `cigen validate`, `explain`, `expand`, `replay` and `hash`, and the `rust`, `node` and `playwright` modules.
 
 Skipping on GitHub Actions is tested end to end in a simulator of GitHub's runner. The generated workflows download the
-cigen release that generated them; v0.2.0 is the first with those archives. Skipping on CircleCI comes next.
+cigen release that generated them; v0.2.0 is the first with those archives. Skipping on CircleCI works on `main` and comes in
+0.2.1.
 
 [internal_docs/STATUS.md](internal_docs/STATUS.md) lists what works and every known problem.
 [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md) says where cigen is going, and in what order.
