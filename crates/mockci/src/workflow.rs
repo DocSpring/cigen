@@ -207,6 +207,12 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     if name.as_deref().is_some_and(|name| name.contains("${{")) {
         bail!("mockci doesn't evaluate expressions in a job's `name` yet");
     }
+    for text in string_map(map, "env")?
+        .values()
+        .chain(string_map(map, "outputs")?.values())
+    {
+        crate::expr::check_interpolation(text).with_context(|| format!("in job `{id}`"))?;
+    }
     Ok(Job {
         id: id.to_string(),
         name,
@@ -250,6 +256,16 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
     }
     if let Some(condition) = &step.condition {
         crate::expr::check_condition(condition)?;
+    }
+    let texts = step
+        .name
+        .iter()
+        .chain(&step.run)
+        .chain(step.with.values())
+        .chain(step.env.values());
+    for text in texts {
+        crate::expr::check_interpolation(text)
+            .with_context(|| format!("in step `{}`", step.display_name()))?;
     }
     Ok(step)
 }
