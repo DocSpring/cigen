@@ -22,6 +22,8 @@ makes matrix entries skip one by one.
 curl -fsSL https://cigen.dev/install.sh | sh
 ```
 
+Releases now include Windows builds (x86_64 and arm64), and the same script installs them under Git Bash.
+
 ## Skipped GitHub jobs never start
 
 In 0.2.0, a GitHub job skipped from inside itself: it got a runner, checked out, installed cigen and hashed, then
@@ -128,6 +130,9 @@ and step `env` values may be numbers or booleans. The full list is in the
 - On CircleCI, the `node` module needs the job's image tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`): a moving tag (`cimg/node:22`, `node:lts`) fails generation, since the job would keep skipping
   on a Node it never ran on. A digest-pinned image only has to match.
+- A `\` in an `inputs` glob or input group is an error, unless it escapes a glob character. `docs\guide` or `src\*.rs`
+  silently matched nothing, since `\` escapes the next character, so editing those files never reran the job. Write
+  paths with `/`.
 - The `rust` module refuses a `rust-toolchain.toml` with no `channel`, because rustup would fall back to whatever the
   runner has. Add `channel = "stable"` (or a version) under `[toolchain]`.
 - To use the planner on GitHub, add `skip: planner` to the workflow and make `cigen_gate` the branch's required check
@@ -148,7 +153,9 @@ and step `env` values may be numbers or booleans. The full list is in the
 - On GitHub, `actions/setup-node` installs the newest release in its own manifest, which can lag nodejs.org by hours. A
   job that runs in that window passes on the older Node, then skips on the newer one. Pin an exact Node version where
   that matters.
-- A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)).
+- A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)). 0.2.1 has the groundwork: Windows
+  builds of cigen, run steps that say `shell: bash`, and paths matched and hashed with `/` on Windows, as git writes
+  them. The generated install step doesn't fetch the Windows build yet, so skipping there waits for that.
 - Passes live in each provider's cache: scoped by branch, evicted after 7 days unused on GitHub and 15 days after saving
   on CircleCI.
 

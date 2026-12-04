@@ -40,3 +40,18 @@ pub use event::Event;
 pub use oidc::{OidcClaims, OidcGrant, OidcProvider};
 pub use report::{JobReport, Outcome, RunReport, StepReport};
 pub use sim::Simulator;
+
+/// Makes the file at `path` executable. mockci runs only on Unix hosts, but builds everywhere
+/// cigen's tests build: on Windows, where nothing is marked executable, it does nothing.
+pub(crate) fn make_executable(path: &std::path::Path) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(path)?.permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(path, permissions)?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}

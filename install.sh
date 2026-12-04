@@ -10,7 +10,8 @@
 # $CIGEN_DOWNLOAD_URL/<asset>, and file:// URLs work with curl.
 #
 # It installs cigen and its provider plugins (cigen-provider-github, cigen-provider-circleci) side
-# by side, after checking the archive against its published SHA-256.
+# by side, after checking the archive against its published SHA-256. On Windows it runs under Git
+# Bash (or MSYS2 or Cygwin) and installs the .exe files.
 
 set -eu
 
@@ -25,16 +26,32 @@ version="${1:-${CIGEN_VERSION:-latest}}"
 version="${version#v}"
 install_dir="${CIGEN_INSTALL_DIR:-${HOME}/.local/bin}"
 
+exe=""
 case "$(uname -s)" in
   Linux) os="unknown-linux-musl" ;;
   Darwin) os="apple-darwin" ;;
+  MINGW32*) fail "no build for 32-bit Windows ($(uname -s)). Use 64-bit Git Bash, or build from source: cargo install --git https://github.com/${repo} cigen" ;;
+  MINGW* | MSYS* | CYGWIN*)
+    # Git Bash, MSYS2 or Cygwin on Windows.
+    os="pc-windows-msvc"
+    exe=".exe"
+    ;;
   *) fail "no build for $(uname -s). Build from source: cargo install --git https://github.com/${repo} cigen" ;;
 esac
-case "$(uname -m)" in
-  x86_64 | amd64) arch="x86_64" ;;
-  aarch64 | arm64) arch="aarch64" ;;
-  *) fail "no build for $(uname -m). Build from source: cargo install --git https://github.com/${repo} cigen" ;;
-esac
+if [ -n "$exe" ]; then
+  # On Arm, Git Bash runs emulated as x64: `uname -m` says x86_64 there, and only `uname -s`
+  # (MINGW64_NT-10.0-26200-ARM64) names the machine.
+  case "$(uname -s)" in
+    *-ARM64) arch="aarch64" ;;
+    *) arch="x86_64" ;;
+  esac
+else
+  case "$(uname -m)" in
+    x86_64 | amd64) arch="x86_64" ;;
+    aarch64 | arm64) arch="aarch64" ;;
+    *) fail "no build for $(uname -m). Build from source: cargo install --git https://github.com/${repo} cigen" ;;
+  esac
+fi
 asset="cigen-${arch}-${os}.tar.gz"
 
 if [ -n "${CIGEN_DOWNLOAD_URL:-}" ]; then
@@ -55,11 +72,13 @@ download() {
   fi
 }
 
+# Reads the file from stdin: given a path with `\` in it (a Windows temp directory), sha256sum
+# puts a `\` before the hash.
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
+    sha256sum <"$1" | awk '{print $1}'
   elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print $1}'
+    shasum -a 256 <"$1" | awk '{print $1}'
   else
     fail "needs sha256sum or shasum to verify the download"
   fi
@@ -81,8 +100,10 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
 fi
 
 mkdir -p "${tmp}/unpacked"
-tar -xzf "${tmp}/${asset}" -C "${tmp}/unpacked"
-binaries="cigen cigen-provider-github cigen-provider-circleci"
+# From inside the directory: tar reads `\` in a path (a Windows TMPDIR) as an escape, and GNU tar
+# reads a `:` (D:\...) as a remote host.
+(cd "${tmp}/unpacked" && tar -xzf "../${asset}")
+binaries="cigen${exe} cigen-provider-github${exe} cigen-provider-circleci${exe}"
 for bin in $binaries; do
   [ -f "${tmp}/unpacked/${bin}" ] || fail "${asset} has no ${bin}. Nothing was installed."
 done
@@ -94,8 +115,13 @@ for bin in $binaries; do
   mv -f "${install_dir}/.${bin}.new" "${install_dir}/${bin}"
 done
 
-echo "Installed $("${install_dir}/cigen" --version) to ${install_dir}"
+echo "Installed $("${install_dir}/cigen${exe}" --version) to ${install_dir}"
+# Git Bash's PATH holds /d/a/x, not D:\a\x.
+path_dir="$install_dir"
+if command -v cygpath >/dev/null 2>&1; then
+  path_dir="$(cygpath -u "$install_dir")"
+fi
 case ":${PATH}:" in
-  *":${install_dir}:"*) ;;
-  *) echo "${install_dir} isn't on your PATH. Add it: export PATH=\"${install_dir}:\$PATH\"" ;;
+  *":${path_dir}:"*) ;;
+  *) echo "${path_dir} isn't on your PATH. Add it: export PATH=\"${path_dir}:\$PATH\"" ;;
 esac

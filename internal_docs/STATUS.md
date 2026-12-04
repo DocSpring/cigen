@@ -111,7 +111,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     or parsed as YAML stops loading at that file.
   - A config must name its provider (`provider: github`, `provider: circleci`, or a list).
   - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
-    groups; cycles and unknown groups are errors), `services` (a job's `services:` must name a top-level service,
+    groups; cycles and unknown groups are errors; a `\` that doesn't escape a glob metacharacter, a `\\`, and a
+    glob with a `\` that matches no files are errors, `pathspec::check_separators` and `check_matched` (also checked when
+    the config loads, `config/input_matches.rs`), as `docs\guide` or `src\*.rs` would match nothing), `services` (a job's `services:` must name a top-level service,
     checked before modules expand, with a hint when another job's module adds that name), `commands`,
     `workflows.<name>.jobs`, a job's `modules`. `packages` is an error that says to use `modules`.
   - Provider blocks are passed through unchanged: a job's `github:` or `circleci:` block becomes that provider's job
@@ -156,7 +158,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
   staying in one directory, `**/` is zero or more directories, and a glob that matches a directory matches everything
   under it. In git that's `git ls-files -z -- ':(glob)<glob>' ':(glob)<glob>/**'` (tracked files only); outside git
-  the same globs are applied to the files on disk with `globset`. Any other git error fails the command.
+  the same globs are applied to the files on disk with `globset`. Any other git error fails the command. A path is
+  matched, hashed and used as a cache key as git writes it, with `/` (`pathspec::slash`), so on Windows a file a
+  directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
+  same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,
+  `cigen-provider-github.exe` on Windows).
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
   tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
@@ -272,8 +278,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
     on GitHub (`expand_for` in `src/modules/expand/github.rs`), for Windows runners, whose default shell is PowerShell
-    (#45: no Windows release yet), except in a container job (`Job::runs_in_github_container`, also deciding the
-    provider's `container:`), whose steps run with the container's `sh`, as `shell: bash` fails in an image without bash. A job with GitHub's own matrix (`github: { strategy }`) passes each
+    (#45: the install step doesn't fetch the Windows release yet), except in a container job
+    (`Job::runs_in_github_container`, also deciding the provider's `container:`), whose steps run with the container's
+    `sh`, as `shell: bash` fails in an image without bash. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
     entry (`JobDefinition.matrix_entry`), and `cigen hash --matrix` hashes the job as that instance runs it
     (`src/hashing/matrix.rs`), so changing one entry reruns only that instance. A job that needs a matrix job hashes
@@ -336,13 +343,17 @@ What the code does today, checked against the code in December 2026. Where cigen
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Releases** (`.github/workflows/release.yml`, from `.cigen/workflows/release/`): a `v*` tag builds
-  `cigen-<target>.tar.gz` for `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and
-  `aarch64-apple-darwin`, each holding `cigen` and both providers with a `.sha256` beside it, installs each native
-  build with `install.sh` and generates a fixture with it, then publishes a release whose notes are the version's
+  `cigen-<target>.tar.gz` for `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin`,
+  `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` (`windows-latest`) and `aarch64-pc-windows-msvc` (`windows-11-arm`),
+  each holding `cigen` and both providers (`.exe` on Windows, where protoc comes from its pinned win64 archive) with
+  a `.sha256` beside it, installs each native build with `install.sh` (under Git Bash on Windows) and generates a
+  fixture with it, then publishes a release whose notes are the version's
   section of `CHANGELOG.md`, and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
   only. `install.sh` (POSIX sh) installs the latest release or a given version into `~/.local/bin` after checking
-  the SHA-256; the docs site serves it at `https://cigen.dev/install.sh` (`docs/src/lib/install-script.mjs` copies
-  it into the build). v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
+  the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
+  (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves
+  `install.sh` at `https://cigen.dev/install.sh` (`docs/src/lib/install-script.mjs` copies it into the build), and
+  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with the next release after 0.2.0. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
@@ -471,7 +482,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/glob_inputs.rs`: what a glob matches, inside git and outside it (the two must agree): `**/*.md` includes root
   files, `docs/**/*.md` includes `docs/a.md`, `*.md` matches at any depth, `/*.md` only at the root, `docs/*.md` only
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
-  changes a file and checks whether the hash changes.
+  changes a file and checks whether the hash changes. The same tree hashes the same in git and outside it; the
+  `windows` job in cigen's own CI runs these tests and the library's on `windows-latest`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other

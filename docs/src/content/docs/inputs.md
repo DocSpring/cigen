@@ -56,6 +56,11 @@ inputs changed.
 A file name with no `/` matches that name in every directory: `Cargo.lock` includes `tools/Cargo.lock`. Write
 `/Cargo.lock` for the root one only.
 
+Separate directories with `/`, on Windows too. In a glob `\` escapes the next character (`docs/\[x\].md` is the file
+`docs/[x].md`), so `docs\guide` would match nothing and the job would skip whatever changed there. cigen refuses a `\`
+that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
+spelling.
+
 ## `input_groups`
 
 Named lists of globs at the top level. A job refers to one as `@name`. A group can include other groups. A reference to
