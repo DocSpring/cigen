@@ -80,6 +80,10 @@ pub struct Job {
     /// Digest of the job's module expansions (set when modules are expanded for generation)
     #[serde(skip)]
     pub modules_digest: Option<String>,
+
+    /// One instance of a `matrix:` job, as the core expands it for a provider
+    #[serde(skip)]
+    pub from_matrix: bool,
 }
 
 impl Job {
