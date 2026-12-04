@@ -36,7 +36,7 @@ workflows:
 
     // Execute the workflow with github provider
     let result = orchestrator
-        .execute(config)
+        .execute(config, "cigen.yml")
         .await
         .expect("Failed to execute workflow");
 
@@ -93,7 +93,7 @@ workflows:
     let mut orchestrator = WorkflowOrchestrator::new(plugin_dir);
 
     let result = orchestrator
-        .execute(config)
+        .execute(config, "cigen.yml")
         .await
         .expect("Failed to execute workflow");
 

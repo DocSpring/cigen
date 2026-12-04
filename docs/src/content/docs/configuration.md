@@ -59,7 +59,9 @@ Jobs in subdirectories get ids with a slash: `workflows/ci/jobs/build/compile.ym
 
 Two rules keep the layouts equivalent:
 
-- A repository with both `cigen.yml` and `.cigen/` is an error. Keep one.
+- A repository with both `cigen.yml` and `.cigen/` is an error. Keep one. A `.cigen/` beside `cigen.yml` counts only
+  if it holds config (`config.yml`, `config/`, `commands/` or `workflows/`): the generated skip steps keep files of
+  their own there (`bin/`, `cache/`, `skip-cache/`).
 - Every key is defined in one place. Setting the same key in two files is an error that names both files.
 
 ## Strict keys

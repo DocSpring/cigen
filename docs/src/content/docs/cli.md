@@ -78,7 +78,7 @@ cigen generate --config ci/cigen.yml --output build/ci
 Generated files are deterministic: the same config always gives the same bytes. Commit them, and check in CI that
 generating again changes nothing.
 
-Errors name the file and key and say what to change. A directory with both `cigen.yml` and `.cigen/` is an error.
+Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
 ## `cigen hash`
 

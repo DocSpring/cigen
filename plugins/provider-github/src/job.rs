@@ -94,7 +94,7 @@ pub(crate) fn render_job(
     let skip_flow = if is_builder_job || !has_source_files {
         None
     } else {
-        Some(build_skip_flow(&job.id))
+        Some(build_skip_flow(&job.id, &context.config_flag))
     };
 
     // Check what dependencies are actually needed
@@ -188,6 +188,8 @@ mod tests {
             commands: &commands,
             services: Mapping::new(),
             workflow_defaults: Mapping::new(),
+            config_file: "cigen.yml".into(),
+            config_flag: String::new(),
         };
         let rendered = render_job(&job, &context, true).unwrap();
 

@@ -68,6 +68,31 @@ fn a_change_outside_the_inputs_skips() {
 }
 
 #[test]
+fn a_cigen_yml_project_skips_and_runs() {
+    // The generated hash step must find the config whatever its layout.
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: rust:latest\n        inputs: [\"src/**\"]\n        steps:\n          - name: Run tests\n            run: sh src/test.sh\n",
+    )
+    .write("src/test.sh", "echo testing\n");
+    let output = support::cigen()
+        .arg("generate")
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let mut sim = simulator(&repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write("src/test.sh", "echo testing more\n");
+    let changed = repo.commit("change an input");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
+}
+
+#[test]
 fn changing_the_job_definition_runs() {
     let repo = fixture();
     let mut sim = simulator(&repo);

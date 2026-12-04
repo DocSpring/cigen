@@ -169,3 +169,37 @@ workflows:
         "a workflow's own keys win"
     );
 }
+
+#[test]
+fn the_header_and_hash_step_name_the_real_config() {
+    let config = "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        inputs: [\"src/**\"]\n        steps:\n          - run: cargo test\n";
+    let generate_named = |name: &str, args: &[&str]| {
+        let repo = FixtureRepo::new();
+        repo.write(name, config);
+        let output = support::cigen()
+            .arg("generate")
+            .args(args)
+            .current_dir(repo.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap()
+    };
+
+    let workflow = generate_named("cigen.yml", &[]);
+    assert!(
+        workflow.contains("# Source: cigen.yml\n# Regenerate with: cigen generate\n"),
+        "{workflow}"
+    );
+    assert!(!workflow.contains("--config"), "{workflow}");
+
+    let workflow = generate_named("ci.yml", &["--config", "ci.yml"]);
+    assert!(
+        workflow.contains("# Source: ci.yml\n# Regenerate with: cigen generate --config ci.yml\n"),
+        "{workflow}"
+    );
+    assert!(
+        workflow.contains("--job test --config ci.yml"),
+        "{workflow}"
+    );
+}

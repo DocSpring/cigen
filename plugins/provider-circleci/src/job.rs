@@ -98,11 +98,11 @@ pub(crate) fn convert_job(
 
     let mut steps = vec![build_checkout_invocation(&context.checkout)];
     if !job.source_files.is_empty() {
-        steps.push(build_job_runtime_hash_step(job));
+        steps.push(build_job_runtime_hash_step(job, &context.config_flag));
     }
     steps.extend(convert_steps_list(&job.steps)?);
     if !job.source_files.is_empty() {
-        steps.push(build_job_completion_marker_step(job));
+        steps.push(build_job_completion_marker_step(job, &context.config_flag));
         steps.push(build_job_status_save_step(job));
     }
     map.insert(Value::String("steps".into()), Value::Sequence(steps));
