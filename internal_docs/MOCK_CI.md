@@ -84,12 +84,16 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}` and `{{ epoch }}`.
   `.Environment` sees only CircleCI's own variables and the project's: a job's or an image's `environment:`, or an
   unset name, renders as `<no value>` on CircleCI and makes a constant key, so mockci refuses it.
+- **Workspaces** (`src/circleci/workspace.rs`): `persist_to_workspace` adds a layer of the job's files (`paths`
+  relative to `root`, without `..` or globs), and `attach_workspace` copies into `at` the layers of every job upstream
+  of the attaching job in its workflow (the jobs it requires, and theirs), oldest first. A job that failed before
+  persisting left no layer, so a job that requires it with `terminal` sees only the others'.
 
 Steps run on the host, so every path a config names (cache paths, `checksum` files, `checkout` and step directories,
 `working_directory`, the continuation's `configuration_path` and parameters file) resolves through one function
 (`src/circleci/paths.rs`), which refuses `..`, `//` and any absolute path outside `/tmp`, and checks that the result
 stays inside the job, following any symlink a step made. Caches keep symlinks as symlinks, as tar does, and a restore
-replaces a symlink at its path and never writes through one to outside the job. A job's `working_directory` must start
+replaces a symlink at its path and never writes through one to outside the job; workspace layers do the same. A job's `working_directory` must start
 with `~`. A step that writes to a literal `/tmp` path reaches the host's: config meant to run in mockci writes to
 `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a `/tmp` path that's missing from the job's `/tmp` but changed on
 the host since the job started (anything under it) is an error that says so. It also fails on unknown keys, orbs other
@@ -123,7 +127,7 @@ put back, four of the scenarios fail.
 ## Not modelled yet
 
 Matrices, `paths` filters, fork permissions and secrets, cache size limits, concurrency groups, reusable workflows and
-services. On CircleCI: workspaces, artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
+services. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
 default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same

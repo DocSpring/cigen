@@ -72,7 +72,7 @@ pub fn persist(job: &JobRun, body: &Yaml) -> Result<(String, StepResult)> {
             ));
         }
         std::fs::create_dir_all(&job.workspace)?;
-        copy_tree(&source, &job.workspace.join(relative))?;
+        copy_tree(&source, &job.workspace.join(relative), &job.workspace)?;
         log.push_str(&format!("persisted {path}\n"));
     }
     let name = optional_scalar(&map, "name")?.unwrap_or_else(|| "Persisting to Workspace".into());
@@ -84,9 +84,17 @@ pub fn attach(job: &JobRun, body: &Yaml) -> Result<(String, StepResult)> {
     let at = optional_scalar(&map, "at")?.context("`attach_workspace` needs `at`")?;
     let at = job.dirs().resolve(&at, "the workspace destination")?;
     std::fs::create_dir_all(&at)?;
+    // A layer's symlinks attach as symlinks, and nothing is written through one to outside
+    // the job's home or /tmp, whichever holds `at`.
+    let dirs = job.dirs();
+    let root = if at.starts_with(dirs.tmp) {
+        dirs.tmp
+    } else {
+        dirs.home
+    };
     let mut log = String::new();
     for layer in job.upstream.iter().filter(|layer| layer.is_dir()) {
-        copy_tree(layer, &at)?;
+        copy_tree(layer, &at, root)?;
         log.push_str(&format!(
             "attached the layer from {}\n",
             layer.file_name().unwrap_or_default().to_string_lossy()
