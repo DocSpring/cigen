@@ -556,7 +556,13 @@ hash already passed, and tests nothing. That's a false skip under the wrong trig
 parameter copies `main.yml` to `planned.yml` unplanned. A scheduled pipeline takes that path too, and its jobs record
 their passes as usual, as on GitHub. Pushes after it skip as before.
 
-**Telling a scheduled pipeline apart.** CircleCI has three pipeline values for it, none available everywhere:
+**Whose passes it can see.** CircleCI's pass keys are scoped by branch, and the setup job looks up its own branch's
+key and then `main`'s. A scheduled pipeline on `main` records its passes under `main`'s key, so a pull request branch
+whose lookup falls back to `main` sees them, the same as a pass from a push to `main`. A schedule on another branch
+records under that branch only.
+
+**Telling a scheduled pipeline apart.** CircleCI has three pipeline values for it, none available everywhere (from
+CircleCI's [pipeline values reference](https://circleci.com/docs/reference/variables/), read 4 December 2026):
 
 | Value                    | Scheduled when | Where it exists                                              |
 | ------------------------ | -------------- | ------------------------------------------------------------ |
@@ -564,10 +570,16 @@ their passes as usual, as on GitHub. Pushes after it skip as before.
 | `pipeline.event.name`    | `schedule`     | Cloud: the same                                              |
 | `pipeline.schedule.name` | not empty      | Cloud and Server: GitHub OAuth and Bitbucket, not GitHub App |
 
-`pipeline.trigger_source` (`scheduled_pipeline`) is deprecated; support ended on 1 August 2026.
+`pipeline.trigger_source` (`scheduled_pipeline`) is deprecated, and CircleCI ends it on 21 September 2026. Its
+[end-of-life notice](https://circleci.com/changelog/eol-notice-for-some-pipeline-values-starting-with-pipeline), updated
+on 10 July 2026, moved that date from 1 August 2026, and CircleCI's
+[migration article](https://support.circleci.com/en/articles/16098920-migrating-from-pipeline-trigger_source-to-pipeline-trigger-type)
+maps `scheduled_pipeline` to `pipeline.trigger.type` `schedule`.
 
 A config can't safely name both. CircleCI refuses to compile a config that names a pipeline value its pipeline
-doesn't define ("Unknown variable(s): …", seen with values an integration doesn't provide), so naming
+doesn't define ("Unknown variable(s): …"; seen in
+[this CircleCI community thread](https://discuss.circleci.com/t/the-config-fails-if-i-use-some-pipeline-values/50591),
+with values the project's integration doesn't provide), so naming
 `pipeline.schedule.name` would break GitHub App pipelines, and `pipeline.trigger.type` would break Server.
 
 So the step checks one, chosen by a `circleci:` setting (`scheduled_pipeline_signal`, name to settle):
@@ -580,9 +592,16 @@ The wrong choice fails loudly: CircleCI won't compile the config, and nothing sk
 schedule passes (`scheduled: true`) was considered and rejected as the signal: one schedule set up without it skips
 silently.
 
-**To verify first:** the compile refusal for `pipeline.trigger.type` on Server, and for each Cloud pipeline type that
-it's defined, against CircleCI itself (the config compile API, or a throwaway project), before settling on the
-default.
+**Not yet verified against CircleCI.** The compile check couldn't run on 4 December 2026: the CircleCI token meant for
+it hasn't been stored yet, so no config naming `pipeline.trigger.type` or `pipeline.schedule.name` was compiled. Even
+with a token, the compile API may not reproduce the refusal, since it doesn't know which pipeline type or trigger a
+real pipeline has. No CircleCI Server instance is available, so everything above about Server is from the docs and
+unverified.
+
+So implementation starts by checking with a throwaway Cloud project: one GitHub App pipeline and one GitHub OAuth
+pipeline, each with a schedule, whose config names `pipeline.trigger.type` and then `pipeline.schedule.name`. Record
+which compile and what each holds on a scheduled run and on a push, then settle the default. Server stays unverified
+until someone has an instance; the docs page says so.
 
 **Test first.** mockci's CircleCI mode fills in `pipeline.trigger.type`, `pipeline.event.name` and
 `pipeline.schedule.name` from the event: an `Event::OnBranch { name: "schedule" }` gives `schedule`, `schedule` and a
