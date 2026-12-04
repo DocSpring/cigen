@@ -9,7 +9,7 @@ use serde_yaml::{Mapping, Value};
 
 /// Why `workflow` doesn't run on every push to `branch`, or `None` if it does. Its `on` is the
 /// workflow's `github:` block's, else the top-level `github:` block's, else the GitHub
-/// provider's default (pushes to `main` and pull requests).
+/// provider's default (pushes to `main`, pull requests and merge queues).
 pub fn left_out(config: &CigenConfig, workflow: &str, branch: Option<&str>) -> Option<String> {
     let on = config
         .workflows

@@ -105,16 +105,23 @@ fn the_default_trigger_only_runs_on_main() {
     assert!(reason.contains("default trigger"), "{reason}");
 }
 
+/// CI's hash step fails on a file it can't read, such as a dangling symlink in the job's
+/// inputs, and a failed run records no pass.
+#[cfg(unix)]
 #[test]
 fn a_job_that_cant_be_hashed_at_one_commit_counts_as_ran_there() {
-    let rust = "        modules:\n          - rust: { toolchain: stable }\n";
-    let repo = history(&config("github", "", &job("test", rust)));
-    repo.write("Cargo.toml", "[package]\nname = \"x\"\n");
-    repo.commit_at("c4: a Cargo.toml", START + 3 * DAY);
-    // Without a Cargo.toml the rust module can't hash c1 to c3.
-    let report = report(repo.path(), &["--last", "4"], &[]);
-    assert_eq!(counts(&report, "test"), (4, 0));
-    let errors = &report["commits"][0]["hash_errors"];
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", &config("github", "", &job("test", "")))
+        .write("src/lib.rs", "v1");
+    repo.commit_at("c1", START);
+    std::os::unix::fs::symlink("missing.rs", repo.path().join("src/link.rs")).unwrap();
+    repo.commit_at("c2: a dangling symlink", START + DAY);
+    std::fs::remove_file(repo.path().join("src/link.rs")).unwrap();
+    repo.commit_at("c3: removed", START + 2 * DAY);
+    let report = report(repo.path(), &["--last", "3"], &[]);
+    // c2 can't be hashed, so it ran; c3 has c1's hash, so it skips.
+    assert_eq!(counts(&report, "test"), (2, 1));
+    let errors = &report["commits"][1]["hash_errors"];
     assert_eq!(errors[0]["job"], "test", "{errors}");
 }
 

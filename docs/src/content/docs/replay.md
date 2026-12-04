@@ -92,7 +92,7 @@ derived input. `audit` has no `inputs`, so CI never skips it, and neither does t
 
 Replay models pushes to one branch: the branch HEAD is on with `--last`, or the branch a `<from>..<to>` range ends at. A
 workflow counts only if it runs on every push to that branch. Its `on` comes from the workflow's `github:` block, then the
-top-level `github:` block, then cigen's default (pushes to `main` and pull requests). A workflow is left out when its
+top-level `github:` block, then cigen's default (pushes to `main`, pull requests and merge queues). A workflow is left out when its
 `push` trigger:
 
 - is missing (the workflow runs only on pull requests, a schedule or by hand);
