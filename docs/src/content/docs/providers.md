@@ -12,7 +12,8 @@ its own binary (`cigen-provider-github`, `cigen-provider-circleci`) and returns 
 config it came from and the command that regenerates it (`cigen generate`, with `--config` for any other config name).
 
 - The workflow's `github:` block supplies the workflow keys (`on`, `permissions`, `concurrency`). Without `on:`, the
-  workflow runs on pull requests and on pushes to `main`.
+  workflow runs on pull requests, on pushes to `main`, and on merge groups (see
+  [merge queues](/docs/skipping/#merge-queues)).
 - Each job gets `runs-on` from its `image`, or runs in a container on `ubuntu-latest` (see [jobs](/docs/jobs/#image)).
 - Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`.
 - Jobs with `inputs` get the [skip steps](/docs/skipping/), after a step that

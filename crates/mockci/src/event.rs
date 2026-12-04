@@ -18,6 +18,14 @@ pub enum Event {
         base: String,
         sha: String,
     },
+    /// A merge queue testing pull request `number`'s merge group for `base`. `sha` is the merge
+    /// group's commit, the one `base` moves to when it passes. GitHub runs it on a temporary
+    /// branch, `gh-readonly-queue/<base>/pr-<number>-<sha>`.
+    MergeGroup {
+        number: u64,
+        base: String,
+        sha: String,
+    },
 }
 
 impl Event {
@@ -25,12 +33,15 @@ impl Event {
         match self {
             Event::Push { .. } => "push",
             Event::PullRequest { .. } => "pull_request",
+            Event::MergeGroup { .. } => "merge_group",
         }
     }
 
     pub fn sha(&self) -> &str {
         match self {
-            Event::Push { sha, .. } | Event::PullRequest { sha, .. } => sha,
+            Event::Push { sha, .. }
+            | Event::PullRequest { sha, .. }
+            | Event::MergeGroup { sha, .. } => sha,
         }
     }
 
@@ -38,10 +49,24 @@ impl Event {
         match self {
             Event::Push { branch, .. } => format!("refs/heads/{branch}"),
             Event::PullRequest { number, .. } => format!("refs/pull/{number}/merge"),
+            Event::MergeGroup { .. } => format!("refs/heads/{}", self.ref_name()),
         }
     }
 
-    /// The scopes a cache lookup searches, in order. Saves go to the first.
+    /// `github.ref_name`.
+    pub(crate) fn ref_name(&self) -> String {
+        match self {
+            Event::Push { branch, .. } => branch.clone(),
+            Event::PullRequest { number, .. } => format!("{number}/merge"),
+            Event::MergeGroup { number, base, sha } => {
+                format!("gh-readonly-queue/{base}/pr-{number}-{sha}")
+            }
+        }
+    }
+
+    /// The scopes a cache lookup searches, in order. Saves go to the first. A merge group's
+    /// branch is new, so it reads only its own scope and the default branch's: never the pull
+    /// request's, and never another merge group's.
     pub fn cache_scopes(&self, default_branch: &str) -> Vec<String> {
         let mut scopes = vec![self.git_ref()];
         if let Event::PullRequest { base, .. } = self {
@@ -55,11 +80,10 @@ impl Event {
     }
 
     pub fn github_context(&self, workspace: &str, run_id: i64) -> Value {
-        let (ref_name, head_ref, base_ref) = match self {
-            Event::Push { branch, .. } => (branch.clone(), String::new(), String::new()),
-            Event::PullRequest {
-                number, head, base, ..
-            } => (format!("{number}/merge"), head.clone(), base.clone()),
+        let ref_name = self.ref_name();
+        let (head_ref, base_ref) = match self {
+            Event::Push { .. } | Event::MergeGroup { .. } => (String::new(), String::new()),
+            Event::PullRequest { head, base, .. } => (head.clone(), base.clone()),
         };
         Value::object([
             ("event_name", Value::string(self.name())),
@@ -98,9 +122,10 @@ impl Event {
                 bail!("mockci doesn't support `{key}` trigger filters yet");
             }
         }
+        // A pull request's and a merge group's branch filters match the branch they merge into.
         let branch = match self {
             Event::Push { branch, .. } => branch,
-            Event::PullRequest { base, .. } => base,
+            Event::PullRequest { base, .. } | Event::MergeGroup { base, .. } => base,
         };
         if let Some(patterns) = filters.get("branches") {
             return any_match(patterns, branch);
@@ -167,6 +192,29 @@ mod tests {
         assert_eq!(
             event.cache_scopes("main"),
             ["refs/pull/7/merge", "refs/heads/dev", "refs/heads/main"]
+        );
+    }
+
+    #[test]
+    fn a_merge_group_searches_its_own_branch_then_the_default() {
+        let event = Event::MergeGroup {
+            number: 7,
+            base: "main".into(),
+            sha: "abc".into(),
+        };
+        assert_eq!(
+            event.cache_scopes("main"),
+            [
+                "refs/heads/gh-readonly-queue/main/pr-7-abc",
+                "refs/heads/main"
+            ]
+        );
+        assert!(event.triggers(&on("merge_group: {}\n")).unwrap());
+        assert!(!event.triggers(&on("pull_request: {}\npush: {}\n")).unwrap());
+        assert!(
+            event
+                .triggers(&on("merge_group:\n  branches: [main]\n"))
+                .unwrap()
         );
     }
 }
