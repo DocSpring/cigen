@@ -99,11 +99,10 @@ pub(crate) fn render_job(
 
     add_services(job, context, &mut job_map)?;
 
-    // Determine if this job uses skip flow (has source_files and is not the builder)
-    tracing::debug!("Job {} source_files: {:?}", job.id, job.source_files);
-    let has_source_files = !job.source_files.is_empty();
+    // The core decides which jobs get a skip flow (`cigen::skip_flow`), so `cigen replay` counts
+    // a skip only where this provider generates one.
     let is_builder_job = install_job == Some(job.id.as_str());
-    let skip_flow = if is_builder_job || !has_source_files {
+    let skip_flow = if !job.skip_flow {
         None
     } else {
         Some(build_skip_flow(

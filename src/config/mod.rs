@@ -47,19 +47,30 @@ fn holds_split_config(dir: &Path) -> bool {
             .any(|part| dir.join(part).is_dir())
 }
 
-/// Loads and checks the config at `path` (a `cigen.yml` file or a `.cigen/` directory).
+/// Loads and checks the config at `path` (a `cigen.yml` file or a `.cigen/` directory), for the
+/// project it's in: its modules are checked against the directory that holds it.
 pub fn load(path: &Path) -> Result<CigenConfig, ConfigErrors> {
+    load_for(path, own_project(path))
+}
+
+/// The project a config is in: the directory that holds the `cigen.yml` or `.cigen/`.
+fn own_project(path: &Path) -> &Path {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    }
+}
+
+/// Loads and checks the config at `path` for the project at `project_dir`, which needn't hold
+/// it (`--config ../cigen.yml`): modules are checked against `project_dir`, where they run.
+pub fn load_for(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
     let document = read(path)?;
-    check(path, &document)
+    check(&document, project_dir)
 }
 
 /// Lowers the document and runs every job's modules through the registry and the project.
-fn check(path: &Path, document: &layout::Document) -> Result<CigenConfig, ConfigErrors> {
+fn check(document: &layout::Document, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
     let config = lower::lower(document)?;
-    let project_dir = match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir,
-        _ => Path::new("."),
-    };
     let errors = modules::check(&config, document, project_dir);
     if errors.is_empty() {
         Ok(config)
@@ -98,7 +109,7 @@ fn read(path: &Path) -> Result<layout::Document, ConfigErrors> {
 /// way the loader merges them. The config is checked first, so the document always loads.
 pub fn expand(path: &Path) -> Result<serde_yaml::Mapping, ConfigErrors> {
     let document = read(path)?;
-    check(path, &document)?;
+    check(&document, own_project(path))?;
     Ok(document.root)
 }
 

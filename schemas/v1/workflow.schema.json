@@ -209,6 +209,7 @@
           "type": "string",
           "enum": [
             "node",
+            "playwright",
             "rust"
           ]
         },
@@ -236,6 +237,31 @@
                 },
                 "version": {
                   "description": "a Node version, or `preinstalled` for the Node the image or runner already has (default: what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "playwright": {
+              "description": "Installs Playwright's browsers and the system packages they need, with the packages' .deb files cached so a slow apt mirror doesn't stall the job.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "browsers": {
+                  "description": "the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge` (default: `[chromium]`)"
+                },
+                "deb_cache": {
+                  "description": "keep those packages' `.deb` files in the cache (with `system_deps`) (default: `true`)"
+                },
+                "path": {
+                  "description": "the directory whose `package.json` depends on Playwright (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "the only branch that saves the `.deb` cache; other branches read it (default: `main`)"
+                },
+                "system_deps": {
+                  "description": "install the system packages the browsers need (`--with-deps`) (default: `true`)"
                 }
               },
               "additionalProperties": false

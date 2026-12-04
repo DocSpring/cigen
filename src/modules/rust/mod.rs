@@ -24,6 +24,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Installs the Rust toolchain, its components and targets, and caches cargo's downloads and `target/`.",
     family: "rust",
     providers: &["circleci", "github"],
+    requires: &[],
     parameters: &[
         Parameter {
             name: "toolchain",

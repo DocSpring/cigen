@@ -10,7 +10,8 @@ what GitHub would do with it.
 - **Real work:** each run clones the repository at the event's commit, runs `run:` steps with the shell GitHub would
   use (`bash -e {0}` by default, `bash --noprofile --norc -eo pipefail {0}` for `shell: bash`, `sh -e {0}`), and
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
-  is recorded but not used.
+  is recorded but not used. Each job gets its own empty `HOME`, like a fresh hosted runner, with `CARGO_HOME` and
+  `RUSTUP_HOME` still pointing at the host's Rust toolchain.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`.
@@ -22,11 +23,12 @@ what GitHub would do with it.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
-  exact hit, and go to the run's own ref; entries unused for 7 days are evicted. Symlinks are cached as symlinks, and a
-  restore never writes through a symlink to outside the workspace. `actions/cache/restore` and `actions/cache/save` work
-  too. `lookup-only: true` sets the same outputs (`cache-hit` and `cache-matched-key` on a match, nothing on a miss, as
-  the action's source does) and downloads nothing; it's recorded as a `lookup` event and, like a restore, counts as a
-  use for eviction (GitHub doesn't document whether it does).
+  exact hit, and go to the run's own ref; entries unused for 7 days are evicted. Paths are relative to the workspace,
+  or to the job's `HOME` when they start with `~/`. Symlinks are cached as symlinks, and a restore never writes through
+  a symlink to outside the workspace or `HOME`. `actions/cache/restore` and `actions/cache/save` work too.
+  `lookup-only: true` sets the same outputs (`cache-hit` and `cache-matched-key` on a match, nothing on a miss, as the
+  action's source does) and downloads nothing; it's recorded as a `lookup` event and, like a restore, counts as a use
+  for eviction (GitHub doesn't document whether it does).
 - **Artifacts:** `actions/upload-artifact` (a file as itself, a directory's contents, hidden files under a directory
   left out unless `include-hidden-files: true`, symlinks followed and broken ones left out, as its search does) and
   `actions/download-artifact` by name, within a run. Each attempt of a run can upload a name once, and a download takes

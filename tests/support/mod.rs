@@ -9,7 +9,9 @@
 pub mod circleci;
 pub mod doc_examples;
 pub mod fixture_repo;
+pub mod playwright;
 pub mod release;
+pub mod replay;
 pub mod skip;
 
 use assert_cmd::Command;

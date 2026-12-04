@@ -10,8 +10,8 @@ use std::path::Path;
 
 mod custom;
 mod expand;
-mod inputs;
-mod manager;
+pub(in crate::modules) mod inputs;
+pub(in crate::modules) mod manager;
 
 use manager::{Manager, PackageManager};
 
@@ -23,6 +23,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Installs Node and a package manager (npm, pnpm or Yarn), runs a frozen install and caches the package manager's downloads.",
     family: "node",
     providers: &["circleci", "github"],
+    requires: &[],
     parameters: &[
         Parameter {
             name: "version",

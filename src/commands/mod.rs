@@ -4,6 +4,7 @@ mod generate;
 mod hash;
 mod plan;
 mod plan_circleci;
+mod replay;
 pub mod report;
 mod validate;
 
@@ -12,4 +13,5 @@ pub use explain::{ExplainArgs, explain_command};
 pub use generate::generate_command;
 pub use hash::{HashArgs, hash_command};
 pub use plan::{PlanArgs, plan_command};
+pub use replay::{ReplayArgs, replay_command};
 pub use validate::{ValidateArgs, validate_command};

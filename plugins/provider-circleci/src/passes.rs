@@ -19,14 +19,13 @@ use crate::yaml::{run_step, single};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
-/// Whether `job` takes part: it has inputs to hash, it runs in one container, and it uses no
+/// Whether `job` takes part: the core gives it a skip flow (`cigen::skip_flow`: it has inputs,
+/// and isn't a cigen `matrix:` job or the install job), it runs in one container, and it uses no
 /// pipeline values. A job with `parallelism` never records, since one container could pass
 /// while another fails; one that uses pipeline values could run differently with the same hash
 /// (`pipeline_values.rs`).
 pub(crate) fn is_planned(job: &JobDefinition, context: &CircleciContext) -> bool {
-    !job.source_files.is_empty()
-        && parallelism(job) <= 1
-        && !context.uses_pipeline_values.contains(&job.id)
+    job.skip_flow && parallelism(job) <= 1 && !context.uses_pipeline_values.contains(&job.id)
 }
 
 pub(crate) fn parallelism(job: &JobDefinition) -> u64 {
