@@ -54,6 +54,17 @@
       },
       "default": {}
     },
+    "pass_store": {
+      "description": "An HTTP pass-record store for `skip: planner` workflows, in place of the GitHub Actions\ncache: `{ url: https://…, generation: 0 }`",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PassStoreConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "provider": {
       "description": "The CI provider(s) to generate for. Required in `cigen.yml` or `.cigen/config.yml`.",
       "anyOf": [
@@ -535,6 +546,27 @@
             "type": "string"
           }
         }
+      ]
+    },
+    "PassStoreConfig": {
+      "description": "An HTTP pass-record store (DIRECTION.md, \"The protocol\"), such as VisualCI's, in place of\nthe GitHub Actions cache. Used by workflows with `skip: planner` on GitHub Actions.",
+      "type": "object",
+      "properties": {
+        "generation": {
+          "description": "Bump it to start over: passes recorded under another generation are never found",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "url": {
+          "description": "The store's base URL (`https://…`): the protocol's paths are relative to it",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url"
       ]
     },
     "ProviderName": {

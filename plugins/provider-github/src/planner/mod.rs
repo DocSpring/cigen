@@ -185,10 +185,10 @@ impl<'a> Planning<'a> {
         Ok(job)
     }
 
-    pub(crate) fn gate_job(&self) -> Mapping {
-        let mut job = gate::render(self);
+    pub(crate) fn gate_job(&self, context: &Context) -> Result<Mapping> {
+        let mut job = gate::render(self, context)?;
         bash_steps(&mut job);
-        job
+        Ok(job)
     }
 
     /// Makes a rendered job a planned one: it waits for the planner, runs unless the plan is

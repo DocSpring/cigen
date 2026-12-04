@@ -1,6 +1,8 @@
 //! The `cigen_gate` job: the workflow's one required check. It needs every job and runs whatever
-//! happened (`always()`). It records a pass for each planned job that passed, and fails when any
-//! job failed or was cancelled.
+//! happened (`always()`). It records a pass for each planned job that passed (in the GitHub
+//! Actions cache, or with `cigen record` in the config's `pass_store`), and fails when any job
+//! failed or was cancelled. Recording never decides the check: a record that fails is a warning,
+//! and the check step after it judges the jobs alone.
 //!
 //! What GitHub does when a run is cancelled (MOCK_CI.md cites the run): a running job ends
 //! `cancelled`, and every job that hadn't started and has no `always()` or `cancelled()` in its
@@ -11,14 +13,94 @@
 //!
 //! A planned job's `skipped` passes: the plan skipped it, or its own `if` was false. A job
 //! whose need failed is skipped too, but then that need's failure fails the gate.
-use super::{HASH_OUTPUT, PASSED, Planning, marker_path, pass_key};
+use super::plan_job::{install_steps, store_permissions};
+use super::{HASH_OUTPUT, PASSED, Planning, marker_path, pass_key, shell_quote};
+use crate::context::{Context, PassStore};
+use anyhow::Result;
 use cigen::github_events::recording_event;
 use serde_yaml::{Mapping, Value};
 
 /// The condition of the step that fails the gate. Its size doesn't grow with the workflow.
 const FAILS: &str = "${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
 
-pub(super) fn render(planning: &Planning) -> Mapping {
+pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
+    let mut steps = match &context.pass_store {
+        Some(store) => store_steps(planning, context, store)?,
+        None => cache_steps(planning),
+    };
+    steps.push(Value::Mapping(check_step(planning)));
+
+    let mut job = Mapping::new();
+    job.insert(
+        "needs".into(),
+        Value::Sequence(
+            planning
+                .jobs
+                .iter()
+                .map(|job| job.id.clone().into())
+                .collect(),
+        ),
+    );
+    job.insert("if".into(), "${{ always() }}".into());
+    job.insert("runs-on".into(), "ubuntu-latest".into());
+    if context.pass_store.is_some() {
+        job.insert("permissions".into(), store_permissions(planning, false));
+    }
+    job.insert("steps".into(), Value::Sequence(steps));
+    Ok(job)
+}
+
+/// Job `name`'s hash if it passed (every step succeeded, so not a failure hidden by job-level
+/// `continue-on-error`), as a condition.
+fn passed(name: &str) -> String {
+    format!(
+        "needs.{name}.result == 'success' && needs.{name}.outputs.{PASSED} == 'true' && needs.{name}.outputs.{HASH_OUTPUT} != ''"
+    )
+}
+
+/// Installs cigen and records every planned job that passed with one `cigen record`, only under
+/// a trigger that runs its own ref's code. A job that didn't pass gets an empty hash, which
+/// `cigen record` skips. `continue-on-error`, so even a broken install never fails the gate.
+fn store_steps(planning: &Planning, context: &Context, store: &PassStore) -> Result<Vec<Value>> {
+    let condition = recording_event();
+    let mut steps = Vec::new();
+    for step in install_steps(planning, context)? {
+        let Value::Mapping(mut step) = step else {
+            continue;
+        };
+        step.insert("if".into(), Value::String(condition.clone()));
+        step.insert("continue-on-error".into(), Value::Bool(true));
+        steps.push(Value::Mapping(step));
+    }
+    let mut script = format!("cigen record --store-url {}", shell_quote(&store.url));
+    if store.generation != 0 {
+        script.push_str(&format!(" --generation {}", store.generation));
+    }
+    let mut env = Mapping::new();
+    for (index, name) in planning.planned.keys().enumerate() {
+        let variable = format!("CIGEN_HASH_{index}");
+        env.insert(
+            Value::String(variable.clone()),
+            Value::String(format!(
+                "${{{{ {} && needs.{name}.outputs.{HASH_OUTPUT} || '' }}}}",
+                passed(name)
+            )),
+        );
+        script.push_str(&format!(" \\\n  --job \"{name}=${variable}\""));
+    }
+    script.push('\n');
+    let mut record = Mapping::new();
+    record.insert("name".into(), "Record the jobs that passed".into());
+    record.insert("if".into(), Value::String(condition));
+    record.insert("continue-on-error".into(), Value::Bool(true));
+    record.insert("env".into(), Value::Mapping(env));
+    record.insert("run".into(), Value::String(script));
+    steps.push(Value::Mapping(record));
+    Ok(steps)
+}
+
+/// A marker and a cache save per planned job that passed.
+fn cache_steps(planning: &Planning) -> Vec<Value> {
     let mut steps = Vec::new();
     for name in planning.planned.keys() {
         let hash = format!("needs.{name}.outputs.{HASH_OUTPUT}");
@@ -63,8 +145,12 @@ pub(super) fn render(planning: &Planning) -> Mapping {
         steps.push(Value::Mapping(save));
     }
 
-    // No `cancelled()` here: GitHub allows status functions only in `if:`, and rejects the
-    // workflow file for one in `run:`.
+    steps
+}
+
+/// Fails the gate when any job failed or was cancelled. No `cancelled()` in `run:`: GitHub allows
+/// status functions only in `if:`, and rejects the workflow file for one in `run:`.
+fn check_step(planning: &Planning) -> Mapping {
     let mut report = String::new();
     for job in planning.jobs {
         report.push_str(&format!(
@@ -79,30 +165,32 @@ pub(super) fn render(planning: &Planning) -> Mapping {
     );
     check.insert("if".into(), Value::String(FAILS.into()));
     check.insert("run".into(), Value::String(format!("{report}exit 1\n")));
-    steps.push(Value::Mapping(check));
-
-    let mut job = Mapping::new();
-    job.insert(
-        "needs".into(),
-        Value::Sequence(
-            planning
-                .jobs
-                .iter()
-                .map(|job| job.id.clone().into())
-                .collect(),
-        ),
-    );
-    job.insert("if".into(), "${{ always() }}".into());
-    job.insert("runs-on".into(), "ubuntu-latest".into());
-    job.insert("steps".into(), Value::Sequence(steps));
-    job
+    check
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::Planning;
+    use crate::context::{Context, Install, PassStore};
     use cigen::plugin::protocol::JobDefinition;
-    use serde_yaml::Value;
+    use serde_yaml::{Mapping, Value};
+    use std::collections::BTreeMap;
+
+    fn context(pass_store: Option<PassStore>) -> Context<'static> {
+        static COMMANDS: BTreeMap<String, cigen::plugin::protocol::CommandDefinition> =
+            BTreeMap::new();
+        Context {
+            commands: &COMMANDS,
+            services: Mapping::new(),
+            workflow_defaults: Mapping::new(),
+            config_file: "cigen.yml".into(),
+            config_flag: String::new(),
+            install: Install::Release {
+                version: "0.2.0".into(),
+            },
+            pass_store,
+        }
+    }
 
     fn job(id: &str) -> JobDefinition {
         JobDefinition {
@@ -120,7 +208,7 @@ mod tests {
         let planning = Planning::new(&jobs, None, "cigen_gate".into())
             .unwrap()
             .unwrap();
-        let gate = planning.gate_job();
+        let gate = planning.gate_job(&context(None)).unwrap();
         assert_eq!(gate["if"], Value::from("${{ always() }}"));
         assert_eq!(
             gate["needs"],
@@ -150,6 +238,54 @@ mod tests {
                 "needs.build.result == 'success'",
                 "needs.build.outputs.cigen_passed == 'true'"
             ]
+        );
+    }
+
+    /// With a pass store, the gate installs cigen and records with one `cigen record`, each
+    /// step `continue-on-error` and only under a recording event, before the check that alone
+    /// fails it; it gets the OIDC token.
+    #[test]
+    fn with_a_pass_store_the_gate_records_through_cigen_and_never_fails_on_it() {
+        let jobs = [job("build"), job("test")];
+        let planning = Planning::new(&jobs, None, "cigen_gate".into())
+            .unwrap()
+            .unwrap();
+        let store = PassStore {
+            url: "https://store.example/cigen".into(),
+            generation: 2,
+        };
+        let gate = planning.gate_job(&context(Some(store))).unwrap();
+        assert_eq!(gate["permissions"]["id-token"], Value::from("write"));
+        let steps = gate["steps"].as_sequence().unwrap();
+        let (check, before) = steps.split_last().unwrap();
+        assert_eq!(
+            check["run"].as_str().unwrap().lines().last(),
+            Some("exit 1")
+        );
+        for step in before {
+            assert_eq!(step["continue-on-error"], Value::Bool(true), "{step:?}");
+            assert!(
+                step["if"].as_str().unwrap().contains("github.event_name"),
+                "{step:?}"
+            );
+            assert!(
+                step.get("uses")
+                    .is_none_or(|uses| !uses.as_str().unwrap().contains("cache"))
+            );
+        }
+        let record = before.last().unwrap();
+        let script = record["run"].as_str().unwrap();
+        assert!(
+            script
+                .starts_with("cigen record --store-url https://store.example/cigen --generation 2"),
+            "{script}"
+        );
+        assert!(script.contains("--job \"test=$CIGEN_HASH_1\""), "{script}");
+        assert_eq!(
+            record["env"]["CIGEN_HASH_0"],
+            Value::from(
+                "${{ needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && needs.build.outputs.cigen_hash || '' }}"
+            )
         );
     }
 }
