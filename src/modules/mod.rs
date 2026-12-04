@@ -8,22 +8,24 @@
 
 pub mod catalogue;
 mod expand;
+pub mod node;
 mod problem;
 pub mod rust;
 mod shell;
+mod steps;
 
 pub use expand::{JobModules, expand_jobs, for_job};
 pub use problem::Problem;
 
 use crate::schema::{ModuleUse, Step};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context as _, Result, bail};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_yaml::{Mapping, Value};
 use std::path::Path;
 
 /// Every module, in the order the catalogue lists them.
-pub const REGISTRY: &[ModuleSpec] = &[rust::SPEC];
+pub const REGISTRY: &[ModuleSpec] = &[node::SPEC, rust::SPEC];
 
 /// What the catalogue knows about a module.
 pub struct ModuleSpec {
@@ -35,8 +37,22 @@ pub struct ModuleSpec {
     pub parameters: &'static [Parameter],
     pub readme: &'static str,
     pub skill: &'static str,
-    /// Validates the parameters against the project and returns the configured module.
-    pub load: fn(&Mapping, &Path) -> Result<Box<dyn Module>>,
+    /// Validates the parameters against the project and job and returns the configured module.
+    pub load: fn(&Mapping, &Context) -> Result<Box<dyn Module>>,
+}
+
+/// What a module can see when it's configured: the project and the job that lists it.
+pub struct Context<'a> {
+    pub root: &'a Path,
+    /// The job's `image`: a container image or a runner label.
+    pub image: &'a str,
+}
+
+impl<'a> Context<'a> {
+    /// A context for a job with no image of its own (tests).
+    pub fn project(root: &'a Path) -> Self {
+        Self { root, image: "" }
+    }
 }
 
 /// One parameter, as documented in the module's README and named in its errors.
@@ -81,14 +97,14 @@ fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
 }
 
 /// Configures the module a job lists, checking its parameters first.
-pub fn load(module: &ModuleUse, project_root: &Path) -> Result<Box<dyn Module>> {
-    check(module, project_root).map_err(|problem| anyhow::anyhow!("{problem}"))
+pub fn load(module: &ModuleUse, context: &Context) -> Result<Box<dyn Module>> {
+    check(module, context).map_err(|problem| anyhow::anyhow!("{problem}"))
 }
 
 /// Configures the module a job lists, or says what's wrong and where under its entry.
 pub fn check(
     module: &ModuleUse,
-    project_root: &Path,
+    context: &Context,
 ) -> std::result::Result<Box<dyn Module>, Problem> {
     let spec = find(&module.name)?;
     let name = module.name.as_str();
@@ -112,7 +128,7 @@ pub fn check(
     } else {
         &[name]
     };
-    (spec.load)(&module.params, project_root).map_err(|error| Problem::from_module(at, &error))
+    (spec.load)(&module.params, context).map_err(|error| Problem::from_module(at, &error))
 }
 
 /// Parses a module's parameters into its own type, with serde's error explained.
@@ -184,16 +200,19 @@ mod tests {
         let error = spec("rsut").err().unwrap().to_string();
         assert!(error.contains("did you mean `rust`?"), "{error}");
         let error = spec("elixir").err().unwrap().to_string();
-        assert!(error.contains("the modules are `rust`"), "{error}");
+        assert!(error.contains("the modules are `node`, `rust`"), "{error}");
     }
 
     #[test]
     fn an_unknown_parameter_names_the_closest() {
         let dir = tempfile::tempdir().unwrap();
-        let error = load(&module("rust: { component: [clippy] }"), dir.path())
-            .err()
-            .unwrap()
-            .to_string();
+        let error = load(
+            &module("rust: { component: [clippy] }"),
+            &Context::project(dir.path()),
+        )
+        .err()
+        .unwrap()
+        .to_string();
         assert!(error.contains("did you mean `components`?"), "{error}");
     }
 
