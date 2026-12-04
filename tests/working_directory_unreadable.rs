@@ -15,7 +15,7 @@ fn quoted_step(command: &str) -> String {
 }
 
 #[test]
-fn eval_and_a_cd_in_the_command_word_always_run() {
+fn eval_trap_and_a_cd_in_the_command_word_always_run() {
     for (command, word) in [
         (r#"eval "cd tools"; sh check.sh"#, "eval cd tools"),
         ("eval 'cd tools'; sh check.sh", "eval cd tools"),
@@ -24,6 +24,8 @@ fn eval_and_a_cd_in_the_command_word_always_run() {
             "eval cd tools && sh check.sh",
         ),
         ("$'cd tools'; sh check.sh", "cd tools"),
+        // `trap` runs its quoted command later, like `eval`.
+        ("cd tools/sub; trap 'cd ..' EXIT; sh check.sh", "cd .."),
     ] {
         always_runs(&fixture("", "", &quoted_step(command)), word);
     }

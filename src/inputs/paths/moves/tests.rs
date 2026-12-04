@@ -130,6 +130,8 @@ fn moves_outside_what_cigen_models_are_lost() {
             "eval cd tools && sh check.sh",
         ),
         ("$'cd tools'; sh check.sh", "cd tools"),
+        ("trap 'cd ..' EXIT; sh check.sh", "cd .."),
+        ("trap \"cd tools\" RETURN", "cd tools"),
         ("$\"cd tools\"", "cd tools"),
         ("pnpm -C tools test", "pnpm -C tools test"),
         ("pnpm --dir=tools test", "pnpm --dir=tools test"),
