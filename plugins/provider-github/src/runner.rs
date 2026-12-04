@@ -1,28 +1,12 @@
-//! Where a job runs (a runner label or a container image), and whether it needs Node for the
-//! JavaScript actions cigen adds.
 use crate::steps::is_node_action;
-use crate::yaml::parse_yaml_value;
-use cigen::plugin::protocol::JobDefinition;
-use cigen::schema::Platform;
 use serde_yaml::{Mapping, Value};
 
-/// The platform of each run of `job` (`cigen::schema::runner_platforms`): one, or one per entry
-/// of its GitHub matrix, from its `runs-on` or else its `image`; `None` where an expression hides
-/// it.
-pub(crate) fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
-    let key = |key: &str| job.extra.get(key).map(|value| parse_yaml_value(value));
-    cigen::schema::runner_platforms(
-        key("runs-on").as_ref(),
-        &job.image,
-        job.extra.contains_key("container"),
-        key("strategy").as_ref(),
-    )
-}
-
-/// The OS of each run of `job`: `runner_platforms` without the architecture.
+/// The OS of each run of `job`: `cigen::planning::runner_platforms` without the architecture.
 #[cfg(test)]
-pub(crate) fn runner_oses(job: &JobDefinition) -> Vec<Option<cigen::schema::RunnerOs>> {
-    runner_platforms(job)
+pub(crate) fn runner_oses(
+    job: &cigen::plugin::protocol::JobDefinition,
+) -> Vec<Option<cigen::schema::RunnerOs>> {
+    cigen::planning::runner_platforms(job)
         .into_iter()
         .map(|platform| platform.map(|platform| platform.os))
         .collect()
@@ -76,6 +60,7 @@ pub(crate) fn determine_runner(image: &str) -> (Option<Value>, Option<Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cigen::plugin::protocol::JobDefinition;
 
     #[test]
     fn a_jobs_runner_os_comes_from_runs_on_strategy_and_container() {
