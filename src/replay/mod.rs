@@ -65,9 +65,11 @@ pub fn replay(options: &Options) -> Result<Report> {
     let Some(first) = commits.first() else {
         bail!("no commits to replay in that range");
     };
-    if let Some(path) = &options.config {
-        configs::check_fixed(path, &options.repo)?;
-    }
+    let checked = options
+        .config
+        .as_ref()
+        .map(|path| configs::check_fixed(path, &options.repo))
+        .transpose()?;
     let branch = history::branch(&options.repo, &options.range);
     // Another handler (a second replay in one process) is already in place: keep it.
     let _ = ctrlc::set_handler(|| INTERRUPTED.store(true, Ordering::SeqCst));
@@ -95,9 +97,18 @@ pub fn replay(options: &Options) -> Result<Report> {
         }
         worktree.checkout(&commit.sha)?;
         let own;
-        let loaded = match &options.config {
-            Some(path) => configs::fixed(path, worktree.path()),
-            None => configs::own(worktree.path())?,
+        // With `--config`, a commit its modules don't fit (no `Cargo.toml` yet) still runs CI:
+        // the hash step fails there, so every job runs. The config as checked stands in.
+        let mut module_error = None;
+        let loaded = match (&options.config, &checked) {
+            (Some(path), Some(checked)) => match configs::fixed(path, worktree.path()) {
+                CommitConfig::Broken(error) => {
+                    module_error = Some(error);
+                    CommitConfig::Loaded(Box::new(checked.clone()))
+                }
+                loaded => loaded,
+            },
+            _ => configs::own(worktree.path())?,
         };
         let config = match loaded {
             CommitConfig::Loaded(config) => {
@@ -126,14 +137,18 @@ pub fn replay(options: &Options) -> Result<Report> {
             });
             continue;
         }
-        results.push(commit::replay_commit(
+        let hashable = module_error.is_none();
+        let mut result = commit::replay_commit(
             config,
             worktree.path(),
             commit,
             &options.workflows,
             branch.as_deref(),
+            hashable,
             &mut state,
-        ));
+        );
+        result.module_error = module_error;
+        results.push(result);
     }
     drop(worktree);
 

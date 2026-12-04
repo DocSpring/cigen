@@ -46,9 +46,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   and a run on a Windows runner never skips (DocSpring/cigen#45). A config with no GitHub provider is refused with
   `--config` and left out per commit (known problem 13). A job it can't hash at a commit counts as ran there and is
   listed with the commit. It assumes every run passed and one push per commit, models no pull requests, and its notes
-  say which way each assumption moves the number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a worktree left by a killed replay is
-  removed when the next one starts. `--config` applies one config to every commit, for projects whose history has
-  none, with its modules checked against the replayed repository and then each commit (`config::load_for`); otherwise commits with no config, or one this cigen can't load, are listed and left out of the counts.
+  say which way each assumption moves the number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a
+  worktree left by a killed replay is removed when the next one starts. `--config` applies one config to every commit,
+  for projects whose history has none, with its modules checked against the replayed repository and then each commit
+  (`config::load_for`; a commit they don't fit counts every job as ran, as CI's hash step would fail, and carries
+  `module_error`); otherwise commits with no config, or one this cigen can't load, are listed and left out of the
+  counts.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -252,7 +255,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against
-  the project, in `cigen replay` and `cigen hash`.
+  the project, in `cigen replay` and `cigen hash`; a commit its modules don't fit counts every job as ran.
 - `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs, but not to the
   `cigen_install` job or a cigen `matrix:` job's instances.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
