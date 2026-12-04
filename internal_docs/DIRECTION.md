@@ -180,7 +180,7 @@ POST <base>/v1/record  {"key", "job", "sha", "ref", "run_url", "run_attempt", "c
 
 **Auth and scope: the server decides, never the request.** On GitHub Actions the client sends a GitHub OIDC token
 (audience `cigen`). Elsewhere it sends an API token. The server reads the token's claims, `repository_id`,
-`repository_owner_id`, `ref`, `event_name` and `job_workflow_ref`, and assigns a scope:
+`repository_owner_id`, `ref` and `event_name`, and assigns a scope:
 
 - **trusted:** a push to the default branch or to a ref the account lists as trusted (release branches);
 - **ref:** every other ref, each in its own scope (`refs/pull/123/merge`).
@@ -222,10 +222,14 @@ pull request's to use. Scoping has to be enforced by the store:
   get read-only credentials, and their own passes go to the GitHub Actions cache, which scopes them.
 - **Only triggers that run their own ref's code record:** `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Every other trigger (`pull_request_target`, `workflow_run`, `issue_comment`, `check_run`,
-  `deployment_status`, `repository_dispatch`, …) runs the default branch's workflow on input it doesn't control, such as
-  a pull request a `/test` comment checks out. Its ref is `main`, so if it could record, its passes would land in the
-  scope `main`'s nightly and manual runs read. The store refuses its records (403); it may still look up. A planned job
-  under `pull_request_target` or `workflow_run` is a generation error.
+  `deployment_status`, `repository_dispatch`, …) runs a workflow from a trusted branch on input it doesn't control,
+  such as a pull request a `/test` comment checks out. Its ref is usually the default branch (the base branch for
+  `pull_request_target`), so if it could record, its passes would land in a scope trusted runs read. Every store needs
+  this, not only the HTTP one: under the GitHub Actions cache, an `issue_comment` run on `main` saves into the default
+  branch's scope, which every pull request and push reads. So the generated save or record step runs only when
+  `github.event_name` is one of the five; under any other trigger a job may skip but never records. The HTTP store also
+  refuses such records itself (403), whatever the client does. Today's in-job flow doesn't check yet (STATUS known
+  problem 27).
 - **Forced reruns.** "Re-run all jobs" reruns the planner with `github.run_attempt > 1`, and the planner then plans
   every job to run. "Re-run failed jobs" doesn't rerun the planner, which succeeded, so its outputs carry over, and only
   the failed jobs (which have no pass) run again. A `workflow_dispatch` input `cigen_force` plans every job to run.

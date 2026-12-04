@@ -65,7 +65,7 @@ what GitHub would do with it.
   `cigen/<scheme>/<generation>/<job id>/<hash>`, and more than 256 keys. Grants and tokens are random 128-bit strings
   the store remembers (not signed JWTs), and end with their job. A client has 2 seconds to send its request and 16 KiB
   of headers. `set_mode` switches `/v1/` to `Down` (closes the connection unanswered), `Slow(duration)`, `Garbage` (a
-  200 that isn't JSON), `WrongKey` (a lookup's 200 names a key nobody asked about), `Error` (a 500 echoing the request),
+  200 that isn't JSON), `WrongKey` (a lookup's 200 names a key nobody asked about), `Error` (a 500 whose body is a hit for every key asked about),
   `OverQuota` (records get 429) or `NotRecorded` (records get `{"recorded": false}`); the token endpoint keeps working.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`

@@ -46,8 +46,8 @@ pub enum Mode {
     /// Answers lookups 200 with well-formed JSON for the wrong thing: a pass for a key nobody
     /// asked about.
     WrongKey,
-    /// Answers 500 with a body that echoes the request, so a client that ignores the status
-    /// finds the keys it asked about in it.
+    /// Answers 500 with a body shaped exactly like a successful lookup: a trusted pass for every
+    /// key asked about. Only a client that checks the status treats it as a miss.
     Error,
     /// Answers records 429, as a store over its quota or rate limit does. Lookups work.
     OverQuota,
@@ -193,13 +193,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
             200,
             &json!({ "passed": [{ "key": "cigen/1/0/other/0", "scope": "trusted" }] }),
         )),
-        Mode::Error => Some(Response::json(
-            500,
-            &json!({
-                "error": "store error",
-                "request": String::from_utf8_lossy(&request.body),
-            }),
-        )),
+        Mode::Error => Some(Response::json(500, &passes_for_every_key(&request.body))),
         Mode::OverQuota if path == "/v1/record" => Some(Response::error(429, "over quota")),
         Mode::NotRecorded if path == "/v1/record" => {
             Some(Response::json(200, &json!({ "recorded": false })))
@@ -214,4 +208,15 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         None => shared.state.lock().unwrap().handle(&request),
     };
     let _ = response.write(&mut stream);
+}
+
+/// A successful lookup's body for every key in a request: what `Mode::Error` sends with its 500.
+fn passes_for_every_key(body: &[u8]) -> serde_json::Value {
+    let request: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let keys = request["keys"].as_array().cloned().unwrap_or_default();
+    let passed: Vec<_> = keys
+        .iter()
+        .map(|key| json!({ "key": key, "scope": "trusted", "sha": "", "ref": "", "run_url": "" }))
+        .collect();
+    json!({ "passed": passed })
 }

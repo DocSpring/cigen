@@ -408,6 +408,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
     `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
     The docs said the block was merged; the job's top-level `env:` works.
+27. The GitHub skip flow records a pass under any trigger. Its marker is saved by `actions/cache@v4`'s post step
+    whenever the job succeeds after a miss (`plugins/provider-github/src/skip.rs`), whatever `github.event_name` is,
+    and cigen passes any `on:` through. So a workflow on `issue_comment`, `pull_request_target`, `workflow_run` or
+    another trigger that runs on untrusted input saves markers into the default branch's cache scope, which every pull
+    request and push reads, and code from the pull request it checked out could write markers of its own choosing.
+    Only `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` should record (DIRECTION.md,
+    "Keeping untrusted runs from writing trusted passes").
 
 ## Next
 

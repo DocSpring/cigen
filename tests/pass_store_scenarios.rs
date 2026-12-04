@@ -168,8 +168,7 @@ fn every_failure_mode_runs_the_job_and_stays_green() {
         Mode::Down,
         Mode::Garbage,
         Mode::WrongKey,
-        // Its body echoes the request, key and all, so the client checks the status (`curl -f`)
-        // and the answer's shape.
+        // A 500 whose body looks like a hit: only checking the status (`curl -f`) makes it a miss.
         Mode::Error,
         // Longer than the client's 2-second timeout.
         Mode::Slow(Duration::from_secs(3)),

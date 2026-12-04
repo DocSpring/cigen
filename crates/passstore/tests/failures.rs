@@ -38,7 +38,11 @@ fn each_mode_fails_the_way_a_real_store_does() {
     store.set_mode(Mode::Error);
     let (status, body) = post(&lookup, "/v1/lookup");
     assert_eq!(status, 500);
-    assert!(body.contains(KEY), "the error echoes the request: {body}");
+    let passed: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        passed["passed"][0]["key"], KEY,
+        "the 500 looks like a hit: {body}"
+    );
 
     store.set_mode(Mode::Slow(Duration::from_millis(600)));
     let started = Instant::now();
