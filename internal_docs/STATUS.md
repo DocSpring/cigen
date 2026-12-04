@@ -115,7 +115,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   the same globs are applied to the files on disk with `globset`. Any other git error fails the command. A path is
   matched, hashed and used as a cache key as git writes it, with `/` (`pathspec::slash`), so on Windows a file a
   directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
-  same way there.
+  same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,
+  `cigen-provider-github.exe` on Windows).
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
   tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top

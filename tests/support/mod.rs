@@ -73,7 +73,7 @@ fn build_providers() -> PathBuf {
         .expect("cigen binary has a parent directory")
         .to_path_buf();
     for package in PROVIDER_PACKAGES {
-        let binary = dir.join(package);
+        let binary = dir.join(format!("{package}{}", std::env::consts::EXE_SUFFIX));
         assert!(
             binary.exists(),
             "expected provider binary at {}",
