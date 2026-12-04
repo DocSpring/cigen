@@ -873,14 +873,20 @@ a name it doesn't know) keeps the job always running, as today. Two cases stay a
 - `pipeline.id` and `pipeline.number`, which differ in every pipeline: a hash containing them never matches, so the job
   would run anyway and save a pass nobody looks up.
 - A step from an orb (`node/install`): the orb's own commands aren't in the generated config, so whether they use a
-  pipeline value can't be seen. Today such a job skips like any other, which is a false skip if the orb does use one.
-  Making every orb step always-run would cost orb users most of their skipping, so this is a choice to make before
-  building: always-run (safe), or skip as today and say so in the docs.
+  pipeline value can't be seen, and by Principle 3 ("never skip on doubt") a job that can't be shown to be safe runs. Today such a job skips
+  like any other, a latent false skip (a STATUS known problem). An orb can opt back into skipping with
+  `circleci: { orbs_without_pipeline_values: [node] }`, which says its commands read no pipeline values. Each orb named
+  there must be pinned to an exact version in `orbs:` (`circleci/node@5.2.0`, not `@5` or `@volatile`), or generate
+  fails, since a moving version could start reading one; the pinned reference goes into the hash of every job that uses
+  the orb, so moving the pin reruns them.
 
-**A dependent's values.** A job's hash covers the hashes of the jobs it needs, but those are computed without the
-need's values, so the dependent wouldn't change when the need's value does. A job's value set is therefore its own
-values plus those of every job it needs, transitively, and the dependent passes them all. The tests assert that a
-dependent reruns when only its need's value changes.
+**A dependent's values.** A job's hash covers the whole hashes of the jobs it needs. So each job's values are mixed into
+its own digest, inside the hasher's one per-job computation (`JobHasher::compute`), whether it's hashed as the job
+being run or as a need of another. A dependent's hash then changes when its need's value does, through the composition
+it already has, and the setup job's plan and the job agree by construction, since both run that same code. For that,
+`cigen hash` needs the values of the job's needs too, so it takes the same per-job form as `cigen plan`
+(`--pipeline-value JOB=NAME`), and the hashing step's environment carries the values of the job and every job it needs,
+transitively. The tests assert that a dependent reruns when only its need's value changes.
 
 **Getting the value to `cigen hash` unchanged.** The value never passes through a shell. The step that hashes (the
 job's own hash step, a recorder's, and the setup job's `Hash jobs` step) gets one environment variable per value:
@@ -891,15 +897,17 @@ job's own hash step, a recorder's, and the setup job's `Hash jobs` step) gets on
     name: Hash job
     environment:
       CIGEN_PIPELINE_VALUE_PARAMETERS_SUITE: << pipeline.parameters.suite >>
-    command: cigen hash --job test --pipeline-value pipeline.parameters.suite ...
+    command: cigen hash --job test --pipeline-value test=pipeline.parameters.suite ...
 ```
 
-`cigen hash --pipeline-value NAME` reads the variable named after `NAME` (`CIGEN_PIPELINE_VALUE_` and the rest of the
-name upper-cased, every character but a letter or digit becoming `_`; two names that map to the same variable are a
-generate error). `cigen plan` takes `--pipeline-value JOB=NAME`, like `--matrix JOB=ENTRY`. An unset variable is an
-error, so the job is unhashable and runs; a variable set to the empty string is the value `""`. The values are mixed
-into the hash after the matrix entry, as their own section (`\0pipeline\0`, then each name and its length-prefixed
-value, sorted by name), so no matrix entry can collide with a pipeline value.
+`--pipeline-value JOB=NAME`, on both `cigen hash` and `cigen plan` (like `--matrix JOB=ENTRY`), reads the variable named
+after `NAME` (`CIGEN_PIPELINE_VALUE_` and the rest of the name upper-cased, every character but a letter or digit
+becoming `_`; two names that map to the same variable are a generate error). A variable set to the empty string is the
+value `""`. An unset variable is an error for that job: `cigen hash` fails, so the job runs as any job that can't hash
+does, and `cigen plan` counts the job (and every job that needs it) as unhashable and keeps it, so the setup job never
+skips on a value it couldn't read. The values go into the job's digest as their own section (`\0pipeline\0`, then each
+name and its length-prefixed value, sorted by name), and the matrix entry is mixed in on top, so no matrix entry can
+collide with a pipeline value.
 
 **The value's exact text** doesn't have to be predicted, only equal in both places. The setup job and the job see the
 value compiled by CircleCI from the same text, so a boolean is `true` in both, a parameter left unset is its default in
@@ -907,8 +915,9 @@ both, and spaces, quotes and newlines reach both variables alike. What can break
 the setup job passes the parameters on to the continued pipeline as JSON built by putting each string value inside
 quotes (`build_continuation_step`). A value holding `"` or a newline makes that JSON invalid, so the pipeline doesn't
 continue, and one holding a backslash can arrive changed (`a\tb` becomes a tab). That's a bug today, with or without
-this proposal; with it, a changed value only makes hashes differ, so the job runs. It should be fixed in the same work by
-escaping values for JSON (CircleCI can't, so the setup job builds the JSON from environment variables with `jq`).
+this proposal; with it, a changed value only makes hashes differ, so the job runs. It's fixed first, as its own PR, by
+escaping values for JSON (CircleCI can't, so the setup job builds the JSON from environment variables with `jq`), and
+is a STATUS known problem until then.
 
 **`pipeline.git.branch`** is hashed like any other value. Pass keys are scoped by branch, but a branch also looks up
 `main`'s passes, and a job that uses the branch name may behave differently there.
@@ -927,6 +936,9 @@ check (sc-8527).
   `when` step's condition, an orb command's parameter, a command the job reaches through another command), and one
   showing that a tag the scanner can't read keeps the job always running.
 - A dependent reruns when only its need's value changes, and skips when neither changed.
+- A job using an orb step always runs; with the orb in `orbs_without_pipeline_values` and pinned, it skips, and moving
+  the pin reruns it. An unpinned orb in that list is a generate error.
+- An unset value variable makes the job run, in the job's own hash step and in the setup job's plan.
 - A job using `pipeline.git.branch` that passed on `main` runs on a feature branch, which looks up `main`'s pass.
 - `pipeline.number` keeps the job always running.
 
