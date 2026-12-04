@@ -21,13 +21,22 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 - `cigen explain <job>` shows what a job's hash covers: each input and the files it matched, what cigen adds on its own
   and why, the hashes of the jobs it needs, and the hash itself, which is what `cigen hash --job` prints.
 - `cigen expand` prints the whole config, from either layout, as one `cigen.yml`.
+- `cigen replay` estimates how many job runs cigen would have skipped over a project's git history, with no CI. It walks
+  first-parent commits (`--last 100`, or a range such as `v1.2.0..main`), checks each out in a temporary worktree, and
+  hashes every job as `cigen hash --job` does in CI. `--config` replays a config written for a project whose history
+  has none, and `--format json` prints the result as data. It's an estimate from a model, and the
+  [docs](https://cigen.dev/docs/replay/) say what the model assumes.
+- `cigen plan` is the two halves of a CircleCI setup job that skips jobs which already passed: it writes each job's
+  hash, then the config to continue the pipeline with, without the jobs that passed. The CircleCI provider doesn't
+  generate a setup job that calls it yet, so CircleCI jobs don't skip in this release.
 
 ### Config
 
 - One schema in two layouts. `cigen.yml` holds the whole config. `.cigen/` is the same document split into files:
   `config.yml`, `commands/<name>.yml`, `workflows/<name>.yml` and `workflows/<name>/jobs/<job>.yml`. Both load to the
   same config and hash the same. Having both layouts, or a key defined in two files, is an error.
-- Strict keys: an unknown key is an error that names its file and key path and says what to write instead.
+- Strict keys: an unknown key is an error that names its file and key path and says what to write instead. Every
+  unknown key is reported in one run, not one per fix.
 - Renamed: `requires` is now `needs`, `source_files` is now `inputs`, `source_file_groups` is now `input_groups`, and
   `provider: github-actions` is now `provider: github`. Input groups can include other groups (`@group`).
 - Keys only one provider understands go in a `github:` or `circleci:` block, at the top level, in a workflow or in a
@@ -37,8 +46,18 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 - JSON schemas for editors in `schemas/v1/`, generated from the types the loader uses.
 - Steps keep every key they're given (`name`, `if`, `id`, `shell` and the rest), and those keys are hashed. 0.1.0
   dropped the keys it didn't model.
-- Modules: a job's `modules:` list adds steps and inputs from a registered module. The first is `rust`, which installs
-  the toolchain, caches cargo's downloads and `target/`, and makes the Cargo files and toolchain pins inputs.
+- Modules: a job's `modules:` list adds steps and inputs from a registered module. A mistake in one (an unknown module or
+  parameter, or a module's own complaint, such as no `Cargo.toml` at its `path`) is a config error that `cigen validate`
+  reports with the rest. There are three modules:
+  - `rust` installs the toolchain, caches cargo's downloads and `target/`, and makes the Cargo files and toolchain pins
+    inputs. With `path:`, those include the workspace's `Cargo.toml`, `Cargo.lock`, toolchain pins and
+    `.cargo/config.toml` in every folder above `path`, since cargo reads them too.
+  - `node` installs Node at the version the project pins (`.nvmrc`, `.node-version`, `engines.node`, or `version:`),
+    sets up npm, pnpm or Yarn from `packageManager` or the lockfile, runs a frozen install, caches the downloads by
+    lockfile, and makes the package files inputs, including the paths every `.yarnrc.yml` under `path` names.
+  - `playwright` (GitHub Actions only, listed after `node`) installs the browsers for the installed Playwright version,
+    with a cache. On Linux it installs their system packages from a `.deb` cache that only `save_branch` (`main`)
+    saves.
 - With `stage_prefix` on, a job needs the instances of a job in its own stage when there are any, and every instance in
   the other stages otherwise.
 - Matrix job names are valid on both GitHub and CircleCI: other characters become `_` (`1.90` gives `test-1_90`), and
@@ -55,6 +74,13 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   from a job that builds it (`cigen_install: { job: <id> }`). `CIGEN_RELEASE_URL` on the runner points the download at
   a mirror.
 - Hash steps and the generated header name the config the workflow came from (`cigen.yml` or `.cigen`).
+- The default `on:` includes `merge_group`, so a merge queue's required checks report. Under a queue, a job the pull
+  request changed runs three times today: on the pull request, in the queue and on `main`.
+
+### CircleCI
+
+- Strings that CircleCI's YAML 1.1 would read as something else (`yes`, `no`, `1_000`, `1:20`) are quoted in the
+  generated config, so they stay strings.
 
 ### Skipping
 
@@ -89,6 +115,8 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 
 - The site and docs moved to [cigen.dev](https://cigen.dev). Every page is also served as Markdown (add `.md` to its
   address), with `/llms-full.txt` holding them all, for agents.
+- cigen.dev has pages [comparing](https://cigen.dev/compare/) cigen with paths filters, Nx, Turborepo, Bazel and other
+  tools, and a [blog](https://cigen.dev/blog/).
 
 ## 0.1.0
 
