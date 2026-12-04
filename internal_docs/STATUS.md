@@ -32,7 +32,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
   each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it; and `cigen_gate` (on
-  `ubuntu-latest`, `if: always()`) fails unless every job succeeded or was skipped, and records and saves the pass of
+  `ubuntu-latest`, `if: always()`) fails when the run was cancelled or unless every job succeeded or was skipped, and records and saves the pass of
   each planned job that succeeded, under the hash the job output, on the recording triggers only. The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,

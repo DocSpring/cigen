@@ -379,9 +379,10 @@ jobs:
       with:
         path: .cigen/skip-cache/test
         key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
-    - name: Fail unless every job passed or was skipped
-      if: ${{ !((needs.build_cigen.result == 'success' || needs.build_cigen.result == 'skipped') && (needs.clippy.result == 'success' || needs.clippy.result == 'skipped') && (needs.fmt.result == 'success' || needs.fmt.result == 'skipped') && (needs.self_check.result == 'success' || needs.self_check.result == 'skipped') && (needs.test.result == 'success' || needs.test.result == 'skipped')) }}
+    - name: Fail if the run was cancelled, or unless every job passed or was skipped
+      if: ${{ cancelled() || !((needs.build_cigen.result == 'success' || needs.build_cigen.result == 'skipped') && (needs.clippy.result == 'success' || needs.clippy.result == 'skipped') && (needs.fmt.result == 'success' || needs.fmt.result == 'skipped') && (needs.self_check.result == 'success' || needs.self_check.result == 'skipped') && (needs.test.result == 'success' || needs.test.result == 'skipped')) }}
       run: |
+        echo 'run cancelled: ${{ cancelled() }}'
         echo 'build_cigen: ${{ needs.build_cigen.result }}'
         echo 'clippy: ${{ needs.clippy.result }}'
         echo 'fmt: ${{ needs.fmt.result }}'

@@ -144,7 +144,8 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
   `on:`.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`). It fails unless every job in the workflow succeeded or
-  was skipped, so a failed or cancelled job fails it. It's never skipped itself. It also records the pass of each
+  was skipped, so a failed or cancelled job fails it, and it fails whenever the run was cancelled, so a cancelled run
+  never shows a green check. It's never skipped itself. It also records the pass of each
   planned job that succeeded, under the hash that job computed, on the same triggers that record in the per-job flow.
 
 Each instance of a cigen [`matrix:` job](/docs/jobs/#matrix) is planned on its own, with its entry in its hash, as its

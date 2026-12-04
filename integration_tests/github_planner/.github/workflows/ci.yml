@@ -687,9 +687,10 @@ jobs:
       with:
         path: .cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ needs.toolchains-stable.outputs.cigen_hash }}
-    - name: Fail unless every job passed or was skipped
-      if: ${{ !((needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (needs.notify.result == 'success' || needs.notify.result == 'skipped') && (needs.platforms.result == 'success' || needs.platforms.result == 'skipped') && (needs.test.result == 'success' || needs.test.result == 'skipped') && (needs.toolchains-beta.result == 'success' || needs.toolchains-beta.result == 'skipped') && (needs.toolchains-stable.result == 'success' || needs.toolchains-stable.result == 'skipped')) }}
+    - name: Fail if the run was cancelled, or unless every job passed or was skipped
+      if: ${{ cancelled() || !((needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (needs.notify.result == 'success' || needs.notify.result == 'skipped') && (needs.platforms.result == 'success' || needs.platforms.result == 'skipped') && (needs.test.result == 'success' || needs.test.result == 'skipped') && (needs.toolchains-beta.result == 'success' || needs.toolchains-beta.result == 'skipped') && (needs.toolchains-stable.result == 'success' || needs.toolchains-stable.result == 'skipped')) }}
       run: |
+        echo 'run cancelled: ${{ cancelled() }}'
         echo 'build: ${{ needs.build.result }}'
         echo 'lint: ${{ needs.lint.result }}'
         echo 'notify: ${{ needs.notify.result }}'
