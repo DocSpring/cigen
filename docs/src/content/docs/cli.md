@@ -287,10 +287,10 @@ cigen plan --github-hashes --github-job build --github-job test:build/test
 cigen plan --github-decide --github-job build --github-job test --hit build=true --hit test=false --needs test=build
 ```
 
-`--github-hashes` writes each job's hash to `$GITHUB_OUTPUT` as `<name>_hash`: the hash `cigen hash --job` gives the
+`--github-hashes` writes each job's hash to `$GITHUB_OUTPUT` as `hash_<name>`: the hash `cigen hash --job` gives the
 job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs.
 
-`--github-decide` writes `<name>=run` or `<name>=skip` for every job at once, and a table of the reasons to the step
+`--github-decide` writes `plan_<name>=run` or `plan_<name>=skip` for every job at once, and a table of the reasons to the step
 summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and left it
 empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or artifacts
 behind. `--run-attempt` above 1 ("re-run all jobs") and `--force true` run every job.

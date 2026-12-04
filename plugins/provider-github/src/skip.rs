@@ -1,6 +1,7 @@
 //! The skip flow: hash the job's inputs, look for a pass marker in the Actions cache, skip the
 //! remaining steps on an exact hit, and record a marker when the job succeeds, but only under a
 //! trigger that runs its own ref's code (`RECORDS`).
+use crate::hash_step::compute_hash_step;
 use serde_yaml::{Mapping, Value};
 
 /// The triggers whose runs may record passes: each runs the code of the ref it's on, so its
@@ -26,7 +27,7 @@ pub(crate) struct SkipFlow {
 }
 
 /// `(github.event_name == 'push' || …)` over `RECORDING_EVENTS`.
-fn recording_event() -> String {
+pub(crate) fn recording_event() -> String {
     let events: Vec<String> = RECORDING_EVENTS
         .iter()
         .map(|event| format!("github.event_name == '{event}'"))
@@ -34,14 +35,9 @@ fn recording_event() -> String {
     format!("({})", events.join(" || "))
 }
 
-/// `job_id` is the job's generated name, which keys its pass markers; `config_id` is its id in
-/// the config, which `cigen hash --job` takes (`build/test` for a job generated as `test`).
-/// `config_flag` is what `cigen hash` needs to find the config (empty for the default names).
-/// `modules_digest` is the digest of the job's module expansions when it was generated, so the
-/// hash covers the steps this workflow runs even if a different cigen computes it.
-/// `matrix` is true for a job that runs GitHub's own matrix (a `strategy` in its `github:`
-/// block): every entry runs the same definition, so the hash step passes the entry
-/// (`toJSON(matrix)`) and each entry gets its own hash, skip key and pass marker.
+/// `job_id` is the job's generated name, which keys its pass markers. The other arguments are
+/// `compute_hash_step`'s. A job that runs GitHub's own matrix (`matrix`) gets a hash, skip key and
+/// pass marker per entry.
 pub(crate) fn build_skip_flow(
     job_id: &str,
     config_id: &str,
@@ -49,54 +45,7 @@ pub(crate) fn build_skip_flow(
     modules_digest: &str,
     matrix: bool,
 ) -> SkipFlow {
-    let digest_arg = if modules_digest.is_empty() {
-        String::new()
-    } else {
-        format!("  --modules-digest {modules_digest} \\\n")
-    };
-    let matrix_arg = if matrix {
-        "  --matrix \"$CIGEN_MATRIX\" \\\n"
-    } else {
-        ""
-    };
-    let compute_script = format!(
-        concat!(
-            "set -euo pipefail\n",
-            "mkdir -p .cigen/skip-cache\n",
-            "mkdir -p .cigen/cache\n",
-            "cigen hash \\\n",
-            "  --job {config_id}{config_flag} \\\n",
-            "  --base-dir . \\\n",
-            "{digest_arg}",
-            "{matrix_arg}",
-            "  --output job_hash \\\n",
-            "  --cache .cigen/cache/file-hashes.json\n"
-        ),
-        config_id = config_id,
-        config_flag = config_flag,
-        digest_arg = digest_arg,
-        matrix_arg = matrix_arg
-    );
-
-    let mut compute_step = Mapping::new();
-    compute_step.insert(
-        Value::String("name".into()),
-        Value::String("Compute source hash".into()),
-    );
-    compute_step.insert(
-        Value::String("id".into()),
-        Value::String("compute_hash".into()),
-    );
-    compute_step.insert(Value::String("run".into()), Value::String(compute_script));
-    if matrix {
-        let mut env = Mapping::new();
-        // In an environment variable, so the shell never parses the JSON.
-        env.insert(
-            Value::String("CIGEN_MATRIX".into()),
-            Value::String("${{ toJSON(matrix) }}".into()),
-        );
-        compute_step.insert(Value::String("env".into()), Value::Mapping(env));
-    }
+    let compute_step = compute_hash_step(config_id, config_flag, modules_digest, matrix, None);
 
     let mut cache_with = Mapping::new();
     cache_with.insert(

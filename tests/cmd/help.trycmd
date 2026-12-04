@@ -161,11 +161,11 @@ Options:
       --output <FILE>
           Where to write the planned config
       --github-hashes
-          Write each `--github-job`'s hash to $GITHUB_OUTPUT as `<name>_hash`
+          Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
       --github-decide
-          Write `<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
+          Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
       --github-job <NAME[:ID][=DIGEST]>
           A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one. `--github-decide` needs only the name
       --hit <NAME=VALUE>

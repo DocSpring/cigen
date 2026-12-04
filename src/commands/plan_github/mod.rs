@@ -1,10 +1,10 @@
 //! `cigen plan` for a GitHub Actions planner job (`skip: planner`). The job runs two of these
 //! steps, with one lookup-only cache restore per planned job between them:
 //!
-//! - `--github-hashes` writes each planned job's hash as `<name>_hash`, the hash
+//! - `--github-hashes` writes each planned job's hash as `hash_<name>`, the hash
 //!   `cigen hash --job` gives the job itself;
-//! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `<name>=run|skip` for
-//!   every planned job at once, with the reasons in the step summary.
+//! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `plan_<name>=run|skip`
+//!   for every planned job at once, with the reasons in the step summary.
 //!
 //! Both fail open: a job that can't be hashed gets a hash no pass is recorded under, and any job
 //! whose output is missing runs.
@@ -22,11 +22,11 @@ use std::path::Path;
 
 #[derive(Debug, Args)]
 pub struct GithubPlanArgs {
-    /// Write each `--github-job`'s hash to $GITHUB_OUTPUT as `<name>_hash`
+    /// Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
     #[arg(long = "github-hashes", conflicts_with = "github_decide")]
     pub github_hashes: bool,
 
-    /// Write `<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
+    /// Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
     #[arg(long = "github-decide")]
     pub github_decide: bool,
 
@@ -72,7 +72,7 @@ pub fn run(args: &GithubPlanArgs, base_dir: &Path, config: Option<&Path>) -> Res
             .iter()
             .map(|(job, decision)| {
                 let value = if decision.skip { "skip" } else { "run" };
-                (job.clone(), value.to_string())
+                (format!("plan_{job}"), value.to_string())
             })
             .collect();
         write_outputs(&outputs)
@@ -125,7 +125,7 @@ fn hashes(
                 }
                 None => super::plan::unplanned(),
             };
-            (format!("{name}_hash"), hash)
+            (format!("hash_{name}"), hash)
         })
         .collect())
 }

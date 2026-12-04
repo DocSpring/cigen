@@ -1,0 +1,71 @@
+//! The step that hashes a job's inputs with `cigen hash`, shared by the in-job skip flow and
+//! planned jobs.
+use serde_yaml::{Mapping, Value};
+
+/// `config_id` is the job's id in the config, which `cigen hash --job` takes (`build/test` for a
+/// job generated as `test`). `config_flag` is what `cigen hash` needs to find the config (empty
+/// for the default names). `modules_digest` is the digest of the job's module expansions when it
+/// was generated, so the hash covers the steps this workflow runs even if a different cigen
+/// computes it. `matrix` is true for a job that runs GitHub's own matrix: the step passes the
+/// entry (`toJSON(matrix)`), so each entry gets its own hash. `expect` is a GitHub expression for
+/// the hash the planner computed, which `cigen hash --expect` compares with its own.
+pub(crate) fn compute_hash_step(
+    config_id: &str,
+    config_flag: &str,
+    modules_digest: &str,
+    matrix: bool,
+    expect: Option<&str>,
+) -> Mapping {
+    let digest_arg = if modules_digest.is_empty() {
+        String::new()
+    } else {
+        format!("  --modules-digest {modules_digest} \\\n")
+    };
+    let matrix_arg = if matrix {
+        "  --matrix \"$CIGEN_MATRIX\" \\\n"
+    } else {
+        ""
+    };
+    let expect_arg = if expect.is_some() {
+        "  --expect \"$CIGEN_EXPECT\" \\\n"
+    } else {
+        ""
+    };
+    let script = format!(
+        concat!(
+            "set -euo pipefail\n",
+            "mkdir -p .cigen/skip-cache\n",
+            "mkdir -p .cigen/cache\n",
+            "cigen hash \\\n",
+            "  --job {config_id}{config_flag} \\\n",
+            "  --base-dir . \\\n",
+            "{digest_arg}",
+            "{matrix_arg}",
+            "{expect_arg}",
+            "  --output job_hash \\\n",
+            "  --cache .cigen/cache/file-hashes.json\n"
+        ),
+        config_id = config_id,
+        config_flag = config_flag,
+        digest_arg = digest_arg,
+        matrix_arg = matrix_arg,
+        expect_arg = expect_arg,
+    );
+
+    let mut step = Mapping::new();
+    step.insert("name".into(), "Compute source hash".into());
+    step.insert("id".into(), "compute_hash".into());
+    step.insert("run".into(), Value::String(script));
+    // Expressions go in environment variables, so the shell never parses their values.
+    let mut env = Mapping::new();
+    if matrix {
+        env.insert("CIGEN_MATRIX".into(), "${{ toJSON(matrix) }}".into());
+    }
+    if let Some(expect) = expect {
+        env.insert("CIGEN_EXPECT".into(), expect.into());
+    }
+    if !env.is_empty() {
+        step.insert("env".into(), Value::Mapping(env));
+    }
+    step
+}

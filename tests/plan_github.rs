@@ -68,8 +68,8 @@ fn the_planners_hashes_are_the_ones_each_job_computes() {
             "test",
         ],
     );
-    assert_eq!(outputs["build_hash"], own_hash(&repo, "build"));
-    assert_eq!(outputs["test_hash"], own_hash(&repo, "test"));
+    assert_eq!(outputs["hash_build"], own_hash(&repo, "build"));
+    assert_eq!(outputs["hash_test"], own_hash(&repo, "test"));
 }
 
 #[test]
@@ -86,9 +86,9 @@ fn a_job_it_cant_hash_gets_a_hash_nothing_is_recorded_under() {
             "ghost",
         ],
     );
-    assert_eq!(outputs["build_hash"], own_hash(&repo, "build"));
+    assert_eq!(outputs["hash_build"], own_hash(&repo, "build"));
     assert!(
-        outputs["ghost_hash"].starts_with("unplanned-"),
+        outputs["hash_ghost"].starts_with("unplanned-"),
         "{outputs:?}"
     );
     assert!(
@@ -121,9 +121,9 @@ fn decide_writes_every_plan_and_says_why() {
             "test=build",
         ],
     );
-    assert_eq!(outputs["build"], "run", "test needs it and runs");
-    assert_eq!(outputs["test"], "run");
-    assert_eq!(outputs["lint"], "run", "its lookup failed");
+    assert_eq!(outputs["plan_build"], "run", "test needs it and runs");
+    assert_eq!(outputs["plan_test"], "run");
+    assert_eq!(outputs["plan_lint"], "run", "its lookup failed");
     assert!(
         summary.contains("| `build` | run | passed before, but `test` needs it and runs |"),
         "{summary}"
@@ -144,7 +144,7 @@ fn decide_writes_every_plan_and_says_why() {
             "build=true",
         ],
     );
-    assert_eq!(outputs["build"], "skip");
+    assert_eq!(outputs["plan_build"], "skip");
     let (outputs, _, _) = run(
         &repo,
         &[
@@ -158,5 +158,5 @@ fn decide_writes_every_plan_and_says_why() {
             "2",
         ],
     );
-    assert_eq!(outputs["build"], "run", "re-run all");
+    assert_eq!(outputs["plan_build"], "run", "re-run all");
 }

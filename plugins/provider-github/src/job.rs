@@ -1,7 +1,9 @@
 //! Renders one job: its runner, `needs`, environment and steps, wrapped in the skip flow when
 //! the job declares inputs.
 use crate::context::{Context, Install};
+use crate::hash_step::compute_hash_step;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
+use crate::planner::{GATE_JOB, PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
@@ -34,10 +36,17 @@ pub(crate) fn build_jobs_mapping(
         }
         Install::Release { .. } => None,
     };
+    let planning = Planning::new(jobs, install_job)?;
     let mut mapping = Mapping::new();
+    if let Some(planning) = &planning {
+        mapping.insert(PLAN_JOB.into(), Value::Mapping(planning.plan_job(context)?));
+    }
     for job in jobs {
-        let rendered = render_job(job, context, install_job)?;
+        let rendered = render_job(job, context, install_job, planning.as_ref())?;
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
+    }
+    if let Some(planning) = &planning {
+        mapping.insert(GATE_JOB.into(), Value::Mapping(planning.gate_job()));
     }
     Ok(mapping)
 }
@@ -46,8 +55,11 @@ pub(crate) fn render_job(
     job: &JobDefinition,
     context: &Context,
     install_job: Option<&str>,
+    planning: Option<&Planning>,
 ) -> anyhow::Result<Mapping> {
     let mut job_map = Mapping::new();
+    // A planned job is looked up by the planner and recorded by the gate: it only hashes.
+    let planned = planning.is_some_and(|planning| planning.is_planned(&job.id));
 
     for (key, value_yaml) in &job.extra {
         job_map.insert(Value::String(key.clone()), parse_yaml_value(value_yaml));
@@ -106,7 +118,7 @@ pub(crate) fn render_job(
     // The core decides which jobs get a skip flow (`cigen::skip_flow`), so `cigen replay` counts
     // a skip only where this provider generates one.
     let is_builder_job = install_job == Some(job.id.as_str());
-    let skip_flow = if !job.skip_flow {
+    let skip_flow = if !job.skip_flow || planned {
         None
     } else {
         Some(build_skip_flow(
@@ -138,7 +150,7 @@ pub(crate) fn render_job(
     if has_download_step {
         steps.push(Value::Mapping(download_cigen_step()));
         steps.push(Value::Mapping(prepare_cigen_step()));
-    } else if skip_flow.is_some()
+    } else if (skip_flow.is_some() || planned)
         && let Install::Release { version } = &context.install
     {
         steps.push(Value::Mapping(install_release_step(version)));
@@ -149,6 +161,16 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(flow.compute_step.clone()));
         steps.push(Value::Mapping(flow.restore_step.clone()));
         steps.push(Value::Mapping(flow.skip_step.clone()));
+    }
+    if planned {
+        let expect = format!("${{{{ needs.{PLAN_JOB}.outputs.hash_{} }}}}", job.id);
+        steps.push(Value::Mapping(compute_hash_step(
+            &job.config_id,
+            &context.config_flag,
+            &job.modules_digest,
+            false,
+            Some(&expect),
+        )));
     }
 
     // PHASE 3: Dependencies (only if not skipped)
@@ -176,6 +198,9 @@ pub(crate) fn render_job(
     }
 
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
+    if let Some(planning) = planning.filter(|_| planned) {
+        planning.plan(job, &mut job_map)?;
+    }
 
     Ok(job_map)
 }
@@ -205,7 +230,7 @@ mod tests {
             config_flag: String::new(),
             install: crate::context::Install::Job("build_cigen".into()),
         };
-        let rendered = render_job(&job, &context, Some("build_cigen")).unwrap();
+        let rendered = render_job(&job, &context, Some("build_cigen"), None).unwrap();
 
         let steps_key = Value::String("steps".into());
         let step_values: Vec<Value> = rendered
