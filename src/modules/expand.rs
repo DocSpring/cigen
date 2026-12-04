@@ -89,6 +89,15 @@ fn load_all(job_id: &str, job: &Job, root: &Path) -> Result<Vec<(String, Box<dyn
     let mut loaded: Vec<(String, Box<dyn Module>)> = Vec::new();
     let mut seen = BTreeSet::new();
     for module in &job.modules {
+        let spec = super::spec(&module.name).with_context(|| context(job_id, &module.name))?;
+        for required in spec.requires {
+            if !loaded.iter().any(|(name, _)| name == required) {
+                bail!(
+                    "{}: it needs the `{required}` module; list `{required}` before it in the job's `modules:`",
+                    context(job_id, &module.name)
+                );
+            }
+        }
         let job_context = Context {
             root,
             image: &job.image,
@@ -209,5 +218,40 @@ mod tests {
         );
         let modules = for_job(&config, "plain", Path::new(".")).unwrap();
         assert_eq!(modules, JobModules::default());
+    }
+
+    #[test]
+    fn a_module_that_needs_another_must_come_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            "{\"devDependencies\": {\"@playwright/test\": \"1.49.0\"}}",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("package-lock.json"), "{}").unwrap();
+        std::fs::write(dir.path().join(".nvmrc"), "22\n").unwrap();
+        for (modules, ok) in [
+            ("[playwright]", false),
+            ("[playwright, node]", false),
+            ("[node, playwright]", true),
+        ] {
+            let job: Job =
+                serde_yaml::from_str(&format!("modules: {modules}\nsteps: []\n")).unwrap();
+            let config = CigenConfig {
+                providers: vec!["github".to_string()],
+                jobs: BTreeMap::from([("e2e".to_string(), job)]),
+                ..Default::default()
+            };
+            let result = for_job(&config, "e2e", dir.path());
+            if ok {
+                result.unwrap();
+            } else {
+                let error = format!("{:#}", result.unwrap_err());
+                assert!(
+                    error.contains("list `node` before it in the job's `modules:`"),
+                    "{modules}: {error}"
+                );
+            }
+        }
     }
 }

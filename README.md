@@ -122,7 +122,8 @@ workflows:
 
 The `rust` module installs the toolchain your project pins, caches cargo's downloads and build output, and adds
 `Cargo.toml`, `Cargo.lock` and the toolchain file to the job's hash. The `node` module does the same for
-Node with npm, pnpm or Yarn. Playwright and services are next.
+Node with npm, pnpm or Yarn, and the `playwright` module installs Playwright's browsers and system packages with
+both cached. Services are next.
 
 ## Install
 

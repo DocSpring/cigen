@@ -1,0 +1,23 @@
+provider: github
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+        pull_request:
+    jobs:
+      e2e:
+        image: ubuntu-24.04
+        modules: [node, playwright]
+        inputs: ["src/**", "e2e/**"]
+        steps:
+          - run: pnpm exec playwright test
+      cross_browser:
+        image: ubuntu-24.04
+        modules:
+          - node
+          - playwright: { browsers: [firefox, webkit], deb_cache: false }
+        inputs: ["src/**", "e2e/**"]
+        steps:
+          - run: pnpm exec playwright test --project firefox --project webkit

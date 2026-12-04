@@ -88,12 +88,8 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         "actions/cache/save" => {
             check_inputs(name, with, CACHE_INPUTS)?;
             let paths = cache::parse_paths(required(with, "path")?)?;
-            ctx.cache().save(
-                &ctx.workspace,
-                required(with, "key")?,
-                &paths,
-                &ctx.save_scope(),
-            )?;
+            ctx.cache()
+                .save(required(with, "key")?, &paths, &ctx.save_scope())?;
             Ok(ActionResult::ok("cache saved"))
         }
         "actions/upload-artifact" => {
@@ -168,7 +164,6 @@ fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     // `lookup-only` reports whether the entry exists, with the same outputs, and downloads nothing.
     let lookup_only = boolean_input(with, "lookup-only")?;
     let restored = ctx.cache().restore(
-        &ctx.workspace,
         key,
         &restore_keys,
         &paths,
@@ -216,6 +211,8 @@ impl JobContext<'_> {
             blobs: &self.sim.cache_dir,
             job_row: self.job_row,
             now: self.sim.now,
+            workspace: &self.workspace,
+            home: &self.home,
         }
     }
 }

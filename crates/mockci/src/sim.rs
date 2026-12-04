@@ -185,6 +185,11 @@ impl Simulator {
                         .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("temp"),
+                    home: self
+                        .runs_dir
+                        .join(run_id.to_string())
+                        .join(&id)
+                        .join("home"),
                 };
                 job::run(&ctx, workflow, job, &needs)?
             } else {

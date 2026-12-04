@@ -9,4 +9,5 @@ A job lists modules under `modules:`. Each module's directory holds its docs (`R
 | Module | Summary | Family | Providers | Parameters |
 | ------ | ------- | ------ | --------- | ---------- |
 | [`node`](node/README.md) | Installs Node and a package manager (npm, pnpm or Yarn), runs a frozen install and caches the package manager's downloads. | node | circleci, github | `version`, `package_manager`, `install`, `cache`, `path` |
+| [`playwright`](playwright/README.md) | Installs Playwright's browsers and the system packages they need, with the packages' .deb files cached so a slow apt mirror doesn't stall the job. | node | github | `browsers`, `system_deps`, `deb_cache`, `save_branch`, `path` |
 | [`rust`](rust/README.md) | Installs the Rust toolchain, its components and targets, and caches cargo's downloads and `target/`. | rust | circleci, github | `toolchain`, `components`, `targets`, `cache`, `path` |
