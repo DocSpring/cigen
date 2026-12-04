@@ -1,6 +1,6 @@
 //! Modules applied to jobs: the steps they add when generating, and what they add to a job's
 //! hash.
-use super::{Context, Expansion, Module, load};
+use super::{Context, Expansion, Module, add_to_job, load};
 use crate::inputs::canonical_json;
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context as _, Result, bail};
@@ -68,19 +68,25 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
         let job = config.jobs.get_mut(&id).expect("listed above");
         let mut before = Vec::new();
         let mut after = Vec::new();
+        let mut services = Vec::new();
         for (name, module) in load_all(&id, job, project_root)? {
             let Expansion {
                 before: steps_before,
                 after: steps_after,
+                services: added,
             } = module
                 .expand(provider)
                 .with_context(|| context(&id, &name))?;
             before.extend(steps_before);
             after.splice(0..0, steps_after);
+            services.push((name, added));
         }
         let own = std::mem::take(&mut job.steps);
         job.steps = before.into_iter().chain(own).chain(after).collect();
         job.modules_digest = Some(digest);
+        for (name, added) in services {
+            add_to_job(config, &id, added).with_context(|| context(&id, &name))?;
+        }
     }
     Ok(())
 }
@@ -106,6 +112,12 @@ fn load_all(job_id: &str, job: &Job, root: &Path) -> Result<Vec<(String, Box<dyn
             load(module, &job_context).with_context(|| context(job_id, &module.name))?;
         let path = configured.resolved()["path"].to_string();
         if !seen.insert((module.name.clone(), path.clone())) {
+            if path == "null" {
+                bail!(
+                    "{}: it's listed twice; list it once",
+                    context(job_id, &module.name)
+                );
+            }
             bail!(
                 "{}: it's listed twice with `path: {}`; list a module twice only with different paths",
                 context(job_id, &module.name),

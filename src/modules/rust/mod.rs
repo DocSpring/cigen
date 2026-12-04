@@ -284,7 +284,7 @@ impl Module for Rust {
     fn expand(&self, provider: &str) -> Result<Expansion> {
         let mut expansion = Expansion {
             before: vec![self.install_step()],
-            after: Vec::new(),
+            ..Default::default()
         };
         if !self.cache {
             return Ok(expansion);

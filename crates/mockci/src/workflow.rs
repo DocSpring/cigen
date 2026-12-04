@@ -7,6 +7,7 @@ use serde_yaml::{Mapping, Value as Yaml};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::services::{self, Service};
 use crate::yaml::{check_keys, optional_bool, optional_scalar, scalar, string_map};
 
 #[derive(Debug, Clone)]
@@ -33,6 +34,8 @@ pub struct Job {
     /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
     pub has_matrix: bool,
     pub steps: Vec<Step>,
+    /// The job's service containers, by id. mockci starts none.
+    pub services: BTreeMap<String, Service>,
 }
 
 impl Job {
@@ -201,6 +204,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         continue_on_error: optional_bool(map, "continue-on-error")?,
         has_matrix,
         steps,
+        services: services::parse(map)?,
     })
 }
 

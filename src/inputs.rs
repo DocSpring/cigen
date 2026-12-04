@@ -19,7 +19,7 @@
 mod packages;
 
 use crate::schema::{CigenConfig, Job};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use serde::Serialize;
@@ -89,12 +89,17 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
             canonical_json(&config.commands[name])?,
         ));
     }
+    // A service the config doesn't define would be hashed as nothing, while the job still runs
+    // whatever a provider renders under that name: a false skip waiting to happen.
     for name in &job.services {
-        if let Some(definition) = config.services.get(name.as_str()) {
-            derived
-                .config
-                .push((format!("service:{name}"), canonical_json(definition)?));
-        }
+        let Some(definition) = config.services.get(name.as_str()) else {
+            bail!(
+                "job `{job_id}` names service `{name}`, which isn't defined under the top-level `services`; define it there, or use the services module in this job"
+            );
+        };
+        derived
+            .config
+            .push((format!("service:{name}"), canonical_json(definition)?));
     }
     for (provider, block) in [("github", &config.github), ("circleci", &config.circleci)] {
         if let Some(block) = block {
@@ -261,35 +266,4 @@ fn sort_keys(value: Value) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{project_path, words};
-
-    #[test]
-    fn words_split_on_shell_punctuation() {
-        let found: Vec<&str> =
-            words("FOO=1 ./bin/run --config=ci/a.yml; require('./x.js')").collect();
-        assert_eq!(
-            found,
-            vec![
-                "FOO",
-                "1",
-                "./bin/run",
-                "--config",
-                "ci/a.yml",
-                "require",
-                "./x.js"
-            ]
-        );
-    }
-
-    #[test]
-    fn paths_stay_inside_the_project() {
-        assert_eq!(
-            project_path("./scripts/a.sh").as_deref(),
-            Some("scripts/a.sh")
-        );
-        assert_eq!(project_path("/etc/passwd"), None);
-        assert_eq!(project_path("../outside"), None);
-        assert_eq!(project_path("a/../../b"), None);
-    }
-}
+mod tests;

@@ -6,17 +6,19 @@ import { href } from '../lib/docs';
 import { absolute } from '../lib/llms';
 import { HOME, softwareApplication, webSite } from '../lib/seo';
 import {
+  cigenVersion,
   errorExample,
   hashParts,
-  installCommand,
   modulesAfter,
   modulesBefore,
   run,
+  setupPrompt,
 } from '../lib/home';
 import '../styles/home.css';
 
 const theme = 'github-dark-dimmed';
-const installDoc = absolute(Astro.site, '/install.md');
+const setupDoc = absolute(Astro.site, '/setup.md');
+const prompt = setupPrompt(setupDoc);
 const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
 ---
 
@@ -28,7 +30,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
   <section class="hero wrap">
     <div class="hero__copy">
       <a class="chip" href={href('/docs/roadmap/')}>
-        <span class="chip__dot" aria-hidden="true"></span>v0.1 · being rebuilt in the open
+        <span class="chip__dot" aria-hidden="true"></span>v{cigenVersion} · being rebuilt in the open
       </a>
       <h1>CI that skips what already passed.</h1>
       <p class="hero__lede">
@@ -39,9 +41,10 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
         <a class="btn btn--primary" href={href('/docs/quick-start/')}>Read the quick start</a>
         <a class="btn btn--quiet" href={href('/docs/skipping/')}>How skipping works</a>
       </div>
-      <div class="cmd hero__cmd">
-        <code>{installCommand}</code>
-        <button class="copy" type="button" data-copy={installCommand}>Copy</button>
+      <p class="label hero__prompt-label" id="setup-prompt-label">Paste this into your coding agent</p>
+      <div class="cmd hero__cmd hero__prompt" aria-labelledby="setup-prompt-label">
+        <code class="no-prompt">{prompt}</code>
+        <button class="copy" type="button" data-copy={prompt}>Copy</button>
       </div>
     </div>
 
@@ -199,14 +202,14 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li>Prebuilt binaries for Linux and macOS, with a one-line installer</li>
           <li>Generated workflows install a checksum-checked cigen release</li>
           <li>Deterministic output</li>
-          <li>Modules for Rust and Node</li>
+          <li>Modules for Rust, Node, Playwright and services (Postgres, Redis, MySQL)</li>
         </ul>
       </div>
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
           <li>A planner job, so skipped jobs never start a runner</li>
-          <li>More modules: services and caches</li>
+          <li>More modules: an S3-compatible store and caches</li>
           <li><code>cigen plan</code>: which jobs will run or skip, and why</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
         </ul>
@@ -217,10 +220,13 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
 
   <section class="close wrap" aria-labelledby="close-title">
     <h2 id="close-title">Point your agent at one URL</h2>
-    <p>It explains how to install cigen and write a first config.</p>
+    <p>
+      It walks the agent through converting your CI: install, config, validation, a replay estimate, and a report of what
+      it did.
+    </p>
     <div class="cmd close__cmd">
-      <code class="no-prompt">{installDoc}</code>
-      <button class="copy" type="button" data-copy={installDoc}>Copy</button>
+      <code class="no-prompt">{prompt}</code>
+      <button class="copy" type="button" data-copy={prompt}>Copy</button>
     </div>
   </section>
 </Base>

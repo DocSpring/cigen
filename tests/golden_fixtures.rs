@@ -25,6 +25,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("module_node", &[".circleci", ".github"]),
     ("module_playwright", &[".github"]),
     ("module_rust", &[".circleci", ".github"]),
+    ("module_services", &[".circleci", ".github"]),
 ];
 
 /// The output directories of a fixture.
