@@ -4,9 +4,9 @@
 
 use crate::db::Db;
 use crate::event::Event;
-use crate::expr::{self, Scope, Status, Value};
 use crate::graph::{job_order, needs_context};
 use crate::job::{self, JobContext};
+use crate::job_if;
 use crate::oidc::OidcProvider;
 use crate::report::{JobReport, Outcome, RunOrigin, RunReport};
 use crate::workflow::{self, Workflow};
@@ -38,6 +38,8 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
+    /// The next run is cancelled when this job reaches this step: `(job id, step name)`.
+    pub(crate) cancel_at: Option<(String, String)>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
     _state: TempDir,
@@ -70,6 +72,7 @@ impl Simulator {
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
+            cancel_at: None,
             keep,
             _state: state,
         })
@@ -146,6 +149,18 @@ impl Simulator {
         self
     }
 
+    /// Cancels the next run (or re-run) when job `job` reaches the step named `step`, as
+    /// someone pressing "Cancel workflow" would. That step stops, the job's later steps run only
+    /// if their `if` holds with `cancelled()` true, and the job ends `cancelled`. Jobs that
+    /// haven't started run only if their `if` holds with `cancelled()` true (`always()`,
+    /// `cancelled()`); every other one ends `cancelled` without running. Jobs that already
+    /// finished keep their results. Observed on GitHub: see MOCK_CI.md. It applies to the next
+    /// run only.
+    pub fn cancel_during(&mut self, job: &str, step: &str) -> &mut Self {
+        self.cancel_at = Some((job.to_string(), step.to_string()));
+        self
+    }
+
     pub fn advance_days(&mut self, days: i64) -> &mut Self {
         self.now += days * 24 * 60 * 60;
         self
@@ -201,6 +216,8 @@ impl Simulator {
         }
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
         let github = event.github_context("", run_id, attempt);
+        let cancel_at = self.cancel_at.take();
+        let mut cancelled = false;
         for id in job_order(workflow)? {
             if let Some(report) = kept.get(&id) {
                 reports.insert(id, report.clone());
@@ -209,7 +226,8 @@ impl Simulator {
             let job = &workflow.jobs[&id];
             let needs = needs_context(&job.needs, &reports);
             let job_row = self.db.start_job(run_id, attempt, &id)?;
-            let report = if self.job_should_run(job, &needs, &reports, &github)? {
+            let report = if job_if::should_run(workflow, job, &needs, &reports, &github, cancelled)?
+            {
                 let ctx = JobContext {
                     sim: self,
                     event,
@@ -232,13 +250,22 @@ impl Simulator {
                         .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("home"),
+                    cancel_at: cancel_at
+                        .as_ref()
+                        .filter(|(job, _)| *job == id && !cancelled)
+                        .map(|(_, step)| step.as_str()),
                 };
                 job::run(&ctx, workflow, job, &needs)?
             } else {
                 JobReport {
                     id: id.clone(),
                     name: job.check_name(),
-                    result: Outcome::Skipped,
+                    // Once the run is cancelled, a job that doesn't run is cancelled, not skipped.
+                    result: if cancelled {
+                        Outcome::Cancelled
+                    } else {
+                        Outcome::Skipped
+                    },
                     steps: Vec::new(),
                     outputs: BTreeMap::new(),
                     cache_events: Vec::new(),
@@ -254,10 +281,19 @@ impl Simulator {
                     &step.log,
                 )?;
             }
-            self.db.finish_job(job_row, report.result.as_str())?;
+            self.db
+                .finish_job(job_row, report.check_conclusion().as_str())?;
+            if report.result == Outcome::Cancelled {
+                cancelled = true;
+            }
             reports.insert(id, report);
         }
-        let conclusion = if reports.values().any(|job| job.result == Outcome::Failure) {
+        if let Some((job, step)) = cancel_at.filter(|_| !cancelled) {
+            bail!("the run was to be cancelled at step `{step}` of job `{job}`, which never ran");
+        }
+        let conclusion = if cancelled {
+            Outcome::Cancelled
+        } else if reports.values().any(|job| job.result == Outcome::Failure) {
             Outcome::Failure
         } else {
             Outcome::Success
@@ -271,35 +307,6 @@ impl Simulator {
             jobs: reports,
             origin: Some(origin),
         })
-    }
-
-    fn job_should_run(
-        &self,
-        job: &workflow::Job,
-        needs: &Value,
-        reports: &BTreeMap<String, JobReport>,
-        github: &Value,
-    ) -> Result<bool> {
-        let all_succeeded = job
-            .needs
-            .iter()
-            .all(|need| reports[need].result == Outcome::Success);
-        let scope = Scope {
-            contexts: Value::object([
-                ("github", github.clone()),
-                ("needs", needs.clone()),
-                ("vars", Value::object::<&str>([])),
-                ("inputs", Value::object::<&str>([])),
-            ]),
-            status: if all_succeeded {
-                Status::Success
-            } else {
-                Status::Failure
-            },
-            workspace: None,
-        };
-        expr::evaluate_condition(job.condition.as_deref(), &scope)
-            .with_context(|| format!("in the `if` of job `{}`", job.id))
     }
 }
 

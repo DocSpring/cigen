@@ -24,4 +24,6 @@ pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
 };
-pub use workflow::{StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig};
+pub use workflow::{
+    SkipMode, StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig,
+};

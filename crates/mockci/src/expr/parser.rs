@@ -13,6 +13,12 @@ pub enum Expr {
     Context(String),
     Property(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
+    /// An object filter, `target.*`: an object's values, or an array's items (a filtered array's
+    /// items' children), as an array.
+    Filter(Box<Expr>),
+    /// A property of each item of a filtered array (`needs.*.result`), leaving out the items
+    /// that don't have it.
+    FilteredProperty(Box<Expr>, String),
     Call(String, Vec<Expr>),
     Not(Box<Expr>),
     Binary(Box<Expr>, BinaryOp, Box<Expr>),
@@ -139,22 +145,31 @@ impl Parser<'_> {
     }
 
     fn postfix(&mut self, mut expr: Expr) -> Result<Expr> {
+        // After `.*`, property access applies to each item.
+        let mut filtered = false;
         loop {
             match self.peek() {
                 Some(Token::Dot) => {
                     self.pos += 1;
                     match self.next() {
+                        Some(Token::Ident(name)) if filtered => {
+                            expr = Expr::FilteredProperty(Box::new(expr), name)
+                        }
                         Some(Token::Ident(name)) => expr = Expr::Property(Box::new(expr), name),
-                        Some(Token::Star) => bail!(
-                            "object filters (`.*`) aren't supported by mockci: `{}`",
-                            self.source
-                        ),
+                        Some(Token::Star) => {
+                            filtered = true;
+                            expr = Expr::Filter(Box::new(expr));
+                        }
                         other => bail!(
                             "expected a property name after `.`, found `{other:?}` in `{}`",
                             self.source
                         ),
                     }
                 }
+                Some(Token::LBracket) if filtered => bail!(
+                    "indexing a filtered array (`.*[...]`) isn't supported by mockci: `{}`",
+                    self.source
+                ),
                 Some(Token::LBracket) => {
                     self.pos += 1;
                     let index = self.expression(0)?;
