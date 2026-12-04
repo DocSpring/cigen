@@ -45,6 +45,9 @@ passes.
 - **A false skip is the worst bug cigen can have.** A job that skips when its inputs changed turns a real failure into a
   green check. When you touch hashing, keys or skip conditions, add a test that changes an input and asserts the job
   runs.
+- **A skip must never depend on parsing shell fully.** Check the raw text first, place only what a small strict
+  grammar accepts, and make everything else always run. Six review rounds on #126 found a shell tokenizer's holes one
+  by one, each a false skip.
 - **No tests may depend on `docspring/`.** It's a gitignored symlink to a private repository that only exists on one
   machine.
 
