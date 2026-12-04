@@ -2,6 +2,19 @@
 // tests/docs_examples.rs generates like every docs example. The modules example below is a
 // design preview of a feature that isn't built, so nothing can check it yet.
 
+import cargoToml from "../../../Cargo.toml?raw";
+
+const VERSION_LINE = /^version\s*=\s*"([^"]+)"/m;
+
+/** cigen's version, read from the root Cargo.toml when the site is built. */
+const cigenVersion = (() => {
+  const version = VERSION_LINE.exec(cargoToml)?.[1];
+  if (!version) {
+    throw new Error("no version line in the root Cargo.toml");
+  }
+  return version;
+})();
+
 export const installCommand =
   "cargo install --locked --git https://github.com/DocSpring/cigen cigen cigen-provider-github cigen-provider-circleci";
 
@@ -45,7 +58,11 @@ export const hashParts = [
     item: "job definition",
     note: "image, steps, env, provider block",
   },
-  { kind: "derived", item: "cigen 0.1.0", note: "the version that hashes it" },
+  {
+    kind: "derived",
+    item: `cigen ${cigenVersion}`,
+    note: "the version that hashes it",
+  },
 ];
 
 export const modulesBefore = `steps:

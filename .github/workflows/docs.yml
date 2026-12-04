@@ -9,11 +9,13 @@ on:
     paths:
     - docs/**
     - install.sh
+    - Cargo.toml
     - .github/workflows/docs.yml
   pull_request:
     paths:
     - docs/**
     - install.sh
+    - Cargo.toml
     - .github/workflows/docs.yml
 permissions:
   contents: read

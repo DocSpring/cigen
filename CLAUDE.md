@@ -72,7 +72,10 @@ passes.
 ## Docs and website
 
 - The homepage and docs are in `docs/` ([docs/README.md](docs/README.md)). Docs describe what exists today, and say
-  plainly what's planned. When you change behaviour, update the docs page in the same PR as STATUS.md.
+  plainly what's planned.
+- **Every PR that changes behaviour updates its docs page** in `docs/src/content/docs/` (and the homepage, if it shows
+  that behaviour as built or coming), in the same PR as STATUS.md. A limit you fix comes out of the docs; a limit you
+  find goes in.
 - Every YAML block in the docs and the README starts with a line saying what it is (`# cigen.yml`, `# .cigen/<path>`,
   `# fragment` or `# generated: <path>`), and `tests/docs_examples.rs` runs the configs through `cigen generate`.
 
