@@ -43,7 +43,6 @@ pub(crate) fn plans_any(jobs: &[JobDefinition], install_job: Option<&str>) -> bo
         .any(|job| matches!(unplanned_reason(job, install_job), Ok(None)))
 }
 
-/// Where job `name`'s pass marker goes before the cache saves it.
 /// Gives every run step of the planner or the gate `shell: bash`, which its scripts are written
 /// for: a workflow's `defaults.run.shell` (`sh`, `pwsh`) would otherwise apply to them.
 fn bash_steps(job: &mut Mapping) {
@@ -60,6 +59,7 @@ fn bash_steps(job: &mut Mapping) {
     }
 }
 
+/// Where job `name`'s pass marker goes before the cache saves it.
 fn marker_path(name: &str) -> String {
     format!(".cigen/skip-cache/{name}")
 }

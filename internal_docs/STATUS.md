@@ -355,8 +355,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   through another) run when the planner crashes; a failure hidden by job-level `continue-on-error` is never recorded
   and runs again; a job with its own `failure()` keeps it and doesn't run its needs; a job whose `if:` uses
   `success()` runs when its inputs change though its needs were planned away; a cancelled job, or a cancel
-  during the planner, fails the gate and runs again; two planned workflows name their gates. `tests/mockci_cancel.rs`
-  replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow.
+  during the planner, fails the gate and runs again; a planned job that times out fails the gate and runs again; a needed job that times out skips its
+  dependents, fails the gate and records only the jobs that passed; a time-out hidden by job-level `continue-on-error`
+  passes the gate but is never recorded; a planner that times out runs everything green; two planned workflows name their gates. `tests/mockci_cancel.rs`
+  replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow, and
+  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows.
   `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
