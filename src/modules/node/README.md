@@ -80,7 +80,8 @@ every tracked `package.json`, `.npmrc`, `.yarnrc`, `.yarnrc.yml` and `patches/**
 package manager inside a nested package), the version file it found (`engines.node` lives in `package.json`, already
 among them), and the files the config names at paths of its own: a pnpmfile that `pnpmfile` names in
 `pnpm-workspace.yaml` or `.npmrc`, and Yarn's `yarnPath`, `plugins` paths, `cacheFolder` and `patchFolder` in
-`.yarnrc.yml`, each relative to the config's folder. One of those outside the project is an error. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
+`.yarnrc.yml` (in those folders and in every tracked `.yarnrc.yml` under `path`), each relative to the config's
+folder. One of those outside the project is an error. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
 
 Patches in a folder of your own (pnpm's `patchedDependencies` or Yarn's `patch:` protocol pointing outside `patches/`
 and `.yarn/patches/`) aren't added: add that folder to the job's `inputs`.
