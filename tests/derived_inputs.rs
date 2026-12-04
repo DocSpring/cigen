@@ -1,6 +1,6 @@
 //! Inputs cigen derives on top of a job's declared `inputs` (`src/inputs.rs`). Each test changes
 //! something the job depends on but doesn't declare, and checks that the job runs again (in
-//! mockci) or that its hash changes (where the GitHub provider can't run it yet).
+//! mockci) or that its hash changes.
 
 mod support;
 
@@ -32,6 +32,39 @@ fn changing_a_script_the_job_runs_makes_it_run() {
 
     repo.write("scripts/check.sh", "echo checking harder \"$1\"\n");
     let changed = repo.commit("change the script");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
+}
+
+#[test]
+fn changing_a_command_the_job_uses_makes_it_run() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/commands/check.yml",
+            "parameters:\n  dir: { type: string }\nsteps:\n  - name: Run tests\n    run: echo checking << parameters.dir >>\n",
+        )
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: rust:latest\ninputs: \"src/**\"\nsteps:\n  - check: { dir: src }\n",
+        )
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let first = repo.commit("initial");
+    let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    assert!(tests_ran(&run), "{run}");
+    assert!(
+        run.to_string().contains("checking src"),
+        "the command ran with its parameter: {run}"
+    );
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write(
+        ".cigen/commands/check.yml",
+        "parameters:\n  dir: { type: string }\nsteps:\n  - name: Run tests\n    run: echo checking harder << parameters.dir >>\n",
+    )
+    .generate();
+    let changed = repo.commit("change the command");
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
 }
 

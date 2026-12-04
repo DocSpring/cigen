@@ -2,10 +2,15 @@
 use anyhow::Result;
 use cigen::plugin::protocol::*;
 
+mod context;
 mod job;
+mod params;
+mod runner;
+mod services;
 mod setup;
 mod skip;
 mod steps;
+mod user_steps;
 mod workflow;
 mod yaml;
 
