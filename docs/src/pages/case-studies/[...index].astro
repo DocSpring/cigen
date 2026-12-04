@@ -97,11 +97,13 @@ const trail = [
                 always run. A Windows release would close it.
               </li>
               <li>
-                <strong>Loose Node versions aren't resolved</strong>, even in 0.2.1: <code>26</code> is hashed as
-                written, so a config pins exact versions and someone bumps them, where Vite's CI picks up each new
-                release by itself. Resolving Node versions from nodejs.org when hashing, as Rust channels already are,
-                is planned (<a href="https://github.com/DocSpring/cigen/issues/115">#115</a>). Vite would also have to install Node through cigen's <code>node</code> module, not its
-                own step.
+                <strong>A Node version a job installs itself isn't resolved.</strong> From 0.2.1, cigen's
+                <code>node</code> module resolves a loose version (<code>22</code>, <code>lts/*</code>) to the newest
+                release when hashing (<a href="https://github.com/DocSpring/cigen/issues/115">#115</a>). Vite installs
+                Node with its own step from a matrix value, which is hashed as written, so its config pins exact
+                versions and someone bumps them, where Vite's CI picks up each new release by itself. Installing Node
+                through the <code>node</code> module, with a cigen <code>matrix:</code> for the versions, would close
+                it.
               </li>
               <li>
                 <strong>A skipped job still starts a runner</strong> on GitHub Actions without the planner (in cigen's

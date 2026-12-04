@@ -83,9 +83,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   for projects whose history has none, with its modules checked against the replayed repository and then each commit
   (`config::load_for`; a commit they don't fit counts every job as ran, as CI's hash step would fail, and carries
   `module_error`); otherwise commits with no config, or one this cigen can't load, are listed and left out of the
-  counts. A floating Rust channel resolves as of each commit's UTC date from `static.rust-lang.org/manifests.txt`
-  (fetched once per replay; `src/replay/channels.rs`), so its jobs rerun after each release; without the list replay
-  fails and names `--no-resolve`, which treats channels as fixed and says that overstates skips.
+  counts. A floating Rust channel resolves as of each commit's UTC date from `static.rust-lang.org/manifests.txt`, and
+  a loose Node version from the release dates in `nodejs.org/dist/index.json` (each fetched once per replay, only when
+  a job needs it; `src/replay/channels.rs`), so their jobs rerun after each release; without the list replay fails and
+  names `--no-resolve`, which treats them as fixed and says that overstates skips.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -133,12 +134,18 @@ What the code does today, checked against the code in December 2026. Where cigen
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
-  A module's floating pins (`Module::floating`; today the `rust` module's `stable`, `beta`, `nightly` or `X.Y`, from
-  `toolchain:` or the toolchain file) are resolved at hash time (`src/hashing/floating/`): `cigen hash` and
-  `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from `CIGEN_RUST_DIST_URL`
-  (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it, so a new release
-  reruns the job. A failed fetch warns and hashes a value used once, so the job runs. Exact toolchains (`1.80.1`,
-  `nightly-2026-12-01`) aren't fetched.
+  A module's floating pins (`Module::floating`) are resolved at hash time (`src/hashing/floating/`), so a new release
+  reruns the job. The `rust` module's `stable`, `beta`, `nightly` or `X.Y` (from `toolchain:` or the toolchain file):
+  `cigen hash` and `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from
+  `CIGEN_RUST_DIST_URL` (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it.
+  The `node` module's loose version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as
+  `engines.node`'s `>=20 <23`; `src/hashing/floating/node/mod.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL`
+  (default `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out,
+  that the version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does.
+  Setup-node gets `check-latest: true` for a loose version. A version cigen can't read (`lts/-1`, `stable`) fails
+  generation and the hash. A failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`,
+  `nightly-2026-12-01`, `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed
+  already, so Node isn't resolved there.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
@@ -172,12 +179,23 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `node`: installs Node from `.nvmrc` or `.node-version` (or `version:`, or the image's with `preinstalled`) and the
     package manager `packageManager` pins (npm, pnpm through `pnpm/action-setup`, Yarn through Corepack), runs a frozen
     install and caches downloads (`actions/setup-node`'s cache on GitHub, `restore_cache`/`save_cache` on CircleCI).
-    On CircleCI, Node comes from the job's image, and a `node` or `cimg/node` image whose tag doesn't match the pinned
-    version fails generation. It installs the pinned Corepack rather than an image's own. It adds every tracked
+    On CircleCI, Node comes from the job's image, which must be a `node` or `cimg/node` image tagged with an exact
+    version the pin takes in (`cimg/node:22.12.0` for `22` or `>=20 <23`): a tag outside the pin, a tag that moves
+    (`22`, `lts`, `current`, none) or a pin cigen can't check against a tag (`lts/*`) fails generation. A digest pins
+    the image, so its tag only has to match. It installs the pinned Corepack rather than an image's own. It adds every tracked
     `package.json` under `path`, and in `path` and each folder above it the lockfiles, workspace and package manager
     config, the pnpmfile, Yarn's plugins, releases and cache, patches and the version files, nested package manager
     config under `path`, and files the config names elsewhere (a `pnpmfile`; Yarn's `yarnPath`, plugin paths,
-    `cacheFolder`, `patchFolder`, read from nested `.yarnrc.yml` files too), to the job's inputs.
+    `cacheFolder`, `patchFolder`, read from nested `.yarnrc.yml` files too), to the job's inputs. It also adds the files
+    the manifests point the install at (`manifest/`): pnpm's `patchedDependencies` and Yarn's `patch:` paths, a
+    `file:` tarball or every tracked file in a `file:` directory (or npm's bare `./` path), a `link:` or `portal:`
+    package's `package.json`, and Yarn's `exec:` scripts, read from the `package.json` files in and above `path` and
+    under it and from `pnpm-workspace.yaml` in and above it, and followed into each local package's own `package.json`.
+    Yarn's percent-encoded `patch:` sources and paths are decoded. Manifests the install reads (in and above `path`,
+    workspace members, followed local packages) are strict: a path outside the project or invalid JSON fails
+    generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a
+    form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
+    package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
   - `playwright` (GitHub only): reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
     the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
@@ -514,6 +532,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   named in `pnpm-workspace.yaml` or `.npmrc`), Yarn's plugins or cache, a file `.yarnrc.yml` names (`yarnPath`,
   a plugin, `cacheFolder`, `patchFolder`, including a nested package's `.yarnrc.yml`), the root's package manager
   config, the root `.nvmrc`, a package-level `.node-version`, `engines.node` or its parameters change.
+  `tests/module_node_manifest_files.rs`: it reruns when a file a manifest points the install at changes: a pnpm patch
+  (from `package.json` or `pnpm-workspace.yaml`), a Yarn `patch:` (relative or `~/`), a `file:` tarball, a file in a
+  `file:` directory or npm's bare path, a `link:` or `portal:` package's `package.json`, a tarball a linked package
+  names, a workspace member's tarball, a patched `file:` tarball (Yarn's percent-encoded source), or an `exec:`
+  script; not when a linked package's source changes outside `inputs`; and every time when a referenced file is
+  gitignored.
 - `tests/module_kache.rs`: a job using the `kache` module sets kache up only when it runs, reruns in mockci when a
   `.kache.toml` or the version changes, and compiles without kache when the action fails after exporting
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
@@ -544,6 +568,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   fetch gives a hash used once; an exact version isn't fetched; `explain` and `hash` agree; replay reruns after a
   release by commit date, `--no-resolve` doesn't, and replay without the release list fails naming `--no-resolve`. No
   test reaches the network.
+- `tests/floating_node.rs`: with a `file://` release index, a new release that the `node` module's loose version takes
+  in (`.nvmrc` `22`, `lts/*`, `lts/iron`, an `engines.node` range, `version:`) changes the hash, and one it doesn't
+  take in, or any release for an exact version or on CircleCI, doesn't; an unreachable index warns and gives a hash
+  used once; replay reruns after a release by commit date, `--no-resolve` doesn't, and replay without the index fails
+  naming `--no-resolve`. `tests/module_node_floating.rs`: in mockci, a GitHub job reruns when a matching release is
+  published, a pass recorded while the index was unreachable is never matched by a later resolved run on the same
+  commit, and a CircleCI job reruns on a new image tag and not on a new release in the index.
 - `tests/scheduled_runs.rs`: a scheduled run (mockci's `OnBranch` event named `schedule`) runs a job that passed with the same hash,
   and pushes after it still skip.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
@@ -558,12 +589,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
    steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
-   moving image tag (`rust:latest`) isn't resolved to a digest, and neither is a loose Node version in the `node`
-   module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. A Rust toolchain a step installs itself
+   moving image tag (`rust:latest`) isn't resolved to a digest. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
-   as words; only the `rust` module's channel is resolved (known problem 31). Patches in a folder of the project's own
-   (outside `patches/` and `.yarn/patches/`) aren't added. Toolchain pins and lockfiles go into every job, so a
-   `yarn.lock` change reruns Rust jobs.
+   as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into
+   every job, so a `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
    still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix always
    runs under the planner (each entry checks its own pass in the job), and the planner costs a runner on the critical
@@ -658,8 +687,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
-    needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
-    problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
+    needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
+    `nodejs.org/dist/index.json`, with the same limits (and known problem 36). Moving image tags aren't resolved
+    (known problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
@@ -677,6 +707,12 @@ What the code does today, checked against the code in December 2026. Where cigen
 35. On CircleCI, a job that uses an orb's command (`node/install`) skips like any other, but the orb's commands aren't
     in the generated config, so whether they use a pipeline value can't be seen: a latent false skip. The design
     (DIRECTION.md, "Pipeline values on CircleCI") makes such a job always run, with a per-orb opt-in for a pinned orb.
+36. On GitHub, a loose Node version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest release in
+    nodejs.org's index, but `actions/setup-node` installs the newest one in its own manifest (the module sets
+    `check-latest: true`, so not an older one in the runner's tool cache), and that manifest lags nodejs.org by hours.
+    A job that runs in that window passes on an older Node than its hash names, and then keeps skipping on the newer
+    one. Installing exactly the resolved version, from the hash step's output, comes after #90 (#115). Pin an exact
+    version where that matters.
 
 ## Next
 

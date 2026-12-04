@@ -16,8 +16,10 @@ jobs:
       - run: pnpm lint
 ```
 
-- Pin Node in `.nvmrc` or `.node-version` (or `engines.node` in `package.json`) rather than with `version:`; setting both is an error. On CircleCI, Node
-  comes from the job's image: use a `cimg/node:<version>` image that matches, or `version: preinstalled`.
+- Pin Node in `.nvmrc` or `.node-version` (or `engines.node` in `package.json`) rather than with `version:`; setting both is an error. On GitHub a loose
+  version (`22`, `lts/*`) follows Node's releases: a new one reruns the job. On CircleCI, Node comes from the job's image:
+  use a `cimg/node:<version>` image with an exact version the pin takes in (`cimg/node:22.12.0`, never `cimg/node:22`),
+  or `version: preinstalled`.
 - Pin pnpm or Yarn with `packageManager` in `package.json` (`"packageManager": "pnpm@9.15.0"`). The module needs it,
   and it reads the package manager from it.
 - The module runs the frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`). Don't
