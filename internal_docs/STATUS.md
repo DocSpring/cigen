@@ -278,7 +278,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
     on GitHub (`expand_for` in `src/modules/expand/github.rs`), for Windows runners, whose default shell is PowerShell
-    (#45: the install step doesn't fetch the Windows release yet), except in a container job
+    (#45: on Windows the install step installs the `pc-windows-msvc` release, Arm from a `uname -s` ending in
+    `-ARM64`; replay still counts Windows runs as always running), except in a container job
     (`Job::runs_in_github_container`, also deciding the provider's `container:`), whose steps run with the container's
     `sh`, as `shell: bash` fails in an image without bash. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own

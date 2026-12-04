@@ -226,8 +226,8 @@ fn notes(state: &State, floating: Option<String>) -> Vec<String> {
     }
     if state.windows {
         notes.push(
-            "jobs and matrix entries on Windows runners always run: the generated install step \
-             can't install cigen there yet (DocSpring/cigen#45)."
+            "jobs and matrix entries on Windows runners always run: no cigen release has Windows \
+             builds for the install step yet (DocSpring/cigen#45)."
                 .to_string(),
         );
     }
