@@ -134,6 +134,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       that names the job and step.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb, meant to skip whole
     jobs using job-status markers in the CircleCI cache. The setup job can't run yet (known problem 13).
+    Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
+    (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
+    Of a job's `circleci:` block it keeps only `resource_class`, `parallelism` and `type` (known problem 26).
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
@@ -299,6 +302,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
     the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
     the merge group's result on `main` is in DIRECTION.md ("Merge queues").
+26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
+    `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
+    The docs said the block was merged; the job's top-level `env:` works.
 
 ## Next
 

@@ -256,6 +256,12 @@ jobs:
         POSTGRES_DB: app_test
     - image: cimg/redis:{{ redis_version }}
     - image: minio/minio:{{ minio_version }}
+    environment:
+      MODE: '007'
+      RELEASED: '2026-12-04'
+      RETRIES: '1_000'
+      RUN_SLOW: 'yes'
+      TIMEOUT: '1:20'
     resource_class: medium
     steps:
     - checkout

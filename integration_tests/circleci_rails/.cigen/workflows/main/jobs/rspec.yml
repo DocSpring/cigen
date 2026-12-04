@@ -1,5 +1,12 @@
 image: cimg/ruby:3.3.5
 services: ["postgres", "redis", "minio"]
+# Strings CircleCI's YAML 1.1 would read as a boolean, numbers or a date unless the provider quotes them.
+env:
+  RUN_SLOW: "yes"
+  RETRIES: "1_000"
+  TIMEOUT: "1:20"
+  RELEASED: "2026-12-04"
+  MODE: "007"
 steps:
   - run:
       name: RSpec placeholder
