@@ -1,7 +1,6 @@
 //! Modules applied to jobs: the steps they add when generating, and what they add to a job's
 //! hash.
-use super::service::add_to_job;
-use super::{Context, Expansion, Module, load};
+use super::{Context, Expansion, Module, add_to_job, load};
 use crate::inputs::canonical_json;
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context as _, Result, bail};
@@ -86,7 +85,7 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
         job.steps = before.into_iter().chain(own).chain(after).collect();
         job.modules_digest = Some(digest);
         for (name, added) in services {
-            add_to_job(config, &id, &name, added)?;
+            add_to_job(config, &id, added).with_context(|| context(&id, &name))?;
         }
     }
     Ok(())
