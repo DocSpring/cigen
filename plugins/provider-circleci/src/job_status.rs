@@ -3,12 +3,12 @@ use crate::context::JobVariant;
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
-pub(crate) fn build_job_hash_step(variant: &JobVariant) -> Value {
+pub(crate) fn build_job_hash_step(variant: &JobVariant, config_flag: &str) -> Value {
     let command = [
         "set -euo pipefail".to_string(),
         "mkdir -p /tmp/cigen".to_string(),
         format!(
-            "JOB_HASH=$(cigen hash --job {} --config .cigen | tr -d '\\r')",
+            "JOB_HASH=$(cigen hash --job {}{config_flag} | tr -d '\\r')",
             variant.job.id
         ),
         "printf '%s' \"$JOB_HASH\" > /tmp/cigen/job_hash".to_string(),
@@ -61,12 +61,12 @@ pub(crate) fn job_status_cache_key(job_name: &str) -> String {
     )
 }
 
-pub(crate) fn build_job_runtime_hash_step(job: &JobDefinition) -> Value {
+pub(crate) fn build_job_runtime_hash_step(job: &JobDefinition, config_flag: &str) -> Value {
     let command = [
         "set -euo pipefail".to_string(),
         "mkdir -p /tmp/cigen /tmp/cigen_job_exists".to_string(),
         format!(
-            "JOB_HASH=$(cigen hash --job {} --config .cigen | tr -d '\\r')",
+            "JOB_HASH=$(cigen hash --job {}{config_flag} | tr -d '\\r')",
             job.id
         ),
         "printf '%s' \"$JOB_HASH\" > /tmp/cigen/job_hash".to_string(),
@@ -88,13 +88,13 @@ pub(crate) fn build_job_runtime_hash_step(job: &JobDefinition) -> Value {
     Value::Mapping(wrapper)
 }
 
-pub(crate) fn build_job_completion_marker_step(job: &JobDefinition) -> Value {
+pub(crate) fn build_job_completion_marker_step(job: &JobDefinition, config_flag: &str) -> Value {
     let command = [
         "set -euo pipefail".to_string(),
         "mkdir -p /tmp/cigen_job_exists".to_string(),
         "if [ -z \"${JOB_HASH:-}\" ]; then".to_string(),
         format!(
-            "  JOB_HASH=$(cigen hash --job {} --config .cigen | tr -d '\\r')",
+            "  JOB_HASH=$(cigen hash --job {}{config_flag} | tr -d '\\r')",
             job.id
         ),
         "fi".to_string(),
@@ -168,4 +168,25 @@ pub(crate) fn build_skip_list_append_step(variant: &JobVariant, workflow_id: &st
     let mut wrapper = Mapping::new();
     wrapper.insert(Value::String("run".into()), Value::Mapping(run_map));
     Value::Mapping(wrapper)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_steps_pass_the_config_only_when_cigen_cannot_find_it() {
+        let job = JobDefinition {
+            id: "test".into(),
+            ..Default::default()
+        };
+        let command = |step: Value| serde_yaml::to_string(&step).unwrap();
+        let default = command(build_job_runtime_hash_step(&job, ""));
+        assert!(default.contains("cigen hash --job test | tr"), "{default}");
+        let named = command(build_job_completion_marker_step(&job, " --config ci.yml"));
+        assert!(
+            named.contains("cigen hash --job test --config ci.yml | tr"),
+            "{named}"
+        );
+    }
 }

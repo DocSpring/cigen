@@ -157,6 +157,20 @@ fn having_both_layouts_is_an_error() {
 }
 
 #[test]
+fn a_cigen_dir_of_ci_state_beside_cigen_yml_is_not_a_second_layout() {
+    // Generated CI steps keep the cigen binary and caches in `.cigen/`.
+    let dir = tempdir().unwrap();
+    write(&dir.path().join("cigen.yml"), SINGLE_FILE);
+    write(&dir.path().join(".cigen/bin/cigen"), "");
+    write(&dir.path().join(".cigen/cache/file-hashes.json"), "{}");
+    assert_eq!(
+        cigen::config::find(dir.path()).unwrap(),
+        dir.path().join("cigen.yml")
+    );
+    cigen::config::load(&dir.path().join("cigen.yml")).unwrap();
+}
+
+#[test]
 fn a_key_defined_in_two_files_is_an_error() {
     let dir = tempdir().unwrap();
     write_split(dir.path());

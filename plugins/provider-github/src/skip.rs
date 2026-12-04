@@ -10,20 +10,21 @@ pub(crate) struct SkipFlow {
     pub(crate) condition: String,
 }
 
-pub(crate) fn build_skip_flow(job_id: &str) -> SkipFlow {
+/// `config_flag` is what `cigen hash` needs to find the config (empty for the default names).
+pub(crate) fn build_skip_flow(job_id: &str, config_flag: &str) -> SkipFlow {
     let compute_script = format!(
         concat!(
             "set -euo pipefail\n",
             "mkdir -p .cigen/skip-cache\n",
             "mkdir -p .cigen/cache\n",
             "./.cigen/bin/cigen hash \\\n",
-            "  --job {job_id} \\\n",
-            "  --config .cigen \\\n",
+            "  --job {job_id}{config_flag} \\\n",
             "  --base-dir . \\\n",
             "  --output job_hash \\\n",
             "  --cache .cigen/cache/file-hashes.json\n"
         ),
-        job_id = job_id
+        job_id = job_id,
+        config_flag = config_flag
     );
 
     let mut compute_step = Mapping::new();
@@ -132,7 +133,7 @@ mod tests {
 
     #[test]
     fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
-        let flow = build_skip_flow("clippy");
+        let flow = build_skip_flow("clippy", "");
         let with = flow
             .restore_step
             .get(Value::String("with".into()))

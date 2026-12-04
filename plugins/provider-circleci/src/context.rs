@@ -7,6 +7,7 @@ use crate::options::{
 };
 use crate::setup_config::generate_setup_config;
 use anyhow::{Context, Result, bail};
+use cigen::plugin::config_file::config_flag;
 use cigen::plugin::protocol::{CigenSchema, Fragment, JobDefinition};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
@@ -26,6 +27,8 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) services: BTreeMap<String, ServiceDefinition>,
     pub(crate) workflow_conditions: BTreeMap<String, Vec<WorkflowRunCondition>>,
     pub(crate) raw_config: Value,
+    /// What generated `cigen` commands append to find the config (empty for the default names).
+    pub(crate) config_flag: String,
 }
 
 pub(crate) fn build_circleci_fragments(schema: &CigenSchema) -> Result<Vec<Fragment>> {
@@ -39,6 +42,7 @@ pub(crate) fn build_circleci_fragments(schema: &CigenSchema) -> Result<Vec<Fragm
         services: extract_services(&raw_config),
         workflow_conditions: extract_workflow_conditions(schema)?,
         raw_config,
+        config_flag: config_flag(&schema.config_file)?,
     };
 
     let mut fragments = Vec::new();

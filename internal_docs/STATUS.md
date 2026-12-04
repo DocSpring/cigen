@@ -15,7 +15,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
   `workflows/<name>/jobs/**/*.yml` for its jobs, where nested directories make ids like `build/compile`). Having both
-  layouts is an error, and so is a key defined in two files. Both layouts load to the same config and hash the same.
+  layouts is an error (a `.cigen/` holding only CI state such as `bin/` or `cache/` isn't a layout), and so is a key
+  defined in two files. Both layouts load to the same config and hash the same.
   - The top level, workflow settings and jobs are strict: an unknown key is an error that names its file and path and
     says what to write instead (a close match, a renamed key such as `requires` → `needs`, or a provider-only key
     to move into a `github:` or `circleci:` block). Commands and package specs still accept unknown keys.
@@ -49,7 +50,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. Jobs with `inputs` get a skip flow: `cigen hash`
     computes the job hash, an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
-    hit, and a marker is recorded on success.
+    hit, and a marker is recorded on success. Generated `cigen` commands pass `--config` only when the config isn't
+    `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate` command.
     - A step that names a command (`- setup_db`, `- setup_db: { name: test }`) is replaced by the command's steps,
       through other commands too, with CircleCI's `<< parameters.x >>` filled in from the given values or defaults.
       A missing or undeclared parameter, a `steps` parameter, a command that uses itself, and `<< pipeline.x >>` are
@@ -128,11 +130,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 13. CircleCI skipping can't run end to end. The CircleCI provider's setup job runs `cigen generate main`, which the
     CLI rejects (`unexpected argument 'main'`), and passes the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing
     reads. Its image, `cimg/rust:1.76`, has no `cigen` on it either.
-14. Both providers' generated steps run `cigen hash --config .cigen`, so in a project that uses `cigen.yml` the hash
-    step fails.
-15. The header of every generated GitHub workflow says `Source: .cigen/workflows/` and
-    `Regenerate with: cargo run -- --config .cigen generate`, whatever the layout. That command has the flag in the
-    wrong place and assumes a checkout of cigen itself.
+14. Resolved (PR #21): generated hash steps ran `cigen hash --config .cigen`, which failed in a `cigen.yml` project.
+15. Resolved (PR #21): the generated GitHub workflow header named `.cigen/workflows/` and a `cargo run` command
+    whatever the layout.
 16. `matrix` expands a job into one job per combination, named `<job>-<value>`, but the values never reach the job's
     steps. On CircleCI a value with a dot (`1.90`) gives a job name (`test-1.90`) that `circleci config validate`
     rejects. The CircleCI provider runs that validation only when the `circleci` CLI is installed, so the same config

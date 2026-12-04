@@ -11,8 +11,13 @@ use serde_yaml::{Mapping, Value};
 
 /// Converts a config into what one provider receives. Each provider gets the shared config
 /// plus its own `github:` or `circleci:` blocks, merged in as if their keys were written beside
-/// them; it never sees another provider's blocks.
-pub fn config_to_proto(config: &schema::CigenConfig, provider: &str) -> CigenSchema {
+/// them; it never sees another provider's blocks. `config_file` is the config's path from the
+/// project root, which generated steps pass to `cigen hash`.
+pub fn config_to_proto(
+    config: &schema::CigenConfig,
+    provider: &str,
+    config_file: &str,
+) -> CigenSchema {
     let mut raw = Mapping::new();
     if !config.services.is_empty() {
         raw.insert(
@@ -62,6 +67,7 @@ pub fn config_to_proto(config: &schema::CigenConfig, provider: &str) -> CigenSch
             .collect(),
         provider_config: BTreeMap::new(),
         raw_config_yaml: serialize_value(&Value::Mapping(raw)),
+        config_file: config_file.to_string(),
     }
 }
 
@@ -364,7 +370,7 @@ mod tests {
     #[test]
     fn test_config_to_proto() {
         let config = create_simple_config();
-        let proto = config_to_proto(&config, "github");
+        let proto = config_to_proto(&config, "github", "cigen.yml");
 
         assert_eq!(proto.version, "1");
         assert_eq!(proto.jobs.len(), 1);

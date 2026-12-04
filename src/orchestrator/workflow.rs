@@ -26,8 +26,13 @@ impl WorkflowOrchestrator {
         }
     }
 
-    /// Execute the full workflow: detect → plan → generate → merge
-    pub async fn execute(&mut self, mut config: CigenConfig) -> Result<GenerationResult> {
+    /// Execute the full workflow: detect → plan → generate → merge. `config_file` is the
+    /// config's path from the project root (`cigen.yml`, `.cigen`).
+    pub async fn execute(
+        &mut self,
+        mut config: CigenConfig,
+        config_file: &str,
+    ) -> Result<GenerationResult> {
         // 1. Build DAG from job definitions (expands matrix and resolves dependencies)
         let dag = JobDAG::build(&config)
             .context("Failed to build dependency graph from job definitions")?;
@@ -55,7 +60,7 @@ impl WorkflowOrchestrator {
         let mut all_fragments = Vec::new();
         for (provider, plugin_id) in providers.iter().zip(&plugin_ids) {
             // Each provider gets its own conversion, with only its own provider blocks.
-            let proto_schema = config_to_proto(&config, provider);
+            let proto_schema = config_to_proto(&config, provider, config_file);
             // Send PlanRequest
             let plan_request = PlanRequest {
                 capabilities: vec![],      // TODO: Collect from all plugins

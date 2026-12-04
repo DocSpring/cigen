@@ -79,6 +79,8 @@ message CigenSchema {
   map<string, CommandDefinition> commands = 10;
   map<string, string> provider_config = 11;
   string raw_config_yaml = 12;
+  // The config's path from the project root, as written after `--config` (`cigen.yml`, `.cigen`)
+  string config_file = 13;
 }
 
 message WorkflowDefinition {

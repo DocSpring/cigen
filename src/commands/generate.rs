@@ -24,7 +24,11 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
     // Execute workflow
     println!("Executing workflow...");
     let runtime = tokio::runtime::Runtime::new()?;
-    let result = runtime.block_on(orchestrator.execute(config))?;
+    let config_file = config_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .with_context(|| format!("Config path has no file name: {}", config_path.display()))?;
+    let result = runtime.block_on(orchestrator.execute(config, config_file))?;
 
     // Write output files
     // Without --output, files go in the project the config belongs to, wherever cigen runs.

@@ -60,7 +60,7 @@ pub(crate) fn build_setup_job(
         if variant.job.source_files.is_empty() {
             continue;
         }
-        steps.push(build_job_hash_step(variant));
+        steps.push(build_job_hash_step(variant, &context.config_flag));
         steps.push(build_job_status_restore_step(variant));
         steps.push(build_skip_list_append_step(variant, workflow_id));
     }

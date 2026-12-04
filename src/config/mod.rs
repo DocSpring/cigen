@@ -23,7 +23,7 @@ pub fn find(project_dir: &Path) -> Result<PathBuf, ConfigError> {
     };
     let file = within("cigen.yml");
     let dir = within(".cigen");
-    match (file.is_file(), dir.is_dir()) {
+    match (file.is_file(), holds_split_config(&dir)) {
         (true, true) => Err(both_layouts(project_dir)),
         (true, false) => Ok(file),
         (false, true) => Ok(dir),
@@ -33,6 +33,16 @@ pub fn find(project_dir: &Path) -> Result<PathBuf, ConfigError> {
         ))
         .suggest("Create cigen.yml or a .cigen/ directory, or pass `--config <path>`.")),
     }
+}
+
+/// Whether `dir` is a `.cigen/` config. Generated CI steps keep files in `.cigen/` too (`bin/`,
+/// `cache/`, `skip-cache/`), so a `.cigen/` beside a `cigen.yml` is a second layout only when it
+/// holds config files.
+fn holds_split_config(dir: &Path) -> bool {
+    dir.join("config.yml").is_file()
+        || ["config", "commands", "workflows"]
+            .iter()
+            .any(|part| dir.join(part).is_dir())
 }
 
 /// Loads and checks the config at `path` (a `cigen.yml` file or a `.cigen/` directory).
@@ -46,7 +56,9 @@ pub fn load(path: &Path) -> Result<CigenConfig, ConfigErrors> {
     if let Some(project_dir) = path.parent() {
         let name = path.file_name().and_then(|n| n.to_str());
         let other = match name {
-            Some("cigen.yml") => Some(project_dir.join(".cigen")),
+            Some("cigen.yml") => {
+                Some(project_dir.join(".cigen")).filter(|dir| holds_split_config(dir))
+            }
             Some(".cigen") => Some(project_dir.join("cigen.yml")),
             _ => None,
         };
