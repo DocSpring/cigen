@@ -218,13 +218,14 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job release --modules-digest d46c3dcf99708c60)
+          hash=$(cigen hash --job release --modules-digest 2954550825228331)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/release"
           echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
           rustup toolchain install
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
     - restore_cache:
         name: Restore cargo cache
         keys:
@@ -368,13 +369,14 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 32526d658ddb4373)
+          hash=$(cigen hash --job test --modules-digest 94f51eaac71ecec2)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
           rustup toolchain install
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
     - restore_cache:
         name: Restore cargo cache
         keys:
