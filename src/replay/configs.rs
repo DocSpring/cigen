@@ -6,10 +6,10 @@ use crate::schema::CigenConfig;
 use anyhow::{Result, bail};
 use std::path::Path;
 
-/// Checks the config given with `--config` against the replayed repository's working tree, so a
-/// mistake fails before any commit is replayed. It must generate for GitHub: only GitHub
-/// workflows skip jobs today.
-pub(super) fn check_fixed(path: &Path, repo: &Path) -> Result<()> {
+/// Loads the config given with `--config`, checked against the replayed repository's working
+/// tree, so a mistake fails before any commit is replayed. It must generate for GitHub: only
+/// GitHub workflows skip jobs today. Its jobs stand in at a commit its modules don't fit.
+pub(super) fn check_fixed(path: &Path, repo: &Path) -> Result<CigenConfig> {
     let config = config::load_for(path, repo).map_err(|errors| config_error(path, errors))?;
     if !config.providers.iter().any(|provider| provider == "github") {
         bail!(
@@ -20,11 +20,12 @@ pub(super) fn check_fixed(path: &Path, repo: &Path) -> Result<()> {
             config.providers.join(", ")
         );
     }
-    Ok(())
+    Ok(config)
 }
 
 /// The config given with `--config`, at one commit checked out at `root`: its modules are
 /// checked against that commit's files (a `Cargo.toml` the rust module needs may come and go).
+/// `Broken` means they don't fit this commit.
 pub(super) fn fixed(path: &Path, root: &Path) -> CommitConfig {
     match config::load_for(path, root) {
         Ok(config) => CommitConfig::Loaded(Box::new(config)),
