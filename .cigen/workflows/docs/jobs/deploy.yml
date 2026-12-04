@@ -9,6 +9,8 @@ steps:
     uses: actions/deploy-pages@v4
 
 github:
+  # Pull requests build the site to check it; only main deploys.
+  if: github.event_name == 'push'
   environment:
     name: github-pages
     url: https://docspring.github.io/cigen/

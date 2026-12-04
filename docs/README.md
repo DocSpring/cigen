@@ -1,42 +1,24 @@
-# Cigen Documentation Site
+# cigen.dev
 
-This directory contains the Cigen documentation website built with
-[Starlight](https://starlight.astro.build).
+The homepage and docs, built with [Astro](https://astro.build) into static files and deployed to GitHub Pages by the
+`DOCS` workflow (`.cigen/workflows/docs/`).
 
-## 📖 Documentation Structure
-
-- **Guide** - User guides and tutorials
-- **Reference** - CLI reference and configuration options
-- **Demo** - Interactive demonstration of Cigen's capabilities
-- **Case Studies** - Real-world usage examples
-
-## 🛠️ Development
-
-We use [pnpm](https://pnpm.io/) to manage dependencies.
-
-```bash
-# Install dependencies
-pnpm install
-
-# Start development server
-pnpm dev
-
-# Build for production
-pnpm build
+```sh
+pnpm --dir docs install
+pnpm --dir docs dev      # http://localhost:4321
+pnpm --dir docs build    # writes docs/dist
 ```
 
-The documentation is automatically built and deployed from the `main` branch.
-
-## 📝 Content
-
-Documentation content is written in Markdown/MDX and located in
-`src/content/docs/`. The site includes:
-
-- Getting started guides
-- CLI command reference
-- Configuration examples
-- Live demo with self-hosting testing
-- Real-world case studies
-
-Visit the live documentation at [https://docspring.github.io/cigen/](https://docspring.github.io/cigen/) to learn
-more about Cigen.
+- **Docs pages** are plain Markdown in `src/content/docs/`. Their order and sections are in `src/lib/docs.ts`; the build
+  fails if a page is missing there or listed but missing.
+- **Every page is also served as Markdown** at `/docs/<page>.md`, and `/llms.txt`, `/llms-full.txt` and `/install.md`
+  are generated from the same files (`src/pages/`).
+- **YAML examples are tested.** `tests/docs_examples.rs` runs every YAML block in the docs and the README through
+  `cigen generate`. Each block's first line says what it is: `# cigen.yml`, `# .cigen/<path>`, `# fragment` or
+  `# generated: <path>`. A second line `# error: <text>` means the example must fail with that text. The homepage's
+  config is `src/examples/home.cigen.yml`, tested the same way.
+- **The homepage** is `src/pages/index.astro`, with its content in `src/lib/home.ts`. Design tokens are in
+  `src/styles/tokens.css`; colours and fonts are always referenced through them.
+- **Base path.** The site defaults to `https://cigen.dev/`. `CIGEN_SITE_URL` and `CIGEN_SITE_BASE` build it for another
+  address (the workflow sets them for `https://docspring.github.io/cigen/` until the domain points at Pages). Write
+  links in Markdown as `/docs/...`; the build adds the base.

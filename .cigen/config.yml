@@ -23,6 +23,8 @@ input_groups:
   # Read by tests/docs_examples.rs, so they're inputs of the test job.
   docs_examples:
     - "README.md"
+    - "docs/src/content/docs/**/*.md"
+    - "docs/src/examples/*.yml"
 
   docs:
     - "*.md"
