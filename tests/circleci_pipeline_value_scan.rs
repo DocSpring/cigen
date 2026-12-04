@@ -189,7 +189,7 @@ fn an_unlisted_orbs_step_or_executor_anywhere_in_a_job_keeps_it_running() {
         ".cigen/commands/install.yml",
         "description: Installs\nsteps:\n  - node/install\n",
     );
-    let cases: [Case; 5] = [
+    let cases: [Case; 6] = [
         (
             "a local command's step parameter",
             "",
@@ -226,6 +226,14 @@ fn an_unlisted_orbs_step_or_executor_anywhere_in_a_job_keeps_it_running() {
             vec![(
                 JOB,
                 "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - when:\n      condition: true\n      steps: [node/install]\n",
+            )],
+        ),
+        (
+            "an orb step with parameters, as a mapping key",
+            "",
+            vec![(
+                JOB,
+                "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - node/install: { node-version: \"20\" }\n",
             )],
         ),
         (
@@ -279,5 +287,76 @@ fn values_in_checkout_options_and_in_keys_are_hashed() {
     assert!(
         job.contains("--uses-pipeline-value 'job=pipeline.parameters.depth'"),
         "key: {job}"
+    );
+}
+
+/// A pipeline value that picks the step or executor to use: which one runs, and so what it
+/// reads, is decided per pipeline, so the job always runs, orbs or not. A value used elsewhere
+/// is still hashed.
+#[test]
+fn a_pipeline_value_that_picks_a_step_or_executor_keeps_the_job_running() {
+    let parameters = "  parameters:\n    e:\n      type: string\n      default: node/default\n";
+    let cases: [Case; 5] = [
+        (
+            "a config command's step",
+            parameters,
+            vec![
+                (
+                    ".cigen/commands/pick.yml",
+                    "description: Picks\nsteps:\n  - \"<< pipeline.parameters.e >>\"\n",
+                ),
+                (
+                    JOB,
+                    "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - pick\n",
+                ),
+            ],
+        ),
+        (
+            "an executor",
+            parameters,
+            vec![(
+                JOB,
+                "inputs: [\"src/**/*\"]\ncircleci:\n  executor: \"<< pipeline.parameters.e >>\"\nsteps:\n  - run: echo hi\n",
+            )],
+        ),
+        (
+            "an executor's name",
+            parameters,
+            vec![(
+                JOB,
+                "inputs: [\"src/**/*\"]\ncircleci:\n  executor:\n    name: \"<< pipeline.parameters.e >>\"\nsteps:\n  - run: echo hi\n",
+            )],
+        ),
+        (
+            "a bare step",
+            parameters,
+            vec![(
+                JOB,
+                "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - \"<< pipeline.parameters.e >>\"\n",
+            )],
+        ),
+        (
+            "a step with parameters, inside a when",
+            parameters,
+            vec![(
+                JOB,
+                "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - when:\n      condition: true\n      steps:\n        - \"<< pipeline.parameters.e >>\": { x: 1 }\n",
+            )],
+        ),
+    ];
+    for (case, circleci, files) in cases {
+        let job = generated_job(circleci, &files);
+        assert!(!job.contains("cigen hash"), "{case}: {job}");
+    }
+    let job = generated_job(
+        parameters,
+        &[(
+            JOB,
+            "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo << pipeline.parameters.e >>\n",
+        )],
+    );
+    assert!(
+        job.contains("--uses-pipeline-value 'job=pipeline.parameters.e'"),
+        "{job}"
     );
 }

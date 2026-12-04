@@ -80,6 +80,7 @@ pub(crate) fn scan_jobs(context: &CircleciContext) -> Result<PipelineUses> {
         if let Some(name) = name.as_str() {
             let mut scan = scan_value(body);
             scan.add(&scan_orb_refs(body, &orbs));
+            scan.add(&scan_tag_names(body, false));
             scans.insert(name.to_string(), scan);
         }
     }
@@ -124,6 +125,11 @@ pub(crate) fn scan_jobs(context: &CircleciContext) -> Result<PipelineUses> {
             scan.add(&scan_value(&part));
             scan.add(&scan_orb_refs(&part, &orbs));
         }
+        scan.add(&scan_tag_names(&steps, true));
+        scan.add(&scan_tag_names(
+            &Value::Mapping(job_settings(job, context)?),
+            false,
+        ));
         for invoked in invoked(&steps) {
             if let Some(inner) = scans.get(&invoked) {
                 scan.add(inner);
@@ -185,6 +191,51 @@ fn scan_orb_refs(value: &Value, context: &OrbContext) -> Scan {
         }
     });
     scan
+}
+
+/// A pipeline tag that names a step (a bare step, or a step's key) or an executor: which orb
+/// step, orb executor or config command runs is then picked per pipeline, and what that one
+/// reads can't be seen. Opaque whether or not the config has orbs, since a config command named
+/// this way isn't scanned either. `steps` says `value` is itself a list of steps.
+fn scan_tag_names(value: &Value, steps: bool) -> Scan {
+    let mut scan = Scan::default();
+    walk_names(value, steps, &mut |text| {
+        let tags = scan_value(&Value::String(text.to_string()));
+        if scan.opaque.is_none() && (!tags.names.is_empty() || tags.opaque.is_some()) {
+            scan.opaque = Some(format!(
+                "`{text}`, a pipeline value that picks the step or executor"
+            ));
+        }
+    });
+    scan
+}
+
+/// Calls `flag` with every step name (in `steps:` lists) and executor name in `value`.
+fn walk_names(value: &Value, steps: bool, flag: &mut dyn FnMut(&str)) {
+    match value {
+        Value::String(text) if steps => flag(text),
+        Value::Sequence(items) => items.iter().for_each(|item| walk_names(item, steps, flag)),
+        Value::Mapping(map) => {
+            for (key, inner) in map {
+                if let (true, Value::String(name)) = (steps, key) {
+                    flag(name);
+                }
+                let key = key.as_str().unwrap_or_default();
+                match (key, inner) {
+                    ("executor", Value::String(name)) => flag(name),
+                    ("executor", Value::Mapping(executor)) => {
+                        if let Some(Value::String(name)) = executor.get("name") {
+                            flag(name);
+                        }
+                    }
+                    _ => {}
+                }
+                walk_names(inner, key == "steps", flag);
+            }
+        }
+        Value::Tagged(tagged) => walk_names(&tagged.value, steps, flag),
+        _ => {}
+    }
 }
 
 /// What `scan_orb_refs` needs: the orbs in `orbs:`, those listed and pinned, and the config's

@@ -311,7 +311,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     `pipeline.number`, a tag the scanner can't read, or anything from an orb whose orb isn't in
     `circleci: { orbs_without_pipeline_values }` (any string or key in the job or a command it reaches that starts with
     `<orb>/`: a step, a step parameter holding steps, an executor; each listed orb pinned to an exact version, or
-    generate fails) isn't planned, and neither is a job that needs one, transitively. Uses are keyed by config id, so
+    generate fails) isn't planned; nor is one where a pipeline tag names a step (a bare step or a step's key, in any
+    `steps:` list, its own or a command's) or an executor (`executor:` or its `name:`), orbs or not, since which step
+    or executor runs is then picked per pipeline (`scan_tag_names`); and neither is a job that needs one, transitively. Uses are keyed by config id, so
     each instance of a cigen `matrix:` job hashes the values every instance uses: an instance reruns when only another
     instance's value changes (safe, never a skip). A value over about 128 KiB fails the steps that pass it ("argument
     list too long"): the setup job's plan then runs every job, and the job's own hash step fails it loudly, never a
@@ -418,7 +420,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   a job that uses a pipeline parameter (in a step, through a command, in its environment, in a `when` condition) skips
   on a pass with the same value and reruns with another, for strings with quotes and newlines, empty strings and
   integers; a job that needs one reruns when only that value changes; one using `pipeline.git.branch` runs on a feature
-  branch; a value holding a line that could end its heredoc hashes intact and runs nothing. `tests/circleci_pipeline_value_scan.rs`: images and services pass their values; `pipeline.number`, an orb step and a job that needs one get no hash step; a pinned orb in `orbs_without_pipeline_values` is planned, moving its pin changes the hash, and an unpinned one is a generate error.
+  branch; a value holding a line that could end its heredoc hashes intact and runs nothing. `tests/circleci_pipeline_value_scan.rs`: images and services pass their values; `pipeline.number`, an orb step and a job that needs one get no hash step; a pinned orb in `orbs_without_pipeline_values` is planned, moving its pin changes the hash, and an unpinned one is a generate error. An orb step as a mapping key with parameters isn't planned, and neither is a job where a pipeline value picks the executor, an executor's `name`, a bare step, a step in a `when` or a config command's step.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
 - `tests/circleci_skip_matrix.rs`: each instance of a cigen `matrix:` job saves exactly the key the setup job looks up
   (branch-scoped v2), instances with the same inputs still get different keys, an unchanged tree skips every instance,
