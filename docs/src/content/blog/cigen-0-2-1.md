@@ -22,8 +22,7 @@ makes matrix entries skip one by one.
 curl -fsSL https://cigen.dev/install.sh | sh
 ```
 
-Releases now include Windows builds (x86_64 and arm64), and the same script installs them under Git Bash, MSYS2 or
-Cygwin.
+Releases now include Windows builds (x86_64 and arm64), and the same script installs them under Git Bash.
 
 ## Skipped GitHub jobs never start
 
