@@ -537,7 +537,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
 
-31. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
+32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
     not the link. Outside git, symlinks weren't listed at all. Links now hash by their text and their target (see
     "Symlinks" above).
