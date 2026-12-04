@@ -7,10 +7,13 @@ use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
-pub(crate) fn build_workflow_fragments(schema: &CigenSchema) -> (Vec<Fragment>, Vec<Diagnostic>) {
+pub(crate) fn build_workflow_fragments(
+    schema: &CigenSchema,
+    core_version: &str,
+) -> (Vec<Fragment>, Vec<Diagnostic>) {
     let mut diagnostics = Vec::new();
 
-    let context = match GenerationContext::from_schema(schema) {
+    let context = match GenerationContext::from_schema(schema, core_version) {
         Ok(context) => context,
         Err(error) => return (vec![], vec![make_diagnostic("config", error)]),
     };

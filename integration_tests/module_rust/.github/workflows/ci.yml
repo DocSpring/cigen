@@ -13,13 +13,52 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+    - name: Install cigen 0.1.0
+      run: |
+        set -eu
+        version=0.1.0
+        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+        case "$(uname -s)" in
+          Linux) os=unknown-linux-musl ;;
+          Darwin) os=apple-darwin ;;
+          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+        esac
+        case "$(uname -m)" in
+          x86_64 | amd64) arch=x86_64 ;;
+          aarch64 | arm64) arch=aarch64 ;;
+          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+        esac
+        asset="cigen-$arch-$os.tar.gz"
+        dir="${RUNNER_TEMP:-/tmp}/cigen"
+        mkdir -p "$dir/bin"
+        fetch() {
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 "$1" -o "$2"
+          else
+            wget -q "$1" -O "$2"
+          fi
+        }
+        fetch "$base/v$version/$asset" "$dir/$asset"
+        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+        else
+          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          exit 1
+        fi
+        tar -xzf "$dir/$asset" -C "$dir/bin"
+        echo "$dir/bin" >> "$GITHUB_PATH"
     - name: Compute source hash
       id: compute_hash
       run: |
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
-        ./.cigen/bin/cigen hash \
+        cigen hash \
           --job app \
           --base-dir . \
           --modules-digest b90aec83675be5f8 \
@@ -75,13 +114,52 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+    - name: Install cigen 0.1.0
+      run: |
+        set -eu
+        version=0.1.0
+        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+        case "$(uname -s)" in
+          Linux) os=unknown-linux-musl ;;
+          Darwin) os=apple-darwin ;;
+          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+        esac
+        case "$(uname -m)" in
+          x86_64 | amd64) arch=x86_64 ;;
+          aarch64 | arm64) arch=aarch64 ;;
+          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+        esac
+        asset="cigen-$arch-$os.tar.gz"
+        dir="${RUNNER_TEMP:-/tmp}/cigen"
+        mkdir -p "$dir/bin"
+        fetch() {
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 "$1" -o "$2"
+          else
+            wget -q "$1" -O "$2"
+          fi
+        }
+        fetch "$base/v$version/$asset" "$dir/$asset"
+        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+        else
+          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          exit 1
+        fi
+        tar -xzf "$dir/$asset" -C "$dir/bin"
+        echo "$dir/bin" >> "$GITHUB_PATH"
     - name: Compute source hash
       id: compute_hash
       run: |
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
-        ./.cigen/bin/cigen hash \
+        cigen hash \
           --job clippy \
           --base-dir . \
           --modules-digest 29f9373cab0526ae \
@@ -134,13 +212,52 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+    - name: Install cigen 0.1.0
+      run: |
+        set -eu
+        version=0.1.0
+        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+        case "$(uname -s)" in
+          Linux) os=unknown-linux-musl ;;
+          Darwin) os=apple-darwin ;;
+          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+        esac
+        case "$(uname -m)" in
+          x86_64 | amd64) arch=x86_64 ;;
+          aarch64 | arm64) arch=aarch64 ;;
+          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+        esac
+        asset="cigen-$arch-$os.tar.gz"
+        dir="${RUNNER_TEMP:-/tmp}/cigen"
+        mkdir -p "$dir/bin"
+        fetch() {
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 "$1" -o "$2"
+          else
+            wget -q "$1" -O "$2"
+          fi
+        }
+        fetch "$base/v$version/$asset" "$dir/$asset"
+        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+        else
+          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          exit 1
+        fi
+        tar -xzf "$dir/$asset" -C "$dir/bin"
+        echo "$dir/bin" >> "$GITHUB_PATH"
     - name: Compute source hash
       id: compute_hash
       run: |
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
-        ./.cigen/bin/cigen hash \
+        cigen hash \
           --job fmt \
           --base-dir . \
           --modules-digest a9f7696d2194e267 \

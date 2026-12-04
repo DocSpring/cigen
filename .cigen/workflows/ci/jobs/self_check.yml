@@ -3,7 +3,7 @@ image: rust:latest
 steps:
   - run:
       name: Regenerate workflows
-      command: ./.cigen/bin/cigen generate --config .cigen
+      command: cigen generate
   - run:
       name: Check for uncommitted changes
       command: |
@@ -11,6 +11,6 @@ steps:
         git config --global --add safe.directory "$PWD"
         if ! git diff --exit-code .github/workflows/; then
           echo "ERROR: Generated workflows are out of sync with .cigen config"
-          echo "Please run 'cargo run -- generate --config .cigen' and commit the changes"
+          echo "Please run 'cargo build --workspace && cargo run -- generate' and commit the changes"
           exit 1
         fi

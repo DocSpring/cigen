@@ -18,7 +18,8 @@ right. This page lists what's planned. Nothing on it exists yet; what exists is 
 4. **Agent tools.** `cigen plan`, `cigen explain <job>` (why a job will run or skip) and `cigen expand <job>`. (The
    [JSON schemas](/docs/configuration/#json-schemas) and [`cigen validate`](/docs/cli/#cigen-validate), with errors as
    JSON, are already built.)
-5. **Prebuilt binaries** and Docker images with cigen installed, so generated workflows work in any repository.
+5. **Prebuilt binaries** and Docker images with cigen installed. Generated workflows already install the release that
+   generated them; v0.2.0 will be the first release with the archives they download.
 6. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
    no 7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
    never code.

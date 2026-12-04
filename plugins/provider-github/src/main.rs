@@ -3,6 +3,7 @@ use anyhow::Result;
 use cigen::plugin::protocol::*;
 
 mod context;
+mod install;
 mod job;
 mod params;
 mod runner;
@@ -112,7 +113,7 @@ fn main() -> Result<()> {
             Ok(gen_req) => {
                 tracing::info!("Received GenerateRequest for target: {}", gen_req.target);
 
-                let gen_result = build_generate_result(&gen_req);
+                let gen_result = build_generate_result(&gen_req, &hello.core_version);
 
                 tracing::info!(
                     "Sending GenerateResult with {} fragment(s)",
@@ -131,7 +132,8 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn build_generate_result(req: &GenerateRequest) -> GenerateResult {
+/// `core_version` is the version of the cigen that sent the request, from the handshake.
+fn build_generate_result(req: &GenerateRequest, core_version: &str) -> GenerateResult {
     let schema = match &req.schema {
         Some(schema) => schema,
         None => {
@@ -144,7 +146,7 @@ fn build_generate_result(req: &GenerateRequest) -> GenerateResult {
             };
         }
     };
-    let (fragments, diagnostics) = build_workflow_fragments(schema);
+    let (fragments, diagnostics) = build_workflow_fragments(schema, core_version);
     GenerateResult {
         fragments,
         diagnostics,

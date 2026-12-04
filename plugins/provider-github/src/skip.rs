@@ -24,7 +24,7 @@ pub(crate) fn build_skip_flow(job_id: &str, config_flag: &str, modules_digest: &
             "set -euo pipefail\n",
             "mkdir -p .cigen/skip-cache\n",
             "mkdir -p .cigen/cache\n",
-            "./.cigen/bin/cigen hash \\\n",
+            "cigen hash \\\n",
             "  --job {job_id}{config_flag} \\\n",
             "  --base-dir . \\\n",
             "{digest_arg}",

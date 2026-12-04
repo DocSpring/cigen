@@ -54,10 +54,10 @@ workflows:
 
 ## Status
 
-cigen is early. Generating workflows works for both providers, and the GitHub Actions skip flow is tested end to end, but
-one gap stops it skipping in your CI yet: generated workflows don't install cigen on the runner. That's being fixed.
-CircleCI skipping is coming. Modules (shared job setups you'd otherwise paste into every repository) have started: the
-`rust` module is built (a job lists it under `modules:`), and `node` and others are coming.
+cigen is early. Generating workflows works for both providers, and the GitHub Actions skip flow is tested end to end.
+Generated workflows install the cigen release that generated them and check its checksum. CircleCI skipping is coming.
+Modules (shared job setups you'd otherwise paste into every repository) have started: the `rust` module is built (a job
+lists it under `modules:`), and `node` and others are coming.
 [internal_docs/STATUS.md](internal_docs/STATUS.md) lists what works and every known problem, and
 [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md) says where it's going.
 

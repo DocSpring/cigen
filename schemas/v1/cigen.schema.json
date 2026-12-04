@@ -13,6 +13,10 @@
       ],
       "default": null
     },
+    "cigen_install": {
+      "description": "How generated workflows get cigen onto the runner: `release` (the default) or\n`{ job: <id> }`",
+      "$ref": "#/$defs/CigenInstall"
+    },
     "circleci": {
       "description": "Top-level keys passed untouched to CircleCI",
       "type": [
@@ -100,6 +104,19 @@
         "path"
       ]
     },
+    "CigenInstall": {
+      "description": "How generated workflows get cigen onto the runner for the jobs that need it.",
+      "anyOf": [
+        {
+          "description": "`release` (the default): download the cigen release that generated the workflow, check\nits checksum and put it on `PATH`.",
+          "$ref": "#/$defs/InstallMode"
+        },
+        {
+          "description": "`{ job: <id> }`: take cigen from a job in the same workflow that builds it and uploads it\nas the `cigen-bin` artifact (cigen's own repository tests itself this way).",
+          "$ref": "#/$defs/InstallJob"
+        }
+      ]
+    },
     "CommandDefinition": {
       "description": "Definition of a reusable command (CircleCI style)",
       "type": "object",
@@ -157,6 +174,25 @@
         }
       },
       "additionalProperties": true
+    },
+    "InstallJob": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "description": "The job that builds cigen",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "job"
+      ]
+    },
+    "InstallMode": {
+      "type": "string",
+      "enum": [
+        "release"
+      ]
     },
     "Job": {
       "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",

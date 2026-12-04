@@ -1,16 +1,15 @@
 //! Renders one job: its runner, `needs`, environment and steps, wrapped in the skip flow when
 //! the job declares inputs.
-use crate::context::Context;
+use crate::context::{Context, Install};
+use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
-use crate::setup::{
-    build_checkout_step, download_cigen_step, install_node_runtime_step, make_cigen_executable_step,
-};
+use crate::setup::{build_checkout_step, install_node_runtime_step};
 use crate::skip::build_skip_flow;
 use crate::steps::apply_condition;
 use crate::user_steps::render_steps;
 use crate::yaml::{map_from_string_map, parse_yaml_value};
-use anyhow::Context as _;
+use anyhow::{Context as _, bail};
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
@@ -18,10 +17,22 @@ pub(crate) fn build_jobs_mapping(
     jobs: &[JobDefinition],
     context: &Context,
 ) -> anyhow::Result<Mapping> {
+    let install_job = match &context.install {
+        Install::Job(id) if jobs.iter().any(|job| &job.id == id) => Some(id.as_str()),
+        Install::Job(id) => {
+            if let Some(job) = jobs.iter().find(|job| !job.source_files.is_empty()) {
+                bail!(
+                    "job '{}' needs cigen to check its inputs, but the `cigen_install` job '{id}' is in another workflow. Jobs take cigen from the install job in their own workflow.",
+                    job.id
+                );
+            }
+            None
+        }
+        Install::Release { .. } => None,
+    };
     let mut mapping = Mapping::new();
-    let has_builder = jobs.iter().any(|job| job.id == "build_cigen");
     for job in jobs {
-        let rendered = render_job(job, context, has_builder)?;
+        let rendered = render_job(job, context, install_job)?;
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     Ok(mapping)
@@ -30,7 +41,7 @@ pub(crate) fn build_jobs_mapping(
 pub(crate) fn render_job(
     job: &JobDefinition,
     context: &Context,
-    has_builder: bool,
+    install_job: Option<&str>,
 ) -> anyhow::Result<Mapping> {
     let mut job_map = Mapping::new();
 
@@ -56,22 +67,24 @@ pub(crate) fn render_job(
         );
     }
 
-    // Auto-add dependency on builder job if one exists
-    if has_builder && job.id != "build_cigen" {
+    // Every other job in the workflow needs the job that builds cigen.
+    if let Some(builder) = install_job
+        && job.id != builder
+    {
         let needs_key = Value::String("needs".into());
         match job_map.get_mut(&needs_key) {
             Some(Value::Sequence(seq)) => {
                 if !seq
                     .iter()
-                    .any(|value| matches!(value, Value::String(s) if s == "build_cigen"))
+                    .any(|value| matches!(value, Value::String(s) if s == builder))
                 {
-                    seq.push(Value::String("build_cigen".into()));
+                    seq.push(Value::String(builder.into()));
                 }
             }
             _ => {
                 job_map.insert(
                     needs_key,
-                    Value::Sequence(vec![Value::String("build_cigen".into())]),
+                    Value::Sequence(vec![Value::String(builder.into())]),
                 );
             }
         }
@@ -89,7 +102,7 @@ pub(crate) fn render_job(
     // Determine if this job uses skip flow (has source_files and is not the builder)
     tracing::debug!("Job {} source_files: {:?}", job.id, job.source_files);
     let has_source_files = !job.source_files.is_empty();
-    let is_builder_job = job.id == "build_cigen";
+    let is_builder_job = install_job == Some(job.id.as_str());
     let skip_flow = if is_builder_job || !has_source_files {
         None
     } else {
@@ -101,7 +114,7 @@ pub(crate) fn render_job(
     };
 
     // Check what dependencies are actually needed
-    let has_download_step = has_builder && !is_builder_job;
+    let has_download_step = install_job.is_some() && !is_builder_job;
     let user_steps = render_steps(&job.steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
     let needs_node_runtime =
@@ -115,11 +128,15 @@ pub(crate) fn render_job(
     let checkout_step = build_checkout_step(job);
     steps.push(Value::Mapping(checkout_step));
 
-    // Download cigen binary if there's a builder job and this isn't it
-    // The binary is needed for skip flow hash computation and may be used by job steps
-    if has_builder && !is_builder_job {
+    // cigen on PATH: from the install job's artifact (for every job, whose steps may run it), or
+    // the release that generated the workflow (for jobs that check their inputs).
+    if has_download_step {
         steps.push(Value::Mapping(download_cigen_step()));
-        steps.push(Value::Mapping(make_cigen_executable_step()));
+        steps.push(Value::Mapping(prepare_cigen_step()));
+    } else if skip_flow.is_some()
+        && let Install::Release { version } = &context.install
+    {
+        steps.push(Value::Mapping(install_release_step(version)));
     }
 
     // PHASE 2: Skip check (before installing any heavy dependencies)
@@ -180,8 +197,9 @@ mod tests {
             workflow_defaults: Mapping::new(),
             config_file: "cigen.yml".into(),
             config_flag: String::new(),
+            install: crate::context::Install::Job("build_cigen".into()),
         };
-        let rendered = render_job(&job, &context, true).unwrap();
+        let rendered = render_job(&job, &context, Some("build_cigen")).unwrap();
 
         let steps_key = Value::String("steps".into());
         let step_values: Vec<Value> = rendered

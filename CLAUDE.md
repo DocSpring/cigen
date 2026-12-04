@@ -116,7 +116,8 @@ cigen's skipping: describe its ideas, never copy its code or config.
 ## Releases
 
 1. Update the version in `Cargo.toml`, `plugins/provider-circleci/Cargo.toml` and `plugins/provider-github/Cargo.toml`.
-2. Run `cargo update -p cigen`.
+2. Run `cargo update -p cigen`, then `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures`: generated install steps
+   pin the version, so fixture workflows with skip jobs change.
 3. Commit the version bump and release notes.
 4. Tag with `git tag vX.Y.Z` and push the tag, or run `.github/workflows/release.yml` manually. The workflow builds
    macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`.

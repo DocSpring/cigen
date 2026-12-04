@@ -8,10 +8,10 @@ pub const WORKFLOW: &str = ".github/workflows/ci.yml";
 pub const TEST_STEP: &str = "Run tests";
 pub const SKIP_STEP: &str = "Skip job (cached)";
 
-/// A simulator for `repo` with the cigen binary in place, as a prebuilt image would have it.
+/// A simulator for `repo` whose runner downloads cigen from a local copy of its release.
 pub fn simulator(repo: &FixtureRepo) -> Simulator {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.provide_file(".cigen/bin/cigen", env!("CARGO_BIN_EXE_cigen"));
+    sim.runner_env("CIGEN_RELEASE_URL", &super::release::release_url());
     sim
 }
 

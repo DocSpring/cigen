@@ -6,6 +6,7 @@ use crate::config::ConfigError;
 use crate::config::suggest::closest;
 
 use super::command::CommandDefinition;
+use super::install::CigenInstall;
 use super::job::Job;
 use super::workflow::{WorkflowConditionKind, WorkflowConfig};
 
@@ -30,6 +31,9 @@ pub struct CigenConfig {
 
     /// Workflow settings, keyed by workflow id
     pub workflows: BTreeMap<String, WorkflowConfig>,
+
+    /// How generated workflows get cigen onto the runner
+    pub cigen_install: CigenInstall,
 
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,

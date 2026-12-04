@@ -25,8 +25,11 @@ what GitHub would do with it.
 - **Artifacts:** `actions/upload-artifact` (a file as itself, a directory's contents, hidden files under a directory
   left out unless `include-hidden-files: true`) and `actions/download-artifact` by name, within a run.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
-  prebuilt runner image would provide the cigen binary. `Simulator::provide_command` puts a command first on every step's
-  `PATH` (a fake `rustup` that records how it was called), the way a runner image provides its tools.
+  prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
+  (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
+  sets an environment variable for every step, the way a runner's own environment would. The skip tests point
+  `CIGEN_RELEASE_URL` at a fake release on disk (`tests/support/release.rs`), so the generated install step downloads
+  cigen and checks its checksum as it would from GitHub.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
 
@@ -52,7 +55,7 @@ commit, advance the clock with `advance_days`, and run again: the cache and the 
 
 ```rust
 let mut sim = Simulator::new(repo.path())?;
-sim.provide_file(".cigen/bin/cigen", env!("CARGO_BIN_EXE_cigen"));
+sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
 let run = sim.run(".github/workflows/ci.yml", &Event::Push { branch: "main".into(), sha })?;
 assert!(run.job("test").ran("Run tests"), "{run}");
 ```

@@ -280,7 +280,8 @@ impl State {
 
 fn default_env(ctx: &JobContext, job: &Job) -> BTreeMap<String, String> {
     let workspace = ctx.workspace.to_string_lossy().into_owned();
-    BTreeMap::from([
+    let mut env = ctx.sim.runner_env.clone();
+    env.extend([
         ("CI".into(), "true".into()),
         ("GITHUB_ACTIONS".into(), "true".into()),
         ("GITHUB_EVENT_NAME".into(), ctx.event.name().into()),
@@ -294,5 +295,6 @@ fn default_env(ctx: &JobContext, job: &Job) -> BTreeMap<String, String> {
             "RUNNER_TEMP".into(),
             ctx.temp.to_string_lossy().into_owned(),
         ),
-    ])
+    ]);
+    env
 }

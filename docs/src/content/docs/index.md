@@ -32,8 +32,6 @@ what to write instead.
 ## Not built yet
 
 - **Prebuilt binaries.** The current code installs from source with `cargo install`.
-- **Skipping outside cigen's own CI.** The generated GitHub skip steps run a cigen binary at `./.cigen/bin/cigen`,
-  which only cigen's own CI provides today.
 - **Skipping on CircleCI.** The setup workflow is generated but can't run yet.
 - **A planner job**, so that a skipped job never starts a runner. Today a skipped GitHub job still starts, checks out
   and stops early.

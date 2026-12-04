@@ -8,6 +8,7 @@
 
 pub mod doc_examples;
 pub mod fixture_repo;
+pub mod release;
 pub mod skip;
 
 use assert_cmd::Command;

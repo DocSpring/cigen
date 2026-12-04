@@ -1,0 +1,105 @@
+//! How a generated workflow gets cigen onto the runner (`cigen_install`): by default it downloads
+//! the release that generated it and checks its checksum; `{ job: <id> }` takes cigen from a job
+//! that builds it. Run end to end in mockci.
+
+mod support;
+
+use cigen_mockci::{Outcome, Simulator};
+use support::fixture_repo::FixtureRepo;
+use support::release::{VERSION, release_url, tampered_release_url};
+use support::skip::{TEST_STEP, WORKFLOW, push, tests_ran};
+
+const TEST_JOB: &str =
+    "image: rust:latest\ninputs: \"src/**\"\nsteps:\n  - name: Run tests\n    run: echo testing\n";
+
+fn fixture(config: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", config)
+        .write(".cigen/workflows/ci/jobs/test.yml", TEST_JOB)
+        .write("src/lib.rs", "pub fn one() {}\n");
+    repo
+}
+
+#[test]
+fn workflows_install_the_release_that_generated_them() {
+    let repo = fixture("provider: github\n");
+    repo.generate();
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(
+        workflow.contains(&format!("name: Install cigen {VERSION}")),
+        "{workflow}"
+    );
+    assert!(!workflow.contains("build_cigen"), "{workflow}");
+
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    sim.runner_env("CIGEN_RELEASE_URL", &release_url());
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+}
+
+#[test]
+fn a_release_that_fails_its_checksum_fails_the_job() {
+    let repo = fixture("provider: github\n");
+    repo.generate();
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    sim.runner_env("CIGEN_RELEASE_URL", &tampered_release_url());
+    let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    let job = run.job("test");
+    assert_eq!(job.result, Outcome::Failure, "{run}");
+    assert!(!job.ran(TEST_STEP), "{run}");
+    assert!(
+        run.to_string().contains("doesn't match its checksum"),
+        "{run}"
+    );
+}
+
+#[test]
+fn an_install_job_builds_cigen_for_the_jobs_after_it() {
+    let repo = fixture("provider: github\ncigen_install:\n  job: build\n");
+    repo.write(
+        ".cigen/workflows/ci/jobs/build.yml",
+        "image: rust:latest\nsteps:\n  - run: mkdir -p out && cp prebuilt/cigen out/\n  - uses: actions/upload-artifact@v4\n    with:\n      name: cigen-bin\n      path: out\n",
+    )
+    .generate();
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(!workflow.contains("Install cigen"), "{workflow}");
+
+    // No release to download: the build job is the only source of cigen.
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    sim.provide_file("prebuilt/cigen", env!("CARGO_BIN_EXE_cigen"));
+    let first = repo.commit("initial");
+    let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    assert_eq!(run.job("build").result, Outcome::Success, "{run}");
+    assert!(tests_ran(&run));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+}
+
+#[test]
+fn the_install_job_must_exist_and_share_a_workflow_with_jobs_that_skip() {
+    let repo = fixture("provider: github\ncigen_install:\n  job: build\n");
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        error.contains("names job `build`, which isn't defined"),
+        "{error}"
+    );
+
+    repo.write(
+        ".cigen/workflows/tools/jobs/build.yml",
+        "image: rust:latest\nsteps:\n  - run: make\n",
+    );
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(error.contains("is in another workflow"), "{error}");
+}

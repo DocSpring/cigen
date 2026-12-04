@@ -1,5 +1,5 @@
-//! Steps cigen adds around a job's own steps: checkout, the cigen binary, the Node runtime for
-//! `act`.
+//! Steps cigen adds around a job's own steps: checkout and the Node runtime for `act`. Getting
+//! cigen onto the runner is in `install.rs`.
 use crate::yaml::parse_yaml_value;
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
@@ -23,43 +23,6 @@ pub(crate) fn build_checkout_step(job: &JobDefinition) -> Mapping {
         step.insert(Value::String("with".into()), Value::Mapping(with_mapping));
     }
 
-    step
-}
-
-pub(crate) fn download_cigen_step() -> Mapping {
-    let mut step = Mapping::new();
-    step.insert(
-        Value::String("name".into()),
-        Value::String("Download cigen binary".into()),
-    );
-    step.insert(
-        Value::String("uses".into()),
-        Value::String("actions/download-artifact@v4".into()),
-    );
-    let mut with = Mapping::new();
-    with.insert(
-        Value::String("name".into()),
-        Value::String("cigen-bin".into()),
-    );
-    with.insert(
-        Value::String("path".into()),
-        Value::String(".cigen/bin".into()),
-    );
-    step.insert(Value::String("with".into()), Value::Mapping(with));
-    step.insert(Value::String("continue-on-error".into()), Value::Bool(true));
-    step
-}
-
-pub(crate) fn make_cigen_executable_step() -> Mapping {
-    let mut step = Mapping::new();
-    step.insert(
-        Value::String("name".into()),
-        Value::String("Prepare cigen binary".into()),
-    );
-    step.insert(
-        Value::String("run".into()),
-        Value::String("set -e\nmkdir -p .cigen/bin\nchmod +x .cigen/bin/*\n".into()),
-    );
     step
 }
 
