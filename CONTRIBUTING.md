@@ -29,7 +29,7 @@ open an issue first so we can agree on the approach.
 ### Generated files
 
 - **Golden fixtures.** Each fixture in `integration_tests/<fixture>/` holds a `.cigen/` config and the output cigen
-  generates for it. `tests/golden_fixtures.rs` compares them byte for byte. After an intended change, refresh them with
+  generates for it. `tests/golden_fixtures.rs` checks they match exactly. After an intended change, refresh them with
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff before committing.
 - **JSON schemas.** `schemas/v1/` is generated from the config types in `src/schema/`. Refresh it with
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`.

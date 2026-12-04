@@ -49,11 +49,13 @@ workflows:
 A module's steps go after the checkout and the skip check, before the job's own steps. A module that saves a cache
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
-An unknown module or parameter is an error that names the closest one:
+Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
+project the module can't use (no `Cargo.toml` in its `path`) or a module listed twice, with the job's file and the
+fix. An unknown name suggests the closest one:
 
 ```yaml
 # cigen.yml
-# error: there's no module named `rsut`: did you mean `rust`?
+# error: there's no module named `rsut`
 provider: github
 
 workflows:
