@@ -66,7 +66,11 @@ are in the steps the module adds, which are in the hash too, so a new version re
 
 ## Not yet
 
-Remote stores (S3-compatible, GCS, OCI), C and C++ compiles, and Windows runners.
+- On GitHub Actions, kache-action keys the store by its prefix, kache's version, the platform and a hash of
+  `Cargo.lock`, and a cache key is written once. So `save_branch` saves a job's store once per `Cargo.lock`: later runs
+  restore that store, and what they compile isn't saved until `Cargo.lock` changes. The store gets staler, which costs
+  compile time, never a wrong result. CircleCI saves under the revision, so it refreshes on every `save_branch` build.
+- Remote stores (S3-compatible, GCS, OCI), C and C++ compiles, and Windows runners.
 
 ## Pinned actions
 
