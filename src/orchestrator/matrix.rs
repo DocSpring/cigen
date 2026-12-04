@@ -65,24 +65,60 @@ pub fn describe(entry: &BTreeMap<String, String>) -> String {
 }
 
 fn substitute_value(value: &mut Value, entry: &Entry) -> Result<()> {
-    substitute_in(value, entry, false)
+    substitute_in(value, entry, Place::Job)
 }
 
-/// `condition` is true under an `if:` key, whose text GitHub reads as an expression.
-fn substitute_in(value: &mut Value, entry: &Entry, condition: bool) -> Result<()> {
+/// Where a value sits in a job, to tell its conditions apart: a step's `if:` (or its `run:`
+/// options' `if:`) and the job's own `github: { if: }`, whose text GitHub reads as an
+/// expression. Any other key named `if`, such as an action's input, is text.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Place {
+    Job,
+    Steps,
+    Step,
+    StepRun,
+    Github,
+    Condition,
+    Other,
+}
+
+impl Place {
+    /// The place of the value under `key` in a mapping at this place.
+    pub(super) fn key(self, key: &Value) -> Place {
+        let key = key.as_str();
+        match (self, key) {
+            (Place::Job, Some("steps")) => Place::Steps,
+            (Place::Job, Some("github")) => Place::Github,
+            (Place::Step, Some("run")) => Place::StepRun,
+            (Place::Step | Place::StepRun | Place::Github, Some("if")) => Place::Condition,
+            _ => Place::Other,
+        }
+    }
+
+    /// The place of an item in a sequence at this place.
+    pub(super) fn item(self) -> Place {
+        if self == Place::Steps {
+            Place::Step
+        } else {
+            Place::Other
+        }
+    }
+}
+
+fn substitute_in(value: &mut Value, entry: &Entry, place: Place) -> Result<()> {
     match value {
-        Value::String(text) => *text = substitute_text(text, entry, condition)?,
+        Value::String(text) => *text = substitute_text(text, entry, place == Place::Condition)?,
         Value::Sequence(items) => {
             for item in items {
-                substitute_in(item, entry, false)?;
+                substitute_in(item, entry, place.item())?;
             }
         }
         Value::Mapping(map) => {
             for (key, item) in map.iter_mut() {
-                substitute_in(item, entry, key.as_str() == Some("if"))?;
+                substitute_in(item, entry, place.key(key))?;
             }
         }
-        Value::Tagged(tagged) => substitute_in(&mut tagged.value, entry, condition)?,
+        Value::Tagged(tagged) => substitute_in(&mut tagged.value, entry, place)?,
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
     Ok(())
@@ -166,5 +202,22 @@ mod tests {
         assert!(steps.contains(r#""if":"'linux' == 'linux'""#), "{steps}");
         assert!(steps.contains("${{ 'linux' != 'linux' }}"), "{steps}");
         assert!(!steps.contains("matrix."), "{steps}");
+    }
+
+    #[test]
+    fn only_a_step_or_jobs_if_is_a_condition() {
+        let job = job(concat!(
+            "matrix: { os: [linux] }\n",
+            "github: { if: matrix.os == 'linux' }\n",
+            "steps:\n",
+            "  - uses: some/action@v1\n    with: { if: '${{ matrix.os }}', when: matrix.os }\n",
+        ));
+        let instance = substitute(&job, &entry(&[("os", "linux")])).unwrap();
+        let steps = serde_json::to_string(&instance.steps).unwrap();
+        // An action's input named `if` is text: the value goes in as written, and bare text stays.
+        assert!(steps.contains(r#""if":"linux""#), "{steps}");
+        assert!(steps.contains(r#""when":"matrix.os""#), "{steps}");
+        let github = serde_json::to_string(&instance.github).unwrap();
+        assert!(github.contains("'linux' == 'linux'"), "{github}");
     }
 }
