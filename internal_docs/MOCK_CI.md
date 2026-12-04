@@ -15,8 +15,24 @@ what GitHub would do with it.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`.
-- **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, a job skipped when a job it needs didn't
-  succeed, `continue-on-error` on steps and jobs, `defaults.run.shell`.
+- **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, `continue-on-error` on steps and jobs,
+  `defaults.run.shell`. A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
+  say ("a failure or skip applies to all jobs in the dependency chain from the point of failure or skip onwards";
+  "`failure()` returns true if any ancestor job fails"): a job with no status function is skipped when any ancestor,
+  not only a job it needs directly, failed or was skipped, even if the jobs between succeeded under `always()`. A job
+  with job-level `continue-on-error` that fails gives its dependents `needs.<job>.result == 'success'` (and `failure()`
+  false), and the run concludes `success`, while its check run says `failure` (`JobReport::check_conclusion`). Observed
+  in https://github.com/DocSpring/cigen/actions/runs/47341914933.
+- **Cancelling a run:** `Simulator::cancel_during(job, step)` cancels the run while that step runs, modelling what
+  GitHub did with the same workflow in https://github.com/DocSpring/cigen/actions/runs/47341295798
+  (`tests/mockci_cancel.rs` replays it). The running step ends `cancelled`; the job's later steps run only with
+  `always()` or `cancelled()` (no `if`, `!cancelled()` and `failure()` are skipped), `job.status` is `cancelled`, and
+  the job's result is `cancelled`. Jobs that haven't started yet run if their `if` has `always()` or `cancelled()`;
+  every other one ends **`cancelled`, not skipped**, with no steps, so a gate that reads `needs.<job>.result` sees
+  `cancelled`. Inside a job that starts after the cancel, a step's `cancelled()` is false (GitHub ran plain steps and
+  skipped an `if: cancelled()` step there). The run concludes `cancelled`. "Re-run failed jobs" refuses a run with a
+  cancelled job, since GitHub doesn't document which jobs it would run. GitHub re-evaluates a running job's `if` on
+  cancel and force-stops it after 5 minutes; mockci cancels at once.
 - **Service containers** (`src/services.rs`): a job's `services` are parsed strictly (each needs an `image`; `ports`
   must be ports), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
@@ -46,7 +62,7 @@ what GitHub would do with it.
   results and outputs, and the jobs that run again use them. A run that never started, or has no failed job, can't be
   re-run that way. Job-level `if:` sees the `github` context, so `if: github.run_attempt != '1'` works.
 - **Checks:** `RunReport::checks()` and `Checks::from_runs(&[...])` give what branch protection sees for a commit: each
-  check run by name (a job's `name:`, or its id) as `Success`, `Skipped`, `Failure` or `Pending` (nothing reported it,
+  check run by name (a job's `name:`, or its id) as `Success`, `Skipped`, `Failure`, `Cancelled` or `Pending` (nothing reported it,
   such as a workflow that didn't start). A later run's check of a name replaces an earlier one's. `Checks::satisfies`
   counts `Skipped` as passing, as GitHub does, which is why a scenario should assert a required check is never
   skipped.
@@ -190,7 +206,9 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, cache size limits, concurrency groups, reusable workflows, and
+Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, `timeout-minutes` (a job that times out ends `cancelled`, but the run isn't cancelled: its plain and
+`failure()` dependents are skipped and its `!cancelled()` ones run, as
+https://github.com/DocSpring/cigen/actions/runs/47341295662 showed), "re-run failed jobs" after a cancel, expressions in a job's `name`, cache size limits, concurrency groups, reusable workflows, and
 running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's

@@ -52,7 +52,7 @@ fn ran(run: &RunReport) -> Vec<&'static str> {
         .filter(|job| {
             let job = run.job(job);
             match job.result {
-                Outcome::Success | Outcome::Failure => true,
+                Outcome::Success | Outcome::Failure | Outcome::Cancelled => true,
                 Outcome::Skipped => {
                     assert!(job.steps.is_empty(), "a skipped job got a runner\n{run}");
                     false

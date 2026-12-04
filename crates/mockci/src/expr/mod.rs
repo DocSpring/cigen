@@ -99,6 +99,7 @@ mod tests {
         Scope {
             contexts,
             status: Status::Success,
+            cancelled: false,
             workspace: None,
         }
     }

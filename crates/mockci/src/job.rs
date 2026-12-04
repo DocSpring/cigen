@@ -27,6 +27,8 @@ pub struct JobContext<'a> {
     pub temp: PathBuf,
     /// The job's `HOME`, empty at the start of every job like a fresh hosted runner's.
     pub home: PathBuf,
+    /// The step (by name) during which the run is cancelled, if it's in this job.
+    pub cancel_at: Option<&'a str>,
 }
 
 impl JobContext<'_> {
@@ -52,6 +54,8 @@ struct State {
     path: Vec<String>,
     steps: BTreeMap<String, Value>,
     failed: bool,
+    /// The run was cancelled while this job ran.
+    cancelled: bool,
     reports: Vec<StepReport>,
     posts: Vec<(String, PostStep)>,
     container: Option<String>,
@@ -77,6 +81,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         },
         steps: BTreeMap::new(),
         failed: false,
+        cancelled: false,
         reports: Vec::new(),
         posts: Vec::new(),
         container: job.container.clone(),
@@ -93,7 +98,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
             .with_context(|| format!("in step `{}` of job `{}`", step.display_name(), job.id))?;
     }
     for (name, post) in std::mem::take(&mut state.posts).into_iter().rev() {
-        let outcome = if state.failed {
+        let outcome = if state.failed || state.cancelled {
             Outcome::Skipped
         } else {
             match post {
@@ -118,7 +123,9 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         .iter()
         .map(|(name, value)| Ok((name.clone(), expr::interpolate(value, &scope)?)))
         .collect::<Result<_>>()?;
-    let result = if state.failed && !job.continue_on_error {
+    let result = if state.cancelled {
+        Outcome::Cancelled
+    } else if state.failed && !job.continue_on_error {
         Outcome::Failure
     } else {
         Outcome::Success
@@ -142,6 +149,20 @@ fn run_step(
     state: &mut State,
 ) -> Result<()> {
     let name = step.display_name();
+    // The cancel arrives while this step runs: it stops, and the rest are evaluated again with
+    // `cancelled()` true (observed on GitHub; see MOCK_CI.md).
+    if !state.cancelled && ctx.cancel_at == Some(name.as_str()) {
+        state.cancelled = true;
+        state.record(
+            step,
+            name,
+            Outcome::Cancelled,
+            Outcome::Cancelled,
+            "the run was cancelled during this step".into(),
+            BTreeMap::new(),
+        );
+        return Ok(());
+    }
     let scope = state.scope(ctx, github, needs, &BTreeMap::new());
     if !expr::evaluate_condition(step.condition.as_deref(), &scope)? {
         state.record(
@@ -222,6 +243,8 @@ impl State {
             .map(|(k, v)| (k.clone(), Value::string(v.clone())));
         let status = if self.failed {
             Status::Failure
+        } else if self.cancelled {
+            Status::Incomplete
         } else {
             Status::Success
         };
@@ -253,13 +276,20 @@ impl State {
                 (
                     "job",
                     services::job_context(
-                        if self.failed { "failure" } else { "success" },
+                        if self.failed {
+                            "failure"
+                        } else if self.cancelled {
+                            "cancelled"
+                        } else {
+                            "success"
+                        },
                         self.container.as_deref(),
                         &self.services,
                     ),
                 ),
             ]),
             status,
+            cancelled: self.cancelled,
             workspace: Some(ctx.workspace.clone()),
         }
     }
