@@ -23,6 +23,13 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
+  outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
+  or macOS, except that `cigen explain` now shows a file named `a\b` as `a\b` where it showed `a/b`. A `\` in an
+  `inputs` glob or input group is an error unless it escapes a glob character in a glob that matches files (`\\` is
+  always refused): `docs\guide` or `src\*.rs` silently matched nothing, since `\` escapes the next character, so
+  editing those files never reran the job. cigen looks for its provider plugins with the platform's executable suffix,
+  `cigen-provider-github.exe` on Windows.
 - `skip: planner` on a GitHub workflow decides which jobs run before any starts: a `cigen_plan` job hashes every
   planned job and looks its pass up, a job whose pass exists gets no runner at all, and a `cigen_gate` job, the one
   check to require, fails when any job failed or was cancelled and records the passes. A planner that fails runs every
