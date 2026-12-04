@@ -12,6 +12,7 @@ mod custom;
 mod expand;
 mod inputs;
 pub(in crate::modules) mod manager;
+mod manifest;
 
 use manager::{Manager, PackageManager};
 
@@ -158,7 +159,10 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     let circleci_image_error = expand::circleci_image_error(context.image, &version);
-    let custom_inputs = custom::custom_inputs(root, &path)?;
+    let mut custom_inputs = custom::custom_inputs(root, &path)?;
+    custom_inputs.extend(manifest::manifest_inputs(root, &path)?);
+    custom_inputs.sort();
+    custom_inputs.dedup();
     Ok(Box::new(Node {
         custom_inputs,
         path,

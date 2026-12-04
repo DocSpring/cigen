@@ -152,7 +152,9 @@ pinned version, or any image with `version: preinstalled`; pnpm and Yarn come th
 `restore_cache` and `save_cache`. It adds every tracked `package.json` under `path`, and in `path` and each folder above
 it the lockfiles, workspace and package manager config, the pnpmfile, Yarn's plugins, releases and cache, patches and
 the version files, to the job's inputs, along with files the config names elsewhere (a `pnpmfile`, Yarn's `yarnPath`,
-plugins, `cacheFolder` and `patchFolder`). A loose version (`22`, `lts/*`, an `engines.node` range) resolves when the job
+plugins, `cacheFolder` and `patchFolder`), and the files `package.json` and `pnpm-workspace.yaml` point the install at:
+patches (pnpm's `patchedDependencies`, Yarn's `patch:`), local `file:` tarballs and directories, a `link:` or `portal:`
+package's `package.json`, and Yarn's `exec:` scripts. A loose version (`22`, `lts/*`, an `engines.node` range) resolves when the job
 runs, and only the spec is hashed, so a new Node release doesn't rerun a job that passed. Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
