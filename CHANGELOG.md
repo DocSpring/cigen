@@ -23,6 +23,14 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- The generated install step installs cigen's Windows build under Git Bash, MSYS2's 64-bit shells (`UCRT64`,
+  `CLANG64`, `CLANGARM64`) or Cygwin: Arm when `uname -s` ends in `-ARM64` (Git Bash runs as x64 there) or names
+  `CLANGARM64`, x64 otherwise (#45). It reads the archive from stdin for `sha256sum` and extracts it from inside its
+  directory, so a `RUNNER_TEMP` such as `D:\a\_temp` works.
+
+- The install step's checksum check fails when the `.sha256` file is empty or isn't 64 characters long. Before, an
+  empty `.sha256` matched a sha tool that printed nothing.
+
 - On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
   outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
   or macOS, except that `cigen explain` now shows a file named `a\b` as `a\b` where it showed `a/b`. A `\` in an
@@ -71,8 +79,12 @@ Each release's section is its GitHub release notes.
 - On CircleCI, each instance of a cigen `matrix:` job skips on its own: its hash step and the setup job's `cigen plan`
   both pass its entry (`--matrix`; `cigen plan --matrix <name>=<entry>`), so changing one entry's value or inputs reruns
   only that instance. Instances used to run on every commit.
-- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
-  cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
+- On CircleCI, a job that uses pipeline values (`<< pipeline.parameters.suite >>`) skips per value: its hash step, its
+  recorder and the setup job pass each value it uses, and those of the jobs it needs, to `cigen hash --pipeline-value`,
+  read from a heredoc the value can't end. A job using `pipeline.id` or `pipeline.number` always runs, and so does a job
+  running an orb's command unless the orb is listed in `circleci: { orbs_without_pipeline_values: [...] }` and pinned to
+  an exact version; a job that needs one of these always runs too. CircleCI's cache is shared by every branch, so anyone
+  who can push can still write a pass that `main` will trust.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
   never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
@@ -83,6 +95,13 @@ Each release's section is its GitHub release notes.
   directory), so changing its target reruns the job even when the target is outside the job's inputs. A link to a
   directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
   (#97).
+
+### Install
+
+- Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
+  and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,
+  `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from
+  `uname -s`, because Git Bash runs emulated as x64 there.
 
 ### Config
 

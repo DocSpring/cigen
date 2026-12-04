@@ -25,10 +25,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
   `hash`, `plan` and `explain` take `--pipeline-value NAME=VALUE` and `--uses-pipeline-value JOB=NAME`
   (`src/hashing/pipeline.rs`): each CircleCI pipeline value a job uses goes into that job's own digest, so the jobs that
-  need it change with it too, and a value a job uses that wasn't given makes it unhashable. The CircleCI provider doesn't
-  pass them yet: a job that uses pipeline values still always runs (DIRECTION.md, "Pipeline values on CircleCI").
+  need it change with it too, and a value a job uses that wasn't given makes it unhashable. The CircleCI provider passes
+  them from every hash step, recorder and the setup job's `cigen plan` (DIRECTION.md, "Pipeline values on CircleCI").
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
+  `src/store/` is the pass-record store seam (DIRECTION.md, "The store trait"): the `PassStore` trait, `PassKey`
+  (`cigen/<scheme>/<generation>/<job>/<hash>`, checked: no leading zeros, a 64-character lowercase hex hash) and
+  `HttpStore`, a client for DIRECTION's HTTP protocol. A lookup goes in batches of 256 keys, 2 seconds per call and 10
+  for the whole lookup, without retries or redirects, and any failure (unreachable, too slow, a redirect, a status that
+  isn't 2xx, a body that isn't the protocol's, a pass for a key nobody asked about or twice, a scope other than
+  `trusted` or `ref`) is an error, which means no passes. A record is refused under events other than the five that may
+  record and without an OIDC token; a 429 or `"recorded": false` is `Recorded::No`, and a `recorded` that isn't a bool
+  is an error. The token never goes over plain HTTP except to `localhost`, and `Debug` output redacts it. Nothing uses
+  it yet: the GitHub planner still looks up and records through the Actions cache.
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
@@ -273,8 +282,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
     on GitHub (`expand_for` in `src/modules/expand/github.rs`), for Windows runners, whose default shell is PowerShell
-    (#45: no Windows release yet), except in a container job (`Job::runs_in_github_container`, also deciding the
-    provider's `container:`), whose steps run with the container's `sh`, as `shell: bash` fails in an image without bash. A job with GitHub's own matrix (`github: { strategy }`) passes each
+    (#45: on Windows the install step installs the `pc-windows-msvc` release, Arm from a `uname -s` ending in
+    `-ARM64`; replay still counts Windows runs as always running), except in a container job
+    (`Job::runs_in_github_container`, also deciding the provider's `container:`), whose steps run with the container's
+    `sh`, as `shell: bash` fails in an image without bash. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
     entry (`JobDefinition.matrix_entry`), and `cigen hash --matrix` hashes the job as that instance runs it
     (`src/hashing/matrix.rs`), so changing one entry reruns only that instance. A job that needs a matrix job hashes
@@ -318,8 +329,23 @@ What the code does today, checked against the code in December 2026. Where cigen
     `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
     as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. Each instance of a
     cigen `matrix:` job passes its entry (`JobDefinition.matrix_entry`) to its hash step's `--matrix` and to the setup
-    job's `cigen plan --matrix <name>=<entry>`, so each has its own hash, key and pass. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
-    definition, steps or commands; `pipeline_values.rs`) isn't planned, and neither is a job that needs one, transitively. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
+    job's `cigen plan --matrix <name>=<entry>`, so each has its own hash, key and pass. A job that uses pipeline values (`<< pipeline.* >>`) is hashed with them:
+    `pipeline_values.rs` scans what the provider generates for each job (its settings, workflow entry, steps and their
+    conditions, the checkout command and every command it reaches), and its hash step, recorder and the setup job's
+    `cigen plan` read each value it and its needs use from a quoted heredoc ended by a line holding `<< pipeline.id >>`
+    (`heredoc.rs`) and pass `--pipeline-value` and `--uses-pipeline-value`. A job using `pipeline.id` or
+    `pipeline.number`, a tag the scanner can't read, or anything from an orb whose orb isn't in
+    `circleci: { orbs_without_pipeline_values }` (any string or key in the job or a command it reaches that starts with
+    `<orb>/`: a step, a step parameter holding steps, an executor; each listed orb pinned to an exact version, or
+    generate fails) isn't planned; nor is one where a pipeline tag names a step (a bare step or a step's key, in any
+    `steps:` list, its own or a command's), an executor (`executor:` or its `name:`), or sits anywhere in the parameters
+    of a step that isn't built in (`BUILT_IN_STEPS`; a command may pass any parameter on as a step name) or in the
+    `default` of a parameter typed `executor` or `steps`, orbs or not, since which step
+    or executor runs is then picked per pipeline (`scan_tag_names`); and neither is a job that needs one, transitively. Uses are keyed by config id, so
+    each instance of a cigen `matrix:` job hashes the values every instance uses: an instance reruns when only another
+    instance's value changes (safe, never a skip). A value over about 128 KiB fails the steps that pass it ("argument
+    list too long"): the setup job's plan then runs every job, and the job's own hash step fails it loudly, never a
+    skip. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
     `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
     a marker in the workspace.
     `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
@@ -331,19 +357,23 @@ What the code does today, checked against the code in December 2026. Where cigen
     A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
     error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
-    `type` other than `approval` are errors with the fix. A pipeline value in any of them stops planning, and a `parallelism`
+    `type` other than `approval` are errors with the fix. A pipeline value in any of them goes into the job's hash, and a `parallelism`
     that isn't a whole number from 1 is an error (`passes::parallelism`).
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Releases** (`.github/workflows/release.yml`, from `.cigen/workflows/release/`): a `v*` tag builds
-  `cigen-<target>.tar.gz` for `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and
-  `aarch64-apple-darwin`, each holding `cigen` and both providers with a `.sha256` beside it, installs each native
-  build with `install.sh` and generates a fixture with it, then publishes a release whose notes are the version's
+  `cigen-<target>.tar.gz` for `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin`,
+  `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` (`windows-latest`) and `aarch64-pc-windows-msvc` (`windows-11-arm`),
+  each holding `cigen` and both providers (`.exe` on Windows, where protoc comes from its pinned win64 archive) with
+  a `.sha256` beside it, installs each native build with `install.sh` (under Git Bash on Windows) and generates a
+  fixture with it, then publishes a release whose notes are the version's
   section of `CHANGELOG.md`, and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
   only. `install.sh` (POSIX sh) installs the latest release or a given version into `~/.local/bin` after checking
-  the SHA-256; the docs site serves it at `https://cigen.dev/install.sh` (`docs/src/lib/install-script.mjs` copies
-  it into the build). v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
+  the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
+  (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves
+  `install.sh` at `https://cigen.dev/install.sh` (`docs/src/lib/install-script.mjs` copies it into the build), and
+  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with the next release after 0.2.0. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
@@ -401,11 +431,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
   `main`'s; repositories are apart; a repository with no default branch set has no trusted scope; only `push`,
   `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` may record (`issue_comment` and the rest can't);
-  grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; a fork's pull request
-  gets no token and no secrets, so it records nothing, while a tokenless lookup reads a public repository's trusted
-  passes only (never a pull request's, and nothing of a private repository); and the down,
-  slow, garbage, wrong-key, error and quota modes each leave the job running and green. cigen has no store client yet:
-  the scenario's steps play one with curl.
+  grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; a fork's
+  pull request gets no token and no secrets, so it records nothing, while a tokenless lookup reads a public
+  repository's trusted passes only (never a pull request's, and nothing of a private repository); and the down,
+  slow, garbage, wrong-key, error and quota modes each leave the job running and green. The scenario's steps play a
+  client with curl. `tests/store_http.rs`: cigen's own client (`HttpStore`) against the same store: `main`'s pass is
+  found by `main` and pull requests, a pull request's only by itself; untrusted events and tokenless runs never record;
+  every failure mode makes a lookup an error within its timeout; a broken store's record is an error and a full one's
+  `Recorded::No`; a lookup of 602 keys goes in batches and is a miss when the batches run past the deadline; a redirect
+  to a server claiming a pass is a miss and never reaches it; another scope, a duplicate key and a missing or non-string
+  `sha` or `ref` are misses; `recorded` must be a bool, and a body that isn't an object is an error; a tokenless record,
+  an out-of-time lookup and a token over plain HTTP to another host, or to one named only in the URL's user info
+  (`http://localhost@127.0.0.2`), send nothing; a tokenless lookup ignores a `ref` pass; `Debug` never prints the
+  token. `tests/store_http_proxy.rs`: plain HTTP to this machine bypasses `HTTP_PROXY` and `ALL_PROXY`.
 - `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
   skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
   record.
@@ -421,8 +459,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   safely is a generate error.
 - `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
   `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
-  a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
-  job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
+  a job that uses a pipeline parameter (in a step, through a command, in its environment, in a `when` condition) skips
+  on a pass with the same value and reruns with another, for strings with quotes and newlines, empty strings and
+  integers; a job that needs one reruns when only that value changes; one using `pipeline.git.branch` runs on a feature
+  branch; a value holding a line that could end its heredoc hashes intact and runs nothing. `tests/circleci_pipeline_value_scan.rs`: images and services pass their values; `pipeline.number`, an orb step and a job that needs one get no hash step; a pinned orb in `orbs_without_pipeline_values` is planned, moving its pin changes the hash, and an unpinned one is a generate error. An orb step as a mapping key with parameters isn't planned, and neither is a job where a pipeline value picks the executor, an executor's `name`, a bare step, a step in a `when`, a config command's step, a step parameter holding steps or a command's string
+  parameter, or the default of an `executor` or `steps` parameter; `run: echo << pipeline.… >>` and a string
+  parameter's default are still hashed.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
 - `tests/circleci_skip_matrix.rs`: each instance of a cigen `matrix:` job saves exactly the key the setup job looks up
   (branch-scoped v2), instances with the same inputs still get different keys, an unchanged tree skips every instance,
@@ -434,11 +476,11 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/circleci_skip_parallelism.rs`: a job with `parallelism` whose containers all pass records one pass, saved by
   its recorder under exactly the key the setup job looks up (also for a job that needs a cigen `matrix:` job), and next
   time the job and its recorder are left out; a changed input runs both again; one failed container records nothing;
-  a recorder that fails leaves no pass and doesn't fail the gate; a job that uses a pipeline value gets no recorder and
-  always runs; a fork build records nothing. `tests/cigen_plan_circleci.rs`: a recorder leaves with its job and never
+  a recorder that fails leaves no pass and doesn't fail the gate; a job that uses a pipeline value records with it,
+  under the key the setup job looks up, and skips; a fork build records nothing. `tests/cigen_plan_circleci.rs`: a recorder leaves with its job and never
   keeps it, and a job only named like one is the user's.
 - `tests/circleci_job_keys.rs`: a job's `circleci:` block reaches the job (and its `environment` reaches a step in
-  mockci), `context` and `serial-group` reach the workflow entry, a pipeline value in either stops planning, a job with
+  mockci), `context` and `serial-group` reach the workflow entry, a pipeline value in either goes into the hash, a job with
   no `image` sets its own `machine`, and each clashing key is an error naming the job, as is a `parallelism` that isn't
   a whole number from 1 (a parameter, a pipeline value, a quoted string).
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
@@ -713,9 +755,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     arrived as a JSON escape (`a\tb` as a tab). Each value is now read from a quoted heredoc (ended by a line holding `<< pipeline.id >>`) and written with
     `jq`; not
     through `environment:`, where CircleCI sets an empty value to `<nil>`.
-35. On CircleCI, a job that uses an orb's command (`node/install`) skips like any other, but the orb's commands aren't
-    in the generated config, so whether they use a pipeline value can't be seen: a latent false skip. The design
-    (DIRECTION.md, "Pipeline values on CircleCI") makes such a job always run, with a per-orb opt-in for a pinned orb.
+35. Resolved (PR #137): on CircleCI, a job that used an orb's command (`node/install`) skipped like any other, but the
+    orb's commands aren't in the generated config, so whether they use a pipeline value couldn't be seen: a latent false
+    skip. Such a job now always runs, unless the orb is listed in `circleci: { orbs_without_pipeline_values }` and
+    pinned to an exact version.
 36. On GitHub, a loose Node version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest release in
     nodejs.org's index, but `actions/setup-node` installs the newest one in its own manifest (the module sets
     `check-latest: true`, so not an older one in the runner's tool cache), and that manifest lags nodejs.org by hours.

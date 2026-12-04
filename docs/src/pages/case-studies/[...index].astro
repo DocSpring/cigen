@@ -91,10 +91,11 @@ const trail = [
             <h3>Where it doesn't yet, and what would close each gap</h3>
             <ul>
               <li>
-                <strong>Windows never skips</strong> (<a href="https://github.com/DocSpring/cigen/issues/45">#45</a>):
-                the generated steps now run in Git Bash there, but cigen has no Windows release for them to install.
-                That's 6 of the 15 runs Vite's filter skipped and cigen didn't, and ripgrep's three Windows entries
-                always run. A Windows release would close it.
+                <strong>The estimates count Windows as never skipping</strong>
+                (<a href="https://github.com/DocSpring/cigen/issues/45">#45</a>), as it was before 0.2.1. From 0.2.1 a
+                Windows job skips too, but replay doesn't model that yet. Counted by hand, Vite's Windows entry would
+                recover 4 of the 15 runs its filter skipped and cigen didn't, and ripgrep's three Windows entries would
+                skip with the rest. Replay counting Windows would close it.
               </li>
               <li>
                 <strong>A Node version a job installs itself isn't resolved.</strong> From 0.2.1, cigen's
