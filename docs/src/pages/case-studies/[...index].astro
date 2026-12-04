@@ -92,9 +92,9 @@ const trail = [
             <ul>
               <li>
                 <strong>Windows never skips</strong> (<a href="https://github.com/DocSpring/cigen/issues/45">#45</a>):
-                the generated steps now run in Git Bash there, but cigen has no Windows release for them to install.
+                the generated steps now run in Git Bash there, and releases from 0.2.1 have Windows builds, but the generated install step doesn't fetch them yet.
                 That's 6 of the 15 runs Vite's filter skipped and cigen didn't, and ripgrep's three Windows entries
-                always run. A Windows release would close it.
+                always run. An install step that fetches the Windows build would close it.
               </li>
               <li>
                 <strong>A Node version a job installs itself isn't resolved.</strong> From 0.2.1, cigen's
