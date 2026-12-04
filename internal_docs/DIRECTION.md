@@ -851,7 +851,7 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it. Done.
 3. Paths made `/` before matching and hashing, with Windows unit tests, and the `windows-latest` CI job running them.
    Done.
-4. The Windows release targets and `install.sh` (archive check under Git Bash).
+4. The Windows release targets and `install.sh` (archive check under Git Bash). Done.
 5. The generated install step for Windows, and the smoke script in the `windows-latest` job. `sha256sum` must read the archive from stdin
    there: given a path with `\` in it (`RUNNER_TEMP` is `D:\a\_temp`), it puts a `\` before the hash, as the
    `windows` job's protoc check found.

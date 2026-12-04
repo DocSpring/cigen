@@ -26,6 +26,10 @@ fn asset() -> String {
 /// A release directory holding the asset and its `.sha256`. `binaries` go in the archive, each
 /// a script that prints its name and version.
 fn release(binaries: &[&str]) -> TempDir {
+    release_of(&asset(), binaries)
+}
+
+fn release_of(asset: &str, binaries: &[&str]) -> TempDir {
     let staging = tempdir().unwrap();
     for name in binaries {
         let path = staging.path().join(name);
@@ -33,7 +37,7 @@ fn release(binaries: &[&str]) -> TempDir {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     }
     let dir = tempdir().unwrap();
-    let archive = dir.path().join(asset());
+    let archive = dir.path().join(asset);
     let status = Command::new("tar")
         .arg("-czf")
         .arg(&archive)
@@ -45,24 +49,93 @@ fn release(binaries: &[&str]) -> TempDir {
     assert!(status.success());
     let digest = hex::encode(Sha256::digest(fs::read(&archive).unwrap()));
     fs::write(
-        dir.path().join(format!("{}.sha256", asset())),
-        format!("{digest}  {}\n", asset()),
+        dir.path().join(format!("{asset}.sha256")),
+        format!("{digest}  {asset}\n"),
     )
     .unwrap();
     dir
 }
 
 fn install(release: &Path, install_dir: &Path) -> Output {
-    Command::new("sh")
+    install_command(release, install_dir).output().unwrap()
+}
+
+fn install_command(release: &Path, install_dir: &Path) -> Command {
+    let mut command = Command::new("sh");
+    command
         .arg(support::repo_root().join("install.sh"))
         .env(
             "CIGEN_DOWNLOAD_URL",
             format!("file://{}", release.display()),
         )
         .env("CIGEN_INSTALL_DIR", install_dir)
-        .env("HOME", install_dir)
+        .env("HOME", install_dir);
+    command
+}
+
+/// Runs install.sh as Git Bash would on Windows: a stub `uname` first on PATH prints `system`
+/// for `-s` and `x86_64` for `-m`, which is what Git Bash says on both Windows machines (on Arm
+/// it runs emulated as x64).
+fn install_on_windows(release: &Path, install_dir: &Path, system: &str) -> Output {
+    let stubs = tempdir().unwrap();
+    let uname = stubs.path().join("uname");
+    fs::write(
+        &uname,
+        format!("#!/bin/sh\nif [ \"$1\" = -s ]; then echo {system}; else echo x86_64; fi\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&uname, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        stubs.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    install_command(release, install_dir)
+        .env("PATH", path)
         .output()
         .unwrap()
+}
+
+const WINDOWS_BINARIES: &[&str] = &[
+    "cigen.exe",
+    "cigen-provider-github.exe",
+    "cigen-provider-circleci.exe",
+];
+
+#[test]
+fn installs_the_exe_files_under_git_bash_on_windows() {
+    let release = release_of("cigen-x86_64-pc-windows-msvc.tar.gz", WINDOWS_BINARIES);
+    let target = tempdir().unwrap();
+    let bin = target.path().join("bin");
+    let output = install_on_windows(release.path(), &bin, "MINGW64_NT-10.0-26100");
+    assert!(output.status.success(), "{output:?}");
+    for name in WINDOWS_BINARIES {
+        assert!(bin.join(name).is_file(), "{name}");
+    }
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("Installed cigen.exe 9.9.9"), "{stdout}");
+}
+
+#[test]
+fn windows_on_arm_gets_the_arm_build_though_git_bash_says_x86_64() {
+    let release = release_of("cigen-aarch64-pc-windows-msvc.tar.gz", WINDOWS_BINARIES);
+    let target = tempdir().unwrap();
+    let bin = target.path().join("bin");
+    let output = install_on_windows(release.path(), &bin, "MINGW64_NT-10.0-26200-ARM64");
+    assert!(output.status.success(), "{output:?}");
+    assert!(bin.join("cigen.exe").is_file());
+}
+
+#[test]
+fn msys2_and_cygwin_count_as_windows() {
+    for system in ["MSYS_NT-10.0-26100", "CYGWIN_NT-10.0-26100"] {
+        let release = release_of("cigen-x86_64-pc-windows-msvc.tar.gz", WINDOWS_BINARIES);
+        let target = tempdir().unwrap();
+        let bin = target.path().join("bin");
+        let output = install_on_windows(release.path(), &bin, system);
+        assert!(output.status.success(), "{system}: {output:?}");
+        assert!(bin.join("cigen.exe").is_file(), "{system}");
+    }
 }
 
 #[test]

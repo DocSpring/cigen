@@ -58,6 +58,12 @@ Each release's section is its GitHub release notes.
   directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
   (#97).
 
+### Install
+
+- Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
+  and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2 or Cygwin. On Arm it reads the
+  machine from `uname -s`, because Git Bash runs emulated as x64 there.
+
 ### Config
 
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
