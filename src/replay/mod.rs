@@ -199,8 +199,8 @@ fn notes(state: &State) -> Vec<String> {
     let mut notes: Vec<String> = NOTES.iter().map(|note| note.to_string()).collect();
     if state.other_providers {
         notes.push(
-            "only the GitHub workflows are modelled: CircleCI's skipping can't run end to end yet \
-             (STATUS known problem 13)."
+            "only the GitHub workflows are modelled: CircleCI skips in a setup workflow replay \
+             doesn't model yet."
                 .to_string(),
         );
     }

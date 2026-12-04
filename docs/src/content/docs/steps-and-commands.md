@@ -42,6 +42,10 @@ steps:
 | A command name, such as `- setup_db`         | The command's steps | The command                             |
 | A CircleCI step, such as `- store_artifacts` | An error            | Passed through unchanged                |
 
+From 0.2.1 (unreleased, on `main`), a step's `env` values, like a job's, may be text, numbers or booleans (`THREADS: 4`,
+passed on as `'4'`), and a list, a mapping or an empty value is an error that names the key. In 0.2.0 every value must
+be text: quote it (`THREADS: '4'`).
+
 On GitHub Actions, a step that's neither a GitHub step nor a command is an error that names the job and the step, and
 says what to use instead where there's an equivalent:
 

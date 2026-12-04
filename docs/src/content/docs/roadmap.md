@@ -1,16 +1,16 @@
 ---
 title: Roadmap
-description: What's planned for cigen, in order. Nothing here is built yet.
+description: What's planned for cigen, in order, and what's on main waiting for the next release.
 ---
 
 cigen is being rebuilt as an agent-first CI compiler whose main job is skipping work that already passed, and getting that
-right. This page lists what's planned. Nothing on it exists yet; what exists is on the other pages.
+right. This page lists what's planned, in order. What's released is on the other pages.
 
 ## In order
 
-1. **Modules.** Packaged setups for common toolchains (Rust, pnpm and Node, Ruby and Bundler, Playwright, Docker builds,
-   release matrices), each adding the inputs it knows about. A Rust module adds `rust-toolchain.toml` and `Cargo.lock`
-   to the jobs that use Rust, and to no others.
+1. **More modules.** Packaged setups that each add the inputs they know about. `rust`, `node` and `playwright` are in
+   0.2.0, and [`services`](/docs/modules/#the-services-module) (Postgres, Redis, MySQL) is on `main` for 0.2.1. Next:
+   Ruby and Bundler, Docker builds, release matrices, an S3-compatible store and a shared compile cache.
 2. **A planner job for GitHub Actions.** One cheap job computes every hash and looks them all up in one batch. Jobs that
    already passed never start a runner, and a final job counts "skipped" as passed for required checks. Under a merge
    queue, `main` reuses the results of the merge group it just tested instead of running those jobs again.
@@ -23,7 +23,7 @@ right. This page lists what's planned. Nothing on it exists yet; what exists is 
 5. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
    no 7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
    never code.
-6. **CircleCI parity**, including skipping in the setup workflow.
+6. **CircleCI parity**: modules and the other features GitHub Actions has. Skipping in the setup workflow is built.
 7. **Replay against real CI history.** [`cigen replay`](/docs/replay/) assumes every run passed today; reading which runs
    actually passed from a CI provider's history would make its estimate closer to what CI did.
 

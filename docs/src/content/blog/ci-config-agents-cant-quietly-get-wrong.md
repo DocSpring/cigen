@@ -101,8 +101,6 @@ diff an agent produces is easy to review.
 
 ## What it doesn't catch yet
 
-- Within one job, only the first unknown key is reported. Fix it, and the next one appears
-  ([#61](https://github.com/DocSpring/cigen/issues/61)).
 - Commands still accept unknown keys.
 - Some inputs are still easy to miss: files that a named script mentions aren't followed, and a moving image tag such as
   `rust:latest` isn't resolved to a digest ([known gaps](/docs/inputs/#known-gaps)).

@@ -29,8 +29,9 @@ pub struct Job {
     #[serde(default)]
     pub services: Vec<String>,
 
-    /// Environment variables
-    #[serde(default)]
+    /// Environment variables: text, numbers or booleans, each passed on as text
+    #[serde(default, deserialize_with = "super::env::deserialize")]
+    #[schemars(with = "BTreeMap<String, super::env::EnvValue>")]
     pub env: BTreeMap<String, String>,
 
     /// Checkout configuration overrides (applied to the auto checkout step)

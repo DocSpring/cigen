@@ -1,0 +1,161 @@
+//! The reference store over real HTTP: scopes come from the token, never the body, and only
+//! events that run their own ref's code may record.
+
+mod common;
+
+use cigen_passstore::{RECORDING_EVENTS, Scope};
+use common::{KEY, claims, lookup, record, send, store, token};
+use serde_json::json;
+
+fn scopes(store: &cigen_passstore::PassStore) -> Vec<Scope> {
+    store.passes().into_iter().map(|pass| pass.scope).collect()
+}
+
+#[test]
+fn a_pull_request_writes_its_own_scope_whatever_its_body_says() {
+    let store = store();
+    let pr = token(
+        &store,
+        &claims(1, "pull_request", "refs/pull/1/merge"),
+        "cigen",
+    );
+    let main = token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
+    let other_pr = token(
+        &store,
+        &claims(1, "pull_request", "refs/pull/2/merge"),
+        "cigen",
+    );
+
+    assert_eq!(record(&store, &pr, KEY), 201);
+    let passes = store.passes();
+    assert_eq!(passes[0].scope, Scope::Ref("refs/pull/1/merge".into()));
+    assert_eq!(
+        passes[0].git_ref, "refs/pull/1/merge",
+        "the token's ref, not the body's"
+    );
+    assert_eq!(passes[0].sha, "abc123");
+
+    assert!(lookup(&store, &main, KEY).is_empty(), "main can't read it");
+    assert!(lookup(&store, &other_pr, KEY).is_empty(), "nor can a PR");
+    assert_eq!(lookup(&store, &pr, KEY), ["ref"]);
+
+    assert_eq!(record(&store, &main, KEY), 201);
+    assert_eq!(lookup(&store, &other_pr, KEY), ["trusted"]);
+    assert_eq!(lookup(&store, &pr, KEY), ["ref"], "own scope first");
+    // A record is never changed: recording again is a 200.
+    assert_eq!(record(&store, &main, KEY), 200);
+    assert_eq!(store.passes().len(), 2);
+}
+
+#[test]
+fn only_events_that_run_their_own_refs_code_may_record() {
+    let store = store();
+    // On `main`, each of these runs the default branch's workflow on input it doesn't control.
+    for event in [
+        "pull_request_target",
+        "workflow_run",
+        "issue_comment",
+        "check_run",
+        "deployment_status",
+        "repository_dispatch",
+    ] {
+        let untrusted = token(&store, &claims(1, event, "refs/heads/main"), "cigen");
+        assert_eq!(record(&store, &untrusted, KEY), 403, "{event}");
+        assert!(lookup(&store, &untrusted, KEY).is_empty(), "{event}");
+    }
+    assert!(store.passes().is_empty());
+
+    // A nightly run on `main` records into main's ref scope; a comment can't plant one there.
+    for (n, event) in RECORDING_EVENTS.iter().enumerate() {
+        let run = token(&store, &claims(1, event, "refs/heads/main"), "cigen");
+        assert_eq!(record(&store, &run, &format!("cigen/1/0/job/{n}")), 201);
+    }
+    assert_eq!(
+        scopes(&store)
+            .iter()
+            .filter(|s| **s == Scope::Trusted)
+            .count(),
+        1,
+        "only the push is trusted: {:?}",
+        scopes(&store)
+    );
+}
+
+#[test]
+fn repositories_are_kept_apart_and_trust_must_be_configured() {
+    let store = store();
+    let main = token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
+    let other_repo = token(&store, &claims(2, "push", "refs/heads/main"), "cigen");
+    assert_eq!(record(&store, &main, KEY), 201);
+    assert!(lookup(&store, &other_repo, KEY).is_empty());
+
+    // Repository 2's default branch isn't known, so even its push to main gets a ref scope.
+    assert_eq!(record(&store, &other_repo, KEY), 201);
+    assert!(
+        store
+            .passes()
+            .iter()
+            .any(|pass| pass.repository_id == 2
+                && pass.scope == Scope::Ref("refs/heads/main".into()))
+    );
+    let pr = token(
+        &store,
+        &claims(2, "pull_request", "refs/pull/1/merge"),
+        "cigen",
+    );
+    assert!(lookup(&store, &pr, KEY).is_empty());
+
+    // A push to a branch that isn't trusted gets its own scope; listing it trusts it.
+    let release = token(&store, &claims(1, "push", "refs/heads/release"), "cigen");
+    assert_eq!(record(&store, &release, "cigen/1/0/build/1"), 201);
+    store.trust_ref(1, "refs/heads/release");
+    assert_eq!(record(&store, &release, "cigen/1/0/build/2"), 201);
+    let scopes = scopes(&store);
+    assert!(scopes.contains(&Scope::Ref("refs/heads/release".into())));
+    assert_eq!(scopes.iter().filter(|s| **s == Scope::Trusted).count(), 2);
+}
+
+#[test]
+fn a_ref_claim_that_isnt_a_ref_is_refused() {
+    let store = store();
+    let forged = token(&store, &claims(1, "push", "trusted"), "cigen");
+    assert_eq!(record(&store, &forged, KEY), 403);
+    let body = json!({ "keys": [KEY] }).to_string();
+    assert_eq!(
+        send(store.url(), "POST", "/v1/lookup", &forged, &body).0,
+        403
+    );
+    assert!(store.passes().is_empty());
+}
+
+#[test]
+fn requests_without_a_valid_token_or_body_are_refused() {
+    let store = store();
+    let body = json!({ "keys": [KEY] }).to_string();
+    assert_eq!(
+        send(store.url(), "POST", "/v1/lookup", "made-up", &body).0,
+        401
+    );
+    let wrong_audience = token(
+        &store,
+        &claims(1, "push", "refs/heads/main"),
+        "sts.amazonaws.com",
+    );
+    assert_eq!(
+        send(store.url(), "POST", "/v1/lookup", &wrong_audience, &body).0,
+        401
+    );
+
+    let main = token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
+    assert_eq!(
+        send(store.url(), "POST", "/v1/lookup", &main, "not json").0,
+        400
+    );
+    let too_many: Vec<String> = (0..257).map(|n| format!("cigen/1/0/t/{n}")).collect();
+    let body = json!({ "keys": too_many }).to_string();
+    assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 400);
+    let body = json!({ "keys": ["cigen/1/0/test"] }).to_string();
+    assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 400);
+    assert_eq!(record(&store, &main, "not-a-cigen-key"), 400);
+    assert_eq!(record(&store, &main, "cigen/one/0/test/9f2c"), 400);
+}

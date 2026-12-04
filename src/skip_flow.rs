@@ -9,9 +9,8 @@ use std::fmt;
 /// Why a job has no skip flow, so it runs on every commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AlwaysRuns {
-    /// Only the GitHub provider generates a skip flow (STATUS known problem 13: CircleCI's
-    /// skipping can't run end to end).
-    NotGitHub,
+    /// Only the GitHub and CircleCI providers generate a skip flow.
+    UnsupportedProvider,
     /// The `cigen_install` job builds the cigen every other job uses, so it can't use it first.
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
@@ -21,7 +20,7 @@ pub enum AlwaysRuns {
 impl fmt::Display for AlwaysRuns {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::NotGitHub => "only GitHub workflows skip jobs (STATUS known problem 13)",
+            Self::UnsupportedProvider => "only GitHub and CircleCI skip jobs",
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
         })
@@ -32,8 +31,8 @@ impl fmt::Display for AlwaysRuns {
 /// `config`, either as written (a `matrix:` job) or as the core expands it for a provider (one
 /// job per matrix instance, whose hash step passes its entry to `cigen hash --matrix`).
 pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
-    if provider != "github" {
-        return Err(AlwaysRuns::NotGitHub);
+    if provider != "github" && provider != "circleci" {
+        return Err(AlwaysRuns::UnsupportedProvider);
     }
     let job = config.jobs.get(job_id);
     // `cigen_install` names a config id (`tools/build`), and an expanded job is keyed by the name
@@ -78,11 +77,12 @@ mod tests {
     }
 
     #[test]
-    fn only_github_generates_one() {
+    fn github_and_circleci_generate_one() {
         let config = config(vec![("test", job(&["src/**"]))]);
+        assert_eq!(skip_flow(&config, "test", "circleci"), Ok(()));
         assert_eq!(
-            skip_flow(&config, "test", "circleci"),
-            Err(AlwaysRuns::NotGitHub)
+            skip_flow(&config, "test", "gitlab"),
+            Err(AlwaysRuns::UnsupportedProvider)
         );
     }
 

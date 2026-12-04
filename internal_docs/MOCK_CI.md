@@ -24,7 +24,9 @@ what GitHub would do with it.
   what it would on a runner.
 - **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
-  and whose branch filters match its base branch, as a pull request's do.
+  and whose branch filters match its base branch, as a pull request's do. Any other trigger is `Event::OnBranch`
+  (`issue_comment`, `schedule`, `pull_request_target`, …), run from a branch you name, whose ref and cache scope are that
+  branch's; branch filters on those are an error.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
@@ -48,6 +50,25 @@ what GitHub would do with it.
   such as a workflow that didn't start). A later run's check of a name replaces an earlier one's. `Checks::satisfies`
   counts `Skipped` as passing, as GitHub does, which is why a scenario should assert a required check is never
   skipped.
+- **OIDC tokens:** a job whose `permissions` (its own, or the workflow's if it sets none) include `id-token: write`, or
+  are `write-all`, gets `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, as on GitHub, when the test
+  plugs in a provider with `Simulator::oidc_provider`. The token's claims (`OidcClaims`: `repository_id`,
+  `repository_owner_id`, `ref`, `event_name`, `sha`, `job_workflow_ref`, run id and attempt) come from the run;
+  `Simulator::repository_ids` sets the ids. The grant stops working when the job ends (`OidcProvider::revoke`), failed
+  or not. `permissions` are parsed strictly: an unknown scope, or a level GitHub rejects (`id-token: read`), is an
+  error, never a silent "no token".
+- **A reference pass store** (`crates/passstore`, package `cigen-passstore`, test-only): an HTTP server on a random
+  localhost port speaking the protocol in DIRECTION.md (`POST /v1/lookup`, `POST /v1/record`). It's also the OIDC
+  provider (`store.oidc()`), so it knows every token's claims and decides scopes from them, never from a request's body:
+  a push to the default branch (`set_default_branch`; until it's set, nothing is trusted) or to a ref listed with
+  `trust_ref` writes trusted passes, every other ref its own scope (`Scope::Ref`), and lookups read the caller's scope,
+  then trusted. It refuses tokens for another audience or whose `ref` doesn't start with `refs/`, records from any event
+  but `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` (`RECORDING_EVENTS`), keys that aren't
+  `cigen/<scheme>/<generation>/<job id>/<hash>`, and more than 256 keys. Grants and tokens are random 128-bit strings
+  the store remembers (not signed JWTs), and end with their job. A client has 2 seconds to send its request and 16 KiB
+  of headers. `set_mode` switches `/v1/` to `Down` (closes the connection unanswered), `Slow(duration)`, `Garbage` (a
+  200 that isn't JSON), `WrongKey` (a lookup's 200 names a key nobody asked about), `Error` (a 500 whose body is a hit for every key asked about),
+  `OverQuota` (records get 429) or `NotRecorded` (records get `{"recorded": false}`); the token endpoint keeps working.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -89,7 +110,9 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
   as on CircleCI, unless they leave out every job it requires: then it doesn't run either, and neither do the jobs that
   lose all their requirements that way. Branch `only` and `ignore` filters take exact names. Steps: `checkout`, `run`
-  (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`), step
+  (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`),
+  `persist_to_workspace` and `attach_workspace` (a job attaches the layers of every job upstream of it, in the order
+  they ran), step
   `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
   `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
@@ -127,7 +150,9 @@ than `continuation`, executors other than `docker`, job parameters, glob cache p
 filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't
 render. The `docker` image is checked but not used.
 
-`tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this.
+`tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this, and
+`tests/circleci_skip_scenarios.rs` runs the config the CircleCI provider generates. mockci doesn't model fork builds,
+so the fork scenario sets `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME` as project variables.
 
 ## Writing a scenario
 
@@ -144,6 +169,8 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 
 `cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
 `tests/mockci_reruns.rs` and `tests/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
+`tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/` tests the store
+over HTTP (`protocol.rs` scopes, `tokens.rs` grants and tokens, `failures.rs` modes and request limits).
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.
 
@@ -153,8 +180,7 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, fork
-permissions and secrets, cache size limits, concurrency groups, reusable workflows, and
+Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, cache size limits, concurrency groups, reusable workflows, and
 running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's

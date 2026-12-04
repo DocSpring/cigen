@@ -32,17 +32,20 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 `cigen generate` writes two files:
 
 - `.circleci/config.yml`: a setup workflow that hashes each job and continues with the jobs that need to run, using the
-  `circleci/continuation` orb. This setup job [can't run yet](/docs/skipping/#on-circleci).
+  `circleci/continuation` orb (see [skipping on CircleCI](/docs/skipping/#on-circleci)). Enable dynamic config
+  ("setup workflows") in the project's settings.
 - `.circleci/main.yml`: the jobs and workflows, with a shallow-checkout command, your commands, and each job's services
-  as extra Docker images.
+  as extra Docker images. Each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are several), the
+  one job to make a required check.
 
 From a job's `circleci:` block the provider takes only `resource_class` and `parallelism` (and `type: approval`); any
 other key is dropped without a warning, so set a job's environment with its top-level `env:`. The top-level `circleci:`
-block is merged into the config.
+block is merged into the config. Job ids starting with `cigen_` are reserved. `cigen_install: { job: ... }` is for
+GitHub Actions only: on CircleCI the setup job and each job download the cigen release that generated the config.
 
-CircleCI reads YAML 1.1, where an unquoted `yes`, `off`, `1_000`, `1:20` or `0755` is a boolean or a number. The
-provider writes every string that YAML 1.1 would read as something else in single quotes (`RUN_SLOW: 'yes'`), so
-CircleCI sees the string you wrote.
+CircleCI reads YAML 1.1, where an unquoted `yes`, `off`, `1_000`, `1:20`, `0755` or `007` is a boolean or a number,
+and `2026-12-04` is a date. The provider writes every string that YAML 1.1 would read as something else in single
+quotes (`RUN_SLOW: 'yes'`), so CircleCI sees the string you wrote.
 
 CircleCI 2.1 reads `<<` in any string as the start of a tag such as `<< pipeline.git.branch >>`, so a shell heredoc
 (`cat <<EOF`) or here-string (`<<<`) fails the pipeline with "Unclosed '<<' tag". `cigen generate` stops first, names the

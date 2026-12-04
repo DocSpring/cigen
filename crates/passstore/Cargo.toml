@@ -1,0 +1,12 @@
+[package]
+name = "cigen-passstore"
+version = "0.1.0"
+edition = "2024"
+description = "A test-only reference pass-record store speaking cigen's HTTP protocol"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+cigen-mockci = { version = "0.1.0", path = "../mockci" }
+serde_json.workspace = true

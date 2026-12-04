@@ -70,10 +70,7 @@ fn install(schema: &CigenSchema, core_version: &str) -> Result<Install> {
     if !schema.cigen_install_job.is_empty() {
         return Ok(Install::Job(schema.cigen_install_job.clone()));
     }
-    let is_version = !core_version.is_empty()
-        && core_version
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
+    let is_version = cigen::plugin::install::is_release_version(core_version);
     if !is_version {
         bail!("The core sent `{core_version}` as its version, which can't name a cigen release");
     }

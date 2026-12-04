@@ -30,6 +30,11 @@ impl Simulator {
         event: &Event,
         parameters: serde_json::Map<String, serde_json::Value>,
     ) -> Result<PipelineReport> {
+        if let Event::OnBranch { name, .. } = event {
+            bail!(
+                "`{name}` is a GitHub trigger; CircleCI pipelines start from a push or a pull request"
+            );
+        }
         let text = crate::git::run(
             &["show", &format!("{}:{CONFIG_PATH}", event.sha())],
             &self.repo,

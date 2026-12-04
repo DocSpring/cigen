@@ -39,7 +39,7 @@ steps, it hashes the job's inputs and looks that hash up in GitHub's cache:
       --cache .cigen/cache/file-hashes.json
 - name: Restore skip cache
   id: job_skip_cache
-  uses: actions/cache@v4
+  uses: actions/cache/restore@v4
   with:
     path: .cigen/skip-cache/test
     key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
@@ -123,7 +123,7 @@ workflows:
 The `rust` module installs the toolchain your project pins, caches cargo's downloads and build output, and adds
 `Cargo.toml`, `Cargo.lock` and the toolchain file to the job's hash. The `node` module does the same for
 Node with npm, pnpm or Yarn, and the `playwright` module installs Playwright's browsers and system packages with
-both cached. Services are next.
+both cached. A `services` module for Postgres, Redis and MySQL is on `main` and comes in 0.2.1.
 
 ## Install
 
@@ -141,11 +141,10 @@ source. Then follow the [quick start](https://cigen.dev/docs/quick-start/).
 
 cigen is early, and being rebuilt in the open. Today it loads one config in two layouts (a `cigen.yml`, or a `.cigen/`
 directory with a file per job), generates the same GitHub Actions and CircleCI config on every run, and
-has `cigen validate`, `cigen hash` and the `rust` module.
+has `cigen validate`, `explain`, `expand`, `replay` and `hash`, and the `rust`, `node` and `playwright` modules.
 
 Skipping on GitHub Actions is tested end to end in a simulator of GitHub's runner. The generated workflows download the
-cigen release that generated them, so they need v0.2.0, the first release with those archives. Skipping on CircleCI
-comes next, with more modules and a command that replays a project's git history to estimate what cigen would skip.
+cigen release that generated them; v0.2.0 is the first with those archives. Skipping on CircleCI comes next.
 
 [internal_docs/STATUS.md](internal_docs/STATUS.md) lists what works and every known problem.
 [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md) says where cigen is going, and in what order.

@@ -109,5 +109,5 @@ derives with `cigen hash --job test` ([CLI](/docs/cli/)).
 
 cigen is being rebuilt in the open. A skipped job still takes a runner and a checkout until the planned planner job
 exists. Pass records live in the GitHub Actions cache: scoped by branch (a pull request can reuse `main`'s passes, not
-the reverse) and expired after 7 days unused. The release install step needs v0.2.0, which isn't out yet. See the
+the reverse) and expired after 7 days unused. See the
 [roadmap](/docs/roadmap/).

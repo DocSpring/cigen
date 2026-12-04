@@ -7,7 +7,7 @@ import cargoToml from "../../../Cargo.toml?raw";
 const VERSION_LINE = /^version\s*=\s*"([^"]+)"/m;
 
 /** cigen's version, read from the root Cargo.toml when the site is built. */
-const cigenVersion = (() => {
+export const cigenVersion = (() => {
   const version = VERSION_LINE.exec(cargoToml)?.[1];
   if (!version) {
     throw new Error("no version line in the root Cargo.toml");
@@ -15,7 +15,10 @@ const cigenVersion = (() => {
   return version;
 })();
 
-export const installCommand = "curl -fsSL https://cigen.dev/install.sh | sh";
+/** The prompt the homepage hands a person to paste into their coding agent. */
+export function setupPrompt(setupDoc: string): string {
+  return `Set up cigen in this repository. Follow ${setupDoc}`;
+}
 
 /** An example second push: one Rust file changed. */
 export const run = {
