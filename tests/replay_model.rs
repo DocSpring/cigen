@@ -41,7 +41,7 @@ fn a_config_without_github_is_refused() {
     let output = run(repo.path(), &["--last", "3", "--config", "cigen.yml"], &[]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("STATUS known problem 13"), "{stderr}");
+    assert!(stderr.contains("models only GitHub workflows"), "{stderr}");
 
     // Each commit's own config: the commits are listed and left out.
     let report = report(repo.path(), &["--last", "3"], &[]);

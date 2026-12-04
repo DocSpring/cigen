@@ -54,7 +54,7 @@ fn matrix_values_become_job_names_both_providers_accept() {
     let circleci = read(&repo, ".circleci/main.yml");
     assert_eq!(
         job_names(&circleci["jobs"]),
-        ["lint", "test-1_90", "test-stable"]
+        ["lint", "test-1_90", "test-stable", "cigen_gate"]
     );
 }
 

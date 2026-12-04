@@ -11,13 +11,14 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Args)]
 pub struct PlanArgs {
-    /// Write each `--job`'s hash to `<dir>/<job id>`. With `--circleci-continue`, read them
+    /// Write each `--job`'s hash to `<dir>/<name>`. With `--circleci-continue`, read them
     /// from there: a pass counts only if its file holds the job's hash
     #[arg(long = "hash-dir", value_name = "DIR")]
     pub hash_dir: Option<PathBuf>,
 
-    /// A job to hash, as `<id>` or `<id>=<modules digest>` (the digest its own hash step passes)
-    #[arg(long = "job", value_name = "ID[=DIGEST]")]
+    /// A job to hash: the name it runs as, its config id if that differs, and the digest its own
+    /// hash step passes (`test:build/test=4f1c`)
+    #[arg(long = "job", value_name = "NAME[:ID][=DIGEST]")]
     pub jobs: Vec<String>,
 
     /// The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
@@ -63,27 +64,48 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
     write_hashes(&args, dir)
 }
 
+/// A `--job`: the name it runs as (its hash file's name), its config id, and its digest.
+struct PlannedJob {
+    name: String,
+    config_id: String,
+    digest: Option<String>,
+}
+
+/// Parses `<name>[:<config id>][=<digest>]`. Generated names never hold `:` (they're
+/// `[A-Za-z0-9_-]`) and digests never hold `=`, so both splits are exact.
+fn parse_job(arg: &str) -> PlannedJob {
+    let (rest, digest) = match arg.rsplit_once('=') {
+        Some((rest, digest)) => (rest, Some(digest.to_string())),
+        None => (arg, None),
+    };
+    let (name, config_id) = rest.split_once(':').unwrap_or((rest, rest));
+    PlannedJob {
+        name: name.to_string(),
+        config_id: config_id.to_string(),
+        digest,
+    }
+}
+
 fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
-    let jobs: Vec<(String, Option<String>)> = args
-        .jobs
+    let jobs: Vec<PlannedJob> = args.jobs.iter().map(|job| parse_job(job)).collect();
+    let to_hash: Vec<(String, Option<String>)> = jobs
         .iter()
-        .map(|job| match job.split_once('=') {
-            Some((id, digest)) => (id.to_string(), Some(digest.to_string())),
-            None => (job.clone(), None),
-        })
+        .map(|job| (job.config_id.clone(), job.digest.clone()))
         .collect();
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let hashes = match job_hashes(&args.base_dir, args.config.as_deref(), &jobs) {
+    let mut hashes = match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash) {
         Ok(hashes) => hashes,
         Err(error) => {
             eprintln!("warning: cigen plan can't load the config, so every job runs: {error:#}");
-            jobs.iter()
-                .map(|(id, _)| (id.clone(), Err(anyhow::anyhow!("the config didn't load"))))
-                .collect()
+            Default::default()
         }
     };
     // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
-    for (id, hash) in hashes {
+    for job in jobs {
+        let id = job.name;
+        let hash = hashes
+            .remove(&job.config_id)
+            .unwrap_or_else(|| Err(anyhow::anyhow!("the config didn't load")));
         let value = match hash {
             Ok(job_hash) => {
                 if job_hash.runs_matrix {
@@ -132,4 +154,34 @@ fn unplanned() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     format!("unplanned-{}-{nanos}", std::process::id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_job;
+
+    #[test]
+    fn a_job_arg_names_its_file_its_config_id_and_its_digest() {
+        let parse = |arg: &str| {
+            let job = parse_job(arg);
+            (job.name, job.config_id, job.digest)
+        };
+        assert_eq!(parse("test"), ("test".into(), "test".into(), None));
+        assert_eq!(
+            parse("test=4f1c"),
+            ("test".into(), "test".into(), Some("4f1c".into()))
+        );
+        assert_eq!(
+            parse("build_test:build/test=4f1c"),
+            (
+                "build_test".into(),
+                "build/test".into(),
+                Some("4f1c".into())
+            )
+        );
+        assert_eq!(
+            parse("test:build/test"),
+            ("test".into(), "build/test".into(), None)
+        );
+    }
 }

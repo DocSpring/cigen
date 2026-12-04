@@ -1,12 +1,13 @@
 //! One job in the main config, and the checkout step every job starts with.
 use crate::context::{CircleciContext, JobVariant};
-use crate::job_status::{
-    build_job_completion_marker_step, build_job_runtime_hash_step, build_job_status_save_step,
-};
+use crate::gate::marker_steps;
+use crate::install::install_step;
 use crate::options::CheckoutConfig;
+use crate::passes::{hash_step, is_planned, record_steps};
 use crate::steps::convert_steps_list;
 use crate::yaml::parse_yaml_value;
 use anyhow::{Result, bail};
+use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 pub(crate) fn convert_job(
@@ -23,6 +24,26 @@ pub(crate) fn convert_job(
         return Ok(None);
     }
 
+    let mut map = job_settings(job, context)?;
+    let mut steps = vec![build_checkout_invocation(&context.checkout)];
+    let planned = is_planned(job, context);
+    if planned {
+        steps.push(install_step(&context.version));
+        steps.push(hash_step(job, &context.config_flag));
+    }
+    steps.extend(convert_steps_list(&job.steps)?);
+    steps.extend(marker_steps(job));
+    if planned {
+        steps.extend(record_steps(job));
+    }
+    map.insert(Value::String("steps".into()), Value::Sequence(steps));
+
+    Ok(Some(Value::Mapping(map)))
+}
+
+/// Everything in the job's definition but its steps: its images and services, environment,
+/// executor, resource class and parallelism.
+pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Result<Mapping> {
     let mut map = Mapping::new();
 
     let mut docker_entries = Vec::new();
@@ -96,18 +117,7 @@ pub(crate) fn convert_job(
         );
     }
 
-    let mut steps = vec![build_checkout_invocation(&context.checkout)];
-    if !job.source_files.is_empty() {
-        steps.push(build_job_runtime_hash_step(job, &context.config_flag));
-    }
-    steps.extend(convert_steps_list(&job.steps)?);
-    if !job.source_files.is_empty() {
-        steps.push(build_job_completion_marker_step(job, &context.config_flag));
-        steps.push(build_job_status_save_step(job));
-    }
-    map.insert(Value::String("steps".into()), Value::Sequence(steps));
-
-    Ok(Some(Value::Mapping(map)))
+    Ok(map)
 }
 
 pub(crate) fn build_checkout_invocation(config: &CheckoutConfig) -> Value {

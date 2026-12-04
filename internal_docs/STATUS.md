@@ -31,7 +31,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   matrix entry, one name for different jobs in two workflows, a `requires` the plan would leave dangling, or a plain
   scalar YAML 1.1 reads differently (`src/yaml11/`, with saphyr-parser for scalar styles) means the config continues
   unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
-  `cigen_` are config errors. No generated config calls it yet.
+  `cigen_` are config errors. The CircleCI provider's setup job calls both.
   `cigen replay (<from>..<to> | --last N) [--config <path>] [--repo <dir>] [--workflow <name>] [--no-expiry]
 [--durations <file>] [--format text|json]` (`src/replay/`) estimates skipping from git history. It checks each
   first-parent commit out in a temporary worktree (locked with its pid; hooks off, `GIT_LFS_SKIP_SMUDGE=1`), hashes
@@ -44,7 +44,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   `matrix:` job counts as an always-running job of its own, a GitHub `strategy.matrix` job counts one run per entry
   (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
   and a run on a Windows runner never skips (DocSpring/cigen#45). A config with no GitHub provider is refused with
-  `--config` and left out per commit (known problem 13). A job it can't hash at a commit counts as ran there and is
+  `--config` and left out per commit (replay models only GitHub workflows). A job it can't hash at a commit counts as ran there and is
   listed with the commit. It assumes every run passed and one push per commit, models no pull requests, and its notes
   say which way each assumption moves the number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a
   worktree left by a killed replay is removed when the next one starts. `--config` applies one config to every commit,
@@ -181,8 +181,21 @@ What the code does today, checked against the code in December 2026. Where cigen
       block sets wins (the whole value, not a deep merge).
     - Any step it can't render (a CircleCI step such as `restore_cache`, or a name that isn't a command) is an error
       that names the job and step.
-  - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb, meant to skip whole
-    jobs using job-status markers in the CircleCI cache. The setup job can't run yet (known problem 13).
+  - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
+    already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
+    generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
+    (`passes.rs`), and continues with the config from
+    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
+    no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
+    checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
+    marker only if it holds the current hash. Pass keys name the branch
+    (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
+    `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
+    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
+    definition, steps or commands; `pipeline_values.rs`) isn't planned, and neither is a job that needs one, transitively. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
+    `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
+    a marker in the workspace.
+    `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
     Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
     Of a job's `circleci:` block it keeps only `resource_class`, `parallelism` and `type` (known problem 26).
@@ -237,8 +250,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   record.
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
   `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
+- `tests/circleci_skip_scenarios.rs`: end-to-end skip tests on CircleCI, through mockci's CircleCI mode: an unchanged
+  tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
+  records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
+  every job.
+- `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
+  `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
+  a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
+  job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
+  `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
-  `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are),
+  `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
   days), workspaces (layers from upstream jobs, none from a job that failed first), setup workflows that continue once
   with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
@@ -371,9 +393,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).
 12. Resolved (PR #15): the GitHub provider dropped steps that use a command and ignored `services` and the top-level
     `github:` block.
-13. CircleCI skipping can't run end to end. The CircleCI provider's setup job runs `cigen generate main`, which the
-    CLI rejects (`unexpected argument 'main'`), and passes the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing
-    reads. Its image, `cimg/rust:1.76`, has no `cigen` on it either.
+13. Resolved (PR #73): CircleCI skipping couldn't run end to end. The setup job ran `cigen generate main`, which the
+    CLI rejects, and passed the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing read, on an image without `cigen`.
 14. Resolved (PR #21): generated hash steps ran `cigen hash --config .cigen`, which failed in a `cigen.yml` project.
 15. Resolved (PR #21): the generated GitHub workflow header named `.cigen/workflows/` and a `cargo run` command
     whatever the layout.
@@ -424,6 +445,17 @@ What the code does today, checked against the code in December 2026. Where cigen
     with `actions/cache/restore` and saves with an explicit `actions/cache/save` step, and both the record and save
     steps run only for `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`
     (`tests/skip_untrusted_triggers.rs`).
+
+<!-- 27 is PR #75's (the GitHub skip flow records a pass under any trigger). -->
+
+28. On CircleCI, anyone who can push can write a pass that `main` will trust. Pass keys name the branch, and a pipeline
+    looks up its own branch's and then `main`'s, so a pass recorded by an ordinary branch build never counts on `main`
+    (until #73 the key had no branch, and a pass on any branch was reused on `main`). But CircleCI's cache is shared
+    by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
+    `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
+    is always `main`.
+29. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
+    cache, and one container passing doesn't mean the job did. The gate still checks every container.
 
 ## Next
 

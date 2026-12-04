@@ -65,8 +65,8 @@ pub struct CommitResult {
     /// module), so CI's hash step would fail and every job runs: it's counted, every job as ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub module_error: Option<String>,
-    /// The commit's config doesn't generate for GitHub, the only provider whose skipping runs
-    /// (STATUS known problem 13), so it's left out of the counts.
+    /// The commit's config doesn't generate for GitHub, the only provider replay models, so it's
+    /// left out of the counts.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_github: bool,
     /// Jobs cigen couldn't hash at this commit. Each counts as ran: CI's hash step would fail,

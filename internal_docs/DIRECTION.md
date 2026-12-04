@@ -291,7 +291,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
    implements the same protocol.
 5. S3/R2, then Redis.
-6. CircleCI: the same plan in the setup workflow, under CircleCI parity.
+6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
+   (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.
 
 What mockci needs first. It already has job `if:`, `needs.<job>.result` and outputs, status functions, and the
 skip-when-a-need-failed rule.

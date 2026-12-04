@@ -11,10 +11,13 @@ use std::collections::BTreeMap;
 mod commands;
 mod conditions;
 mod context;
+mod gate;
+mod install;
 mod job;
-mod job_status;
 mod main_config;
 mod options;
+mod passes;
+mod pipeline_values;
 mod setup_config;
 mod setup_job;
 mod steps;
@@ -92,7 +95,7 @@ fn main() -> Result<()> {
                 );
 
                 let result = match generate_request.schema.as_ref() {
-                    Some(schema) => match build_circleci_fragments(schema) {
+                    Some(schema) => match build_circleci_fragments(schema, &hello.core_version) {
                         Ok(fragments) => GenerateResult {
                             fragments,
                             diagnostics: vec![],

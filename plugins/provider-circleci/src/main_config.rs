@@ -2,10 +2,11 @@
 use crate::commands::build_commands_map;
 use crate::conditions::build_circleci_when;
 use crate::context::{CircleciContext, JobVariant};
+use crate::gate::{gate_entry, gate_job, gate_name};
 use crate::job::convert_job;
 use crate::setup_config::{build_orbs_map, collect_job_variants_for_workflow};
 use crate::yaml::parse_yaml_value;
-use anyhow::Result;
+use anyhow::{Result, bail};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
@@ -50,19 +51,39 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
         all_variants.extend(variants);
     }
 
+    for variant in &all_variants {
+        if variant.variant_name.starts_with("cigen_gate") {
+            bail!(
+                "Job `{}`: names starting with `cigen_gate` are reserved for the job cigen adds to check that every job passed. Rename the job.",
+                variant.variant_name
+            );
+        }
+    }
+
     let mut jobs_map = Mapping::new();
     for variant in &all_variants {
         if let Some(job_def) = convert_job(variant, context)? {
             jobs_map.insert(Value::String(variant.variant_name.clone()), job_def);
         }
     }
-    root.insert(Value::String("jobs".into()), Value::Mapping(jobs_map));
 
+    let workflow_count = workflow_variants_map.len();
     let mut workflows_map = Mapping::new();
     for (wf_id, variants) in workflow_variants_map {
-        let wf_def = build_workflow_def(context, &wf_id, &variants)?;
+        let mut wf_def = build_workflow_def(context, &wf_id, &variants)?;
+        let checked: Vec<&JobDefinition> = variants
+            .iter()
+            .map(|variant| variant.job)
+            .filter(|job| !is_approval(job))
+            .collect();
+        let gate = gate_name(&wf_id, workflow_count);
+        jobs_map.insert(Value::String(gate.clone()), gate_job(&checked));
+        if let Some(Value::Sequence(entries)) = wf_def.get_mut("jobs") {
+            entries.push(gate_entry(&gate, &checked));
+        }
         workflows_map.insert(Value::String(wf_id), wf_def);
     }
+    root.insert(Value::String("jobs".into()), Value::Mapping(jobs_map));
     root.insert(
         Value::String("workflows".into()),
         Value::Mapping(workflows_map),
@@ -97,18 +118,7 @@ pub(crate) fn build_workflow_jobs_sequence(variants: &[JobVariant]) -> Vec<Value
     for variant in variants {
         let job = variant.job;
 
-        // Check if job type is approval
-        let is_approval = if let Some(extra_type) = job.extra.get("type") {
-            if let Ok(val) = parse_yaml_value(extra_type) {
-                val.as_str() == Some("approval")
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-
-        if is_approval {
+        if is_approval(job) {
             let mut job_config = Mapping::new();
             job_config.insert(
                 Value::String("type".into()),
@@ -150,4 +160,12 @@ pub(crate) fn build_workflow_jobs_sequence(variants: &[JobVariant]) -> Vec<Value
         }
     }
     entries
+}
+
+/// Whether the job is a CircleCI approval job (`type: approval`), which has no steps.
+pub(crate) fn is_approval(job: &JobDefinition) -> bool {
+    job.extra
+        .get("type")
+        .and_then(|raw| parse_yaml_value(raw).ok())
+        .is_some_and(|value| value.as_str() == Some("approval"))
 }
