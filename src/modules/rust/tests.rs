@@ -86,8 +86,17 @@ fn a_workspace_in_a_directory() {
     let inputs = module.inputs();
     assert!(inputs.contains(&"crates/app/Cargo.lock".to_string()));
     assert!(inputs.contains(&"crates/app/**/Cargo.toml".to_string()));
-    // The toolchain file in a parent directory is the one rustup reads.
-    assert!(inputs.contains(&"rust-toolchain.toml".to_string()));
+    // The toolchain file in a parent directory is the one rustup reads, anchored at the root.
+    assert!(inputs.contains(&"/rust-toolchain.toml".to_string()));
+    // Cargo reads the workspace manifest and config above the crate.
+    for above in [
+        "crates/Cargo.toml",
+        "/Cargo.toml",
+        "/Cargo.lock",
+        ".cargo/config.toml",
+    ] {
+        assert!(inputs.contains(&above.to_string()), "{above}: {inputs:?}");
+    }
     assert_eq!(
         module.resolved()["toolchain"]["file"],
         "rust-toolchain.toml"
@@ -167,4 +176,18 @@ fn mistakes_fail_with_a_fix() {
     let empty = project(&[]);
     let error = rust("{}", &empty).err().unwrap().to_string();
     assert!(error.contains("no `Cargo.toml`"), "{error}");
+}
+
+#[test]
+fn at_the_root_the_lockfile_and_toolchain_file_are_anchored() {
+    // Issue #37: a bare `Cargo.lock` would match every nested crate's lockfile too.
+    let dir = project(&["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]);
+    let inputs = rust("{}", &dir).unwrap().inputs();
+    assert!(inputs.contains(&"/Cargo.lock".to_string()), "{inputs:?}");
+    assert!(
+        inputs.contains(&"/rust-toolchain.toml".to_string()),
+        "{inputs:?}"
+    );
+    assert!(inputs.contains(&"**/Cargo.toml".to_string()), "{inputs:?}");
+    assert!(!inputs.contains(&"Cargo.lock".to_string()), "{inputs:?}");
 }
