@@ -97,4 +97,4 @@ workflows:
 
 cigen is being rebuilt in the open. On GitHub Actions a skipped job still takes a runner and a checkout until the
 planned planner job exists. Pass records live in the GitHub Actions cache, so they're scoped by branch and expire after
-7 days unused. The release install step needs v0.2.0, which isn't out yet. The [roadmap](/docs/roadmap/) has the rest.
+7 days unused. The [roadmap](/docs/roadmap/) has the rest.
