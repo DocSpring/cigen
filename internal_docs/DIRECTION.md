@@ -614,6 +614,27 @@ small mockci addition.
   `{{ arch }}`, the Ruby version file and `Gemfile.lock`; `bundle config set --local path vendor/bundle`, `frozen true`
   and `without`, then `bundle install`; `save_cache` of `vendor/bundle`.
 
+**`kache`**: the [kache](https://github.com/kunobi-ninja/kache) build cache for a job's Rust compiles. Built (PR #89):
+STATUS ("What works") and `src/modules/kache/README.md` describe it. The rules it keeps, for any cache module that
+follows:
+
+- **The skip decision never reads the cache.** `cigen hash` runs before kache is installed, and the store is never an
+  input. What decides a skip is the job's inputs, its definition and its modules' expansions, kache's pinned version
+  among them, so an upgrade is a hash change rather than a silent change of what runs.
+- **A miss or a broken setup only costs time.** A miss compiles; a setup that fails at any point leaves `RUSTC_WRAPPER`
+  unset (GitHub: a fallback step clears it; CircleCI: it's set only after the install checks out). A wrapper that
+  installed but then fails a compile fails the job: a red run, never a false green.
+- **Only trusted runs write what `main` reads.** On GitHub, `save_branch` saves only under a trigger in
+  `cigen::github_events`, the same list as pass records. On CircleCI every branch saves under a key of its own and every
+  branch but `save_branch` empties the store first; restores read only `save_branch`'s keys. A branch that edits its own
+  config can still write under those keys (STATUS known problem 28), which a store only `main`'s CI can write would
+  close.
+- **One store per job**, because a cache key is written once.
+- **Downloads are checked against pinned checksums** for the default version.
+
+Not yet: S3-compatible and other remotes (the next module work in STATUS), Windows runners (cigen's skip steps can't run
+there yet), C/C++ caching.
+
 ### Building it
 
 Small pull requests, each with its tests and STATUS.md:

@@ -1,0 +1,24 @@
+provider: [github, circleci]
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+    jobs:
+      test:
+        image: cimg/rust:current
+        modules:
+          - rust
+          - kache
+        inputs: ["src/**"]
+        steps:
+          - run: cargo test
+      release:
+        image: cimg/rust:current
+        modules:
+          - rust
+          - kache: { save_branch: release }
+        inputs: ["src/**"]
+        steps:
+          - run: cargo build --release

@@ -20,6 +20,10 @@ Each release's section is its GitHub release notes.
   GitHub `strategy`.
 - A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
   mapping or an empty value is an error that names the key (#48).
+- The `kache` module caches Rust compiles with [kache](https://github.com/kunobi-ninja/kache), at a pinned release:
+  the store is in the Actions cache on GitHub and in CircleCI's cache, one per job, saved only on `save_branch` (on
+  GitHub, only under a trigger that runs its own ref's code). The CircleCI download is checked against pinned
+  checksums. A setup that fails compiles without kache, and a change to the version or a `.kache.toml` reruns the job.
 
 ### Skipping
 

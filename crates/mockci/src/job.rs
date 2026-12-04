@@ -169,6 +169,7 @@ fn run_step(
             .map(|(k, v)| Ok((k.clone(), expr::interpolate(v, &scope)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
         let result = actions::run(uses, &with, ctx)?;
+        state.env.extend(result.env);
         if let Some(post) = result.post {
             state.posts.push((name.clone(), post));
         }
