@@ -1,3 +1,4 @@
+import { BLOG_INDEX, postPath, posts } from "./blog";
 import { CASE_STUDIES_INDEX, caseStudies, caseStudyPath } from "./case-studies";
 import { COMPARE_INDEX, comparePath, comparisons } from "./compare";
 import { BASE_PATH, docPath, orderedDocs } from "./docs";
@@ -39,6 +40,7 @@ export async function cardPages(): Promise<CardPage[]> {
   const docs = await orderedDocs();
   const compared = await comparisons();
   const studies = await caseStudies();
+  const blogPosts = await posts();
   return [
     { key: "index", section: "", ...HOME },
     ...docs.map((doc) => ({
@@ -68,6 +70,13 @@ export async function cardPages(): Promise<CardPage[]> {
       section: "Case study",
       title: study.data.title,
       description: study.data.description,
+    })),
+    { key: "blog", section: "Blog", ...BLOG_INDEX },
+    ...blogPosts.map((post) => ({
+      key: cardKey(postPath(post)),
+      section: "Blog",
+      title: post.data.title,
+      description: post.data.description,
     })),
   ];
 }

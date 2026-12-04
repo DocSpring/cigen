@@ -22,6 +22,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
   job that runs GitHub's matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
+  `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
+  a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -122,10 +124,18 @@ What the code does today, checked against the code in December 2026. Where cigen
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff. It also checks that generation is
   deterministic and that split and inline configs generate the same files.
 - `tests/skip_scenarios.rs`: end-to-end skip tests. Each generates a GitHub workflow for a throwaway repository, runs
-  it in mockci (`crates/mockci`, a GitHub Actions simulator with a cache model; see [MOCK_CI.md](MOCK_CI.md)), changes
+  it in mockci (`crates/mockci`, a GitHub Actions and CircleCI simulator with cache models; see [MOCK_CI.md](MOCK_CI.md)), changes
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
+  `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are),
+  `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
+  days), setup workflows that continue once with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
+  what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
+- `tests/mockci_symlinks.rs`: in both modes, a cached directory symlink restores as a symlink, and a restore never
+  writes through a symlink to outside the job; an artifact stores what its symlinks point to and leaves broken ones
+  out, as upload-artifact does.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they
@@ -146,14 +156,18 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files and
   the jobs a job needs, in JSON and text, and its hash equals `cigen hash --job`'s before and after an input, a module
   input or a needed job changes, and for a matrix entry.
+- `tests/expand.rs`: expanding every config in the repository gives a `cigen.yml` that loads to the same config and
+  expands to itself; the JSON form is the same document; an invalid config isn't expanded.
+- `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
+  config (text, JSON and `generate`'s matching errors), and `validate`, `explain`, `hash --job` and `expand` on a
+  small project. Refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage` and review the diff.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
-  (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`) and the
-  README, and the homepage's config, is run through
-  `cigen generate`; examples of errors must fail with the error they show. Every file it reads must be an input of
-  cigen's own `test` job.
+  (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
+  (`docs/src/content/blog/`) and the README, and the homepage's config, is run through `cigen generate`; examples of
+  errors must fail with the error they show. Every file it reads must be an input of cigen's own `test` job.
 - `tests/module_scenarios.rs`: a job using the `rust` module installs nothing when it skips, and reruns in mockci when
   a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash, and a
   local `hash --job` without it gives the CI step's hash; unknown modules and parameters fail generation with a fix.

@@ -1,7 +1,7 @@
 # mockci
 
-`crates/mockci` (package `cigen-mockci`, not published) is a small GitHub Actions simulator for testing the workflows
-cigen generates. It exists because golden files only prove the output didn't change: they can't tell you that a
+`crates/mockci` (package `cigen-mockci`, not published) is a small GitHub Actions and CircleCI simulator for testing
+the config cigen generates. It exists because golden files only prove the output didn't change: they can't tell you that a
 skip-cache key is a constant string, or that a job skips after its inputs changed. mockci runs the output and shows
 what GitHub would do with it.
 
@@ -20,10 +20,12 @@ what GitHub would do with it.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch, each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
-  exact hit, and go to the run's own ref; entries unused for 7 days are evicted. `actions/cache/restore` and
-  `actions/cache/save` work too.
+  exact hit, and go to the run's own ref; entries unused for 7 days are evicted. Symlinks are cached as symlinks, and a
+  restore never writes through a symlink to outside the workspace. `actions/cache/restore` and `actions/cache/save` work
+  too.
 - **Artifacts:** `actions/upload-artifact` (a file as itself, a directory's contents, hidden files under a directory
-  left out unless `include-hidden-files: true`) and `actions/download-artifact` by name, within a run.
+  left out unless `include-hidden-files: true`, symlinks followed and broken ones left out, as its search does) and
+  `actions/download-artifact` by name, within a run.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -46,6 +48,56 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 - any other action, unless the test stubs it with `Simulator::stub_action`;
 - running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
   branch patterns and glob cache paths, which it doesn't model yet.
+
+## CircleCI mode
+
+`Simulator::run_circleci(&event)` (or `run_circleci_with(&event, parameters)` for pipeline parameters) runs
+`.circleci/config.yml` at the event's commit and returns a `PipelineReport`: the setup workflow, the workflows that ran
+and the parameters they saw. It shares the simulator's repository, clock, record and project environment (`secret` and
+`runner_env` become project environment variables). The code is in `src/circleci/`.
+
+- **Setup workflows and dynamic config:** a `setup: true` config runs its one workflow with `CIRCLE_CONTINUATION_KEY`
+  set. mockci runs `continuation/continue` and `continuation/finish` natively, since the orb's own script posts to
+  CircleCI's API and writes to `/tmp` on the host. It models what the orb (version 1.0.0) checks: the continuation key,
+  `parameters` as JSON or as a path to a JSON file. It also models what the continue API refuses: a second
+  continuation, a setup config, and parameters the continued config doesn't declare or that have the wrong type. The
+  continued config then runs with those parameters, and a workflow whose `when` is false is left out.
+- **Jobs and steps:** workflow `requires` order, with statuses (`build: failed`, `build: [success, failed]`,
+  `build: terminal`; plain `build` means `success`). A job whose requirements aren't met is blocked, reported as
+  skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
+  as on CircleCI, unless they leave out every job it requires: then it doesn't run either, and neither do the jobs that
+  lose all their requirements that way. Branch `only` and `ignore` filters take exact names. Steps: `checkout`, `run`
+  (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`), step
+  `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
+  commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
+  `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
+  or without spaces; a name with no value is an error.
+- **Each job gets its own home directory and its own `/tmp`**, and the working directory defaults to `~/project` inside
+  the home. Steps reach the job's `/tmp` through `TMPDIR`; cache paths, `checksum` files and step directories under
+  `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on CircleCI. A job sees
+  `CIRCLE_SHA1`, `CIRCLE_BRANCH`, `CIRCLE_JOB`, `CIRCLE_REPOSITORY_URL` (a `file://` URL for the repository), and for a
+  pull request `CIRCLE_PR_NUMBER` and `CIRCLE_PULL_REQUEST`. A pull request builds its head branch, so give the event
+  the head commit.
+- **The cache** (`src/circleci/cache.rs`), as `restore_cache` and `save_cache` see it: one scope for the whole project
+  (every branch shares it); each key in order matches as a prefix, newest save first; caches are immutable and expire 15
+  days after they're saved; files restore to the paths they were saved from. Keys support `{{ checksum "file" }}`
+  (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}` and `{{ epoch }}`.
+  `.Environment` sees only CircleCI's own variables and the project's: a job's or an image's `environment:`, or an
+  unset name, renders as `<no value>` on CircleCI and makes a constant key, so mockci refuses it.
+
+Steps run on the host, so every path a config names (cache paths, `checksum` files, `checkout` and step directories,
+`working_directory`, the continuation's `configuration_path` and parameters file) resolves through one function
+(`src/circleci/paths.rs`), which refuses `..`, `//` and any absolute path outside `/tmp`, and checks that the result
+stays inside the job, following any symlink a step made. Caches keep symlinks as symlinks, as tar does, and a restore
+replaces a symlink at its path and never writes through one to outside the job. A job's `working_directory` must start
+with `~`. A step that writes to a literal `/tmp` path reaches the host's: config meant to run in mockci writes to
+`${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a `/tmp` path that's missing from the job's `/tmp` but changed on
+the host since the job started (anything under it) is an error that says so. It also fails on unknown keys, orbs other
+than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular expressions in branch
+filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't
+render. The `docker` image is checked but not used.
+
+`tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this.
 
 ## Writing a scenario
 
@@ -70,6 +122,10 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Matrices, `paths` filters, fork permissions and secrets, cache size limits, concurrency groups, reusable workflows,
-services, and CircleCI. A conformance job that runs the same scenarios on GitHub Actions and Blacksmith, to keep
+Matrices, `paths` filters, fork permissions and secrets, cache size limits, concurrency groups, reusable workflows and
+services. On CircleCI: workspaces, artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
+environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
+(a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
+default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same
+time on CircleCI see each other's caches; a scenario must not rely on that. A conformance job that runs the same scenarios on GitHub Actions and Blacksmith, to keep
 mockci honest, is planned in [DIRECTION.md](DIRECTION.md).

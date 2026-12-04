@@ -1,0 +1,2 @@
+steps:
+  - run: cargo build

@@ -82,7 +82,7 @@ impl Cache<'_> {
         for (index, path) in paths.iter().enumerate() {
             let stored = self.blob_path(entry.id, index);
             if stored.exists() {
-                copy_tree(&stored, &workspace.join(path))?;
+                copy_tree(&stored, &workspace.join(path), workspace)?;
             }
         }
         let exact = entry.key == key;
@@ -131,7 +131,7 @@ impl Cache<'_> {
         for (index, path) in paths.iter().enumerate() {
             let source = workspace.join(path);
             if source.exists() {
-                copy_tree(&source, &self.blob_path(id, index))?;
+                copy_tree(&source, &self.blob_path(id, index), self.blobs)?;
             }
         }
         self.record("save", key, None, Some(scope), "saved")
@@ -162,25 +162,82 @@ impl Cache<'_> {
     }
 }
 
-/// Copies a file or a directory tree, replacing files that exist at the destination.
-pub fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
-    if source.is_file() {
+/// Copies a file or a directory tree to `destination`, which must stay inside `root` (a job's
+/// workspace or directory, or the cache's own store), replacing files that exist there.
+/// Symlinks are copied as symlinks, never followed, as tar does for caches. Nothing is written
+/// through a symlink: a symlink at the destination is replaced, and the destination's nearest
+/// existing ancestor, and each entry's parent, must resolve inside `root`.
+pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
+    let metadata = std::fs::symlink_metadata(source)
+        .with_context(|| format!("reading {}", source.display()))?;
+    std::fs::create_dir_all(root)?;
+    let root = root
+        .canonicalize()
+        .with_context(|| format!("resolving {}", root.display()))?;
+    if destination
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        std::fs::remove_file(destination)?;
+    }
+    let inside = |path: &Path| -> Result<()> {
+        let existing = path
+            .ancestors()
+            .find(|ancestor| ancestor.symlink_metadata().is_ok())
+            .context("a path with no existing ancestor")?;
+        if !existing.canonicalize()?.starts_with(&root) {
+            bail!(
+                "writing {} would go through a symlink to outside {}",
+                path.display(),
+                root.display()
+            );
+        }
+        Ok(())
+    };
+    inside(destination)?;
+    if !metadata.is_dir() {
         if let Some(parent) = destination.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::copy(source, destination).with_context(|| {
-            format!("copying {} to {}", source.display(), destination.display())
-        })?;
-        return Ok(());
+        return copy_entry(source, destination, metadata.file_type().is_symlink());
     }
-    for entry in walkdir::WalkDir::new(source) {
+    std::fs::create_dir_all(destination)?;
+    // Directories come before their contents, so each entry's parent exists by the time it's
+    // copied, and is checked first.
+    for entry in walkdir::WalkDir::new(source).min_depth(1) {
         let entry = entry?;
         let target = destination.join(entry.path().strip_prefix(source)?);
+        inside(target.parent().context("a copied entry has a parent")?)?;
         if entry.file_type().is_dir() {
+            if target
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_symlink())
+            {
+                std::fs::remove_file(&target)?;
+            }
             std::fs::create_dir_all(&target)?;
         } else {
-            copy_tree(entry.path(), &target)?;
+            copy_entry(entry.path(), &target, entry.file_type().is_symlink())?;
         }
+    }
+    Ok(())
+}
+
+/// Copies one file or symlink, replacing whatever file or symlink is at `target` rather than
+/// writing through it.
+fn copy_entry(source: &Path, target: &Path, is_symlink: bool) -> Result<()> {
+    if let Ok(existing) = target.symlink_metadata()
+        && !existing.is_dir()
+    {
+        std::fs::remove_file(target)?;
+    }
+    if is_symlink {
+        let link = std::fs::read_link(source)?;
+        std::os::unix::fs::symlink(&link, target)
+            .with_context(|| format!("linking {} to {}", target.display(), link.display()))?;
+    } else {
+        std::fs::copy(source, target)
+            .with_context(|| format!("copying {} to {}", source.display(), target.display()))?;
     }
     Ok(())
 }

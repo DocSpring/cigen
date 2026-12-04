@@ -1,0 +1,4 @@
+needs: [lint, biuld]
+inputs: ["@rusty"]
+steps:
+  - run: cargo test
