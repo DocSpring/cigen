@@ -108,28 +108,36 @@ setup job that calls it yet (see [providers](/docs/providers/)).
 
 ```sh
 cigen plan --hash-dir /tmp/cigen/hashes --job build --job test=4f1c2a9e0b7d3e65
-cigen plan --circleci-continue .circleci/main.yml --passed /tmp/cigen/passed --output .circleci/planned.yml
+cigen plan --circleci-continue .circleci/main.yml --passed /tmp/cigen/passed --hash-dir /tmp/cigen/hashes \
+  --output .circleci/planned.yml
 ```
 
-With `--hash-dir`, it writes each job's hash to `<dir>/<job>`, the same hash `cigen hash --job` prints. Give a job as
-`<id>=<digest>` when its hash step passes `--modules-digest <digest>`. A job it can't hash, or a config that doesn't
-load, gets a one-off value that no pass is recorded under, so the job runs.
+With `--hash-dir` and `--job`, it writes each job's hash to `<dir>/<job>`: the bytes `cigen hash --job` prints, newline
+included. Give a job as `<id>=<digest>` when its hash step passes `--modules-digest <digest>`. A job in a subdirectory
+(`build/compile`) gets a file in a subdirectory. A job it can't hash, or a config that doesn't load, gets a one-off
+value that no pass is recorded under, so the job runs; an id that would leave the directory gets no file, and its job
+runs. There's no `--matrix`: a job that runs GitHub's own matrix hashes each entry with `cigen hash --matrix`.
 
 With `--circleci-continue`, it writes the config to continue the pipeline with, without each job that has a file in
-the `--passed` directory. A passed job stays when a job that requires it runs, since that job may need what it
-produces. `cigen_gate` always stays, requiring only the jobs that remain, and the jobs it checks
-(`CIGEN_GATE_JOBS` in its `environment`) shrink to match. If it can't plan the config, it writes it unchanged, so
-every job runs.
+the `--passed` directory. With `--hash-dir` too, a pass counts only if its file holds the job's hash from that
+directory. A passed job stays when a job that requires it runs, since that job may need what it produces, and an
+approval job goes when everything waiting on it does. The gate (`cigen_gate`, or `cigen_gate_<workflow>`) always stays,
+requiring only the jobs that remain, and the jobs it checks (`CIGEN_GATE_JOBS` in its `environment`) shrink to match.
+The planned config is JSON, which CircleCI reads as YAML: every string stays quoted, so `"yes"` or `"1:20"` keeps its
+meaning.
 
-| Option                       | What it does                                                          |
-| ---------------------------- | --------------------------------------------------------------------- |
-| `--hash-dir <dir>`           | Write the hashes of the `--job`s here.                                |
-| `--job <id>[=<digest>]`      | A job to hash. Repeat it for more jobs.                               |
-| `--config <path>`            | The config. Default: the one in `--base-dir`.                         |
-| `--base-dir <dir>`           | The project root that inputs are relative to. Default `.`.            |
-| `--circleci-continue <file>` | The CircleCI config to continue with.                                 |
-| `--passed <dir>`             | A directory holding a file named after each job whose pass was found. |
-| `--output <file>`            | Where to write the planned config.                                    |
+It writes the config unchanged, so every job runs, when it can't plan it: a workflow entry with `matrix`, one name for
+different jobs in two workflows, or a planned `requires` that would name a job no longer in its workflow.
+
+| Option                       | What it does                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `--hash-dir <dir>`           | Write the hashes of the `--job`s here, or, with `--circleci-continue`, check passes against them. |
+| `--job <id>[=<digest>]`      | A job to hash. Repeat it for more jobs.                                                           |
+| `--config <path>`            | The config. Default: the one in `--base-dir`.                                                     |
+| `--base-dir <dir>`           | The project root that inputs are relative to. Default `.`.                                        |
+| `--circleci-continue <file>` | The CircleCI config to continue with.                                                             |
+| `--passed <dir>`             | A directory holding a file named after each job whose pass was found.                             |
+| `--output <file>`            | Where to write the planned config.                                                                |
 
 ## Environment
 

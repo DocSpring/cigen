@@ -10,10 +10,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
   the config and exits non-zero with every problem it found; `--format json` prints
   `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
-  the same way (`src/commands/report.rs`). `cigen plan` (`src/commands/plan.rs`, `plan_circleci.rs`) writes job
+  the same way (`src/commands/report.rs`). `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job
   hashes to files (`--hash-dir`) and the CircleCI config to continue with, without the jobs whose passes were found,
-  closed under `requires`, keeping `cigen_gate` (`--circleci-continue`); both fail open. No generated config calls it
-  yet.
+  closed under `requires`, dropping approvals nothing left waits on, keeping the gate, written as JSON so CircleCI's YAML
+  1.1 reads every string as written (`--circleci-continue`; with `--hash-dir`, a pass counts only if it holds the job's
+  current hash). Both fail open: a matrix entry, one name for different jobs in two workflows, or a `requires` the plan
+  would leave dangling means the config continues unchanged. No generated config calls it yet.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -120,7 +122,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   reuse the pull request's.
 - `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
   gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
-  running job requires, and continues a config it can't plan unchanged.
+  running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none
+  leave the hash directory. `tests/cigen_plan_circleci.rs`: merge keys, matrix entries, unresolvable `requires`,
+  values YAML 1.1 would reread, one name in two workflows, approvals with nothing after them, and passes checked
+  against current hashes.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they

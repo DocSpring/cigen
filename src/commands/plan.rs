@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Args)]
 pub struct PlanArgs {
-    /// Write each `--job`'s hash to `<dir>/<job id>`
+    /// Write each `--job`'s hash to `<dir>/<job id>`. With `--circleci-continue`, read them
+    /// from there: a pass counts only if its file holds the job's hash
     #[arg(long = "hash-dir", value_name = "DIR")]
     pub hash_dir: Option<PathBuf>,
 
@@ -31,7 +32,7 @@ pub struct PlanArgs {
     #[arg(
         long = "circleci-continue",
         value_name = "FILE",
-        conflicts_with = "hash_dir"
+        conflicts_with = "jobs"
     )]
     pub circleci_continue: Option<PathBuf>,
 
@@ -49,7 +50,7 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
         };
-        return plan_circleci::continue_config(main, passed, output);
+        return plan_circleci::continue_config(main, passed, args.hash_dir.as_deref(), output);
     }
     let Some(dir) = &args.hash_dir else {
         bail!(
@@ -81,6 +82,7 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
                 .collect()
         }
     };
+    // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
     for (id, hash) in hashes {
         let value = match hash {
             Ok(hash) => {
@@ -92,10 +94,32 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
                 unplanned()
             }
         };
-        let path = dir.join(&id);
-        std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))?;
+        if let Err(error) = write_hash(dir, &id, &value) {
+            eprintln!("warning: cigen plan can't write job `{id}`'s hash, so it runs: {error:#}");
+        }
     }
     Ok(())
+}
+
+/// Writes `<dir>/<id>`: the bytes `cigen hash --job` prints, newline included, since CircleCI
+/// keys on the file's checksum and each job writes its own file from that command. An id with
+/// `/` (a job in a subdirectory) gets subdirectories; one that could leave `dir` is refused.
+fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
+    if id.is_empty()
+        || id.starts_with('/')
+        || id
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        bail!("`{id}` isn't a job id that can name a file");
+    }
+    let path = dir.join(id);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating {}", parent.display()))?;
+    }
+    std::fs::write(&path, format!("{value}\n"))
+        .with_context(|| format!("writing {}", path.display()))
 }
 
 /// A value no job records a pass under, so the job's lookup misses and it runs.

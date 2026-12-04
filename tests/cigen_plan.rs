@@ -56,7 +56,9 @@ fn hashes_match_cigen_hash_and_a_job_it_cant_hash_gets_a_value_nothing_matches()
         ],
     );
     let read = |job: &str| std::fs::read_to_string(path.join("hashes").join(job)).unwrap();
-    let hash = |args: &[&str]| stdout(&cigen(path, args)).trim().to_string();
+    // Byte for byte, newline included: CircleCI's cache key is the checksum of the file, and a
+    // job writes its own with `cigen hash --job <id> > <file>`.
+    let hash = |args: &[&str]| stdout(&cigen(path, args));
     assert_eq!(read("build"), hash(&["hash", "--job", "build"]));
     assert_eq!(
         read("test"),
@@ -80,6 +82,38 @@ fn hashes_match_cigen_hash_and_a_job_it_cant_hash_gets_a_value_nothing_matches()
         ],
     );
     assert_ne!(read("build"), before, "a changed input changes the hash");
+}
+
+/// A job in a subdirectory gets a file in a subdirectory, an id that would leave the directory
+/// gets nothing, and neither stops the other jobs being hashed.
+#[test]
+fn ids_with_slashes_get_subdirectories_and_none_leave_the_hash_dir() {
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", CONFIG).write("src/lib.rs", "one\n");
+    repo.commit("initial");
+    let path = repo.path();
+    let output = cigen(
+        path,
+        &[
+            "plan",
+            "--hash-dir",
+            "out/hashes",
+            "--job",
+            "group/nested",
+            "--job",
+            "../escaped",
+            "--job",
+            "/abs",
+            "--job",
+            "build",
+        ],
+    );
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(path.join("out/hashes/group/nested").is_file(), "{log}");
+    assert!(!path.join("out/escaped").exists(), "{log}");
+    assert!(log.contains("`../escaped` isn't a job id"), "{log}");
+    assert!(log.contains("`/abs` isn't a job id"), "{log}");
+    assert!(path.join("out/hashes/build").is_file(), "{log}");
 }
 
 const MAIN: &str = r#"version: '2.1'

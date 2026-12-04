@@ -92,6 +92,8 @@ cigen_gate:
 
 - `cigen plan` hashes every planned job, looks the hashes up in the store in one batch, applies the rules below, and
   writes all its outputs at once at the end. A skipped job gets no runner.
+  `cigen plan --hash-dir` has no `--matrix` yet: before the GitHub planner uses it, a job that runs GitHub's own
+  matrix needs one hash per entry, as `cigen hash --matrix` gives it.
 - **Fail-open by construction.** A job runs unless the planner's output for it is exactly `skip`. A planner that
   crashes, times out or never starts leaves the output empty, so everything runs. `!cancelled()` stops GitHub's rule
   that a job is skipped when a job it needs failed: this way a failed planner doesn't skip the whole workflow. The
