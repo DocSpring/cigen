@@ -13,13 +13,23 @@ use support::fixture_repo::FixtureRepo;
 use support::skip::WORKFLOW;
 use tempfile::{TempDir, tempdir};
 
-/// Git Bash on Windows (not WSL's `bash.exe` in System32), bash elsewhere.
-fn bash() -> Command {
-    let git_bash = Path::new(r"C:\Program Files\Git\bin\bash.exe");
-    if cfg!(windows) && git_bash.is_file() {
-        Command::new(git_bash)
+/// Git Bash on Windows, bash elsewhere, or `None` (and a note on stderr) when there's none. On
+/// Windows only Git Bash will do: `bash` on PATH there can be WSL's `bash.exe` in System32.
+fn bash() -> Option<Command> {
+    let shell = if cfg!(windows) {
+        PathBuf::from(r"C:\Program Files\Git\bin\bash.exe")
     } else {
-        Command::new("bash")
+        PathBuf::from("bash")
+    };
+    let found = Command::new(&shell)
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if found {
+        Some(Command::new(shell))
+    } else {
+        eprintln!("skipping: no bash at {}", shell.display());
+        None
     }
 }
 
@@ -28,16 +38,16 @@ fn unix(path: &Path) -> String {
     path.display().to_string().replace('\\', "/")
 }
 
-/// Runs `script` as GitHub runs a `shell: bash` step.
-fn run_step(script: &str, cwd: &Path, env: &[(&str, String)]) -> Output {
-    let mut command = bash();
+/// Runs `script` as GitHub runs a `shell: bash` step, or `None` without a bash to run it in.
+fn run_step(script: &str, cwd: &Path, env: &[(&str, String)]) -> Option<Output> {
+    let mut command = bash()?;
     command
         .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
         .current_dir(cwd);
     for (name, value) in env {
         command.env(name, value);
     }
-    command.output().unwrap()
+    Some(command.output().unwrap())
 }
 
 /// A release of stub binaries for `target`, laid out like the GitHub releases.
@@ -72,31 +82,38 @@ fn stub_release(version: &str, target: &str, exe: &str) -> TempDir {
     dir
 }
 
-/// Runs the install script for `version` into `temp`, with a stub `uname` first on PATH when
-/// `system` is given (it prints `system` for `-s` and `x86_64` for `-m`, as Git Bash does on
-/// both Windows machines).
-fn install(release: &Path, temp: &Path, version: &str, system: Option<&str>) -> Output {
+/// A stub `uname` that prints `system` for `-s` and `x86_64` for `-m`, as Git Bash does on both
+/// Windows machines.
+fn uname(system: &str) -> (&'static str, String) {
+    (
+        "uname",
+        format!("if [ \"$1\" = -s ]; then echo {system}; else echo x86_64; fi"),
+    )
+}
+
+/// Runs the install script for `version` into `temp`, with each `(name, body)` of `stubs` first
+/// on PATH as a shell script, or `None` without a bash to run it in.
+fn install(release: &Path, temp: &Path, version: &str, stubs: &[(&str, String)]) -> Option<Output> {
     let script = cigen::plugin::install::release_script(
         version,
         "${RUNNER_TEMP:-/tmp}/cigen",
         r#"echo "$dir/bin" >> "$GITHUB_PATH""#,
     );
-    let stubs = tempdir().unwrap();
-    let mut path = std::env::var("PATH").unwrap();
-    if let Some(system) = system {
-        let uname = stubs.path().join("uname");
-        fs::write(
-            &uname,
-            format!("#!/bin/sh\nif [ \"$1\" = -s ]; then echo {system}; else echo x86_64; fi\n"),
-        )
-        .unwrap();
+    let stub_dir = tempdir().unwrap();
+    for (name, body) in stubs {
+        let stub = stub_dir.path().join(name);
+        fs::write(&stub, format!("#!/bin/sh\n{body}\n")).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&uname, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        path = format!("{}:{path}", stubs.path().display());
     }
+    let path = format!(
+        "{}:{}",
+        stub_dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
     run_step(
         &script,
         temp,
@@ -117,10 +134,17 @@ fn the_install_step_installs_the_windows_build_under_git_bash() {
         // Git Bash runs as x64 on Arm: only `uname -s` names the machine.
         ("MINGW64_NT-10.0-26200-ARM64", "aarch64-pc-windows-msvc"),
         ("MSYS_NT-10.0-26100", "x86_64-pc-windows-msvc"),
+        // MSYS2's default shell, its Clang shells and Cygwin.
+        ("UCRT64_NT-10.0-26100", "x86_64-pc-windows-msvc"),
+        ("CLANG64_NT-10.0-26100", "x86_64-pc-windows-msvc"),
+        ("CLANGARM64_NT-10.0-26200", "aarch64-pc-windows-msvc"),
+        ("CYGWIN_NT-10.0-26100", "x86_64-pc-windows-msvc"),
     ] {
         let release = stub_release("9.9.9", target, ".exe");
         let temp = tempdir().unwrap();
-        let output = install(release.path(), temp.path(), "9.9.9", Some(system));
+        let Some(output) = install(release.path(), temp.path(), "9.9.9", &[uname(system)]) else {
+            return;
+        };
         assert!(output.status.success(), "{system}: {output:?}");
         assert!(
             temp.path().join("cigen/bin/cigen.exe").is_file(),
@@ -134,17 +158,35 @@ fn the_install_step_installs_the_windows_build_under_git_bash() {
 #[cfg(unix)]
 #[test]
 fn thirty_two_bit_windows_is_refused() {
-    let release = stub_release("9.9.9", "x86_64-pc-windows-msvc", ".exe");
+    for system in ["MINGW32_NT-10.0-26100", "CLANG32_NT-10.0-26100"] {
+        let release = stub_release("9.9.9", "x86_64-pc-windows-msvc", ".exe");
+        let temp = tempdir().unwrap();
+        let Some(output) = install(release.path(), temp.path(), "9.9.9", &[uname(system)]) else {
+            return;
+        };
+        assert!(!output.status.success(), "{system}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("no release for 32-bit Windows"), "{stderr}");
+    }
+}
+
+/// An empty `.sha256` must not pass when the sha tool prints nothing too ("" equals "").
+#[cfg(unix)]
+#[test]
+fn an_empty_checksum_never_matches() {
+    let release = stub_release("9.9.9", &support::release::target(), "");
+    let asset = format!("cigen-{}.tar.gz", support::release::target());
+    fs::write(release.path().join(format!("v9.9.9/{asset}.sha256")), "").unwrap();
+    // A sha256sum that reads the archive and prints nothing.
+    let silent = [("sha256sum", "cat >/dev/null".to_string())];
     let temp = tempdir().unwrap();
-    let output = install(
-        release.path(),
-        temp.path(),
-        "9.9.9",
-        Some("MINGW32_NT-10.0-26100"),
-    );
-    assert!(!output.status.success());
+    let Some(output) = install(release.path(), temp.path(), "9.9.9", &silent) else {
+        return;
+    };
+    assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("no release for 32-bit Windows"), "{stderr}");
+    assert!(stderr.contains("doesn't match its checksum"), "{stderr}");
+    assert!(!temp.path().join("cigen/bin/cigen").exists());
 }
 
 /// `RUNNER_TEMP` is `D:\a\_temp` on Windows. Given a path with `\` in it, `sha256sum` puts a `\`
@@ -156,7 +198,9 @@ fn a_backslash_in_the_temp_directory_still_matches_the_checksum() {
     let parent = tempdir().unwrap();
     let temp = parent.path().join(r"a\_temp");
     fs::create_dir_all(&temp).unwrap();
-    let output = install(release.path(), &temp, "9.9.9", None);
+    let Some(output) = install(release.path(), &temp, "9.9.9", &[]) else {
+        return;
+    };
     assert!(output.status.success(), "{output:?}");
 }
 
@@ -164,6 +208,9 @@ fn a_backslash_in_the_temp_directory_still_matches_the_checksum() {
 /// generated hash step run twice and after an input changes.
 #[test]
 fn the_generated_install_and_hash_steps_run_and_agree() {
+    if bash().is_none() {
+        return;
+    }
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", "provider: github\n")
         .write(
@@ -198,7 +245,8 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
                 temp.path().join("path").display().to_string(),
             ),
         ],
-    );
+    )
+    .expect("bash was found above");
     assert!(install.status.success(), "{install:?}");
     let bin = PathBuf::from(fs::read_to_string(temp.path().join("path")).unwrap().trim());
 
@@ -218,7 +266,8 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
                 ("GITHUB_OUTPUT", output_file.display().to_string()),
                 ("PATH", path),
             ],
-        );
+        )
+        .expect("bash was found above");
         assert!(output.status.success(), "{output:?}");
         let outputs = fs::read_to_string(&output_file).unwrap();
         outputs

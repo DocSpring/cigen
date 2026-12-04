@@ -345,15 +345,16 @@ jobs:
           case "$system" in
             Linux) os=unknown-linux-musl ;;
             Darwin) os=apple-darwin ;;
-            MINGW32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
-            MINGW* | MSYS* | CYGWIN*) os=pc-windows-msvc ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
             *) echo "cigen has no release for $system" >&2; exit 1 ;;
           esac
           if [ "$os" = pc-windows-msvc ]; then
             # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
-            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine.
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
             case "$system" in
-              *-ARM64) arch=aarch64 ;;
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
               *) arch=x86_64 ;;
             esac
           else
@@ -383,8 +384,9 @@ jobs:
           else
             actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
           fi
-          if [ "$actual" != "$expected" ]; then
-            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
             exit 1
           fi
           # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
