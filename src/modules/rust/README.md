@@ -24,6 +24,10 @@ jobs:
 
 The toolchain file is the one rustup reads: the nearest `rust-toolchain` or `rust-toolchain.toml` in `path` or a
 directory above it, up to the project root. Two files in one directory, or a file and `toolchain:`, are an error.
+The file must name a `channel`: without one, rustup uses whatever default toolchain the runner has, which nothing can
+hash, so a file with only `components` (or a custom `path` toolchain) is an error. `rustup toolchain install` keeps a
+channel the runner already has, so the step updates it too: after a stable release the job builds with the release
+its hash covers (for an exact version the update does nothing).
 
 In a [`matrix:` job](/docs/jobs/#matrix), `toolchain: '${{ matrix.rust }}'` gives each instance its own toolchain.
 Each value is checked like a literal one, and each instance's hash covers its own, so changing one entry reruns only
@@ -38,6 +42,7 @@ Both providers get a run step that installs the toolchain (GitHub's runners and 
 - name: Install Rust toolchain
   run: |
     rustup toolchain install
+    rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
     rustup component add clippy
 
 # Without one

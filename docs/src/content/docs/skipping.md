@@ -117,6 +117,9 @@ and each nightly included, changes the hash, and the job runs. The channel comes
 file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with neither, is `stable`.
 
 - An exact toolchain (`1.80.1`, `nightly-2026-12-01`) names one release and isn't fetched.
+- A toolchain file must name a `channel`; without one rustup uses the runner's default toolchain, which moves, so
+  cigen refuses the file. The install step updates the channel, so the job builds with the release its hash covers
+  even when the runner image already has an older one.
 - Each channel is fetched once per `cigen hash`, with a 5-second timeout.
 - If the fetch fails, the hash step prints a warning and uses a value no other run has, so the job runs: an unreachable
   dist server can only cost a rerun, never a false skip.
@@ -125,13 +128,16 @@ file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with
 - [`cigen replay`](/docs/replay/) resolves each channel as of each commit's date instead.
 - `CIGEN_RUST_DIST_URL` points at a mirror with the same layout (tests use a `file://` directory).
 
-Node version ranges and moving image tags (`rust:latest`) aren't resolved yet; see [known gaps](/docs/inputs/#known-gaps).
+Only the module's toolchain is resolved: a toolchain a step installs itself still hashes as words. Node version ranges
+and moving image tags (`rust:latest`) aren't resolved yet either; see [known gaps](/docs/inputs/#known-gaps).
 
 ## Scheduled runs
 
 A run started by `on: schedule` never skips: every job runs, and a pass records as usual. A nightly run is how a project
 finds out that something outside its hash changed under it, such as a new nightly compiler, a yanked dependency or a
 service image republished under the same tag. Pushes and pull requests after it skip as before.
+
+This is GitHub Actions only for now: a CircleCI scheduled pipeline still skips jobs that passed.
 
 ## Merge queues
 
@@ -230,6 +236,8 @@ What to know:
   fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
   job that needs one, directly or through other jobs, since it may use what that job made.
 - **Each instance of a cigen `matrix:` job** always runs, as on GitHub Actions.
+- **A scheduled pipeline** skips jobs whose pass it finds, unlike a scheduled run on GitHub Actions, so a nightly
+  pipeline doesn't yet catch a new compiler or a republished image.
 - **Markers expire** 15 days after they're saved, like every CircleCI cache.
 - **If planning goes wrong** (a config that doesn't load, a job it can't hash), every job runs. Installing cigen is
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing

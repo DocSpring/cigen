@@ -404,7 +404,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
    steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
    moving image tag (`rust:latest`) isn't resolved to a digest, and neither is a loose Node version in the `node`
-   module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. Patches in a folder of the project's own
+   module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. A Rust toolchain a step installs itself
+   (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
+   as words; only the `rust` module's channel is resolved (known problem 31). Patches in a folder of the project's own
    (outside `patches/` and `.yarn/patches/`) aren't added. Toolchain pins and lockfiles go into every job, so a
    `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
@@ -495,7 +497,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
 31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed, so on a runner that
-    can't reach it every job using one runs (with a warning). Replay resolves by commit date, not push time, and
+    can't reach it every job using one runs (with a warning). A toolchain file must name a `channel` (the module
+    refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
+    keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
+    resolved. Replay resolves by commit date, not push time, and
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
