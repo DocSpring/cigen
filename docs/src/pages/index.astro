@@ -4,6 +4,7 @@ import homeConfig from '../examples/home.cigen.yml?raw';
 import Base from '../layouts/Base.astro';
 import { href } from '../lib/docs';
 import { absolute } from '../lib/llms';
+import { HOME, softwareApplication, webSite } from '../lib/seo';
 import {
   errorExample,
   hashParts,
@@ -20,8 +21,9 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
 ---
 
 <Base
-  title="cigen: CI that skips what already passed"
-  description="cigen compiles one strict config into GitHub Actions and CircleCI, hashes everything each job depends on, and skips jobs whose inputs already passed."
+  title={HOME.title}
+  description={HOME.description}
+  jsonLd={[softwareApplication(Astro.site), webSite(Astro.site)]}
 >
   <section class="hero wrap">
     <div class="hero__copy">

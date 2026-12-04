@@ -28,3 +28,10 @@ pnpm --dir docs build    # writes docs/dist
 - **Base path.** The site defaults to `https://cigen.dev/`. `CIGEN_SITE_URL` and `CIGEN_SITE_BASE` build it for another
   address (the workflow sets them for `https://docspring.github.io/cigen/` until the domain points at Pages). Write
   links in Markdown as `/docs/...`; the build adds the base.
+- **Search and social cards.** `src/layouts/Base.astro` writes each page's canonical URL, Open Graph and Twitter tags
+  and any JSON-LD it's given (`src/lib/seo.ts` builds SoftwareApplication, BreadcrumbList and Article objects). Every
+  page gets a generated 1200×630 card at `/og/<path>.png` (`src/pages/og/`, drawn by `src/lib/og-card.ts` with
+  Satori): a new kind of page must add itself to `cardPages()` in `src/lib/seo.ts`. `@astrojs/sitemap` writes
+  `sitemap-index.xml`, and `/robots.txt` points at it. After `pnpm build`, `pnpm check:seo` fails when a page lacks a
+  unique title, a description, a canonical URL, its card, valid JSON-LD or a place in the sitemap; the DOCS workflow
+  runs it.
