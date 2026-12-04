@@ -3,19 +3,29 @@
 use crate::steps::is_node_action;
 use crate::yaml::parse_yaml_value;
 use cigen::plugin::protocol::JobDefinition;
-use cigen::schema::RunnerOs;
+use cigen::schema::Platform;
 use serde_yaml::{Mapping, Value};
 
-/// The OS of each run of `job` (`cigen::schema::runner_oses`): one, or one per entry of its
-/// GitHub matrix, from its `runs-on` or else its `image`; `None` where an expression hides it.
-pub(crate) fn runner_oses(job: &JobDefinition) -> Vec<Option<RunnerOs>> {
+/// The platform of each run of `job` (`cigen::schema::runner_platforms`): one, or one per entry
+/// of its GitHub matrix, from its `runs-on` or else its `image`; `None` where an expression hides
+/// it.
+pub(crate) fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     let key = |key: &str| job.extra.get(key).map(|value| parse_yaml_value(value));
-    cigen::schema::runner_oses(
+    cigen::schema::runner_platforms(
         key("runs-on").as_ref(),
         &job.image,
         job.extra.contains_key("container"),
         key("strategy").as_ref(),
     )
+}
+
+/// The OS of each run of `job`: `runner_platforms` without the architecture.
+#[cfg(test)]
+pub(crate) fn runner_oses(job: &JobDefinition) -> Vec<Option<cigen::schema::RunnerOs>> {
+    runner_platforms(job)
+        .into_iter()
+        .map(|platform| platform.map(|platform| platform.os))
+        .collect()
 }
 
 /// Check if job needs Node runtime (for GitHub Actions that require it)
@@ -77,7 +87,7 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        use RunnerOs::{Linux, Windows};
+        use cigen::schema::RunnerOs::{Linux, Windows};
         assert_eq!(runner_oses(&job("windows-latest", &[])), [Some(Windows)]);
         assert_eq!(
             runner_oses(&job("rust:latest", &[("runs-on", "windows-2022")])),

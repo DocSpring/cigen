@@ -259,3 +259,59 @@ fn a_runner_group_without_labels_takes_linux_cigen() {
         assert!(has_step(job, "Download cigen binary"), "{runs_on}: {job:?}");
     }
 }
+
+/// The workflow for `job` beside the install job `builder`, or the generate error.
+fn with_builder(builder: JobDefinition, job: JobDefinition) -> Result<Mapping, String> {
+    let commands = Default::default();
+    let context = job_mode_context(&commands);
+    build_jobs_mapping(&[builder, job], &context, "cigen_gate".into()).map_err(|e| e.to_string())
+}
+
+/// When cigen can't tell which platform the install job builds on (an expression for its
+/// runner, or a matrix over several OSes), only a Linux job may check its inputs with that build.
+#[test]
+fn an_install_job_on_a_platform_cigen_cant_tell_serves_only_linux_jobs() {
+    let builders = [
+        job_mode_job(
+            "build_cigen",
+            "",
+            &[("runs-on", "${{ vars.BUILDER }}")],
+            false,
+        ),
+        job_mode_job("build_cigen", "${{ matrix.os }}", &[OS_MATRIX], false),
+    ];
+    for builder in builders {
+        let windows = job_mode_job("win", "windows-latest", &[], true);
+        let error = with_builder(builder.clone(), windows).unwrap_err();
+        assert!(
+            error.contains("job 'win' runs on Windows and checks its inputs, but cigen can't tell which platform the `cigen_install` job 'build_cigen' builds cigen on"),
+            "{error}"
+        );
+        let unknown = job_mode_job("deploy", "", &[("runs-on", "${{ inputs.runner }}")], true);
+        assert!(with_builder(builder.clone(), unknown).is_err());
+
+        let linux = job_mode_job("lint", "ubuntu-latest", &[], true);
+        let mapping = with_builder(builder, linux).unwrap();
+        let lint = mapping.get("lint").and_then(Value::as_mapping).unwrap();
+        assert!(has_step(lint, "Download cigen binary"), "{lint:?}");
+    }
+}
+
+/// An Arm runner can't run an x64 build, or the other way round; a runner whose labels don't
+/// name its architecture counts as able to.
+#[test]
+fn a_job_on_another_architecture_cannot_take_the_build() {
+    let error = with_linux_builder(job_mode_job("arm", "ubuntu-24.04-arm", &[], true)).unwrap_err();
+    assert!(
+        error.contains("job 'arm' runs on Linux Arm64 and checks its inputs, but the `cigen_install` job 'build_cigen' builds cigen on Linux x64"),
+        "{error}"
+    );
+    let mac_builder = job_mode_job("build_cigen", "macos-15", &[], false);
+    let intel = job_mode_job("intel", "macos-13", &[], true);
+    let error = with_builder(mac_builder.clone(), intel).unwrap_err();
+    assert!(error.contains("runs on macOS x64"), "{error}");
+    assert!(with_builder(mac_builder, job_mode_job("mac", "macos-latest", &[], true)).is_ok());
+
+    let self_hosted = job_mode_job("own", "", &[("runs-on", "[self-hosted, linux]")], true);
+    assert!(with_linux_builder(self_hosted).is_ok());
+}
