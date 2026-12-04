@@ -8,6 +8,11 @@ Each release's section is its GitHub release notes.
 
 - A job that uses the `rust` module with a floating toolchain (`stable`, the default, or `beta`, `nightly`, `1.80`) now
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
+- A job whose `node` module has a loose Node version (`22`, `lts/*`, an `engines.node` range) on GitHub now hashes the
+  newest release it takes in, so its hash changes once on upgrading and again with each matching Node release.
+- On CircleCI the `node` module needs the job's image tagged with an exact version the pin takes in
+  (`cimg/node:22.12.0`): a moving tag (`cimg/node:22`, `node:lts`) fails generation, since the job would keep skipping
+  on a Node it never ran on. A digest-pinned image only has to match.
 - The `rust` module refuses a `rust-toolchain.toml` (or `rust-toolchain`) that names no `channel`: rustup would use the
   runner's default toolchain, which moves. Add `channel = "stable"` (or a version) under `[toolchain]`.
 - In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
@@ -29,6 +34,11 @@ Each release's section is its GitHub release notes.
 - A floating Rust channel is resolved when a job is hashed: `cigen hash` fetches the channel's current manifest checksum
   from `static.rust-lang.org`, so a new release reruns the jobs that use it instead of letting them skip. If the fetch
   fails, the job runs. `cigen explain` shows what each channel resolved to.
+- A loose Node version in the `node` module is resolved on GitHub too, from `nodejs.org/dist/index.json`
+  (`CIGEN_NODE_DIST_URL` for a mirror): a new Node release that the version takes in reruns the jobs that use it. If
+  the index can't be fetched, or no release satisfies the version, the job runs with a warning. Replay resolves it as
+  of each commit's date. The module sets `check-latest: true` on `actions/setup-node` for a loose version, so the job
+  installs the newest release rather than an older Node in the runner's tool cache.
 - With a toolchain file, the `rust` module's install step also runs `rustup update` on the file's channel:
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
