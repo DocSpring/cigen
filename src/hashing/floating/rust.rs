@@ -23,10 +23,12 @@ pub(super) fn as_of(channel: &str, date: &str, index: &ManifestIndex) -> Resolut
         Some(published) => Resolution {
             value: format!("manifest of {published}"),
             described: format!("{name} as of {date} (its manifest of {published})"),
+            release: None,
         },
         None => Resolution {
             value: "no manifest".to_string(),
             described: format!("{name}, which had no release by {date}"),
+            release: None,
         },
     }
 }
@@ -45,6 +47,7 @@ pub(super) fn live(channel: &str) -> Resolution {
             Ok(checksum) => Resolution {
                 described: format!("{name}'s current manifest (sha256 {})", &checksum[..12]),
                 value: checksum,
+                release: None,
             },
             Err(error) => {
                 let resolution = unresolved(&name, &format!("{error:#}"));
