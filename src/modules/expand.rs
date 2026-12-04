@@ -54,7 +54,7 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
         inputs.extend(module.inputs());
         result.floating.extend(
             module
-                .floating(project_root)
+                .floating(project_root, &config.providers)
                 .with_context(|| context(job_id, name))?,
         );
     }

@@ -19,6 +19,7 @@ mod service;
 pub mod services;
 mod shell;
 mod steps;
+mod versions;
 
 pub use expand::{JobModules, expand_jobs, for_job};
 pub use problem::Problem;
@@ -95,8 +96,13 @@ pub trait Module {
     /// The steps the module adds for `provider`.
     fn expand(&self, provider: &str) -> Result<Expansion>;
     /// Pins that name a moving target (`toolchain: stable`), which the hash resolves to what
-    /// they name at `root` now (see `crate::hashing::floating`).
-    fn floating(&self, _root: &Path) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+    /// they name at `root` now (see `crate::hashing::floating`), for a config that generates
+    /// for `providers`.
+    fn floating(
+        &self,
+        _root: &Path,
+        _providers: &[String],
+    ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
         Ok(Vec::new())
     }
 }
