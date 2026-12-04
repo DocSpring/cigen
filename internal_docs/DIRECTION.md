@@ -866,7 +866,7 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 
 ## Pipeline values on CircleCI
 
-Built (PR "pipeline values core" #130 and the CircleCI provider PR #PVCI); verification against real CircleCI pending
+Built (PR "pipeline values core" #130 and the CircleCI provider PR #137); verification against real CircleCI pending
 (sc-8527). Before it, a CircleCI job that used a pipeline value (`<< pipeline.parameters.suite >>`,
 `<< pipeline.git.branch >>`) anywhere in its definition always ran, and so did every job that needed one. CircleCI fills the value
 in when it compiles the config, so the files and config a job's hash covers are the same whatever the value, and a pass

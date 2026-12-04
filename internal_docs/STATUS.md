@@ -633,7 +633,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     arrived as a JSON escape (`a\tb` as a tab). Each value is now read from a quoted heredoc (ended by a line holding `<< pipeline.id >>`) and written with
     `jq`; not
     through `environment:`, where CircleCI sets an empty value to `<nil>`.
-35. Resolved (PR #PVCI): on CircleCI, a job that used an orb's command (`node/install`) skipped like any other, but the
+35. Resolved (PR #137): on CircleCI, a job that used an orb's command (`node/install`) skipped like any other, but the
     orb's commands aren't in the generated config, so whether they use a pipeline value couldn't be seen: a latent false
     skip. Such a job now always runs, unless the orb is listed in `circleci: { orbs_without_pipeline_values }` and
     pinned to an exact version.
