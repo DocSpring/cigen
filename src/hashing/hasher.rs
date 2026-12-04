@@ -4,12 +4,10 @@
 //! change to one of them must make it run too.
 
 use super::files::FileHasher;
-use super::job::{
-    DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob, PatternFiles,
-};
+use super::job::{DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
 use super::needs;
+use super::pipeline::PipelineValues;
 use crate::inputs;
-use crate::pathspec::list_files;
 use crate::schema::CigenConfig;
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
@@ -20,11 +18,13 @@ pub(super) struct JobHasher<'a, 'f> {
     pub config: &'a CigenConfig,
     pub base_dir: &'a Path,
     pub files: &'f mut FileHasher,
-    patterns: PatternHasher,
+    patterns: super::patterns::PatternHasher,
     /// Digests of the jobs hashed so far, so a job two others need is hashed once.
     done: BTreeMap<String, Vec<u8>>,
     /// The jobs whose hashes are being computed, to catch a cycle in `needs`.
     chain: Vec<String>,
+    /// The pipeline values each job uses, mixed into its own digest.
+    pipeline: &'a PipelineValues,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -33,10 +33,17 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             config,
             base_dir,
             files,
-            patterns: PatternHasher::default(),
+            patterns: Default::default(),
             done: BTreeMap::new(),
             chain: Vec::new(),
+            pipeline: &super::pipeline::NONE,
         }
+    }
+
+    /// Mixes the pipeline values each job uses into its digest.
+    pub fn with_pipeline_values(mut self, pipeline: &'a PipelineValues) -> Self {
+        self.pipeline = pipeline;
+        self
     }
 
     /// `job_id`'s hash and what went into it. `generated_modules` is the modules digest its CI
@@ -76,10 +83,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
     /// A needed cigen `matrix:` job, hashed instance by instance (see `matrix::instances_digest`).
     fn instances_digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
-        let (base_dir, chain) = (self.base_dir, &self.chain);
+        let (base_dir, chain, pipeline) = (self.base_dir, &self.chain, self.pipeline);
         let files = &mut *self.files;
         super::matrix::instances_digest(self.config, job_id, |config| {
-            let mut hasher = JobHasher::new(config, base_dir, files);
+            let mut hasher = JobHasher::new(config, base_dir, files).with_pipeline_values(pipeline);
             hasher.chain = chain.clone();
             Ok(hasher.compute(job_id, None)?.0)
         })
@@ -193,6 +200,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             Ok(digest)
         })?;
 
+        let pipeline_values = self.pipeline.used_by(job_id)?;
+        super::pipeline::mix(&mut hasher, &pipeline_values);
+
         let digest = hasher.finalize().to_vec();
         let explained = JobHash {
             job: job_id.to_string(),
@@ -210,6 +220,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 .as_ref()
                 .is_some_and(|block| block.contains_key("strategy")),
             matrix_entry: None,
+            pipeline_values,
             hash: hex::encode(&digest),
             node_releases,
         };
@@ -265,47 +276,5 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             });
         }
         Ok(declared)
-    }
-}
-
-/// Pattern digests, each pattern listed and hashed once per run.
-#[derive(Default)]
-struct PatternHasher {
-    done: BTreeMap<String, (Vec<u8>, PatternFiles)>,
-}
-
-impl PatternHasher {
-    fn hash(
-        &mut self,
-        pattern: &str,
-        base_dir: &Path,
-        files: &mut FileHasher,
-    ) -> Result<(Vec<u8>, PatternFiles)> {
-        if let Some(done) = self.done.get(pattern) {
-            return Ok(done.clone());
-        }
-        let matched = list_files(base_dir, pattern)?;
-        let mut aggregate = Sha256::new();
-        if matched.is_empty() {
-            aggregate.update(b"empty");
-        }
-        for rel in &matched {
-            let digest = files.hash_file(&base_dir.join(rel), rel)?;
-            aggregate.update(rel.to_string_lossy().as_bytes());
-            aggregate.update([0u8]);
-            aggregate.update(&digest);
-        }
-        let result = (
-            aggregate.finalize().to_vec(),
-            PatternFiles {
-                pattern: pattern.to_string(),
-                files: matched
-                    .iter()
-                    .map(|rel| rel.to_string_lossy().replace('\\', "/"))
-                    .collect(),
-            },
-        );
-        self.done.insert(pattern.to_string(), result.clone());
-        Ok(result)
     }
 }

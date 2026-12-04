@@ -47,13 +47,13 @@ GitHub workflow, fails generation and names the job and step.
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | Skip a job whose inputs passed | Yes                                                                                                                                              | From 0.2.1 (unreleased, on `main`); not in 0.2.0                                                 |
 | How                            | Each job hashes its inputs, restores a pass marker from the Actions cache by exact key, and skips its remaining steps on a hit                   | A setup workflow hashes every job and continues the pipeline with only the jobs that need to run |
-| Cost of a skipped job          | It still starts: runner, checkout, installing cigen, hashing. In cigen's own CI, a median 28 s over its last 74 skips, which bills as one minute | Nothing: skipped jobs never start. One setup job per pipeline hashes every job                   |
+| Cost of a skipped job          | It still starts: runner, checkout, install, hashing (a median 28 s in cigen's CI, billed as one minute). From 0.2.1, `skip: planner` avoids this | Nothing: skipped jobs never start. One setup job per pipeline hashes every job                   |
 | Where passes are stored        | GitHub Actions cache                                                                                                                             | CircleCI cache (pass markers, keyed by branch)                                                   |
 
 From 0.2.1, on CircleCI, a setup job installs cigen, looks up each job's pass and continues the pipeline without the
 jobs that already passed, and `cigen_gate` stands for them in branch protection
-([how skipping works](/docs/skipping/#on-circleci)). In 0.2.0 the setup job can't run end to end, so CircleCI jobs
-don't skip.
+([how skipping works](/docs/skipping/#on-circleci)). In 0.2.0 the setup job can't run end to end, so CircleCI jobs don't
+skip.
 
 ## How the caches differ
 
@@ -79,8 +79,8 @@ So on GitHub, a pass recorded on a feature branch doesn't help a sibling branch,
 
 ## What cigen can't do yet
 
-CircleCI skipping isn't released yet (0.2.1). When it is, a job that uses pipeline values always
-runs, and anyone who can push can write a pass that `main` trusts, since
-CircleCI's cache is shared by every branch ([limits](/docs/skipping/#on-circleci)). Modules and other parity with
-GitHub Actions come after the GitHub work on the [roadmap](/docs/roadmap/). On GitHub Actions a skipped job still takes
-a runner and a checkout until the planned planner job exists.
+CircleCI skipping isn't released yet (0.2.1). When it is, a job that uses pipeline values always runs, and anyone who
+can push can write a pass that `main` trusts, since CircleCI's cache is shared by every branch
+([limits](/docs/skipping/#on-circleci)). Modules and other parity with GitHub Actions come after the GitHub work on the
+[roadmap](/docs/roadmap/). On GitHub Actions a skipped job still takes a runner and a checkout, unless its workflow uses
+the [planner](/docs/skipping/#the-planner) (`skip: planner`, from 0.2.1, unreleased, on `main`).

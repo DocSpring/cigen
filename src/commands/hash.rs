@@ -1,5 +1,6 @@
+use super::pipeline_args::PipelineValueArgs;
 use anyhow::{Context, Result, bail};
-use cigen::hashing::{FileHasher, HashCache, JobHash, hash_job};
+use cigen::hashing::{FileHasher, HashCache, JobHash, PipelineValues, hash_job};
 use clap::Args;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,6 +46,8 @@ pub struct HashArgs {
     #[arg(long = "matrix", requires = "job")]
     pub matrix: Option<String>,
 
+    #[command(flatten)]
+    pub pipeline: PipelineValueArgs,
     /// The hash the planner computed for this job. A different hash is a cigen bug: it prints a
     /// warning annotation and carries on with the hash it computed. Empty means no plan.
     #[arg(long = "expect", requires = "job")]
@@ -59,6 +62,7 @@ pub struct HashArgs {
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
+        let pipeline = args.pipeline.parse()?;
         let planned = planned_node_releases(args.node_releases.as_deref());
         let job_hash = cigen::hashing::floating::with_planned_node_releases(planned, || {
             job_hash(
@@ -68,6 +72,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
                 job_id,
                 args.modules_digest.as_deref(),
                 args.matrix.as_deref(),
+                &pipeline,
             )
         })?;
         if let Some(warning) = expect_warning(job_id, args.expect.as_deref(), &job_hash.hash) {
@@ -125,6 +130,7 @@ pub fn job_hash(
     job_id: &str,
     modules_digest: Option<&str>,
     matrix_entry: Option<&str>,
+    pipeline: &PipelineValues,
 ) -> Result<JobHash> {
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
@@ -142,6 +148,7 @@ pub fn job_hash(
         &mut file_hasher,
         modules_digest,
         matrix_entry,
+        pipeline,
     )?;
     file_hasher.save()?;
     Ok(job_hash)
@@ -241,6 +248,7 @@ pub fn job_hashes(
     base_dir: &Path,
     config: Option<&Path>,
     jobs: &[ToHash],
+    pipeline: &PipelineValues,
 ) -> Result<Vec<Result<JobHash>>> {
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
@@ -260,6 +268,7 @@ pub fn job_hashes(
                 &mut file_hasher,
                 job.modules_digest.as_deref(),
                 job.matrix_entry.as_deref(),
+                pipeline,
             )
         })
         .collect())

@@ -181,7 +181,8 @@ zstd would never match the planner's lookup on `ubuntu-latest`, so the planner a
 a job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
-never starts leaves its outputs empty, and every job runs, while the gate still checks them. A run cancelled while the
+never starts leaves its outputs empty, and every job runs, while the gate still checks them. (A planner that times out
+ends `cancelled`, which makes GitHub mark the whole run failed, though the gate passes once every job has.) A run cancelled while the
 planner runs is cancelled whole, and the gate fails.
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when

@@ -23,6 +23,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
   job that runs GitHub's matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
+  `hash`, `plan` and `explain` take `--pipeline-value NAME=VALUE` and `--uses-pipeline-value JOB=NAME`
+  (`src/hashing/pipeline.rs`): each CircleCI pipeline value a job uses goes into that job's own digest, so the jobs that
+  need it change with it too, and a value a job uses that wasn't given makes it unhashable. The CircleCI provider doesn't
+  pass them yet: a job that uses pipeline values still always runs (DIRECTION.md, "Pipeline values on CircleCI").
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
@@ -345,6 +349,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/cigen_pipeline_values.rs`: `--pipeline-value` and `--uses-pipeline-value` on `cigen hash`, `plan` and `explain`:
+  a value a job uses changes its hash and the same value gives the same one (an empty value differs from none; quotes,
+  newlines, backslashes, `=` and `<nil>` are distinct values), a job that needs it changes with it, a job using none is
+  unchanged, a missing value is an error, and `plan` writes `cigen hash`'s hashes and keeps a job with a missing value and
+  the jobs that need it; a use naming no job in the config (an instance's name, a run name, a typo) and a value given
+  twice are errors, and a job that needs a cigen `matrix:` job using a value changes with it.
 - `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
   gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
   running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none
@@ -364,8 +374,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   through another) run when the planner crashes; a failure hidden by job-level `continue-on-error` is never recorded
   and runs again; a job with its own `failure()` keeps it and doesn't run its needs; a job whose `if:` uses
   `success()` runs when its inputs change though its needs were planned away; a cancelled job, or a cancel
-  during the planner, fails the gate and runs again; two planned workflows name their gates. `tests/mockci_cancel.rs`
-  replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow.
+  during the planner, fails the gate and runs again; a planned job that times out fails the gate and runs again; a needed job that times out skips its
+  dependents, fails the gate and records only the jobs that passed; a time-out hidden by job-level `continue-on-error`
+  passes the gate but is never recorded; a planner that times out runs everything green; two planned workflows name their gates. `tests/mockci_cancel.rs`
+  replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow, and
+  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows.
   `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
