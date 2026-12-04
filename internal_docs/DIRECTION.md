@@ -546,6 +546,51 @@ A time bucket in the hash was rejected: a release inside the bucket false-skips 
 with a floating pin can't false-skip either, but the rust module's default is `stable`, so most Rust jobs would never
 skip.
 
+#### Scheduled pipelines on CircleCI (known problem 31)
+
+A scheduled run never skips on GitHub Actions. On CircleCI it still does: the setup workflow plans a scheduled pipeline
+like any other, so a nightly schedule that exists to catch a new compiler or a republished image skips every job whose
+hash already passed, and tests nothing. That's a false skip under the wrong trigger, the same class as #87.
+
+**Proposal.** The setup job's `Plan jobs` step already has one way to run everything: the `skip_cache` pipeline
+parameter copies `main.yml` to `planned.yml` unplanned. A scheduled pipeline takes that path too, and its jobs record
+their passes as usual, as on GitHub. Pushes after it skip as before.
+
+**Telling a scheduled pipeline apart.** CircleCI has three pipeline values for it, none available everywhere:
+
+| Value                    | Scheduled when | Where it exists                                              |
+| ------------------------ | -------------- | ------------------------------------------------------------ |
+| `pipeline.trigger.type`  | `schedule`     | Cloud: GitHub App, GitHub OAuth, Bitbucket                   |
+| `pipeline.event.name`    | `schedule`     | Cloud: the same                                              |
+| `pipeline.schedule.name` | not empty      | Cloud and Server: GitHub OAuth and Bitbucket, not GitHub App |
+
+`pipeline.trigger_source` (`scheduled_pipeline`) is deprecated; support ended on 1 August 2026.
+
+A config can't safely name both. CircleCI refuses to compile a config that names a pipeline value its pipeline
+doesn't define ("Unknown variable(s): …", seen with values an integration doesn't provide), so naming
+`pipeline.schedule.name` would break GitHub App pipelines, and `pipeline.trigger.type` would break Server.
+
+So the step checks one, chosen by a `circleci:` setting (`scheduled_pipeline_signal`, name to settle):
+
+- **Default, `pipeline.trigger.type`:** `[ "<< pipeline.trigger.type >>" = schedule ]`. Every Cloud pipeline type
+  defines it.
+- **`pipeline.schedule.name`**, for Server: `[ -n "<< pipeline.schedule.name >>" ]`.
+
+The wrong choice fails loudly: CircleCI won't compile the config, and nothing skips silently. A pipeline parameter the
+schedule passes (`scheduled: true`) was considered and rejected as the signal: one schedule set up without it skips
+silently.
+
+**To verify first:** the compile refusal for `pipeline.trigger.type` on Server, and for each Cloud pipeline type that
+it's defined, against CircleCI itself (the config compile API, or a throwaway project), before settling on the
+default.
+
+**Test first.** mockci's CircleCI mode fills in `pipeline.trigger.type`, `pipeline.event.name` and
+`pipeline.schedule.name` from the event: an `Event::OnBranch { name: "schedule" }` gives `schedule`, `schedule` and a
+schedule name, and a push gives its integration (`github_app`), `push` and empty. mockci refuses a value the
+pipeline type doesn't define, as CircleCI does. The end-to-end test: a job passes on a push, a scheduled pipeline at
+the same commit runs it and records its pass, and the push after that skips it. Docs: skipping.md's CircleCI limits and
+"Scheduled runs" lose their CircleCI caveat, and STATUS known problem 31 loses its last sentence.
+
 ### The catalogue
 
 The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.rs` checks that every module:
