@@ -35,6 +35,14 @@ pub struct JobHash {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pipeline_values: BTreeMap<String, String>,
     pub hash: String,
+    /// The exact Node release each Node version resolved to (`22` → `22.12.0`), which the
+    /// planner hands the job. `cigen explain` names it in `also_hashed`.
+    #[serde(skip)]
+    pub node_releases: std::collections::BTreeMap<String, String>,
+    /// The same releases by the hash step's output that setup-node reads
+    /// (`node_release_<digest>` → `22.12.0`).
+    #[serde(skip)]
+    pub release_outputs: std::collections::BTreeMap<String, String>,
 }
 
 /// One entry of a job's `inputs`.

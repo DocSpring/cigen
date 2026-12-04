@@ -37,23 +37,25 @@ pub fn runner_oses(
     container: bool,
     strategy: Option<&Value>,
 ) -> Vec<Option<RunnerOs>> {
-    if container {
-        return vec![Some(RunnerOs::Linux)];
-    }
-    let runner = match runs_on {
-        Some(runs_on) => labels(runs_on),
-        None if image.trim().is_empty() || is_container_image(image) => {
-            return vec![Some(RunnerOs::Linux)];
-        }
-        None => vec![image.to_string()],
-    };
     let entries = strategy
         .and_then(|strategy| strategy.get("matrix"))
         .and_then(matrix_entries)
         .unwrap_or_else(|| vec![Mapping::new()]);
+    let runner = runs_on.map_or_else(|| vec![image.to_string()], labels);
     entries
         .iter()
-        .map(|entry| labels_os(&fill_matrix(&runner, entry)))
+        .map(|entry| {
+            let labels = fill_matrix(&runner, entry);
+            let container_image = runs_on.is_none()
+                && labels
+                    .iter()
+                    .all(|image| image.trim().is_empty() || is_container_image(image));
+            if container || container_image {
+                Some(RunnerOs::Linux)
+            } else {
+                labels_os(&labels)
+            }
+        })
         .collect()
 }
 
@@ -255,5 +257,20 @@ mod tests {
             oses(None, "windows-latest", other),
             [Some(Windows), Some(Windows)]
         );
+    }
+
+    #[test]
+    fn a_container_job_runs_every_matrix_entry_on_linux() {
+        let three = Some("matrix:\n  rust: [stable, beta, nightly]");
+        assert_eq!(oses(None, "rust:latest", three), [Some(Linux); 3]);
+        assert_eq!(oses(None, "", three), [Some(Linux); 3]);
+        let container = runner_oses(
+            Some(&"windows-latest".into()),
+            "",
+            true,
+            Some(&serde_yaml::from_str("matrix:\n  rust: [stable, beta]").unwrap()),
+        );
+        assert_eq!(container, [Some(Linux); 2]);
+        assert!(oses(None, "rust:latest", Some("matrix: {}")).is_empty());
     }
 }

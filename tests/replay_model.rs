@@ -219,6 +219,27 @@ fn with_an_install_job_a_run_on_another_os_always_runs() {
 }
 
 #[test]
+fn a_container_job_counts_every_entry_of_its_matrix() {
+    let matrix = "        github:\n          strategy:\n            matrix:\n              rust: [stable, beta, nightly]\n";
+    let container = "        github:\n          container: rust:latest\n          strategy:\n            matrix:\n              rust: [stable, beta]\n";
+    let empty = "        github:\n          strategy:\n            matrix: {}\n";
+    let jobs = job("image", matrix) + &job("container", container) + &job("empty", empty);
+    let report = report(
+        five_commits(&config("github", "", &jobs)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    // A container image (`image: rust:latest`) or a `container:` runs every entry on Linux.
+    assert_eq!(report["jobs"]["image"]["entries"], 3);
+    assert_eq!(counts(&report, "image"), (3, 12));
+    assert_eq!(report["jobs"]["container"]["entries"], 2);
+    assert_eq!(counts(&report, "container"), (2, 8));
+    // A matrix with no entries runs nothing.
+    assert_eq!(report["jobs"]["empty"]["entries"], 0);
+    assert_eq!(counts(&report, "empty"), (0, 0));
+}
+
+#[test]
 fn a_github_matrix_from_an_expression_counts_as_one_run_and_says_so() {
     let strategy = "        github:\n          strategy:\n            matrix: '${{ fromJSON(vars.MATRIX) }}'\n";
     let report = report(

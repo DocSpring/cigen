@@ -97,6 +97,9 @@ struct Node {
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
+    /// Whether the job has a hash step on GitHub, whose output names the release a loose
+    /// version resolved to.
+    hashed: bool,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -131,6 +134,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         cache: params.cache,
         lockfile,
         circleci_image_error,
+        hashed: context.hashed,
     }))
 }
 
@@ -168,9 +172,11 @@ impl Module for Node {
         inputs
     }
 
-    /// A loose version, when the config targets GitHub, where setup-node installs it. On
-    /// CircleCI the job's image decides, and its exact tag is in the hash already; a CircleCI job
-    /// of a config that targets both providers resolves too, which can only cost a rerun.
+    /// The version, when the config targets GitHub, where setup-node installs it: a loose one
+    /// resolves to a release, an exact one to itself, and the hash step writes either for
+    /// setup-node. On CircleCI the job's image decides, and its exact tag is in the hash already;
+    /// a CircleCI job of a config that targets both providers resolves too, which can only cost a
+    /// rerun.
     ///
     /// And each file a manifest points the install at that cigen can't hash, on any provider:
     /// it makes the job run every time.
@@ -187,9 +193,9 @@ impl Module for Node {
             .collect();
         if let Some(spec) = self.version.spec()
             && providers.iter().any(|provider| provider == "github")
-            && node_spec(spec)?.is_some()
         {
-            pins.push(FloatingPin::node(spec.to_string()));
+            node_spec(spec)?;
+            pins.push(FloatingPin::node(spec.to_string(), &self.path));
         }
         Ok(pins)
     }

@@ -34,13 +34,17 @@ jobs:
 - npm is the one bundled with the Node installed: a version in `"packageManager": "npm@<version>"` picks npm but isn't
   installed.
 - On GitHub, a loose version (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an `engines.node` range) is hashed as the
-  newest release in `https://nodejs.org/dist/index.json` it takes in (`CIGEN_NODE_DIST_URL` for a mirror), so a new
-  Node release that the version allows reruns the job. If the index can't be fetched, or no release satisfies the
-  version, the job runs with a warning. Prereleases are left out. For a loose version the module sets
-  `check-latest: true` on `setup-node`, so it installs the newest release from its own manifest rather than an older
-  one in the runner's tool cache. That manifest can lag nodejs.org by hours, and a job that runs then can pass on an
-  older Node than its hash names, so pin an exact version (`22.11.0`) where the exact Node matters. A version cigen
-  can't resolve (`lts/-1`, `stable`) is an error. `preinstalled` is the runner's Node, outside the hash.
+  newest release in `https://nodejs.org/dist/index.json` it takes in (`CIGEN_NODE_DIST_URL` for a mirror), so a new Node
+  release that the version allows reruns the job. If the index can't be fetched, or no release satisfies the version,
+  the job runs with a warning. Prereleases are left out. The job's hash step writes the release it resolved as an output
+  (an exact version as itself), and `setup-node` installs exactly that release, from nodejs.org if its own manifest
+  doesn't list it yet. The output is named by the module's `path` (`node_release_<digest of the path>`), not its
+  version, so a version changed in `.nvmrc` or `engines.node` without regenerating still reaches `setup-node`. A planned
+  job (`skip: planner`) gets the planner's release through `cigen hash --node-releases`, so it installs the release its
+  plan hashed. When the version couldn't be resolved, or the job has no hash step, `setup-node` gets the version as
+  written (or the version file) with `check-latest: true`, so it doesn't take an older Node from the runner's tool
+  cache. A version cigen can't resolve (`lts/-1`, `stable`) is an error. `preinstalled` is the runner's Node, outside
+  the hash.
 - On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image tagged with an exact version the pin
   takes in (`cimg/node:22.12.0` for `22`), never a tag that moves (`cimg/node:22`, `node:lts`). A digest pins the
   image, so its tag only has to match. The image is in the hash, so a new tag reruns the job.

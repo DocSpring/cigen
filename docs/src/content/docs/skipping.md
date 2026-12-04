@@ -122,7 +122,9 @@ the install job nor downloads its artifact, and it can't have `inputs`: `cigen g
 step would run that build. A GitHub matrix whose entries pick the runner (`${{ matrix.os }}`) counts each entry. Run
 such a job on every commit, or leave out `cigen_install` so every job installs the release for its own runner. cigen
 reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted runner's
-labels); any other runner, a runner group without `labels:` included, counts as Linux.
+labels); any other runner, a runner group without `labels:` included, counts as Linux. When cigen can't tell the
+install job's own OS (its runner is an expression, or a matrix over several OSes), it counts every job as able to run
+its build.
 
 ## The planner
 
@@ -202,7 +204,10 @@ they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that 
 (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the `cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
 that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
-[`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip.
+[`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip. That doesn't help a Windows job: whatever
+it needs (a Linux build job that feeds a Windows test job, say) runs on every commit, while the Windows job itself
+still skips when its inputs are unchanged. To let such a build job skip, give it `skip: in_job`: it then starts on
+every commit but checks its own pass and stops early on a hit.
 
 A job whose `if:` calls `always()`, `failure()` or `cancelled()` decides for itself what its needs' results mean, so
 the planner leaves it out and its `if:` alone, and doesn't run the jobs it needs for it: a notify job with
@@ -245,9 +250,12 @@ job.
 - An exact version (`22.12.0`) isn't fetched. A version cigen can't read (`lts/-1`, `stable`) is an error.
 - If the index can't be fetched, the hash step warns and the job runs, as for Rust.
 - A version no release satisfies runs the job with a warning, since setup-node couldn't install it.
-- The module sets `check-latest: true` on `actions/setup-node` for a loose version, so it installs the newest release
-  in its own manifest rather than an older Node in the runner's tool cache. The manifest can lag nodejs.org by hours,
-  and a job that runs then can pass on an older Node than its hash names. Pin an exact version where that matters.
+- The job installs the release its hash names: the hash step writes it as an output, and `actions/setup-node` gets
+  it as `node-version`. A planned job (`skip: planner`) hashes and installs the release the planner resolved, even if
+  a newer one ships while the run waits. When the version couldn't be resolved, the job runs and setup-node gets the
+  version as written, with `check-latest: true` so it doesn't settle for an older Node in the runner's tool cache, as
+  it does in a job with no hash step. The output is named by the module's `path`, not its version, so a version changed
+  in `.nvmrc` or `engines.node` without regenerating still installs the release the hash names.
 - `CIGEN_NODE_DIST_URL` points at a mirror with an `index.json` in the same format.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.
@@ -367,9 +375,39 @@ What to know:
 - **Rerunning a parallel job** with CircleCI's "Rerun failed tests" (or rerunning the workflow from failed) records its
   pass once the rerun passes, the same as any retry on the commit: the pass says the job's tests passed at those inputs.
 - **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in its
-  definition (its steps, a command it runs, its environment, its image or a service's image) always runs: CircleCI
-  fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
-  job that needs one, directly or through other jobs, since it may use what that job made.
+  definition (its steps and their `when` conditions, a command it runs, its environment, its image or a service's
+  image, its `circleci:` block) skips per value: each value it uses goes into its hash, so a pass with one value never
+  skips a run with another. A job that needs it reruns when the value changes too. Each instance of a `matrix:` job
+  hashes the values every instance uses, so an instance reruns when only another instance's value changes. A value over
+  about 128 KiB is too long to pass on the command line: the job fails loudly rather than skipping.
+- **Some jobs always run,** and so does every job that needs one, since it may use what that job made: a job that uses
+  `<< pipeline.id >>` or `<< pipeline.number >>` (they differ in every pipeline), a job where a pipeline value picks the
+  step or executor to use (`executor: << pipeline.parameters.executor >>`) or is passed to a command or orb step as a
+  parameter (which the command may use as a step name; a `run:` command using one is hashed as usual) or is the
+  default of a parameter typed `executor` or `steps`, and a job that uses anything from an orb
+  (a command such as `node/install`, even passed to another command as a step parameter, or an executor such as
+  `node/default`), whose own steps aren't in the config, so whether they read a pipeline value can't be seen. If you
+  know an orb's commands read none, list it, pinned to an exact version, and its jobs skip again; moving the pin reruns
+  them:
+
+  ```yaml
+  # cigen.yml
+  provider: circleci
+  circleci:
+    orbs:
+      node: circleci/node@5.2.0
+    orbs_without_pipeline_values: [node]
+  workflows:
+    ci:
+      jobs:
+        test:
+          image: cimg/node:current
+          inputs: ['src/**']
+          steps:
+            - node/install-packages
+            - run: npm test
+  ```
+
 - **Each instance of a cigen `matrix:` job** skips on its own, as on GitHub Actions: its hash step and the setup job
   both hash it with its entry (`cigen hash --matrix`), so changing one entry's value or inputs reruns only that
   instance. A job that needs the matrix job reruns when any instance does, and keeps every instance it needs.
