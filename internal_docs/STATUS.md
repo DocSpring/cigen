@@ -485,7 +485,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
     `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
     is always `main`.
-29. Resolved (PR #PRNUM): on CircleCI, a job with `parallelism` never recorded a pass, so it always ran: each container
+29. Resolved (PR #99): on CircleCI, a job with `parallelism` never recorded a pass, so it always ran: each container
     would save its own cache, and one container passing doesn't mean the job did.
 30. A CircleCI job with no `image` and no executor in its `circleci:` block runs in `ubuntu-latest`, the default
     `image`, as a Docker image, which doesn't exist, so CircleCI fails the job. The default is a GitHub runner label;
