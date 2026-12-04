@@ -38,8 +38,14 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   as extra Docker images. Each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are several), the
   one job to make a required check.
 
-From a job's `circleci:` block the provider takes only `resource_class` and `parallelism` (and `type: approval`); any
-other key is dropped without a warning, so set a job's environment with its top-level `env:`. The top-level `circleci:`
+A job's `circleci:` block goes into the generated job: `working_directory`, `shell`, `resource_class`, `parallelism` and
+any other CircleCI job key, unchanged. Its `environment` merges with the job's `env:`, and a variable set in both is an
+error. `context` and `serial-group` go on the job's entry in the workflow, where CircleCI reads them. A job that leaves
+`image` unset can choose its own executor with `machine`, `macos`, `docker` or `executor`; with an `image` or
+`services`, cigen writes `docker` itself, and setting one of those too is an error. `steps`, `requires`, `name`,
+`matrix`, `filters`, `pre-steps`, `post-steps` and `override-with` are errors that say what to write instead (`filters`
+because a job it leaves out never reports to `cigen_gate`), and so is any `type` but `approval`. A
+`<< pipeline.* >>` value in any of these keys means the job always runs, as it does in steps. The top-level `circleci:`
 block is merged into the config. Job ids starting with `cigen_` are reserved. `cigen_install: { job: ... }` is for
 GitHub Actions only: on CircleCI the setup job and each job download the cigen release that generated the config.
 

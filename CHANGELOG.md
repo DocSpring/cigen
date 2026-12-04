@@ -106,6 +106,9 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 - Jobs skip when their inputs already passed. A generated setup workflow installs cigen, looks up each job's pass in
   the CircleCI cache (on its own branch, then `main`) and continues the pipeline without the jobs that passed.
   `cigen_gate` stands for the skipped jobs in branch protection. A fork build records no pass.
+- A job's `circleci:` block reaches the generated job (`working_directory`, `shell`, `machine` and the rest), its
+  `environment` merges with `env:`, and `context` and `serial-group` go on the workflow entry. 0.1.0 kept only
+  `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
 - Strings that CircleCI's YAML 1.1 would read as something else (`yes`, `no`, `1_000`, `1:20`) are quoted in the
   generated config, so they stay strings.
 - A literal `<<` in a generated CircleCI string (a shell heredoc such as `cat <<EOF`) that isn't a `<< pipeline.* >>`,

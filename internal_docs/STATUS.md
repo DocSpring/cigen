@@ -194,7 +194,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
     Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
-    Of a job's `circleci:` block it keeps only `resource_class`, `parallelism` and `type` (known problem 26).
+    A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
+    error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
+    an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
+    `type` other than `approval` are errors with the fix. A pipeline value in any of them stops planning.
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
@@ -244,6 +247,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
   job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
+- `tests/circleci_job_keys.rs`: a job's `circleci:` block reaches the job (and its `environment` reaches a step in
+  mockci), `context` and `serial-group` reach the workflow entry, a pipeline value in either stops planning, a job with
+  no `image` sets its own `machine`, and each clashing key is an error naming the job.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
@@ -418,9 +424,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
     the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
     the merge group's result on `main` is in DIRECTION.md ("Merge queues").
-26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
-    `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
-    The docs said the block was merged; the job's top-level `env:` works.
+26. Resolved (PR #TBD): the CircleCI provider dropped every key of a job's `circleci:` block except `resource_class`,
+    `parallelism` and `type`, without a warning, so `circleci: { environment: … }` vanished.
 
 <!-- 27 is PR #75's (the GitHub skip flow records a pass under any trigger). -->
 
@@ -432,6 +437,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     is always `main`.
 29. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
     cache, and one container passing doesn't mean the job did. The gate still checks every container.
+30. A CircleCI job with no `image` and no executor in its `circleci:` block runs in `ubuntu-latest`, the default
+    `image`, as a Docker image, which doesn't exist, so CircleCI fails the job. The default is a GitHub runner label;
+    the CircleCI provider should refuse it with a fix instead.
 
 ## Next
 
