@@ -42,8 +42,55 @@ steps:
 | A command name, such as `- setup_db`         | Dropped            | The command                             |
 | A CircleCI step, such as `- store_artifacts` | Dropped            | Passed through unchanged                |
 
-Two gaps on GitHub Actions today: a `name:` on a `uses:` step is dropped, and steps it doesn't recognise (commands and
-CircleCI steps) are dropped without an error.
+On GitHub Actions, steps it doesn't recognise (commands and CircleCI steps) are dropped without an error for now.
+
+### Other step keys
+
+A step keeps every key you give it. Keys cigen doesn't model, such as `id`, `shell`, `continue-on-error` or CircleCI's
+`when`, go to the provider unchanged and are part of the job's hash, so changing one makes the job run. A key can sit
+beside `run:` or inside it:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      lint:
+        image: node:24
+        steps:
+          - run: npm ci
+            name: Install
+          - run:
+              name: Lint
+              command: npm run lint
+              shell: bash
+          - name: Upload the report
+            id: upload
+            uses: actions/upload-artifact@v4
+            with:
+              name: lint-report
+              path: reports/lint.json
+            continue-on-error: true
+```
+
+The GitHub provider fails on a key a GitHub step can't have, and names the job, the step and the keys it can have:
+
+```yaml
+# cigen.yml
+# error: `when` is not a GitHub step key
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        steps:
+          - run: make test
+            when: always
+```
 
 ## Commands
 

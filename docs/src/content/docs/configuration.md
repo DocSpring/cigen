@@ -95,7 +95,8 @@ workflows:
           - run: cargo test
 ```
 
-Commands, steps and package specs still accept keys cigen doesn't know, and pass them through.
+Commands and package specs still accept keys cigen doesn't know. Steps keep every key they're given and pass it to
+the provider: see [other step keys](/docs/steps-and-commands/#other-step-keys).
 
 ## JSON schemas
 
