@@ -14,6 +14,13 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   once. Every job with `inputs` runs on its first push after upgrading, and skips again from then on.
 - A job that needs a job with `modules` gets a new hash once, so it also runs once.
 
+### Known limits
+
+- A skipped job still starts a runner: it checks out, installs cigen and hashes before it skips. A planner job that
+  decides before any job starts is planned.
+- CircleCI jobs don't skip yet.
+- Passes live in the GitHub Actions cache, so they're scoped by branch and evicted after 7 days unused.
+
 ### Commands
 
 - `cigen validate` checks a config without generating anything and lists every problem, each with its file, key path
@@ -81,6 +88,9 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 
 - Strings that CircleCI's YAML 1.1 would read as something else (`yes`, `no`, `1_000`, `1:20`) are quoted in the
   generated config, so they stay strings.
+- A literal `<<` in a generated CircleCI string (a shell heredoc such as `cat <<EOF`) that isn't a `<< pipeline.* >>`,
+  `<< parameters.* >>` or `<< matrix.* >>` tag is an error naming the job and step, with the fix `\<<`, before
+  CircleCI fails the pipeline with "Unclosed '<<' tag".
 
 ### Skipping
 
@@ -94,8 +104,6 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   others.
 - Input globs match with gitignore's rules: a glob with no `/` matches at any depth, so `**/*.md` and `*.md` include the
   root's files, and a glob naming a directory matches everything under it.
-- cigen's own `test` job now lists the docs case studies as inputs, so a change to one runs the test that checks it. A
-  test requires every file the docs test reads to be among the job's inputs.
 - The GitHub Actions skip-cache key was a constant string, so a job could skip after its inputs changed. It's now the
   job's hash, and end-to-end tests run the generated workflows in a GitHub Actions simulator to check that changed
   inputs run and unchanged ones skip.
