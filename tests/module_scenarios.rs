@@ -208,8 +208,10 @@ fn an_unknown_module_or_parameter_fails_generation_with_a_fix() {
         assert!(!output.status.success(), "{modules}: {output:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(expected), "{modules}: {stderr}");
+        // The error says where: the job's file and the module's place in its `modules:`.
         assert!(
-            stderr.contains("job `test`, module `"),
+            stderr
+                .contains(".cigen/workflows/ci/jobs/test.yml (at workflows.ci.jobs.test.modules."),
             "{modules}: {stderr}"
         );
     }
