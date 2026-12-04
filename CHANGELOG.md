@@ -20,8 +20,8 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   planner job that decides before any job starts is planned.
 - Passes live in the GitHub Actions cache or the CircleCI cache, so they're scoped by branch (a branch also reuses
   `main`'s). GitHub evicts them after 7 days unused.
-- On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`), and each instance of a
-  cigen `matrix:` job always run.
+- On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
+  and each instance of a cigen `matrix:` job always run.
 
 ### Commands
 

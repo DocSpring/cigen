@@ -174,8 +174,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     marker only if it holds the current hash. Pass keys name the branch
     (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
     `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
-    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. A job that uses pipeline values (`<< pipeline.* >>`, in its steps, environment or commands;
-    `pipeline_values.rs`) isn't planned. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
+    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
+    definition, steps or commands; `pipeline_values.rs`) isn't planned, and neither is a job that needs one, transitively. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
     `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
     a marker in the workspace.
     `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
@@ -228,7 +228,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   every job.
 - `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
   `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
-  a job that uses a pipeline parameter, directly or through a command, runs with every value.
+  a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
+  job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,

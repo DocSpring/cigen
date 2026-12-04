@@ -185,9 +185,10 @@ What to know:
 - **Anyone who can push** can still write a pass that `main` will trust: CircleCI's cache is shared by every branch, so a
   branch whose config saves a cache under `main`'s key isn't stopped.
 - **A job with `parallelism`** always runs, because one container passing doesn't mean the job did.
-- **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`), in its steps or
-  through a command, always runs: CircleCI fills them in when it compiles the config, so its hash can't tell one
-  pipeline's values from another's.
+- **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in its
+  definition (its steps, a command it runs, its environment, its image or a service's image) always runs: CircleCI
+  fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
+  job that needs one, directly or through other jobs, since it may use what that job made.
 - **Markers expire** 15 days after they're saved, like every CircleCI cache.
 - **If planning goes wrong** (a config that doesn't load, a job it can't hash), every job runs. Installing cigen is
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing

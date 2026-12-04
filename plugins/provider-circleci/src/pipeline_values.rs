@@ -1,17 +1,20 @@
 //! Jobs that use pipeline values (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`)
 //! aren't planned. CircleCI fills those in when it compiles the config, so the same files can
 //! run differently from one pipeline to the next, and a job's hash, which covers its files and
-//! config, can't tell: a pass with one parameter value would skip a run with another.
+//! config, can't tell: a pass with one parameter value would skip a run with another. A job that
+//! needs one isn't planned either, since it may use what that job made.
 
 use crate::commands::build_commands_map;
 use crate::context::CircleciContext;
+use crate::job::{build_checkout_invocation, job_settings};
 use crate::steps::convert_steps_list;
 use anyhow::Result;
 use serde_yaml::Value;
 use std::collections::BTreeSet;
 
-/// The ids of the jobs whose steps, environment or commands (and the commands those use) refer
-/// to a pipeline value.
+/// The ids of the jobs whose definition (images, services, environment, resource class), steps
+/// or commands (and the commands those use) refer to a pipeline value, and of every job that
+/// needs one of them, directly or through other jobs.
 pub(crate) fn jobs_using_pipeline_values(context: &CircleciContext) -> Result<BTreeSet<String>> {
     let commands = build_commands_map(context)?;
     let mut using = BTreeSet::new();
@@ -30,14 +33,28 @@ pub(crate) fn jobs_using_pipeline_values(context: &CircleciContext) -> Result<BT
             break;
         }
     }
+    let checkout = mentions(&build_checkout_invocation(&context.checkout));
     let mut jobs = BTreeSet::new();
     for job in &context.schema.jobs {
         let steps = Value::Sequence(convert_steps_list(&job.steps)?);
-        let uses = mentions(&steps)
-            || invoked(&steps).iter().any(|c| using.contains(c))
-            || job.env.values().any(|value| mentions_text(value));
+        let uses = checkout
+            || mentions(&Value::Mapping(job_settings(job, context)?))
+            || mentions(&steps)
+            || invoked(&steps).iter().any(|c| using.contains(c));
         if uses {
             jobs.insert(job.id.clone());
+        }
+    }
+    // A job that needs one of those may use what it made: a file in the workspace, an image.
+    loop {
+        let before = jobs.len();
+        for job in &context.schema.jobs {
+            if !jobs.contains(&job.id) && job.needs.iter().any(|need| jobs.contains(need)) {
+                jobs.insert(job.id.clone());
+            }
+        }
+        if jobs.len() == before {
+            break;
         }
     }
     Ok(jobs)
