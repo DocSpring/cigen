@@ -66,7 +66,9 @@ To choose a GitHub runner for a container job, set `runs-on` in the job's `githu
 
 `needs` takes one job id or a list. Every id must be a job in the config, and a job can't need itself. Generated jobs
 keep the dependencies. A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
-would (see [inputs](/docs/inputs/)).
+would (see [inputs](/docs/inputs/)). A job that a matrix runs in several stages (`- { stage: us }`, `- { stage: eu }`,
+with `stage_prefix` on) is needed stage by stage: a job in the `us` stage needs `us_build`, and a job in a stage `build`
+has no instance in (an approval in `review`) needs every instance.
 
 ## Services
 
@@ -116,5 +118,13 @@ workflows:
           - run: cargo test
 ```
 
-Each combination becomes its own job, named after the job and its values: `test-stable` and `test-beta`. Today the
-values aren't passed into the job's steps. On CircleCI, a value with a dot (`1.90`) makes a job name CircleCI rejects.
+Each combination becomes its own job, named after the job and its values: `test-stable` and `test-beta`. A job name
+keeps only letters, digits, `-` and `_`, the characters both GitHub and CircleCI accept, so any other character in a
+value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations that would get the same name are an error,
+and so is a name that doesn't start with a letter. Today the values aren't passed into the job's steps, and a matrix job
+with `inputs` fails at its hash step.
+
+GitHub's own matrix also works, passed through the `github:` block (`github: { strategy: { matrix: … } }`), with
+`${{ matrix.x }}` in the steps. Every entry runs the same job definition, so the generated hash step passes the entry
+to `cigen hash --matrix`, and each entry gets its own hash and pass marker: an entry that failed never reuses another
+entry's pass.

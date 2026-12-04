@@ -11,6 +11,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   the config and exits non-zero with every problem it found; `--format json` prints
   `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`).
+  `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
+  hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
+  by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
+  or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
+  the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
+  two always agree. Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
+  hash equals the CI step's for a config that hasn't changed since it was generated. The jobs a job needs are hashed the
+  same way, with this cigen's modules digest, so a job that needs a job with modules got a new hash in CI with #14 (its
+  generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
+  job that runs GitHub's matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash
+  (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
+  `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
+  a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -35,7 +48,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     extras, a workflow's becomes its workflow settings (`on`, `permissions`, `concurrency`), and the top-level block
     goes into the provider's raw config.
   - Job ids are unique across workflows. In a nested job, `needs: [compile]` names a sibling (`build/compile`) when one
-    exists.
+    exists. With `stage_prefix` on, a job needs the instances of a job in its own stage when there are any, and every
+    instance in the other stages otherwise.
 - **JSON schemas** (`schemas/v1/`, generated from `src/schema/` by `src/schema/json.rs`): `cigen.schema.json` for a whole
   `cigen.yml` (and `.cigen/config.yml`, `.cigen/config/*.yml`), and `workflow`, `job` and `command` schemas for the
   other files of a `.cigen/` directory. They are as strict as the loader: unknown keys are errors except inside
@@ -43,11 +57,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   top level allows `$schema`. `tests/json_schema.rs`
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
-- **Derived inputs** (`src/inputs.rs`, `src/commands/needs_hash.rs`): `cigen hash --job` adds, on top of a job's
+- **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
   `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
   commands it uses (through other commands too), the services it names, the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
-  toolchain pins, lockfiles and `package.json` `packageManager`, plus each module's resolved parameters, its steps for
+  toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
+  scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
@@ -67,13 +82,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
     `Cargo.toml`, `**/Cargo.toml`, `Cargo.lock`, the toolchain files and `.cargo/config.toml` to the job's inputs.
-- **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion.
+- **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
+  accept (`src/orchestrator/job_names.rs`).
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. Jobs with `inputs` get a skip flow: `cigen hash`
     computes the job hash, an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
-    hit, and a marker is recorded on success. Generated `cigen` commands pass `--config` only when the config isn't
-    `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate` command.
+    hit, and a marker is recorded on success. A job with GitHub's own matrix (`github: { strategy }`) passes each
+    entry to `cigen hash --matrix`, so entries get separate keys. Generated `cigen` commands pass `--config` only
+    when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
+    command.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
       release's `.sha256`, and puts it on `PATH`; a checksum mismatch fails the job. `cigen_install: { job: <id> }`
@@ -130,17 +148,29 @@ What the code does today, checked against the code in December 2026. Where cigen
   files, `docs/**/*.md` includes `docs/a.md`, `*.md` matches at any depth, `/*.md` only at the root, `docs/*.md` only
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
   changes a file and checks whether the hash changes.
+- `tests/matrix_skip.rs`: a job with GitHub's own matrix runs its generated hash step once per entry: two entries get
+  different skip keys, and after one entry passes and another fails, the failed one runs again with unchanged inputs.
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
   (`GIT_TEST_ASSUME_DIFFERENT_OWNER`), at the repository root and in a subdirectory, matches the hash computed as its
   owner.
-- `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses or a toolchain pin makes the job
-  run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
+- `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files and
+  the jobs a job needs, in JSON and text, and its hash equals `cigen hash --job`'s before and after an input, a module
+  input or a needed job changes, and for a matrix entry.
+- `tests/expand.rs`: expanding every config in the repository gives a `cigen.yml` that loads to the same config and
+  expands to itself; the JSON form is the same document; an invalid config isn't expanded.
+- `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
+  config (text, JSON and `generate`'s matching errors), and `validate`, `explain`, `hash --job` and `expand` on a
+  small project. Refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage` and review the diff.
+- `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
+  `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
-- `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`) and the README, and the homepage's
-  config, is run through `cigen generate`; examples of errors must fail with the error they show.
+- `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
+  (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
+  (`docs/src/content/blog/`) and the README, and the homepage's config, is run through `cigen generate`; examples of
+  errors must fail with the error they show. Every file it reads must be an input of cigen's own `test` job.
 - `tests/module_scenarios.rs`: a job using the `rust` module installs nothing when it skips, and reruns in mockci when
-  a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash; unknown
-  modules and parameters fail generation with a fix.
+  a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash, and a
+  local `hash --job` without it gives the CI step's hash; unknown modules and parameters fail generation with a fix.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
@@ -181,10 +211,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 14. Resolved (PR #21): generated hash steps ran `cigen hash --config .cigen`, which failed in a `cigen.yml` project.
 15. Resolved (PR #21): the generated GitHub workflow header named `.cigen/workflows/` and a `cargo run` command
     whatever the layout.
-16. `matrix` expands a job into one job per combination, named `<job>-<value>`, but the values never reach the job's
-    steps. On CircleCI a value with a dot (`1.90`) gives a job name (`test-1.90`) that `circleci config validate`
-    rejects. The CircleCI provider runs that validation only when the `circleci` CLI is installed, so the same config
-    generates on one machine and fails on another.
+16. `matrix` expands a job into one job per combination, named `<job>-<values>`, but the values never reach the job's
+    steps. A matrix job with `inputs` fails at its hash step: the step runs `cigen hash --job test-stable`, and
+    `cigen hash` only knows the job as `test`. (Job names were fixed in PR #31: characters neither GitHub nor CircleCI
+    allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are errors.)
 17. A job's `artifacts:` loads, but neither provider generates anything from it.
 18. The install step downloads the release whose version generated the workflow, with the asset names of the
     v0.2.0 release workflow (PR #23). No release has those assets yet, so a workflow generated by an unreleased build
@@ -204,6 +234,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     with git's message on any other git error.
 22. Resolved (PR #30): a job's hash didn't include the jobs it `needs`, so a change to `build`'s inputs alone left a
     `test` that uses its artifact skipping.
+23. Resolved (PR #51): a job running GitHub's own matrix through `github: { strategy }` gave every entry the
+    same hash and skip key, so an entry that failed reused the pass of one that succeeded (#43). The generated hash
+    step now passes `toJSON(matrix)` to `cigen hash --matrix`, which mixes the entry into the job's hash. The CircleCI
+    provider can't express a matrix or job parameters through its passthrough, and cigen's own `matrix:` gives each
+    combination its own job, so neither has the hole.
+24. Resolved (PR #53): `tests/docs_examples.rs` read the case studies (PR #40) and the compare pages (PR #55), but
+    cigen's own `test` job didn't have them as inputs, so a commit that broke one of their configs alone would have
+    skipped the test that checks it. The test now checks that every file it reads is an input of that job.
 
 ## Next
 

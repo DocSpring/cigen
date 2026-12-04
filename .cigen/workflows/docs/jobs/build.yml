@@ -3,12 +3,6 @@ image: ubuntu-latest
 needs:
   - ci_gate
 
-# The site is built for https://docspring.github.io/cigen/ until cigen.dev points at GitHub
-# Pages. Then remove these two variables: the site defaults to https://cigen.dev/.
-env:
-  CIGEN_SITE_URL: https://docspring.github.io
-  CIGEN_SITE_BASE: /cigen/
-
 steps:
   - name: Setup pnpm
     uses: pnpm/action-setup@v4
@@ -33,6 +27,10 @@ steps:
   - run:
       name: Build the site
       command: pnpm --dir docs build
+
+  - run:
+      name: Check titles, canonical URLs, social cards, JSON-LD and the sitemap
+      command: pnpm --dir docs check:seo
 
   - name: Configure Pages
     uses: actions/configure-pages@v5

@@ -15,9 +15,18 @@ fn cli_coverage() {
     // Stable env
     cases.env("CIGEN_SKIP_CIRCLECI_CLI", "1");
 
-    // Note: paths in outputs will be absolute to the CI runner; acceptable for snapshots.
-
-    cases.case("tests/cmd/**/*.trycmd");
+    cases.env(
+        "CIGEN_PLUGIN_DIR",
+        support::plugin_dir().display().to_string(),
+    );
+    // Inside a git hook, an inherited GIT_DIR would point `cigen hash` at this repository.
+    // trycmd can't unset a variable, so point it nowhere: git fails and patterns are matched
+    // on the filesystem, as they are in the sandboxes, which aren't repositories.
+    let no_git = support::repo_root().join("target/no-git-here");
+    cases.env("GIT_DIR", no_git.display().to_string());
+    // Refresh the snapshots after an intended change with
+    // `TRYCMD=overwrite cargo test --test cli -- cli_coverage`, and review the diff.
+    cases.case("tests/cmd/*.trycmd");
 }
 
 #[test]

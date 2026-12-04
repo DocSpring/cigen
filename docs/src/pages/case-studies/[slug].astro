@@ -1,0 +1,50 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { caseStudies, caseStudyPath } from '../../lib/case-studies';
+import { href } from '../../lib/docs';
+import { article, breadcrumbs } from '../../lib/seo';
+import '../../styles/docs.css';
+
+// Drafts are built by the dev server only, so `astro build` never publishes one.
+export async function getStaticPaths() {
+  const studies = await caseStudies();
+  return studies.map((study) => ({ params: { slug: study.id }, props: { study } }));
+}
+
+const { study } = Astro.props;
+const { Content } = await render(study);
+const { title, description, project, repository, commit, studied, draft } = study.data;
+const path = caseStudyPath(study);
+const trail = [
+  { name: 'cigen', path: '/' },
+  { name: 'Case studies', path: '/case-studies/' },
+  { name: title, path },
+];
+---
+
+<Base
+  title={`${title} · cigen case study`}
+  description={description}
+  type="article"
+  jsonLd={[article(Astro.site, { title: `${title}: a cigen case study`, description, path, published: studied }), breadcrumbs(Astro.site, trail)]}
+>
+  <div class="wrap docs docs--single">
+    <article class="docs__main">
+      <header class="docs__head">
+        {draft && <p class="label">Draft: built by the dev server only</p>}
+        <p class="label"><a href={href('/case-studies/')}>Case studies</a></p>
+        <h1>{title}</h1>
+        <p class="docs__lede">{description}</p>
+        <p class="docs__meta">
+          <a href={repository}>{project}</a>
+          <a href={`${repository}/tree/${commit}`}>at {commit.slice(0, 9)}</a>
+          <span>{studied.toISOString().slice(0, 10)}</span>
+        </p>
+      </header>
+      <div class="prose">
+        <Content />
+      </div>
+    </article>
+  </div>
+</Base>

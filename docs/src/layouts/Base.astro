@@ -9,17 +9,25 @@ import CommandPalette from '../components/CommandPalette.astro';
 import Footer from '../components/Footer.astro';
 import Nav from '../components/Nav.astro';
 import { BASE_PATH } from '../lib/docs';
+import { CARD_HEIGHT, CARD_WIDTH } from '../lib/og-card';
+import { SITE_NAME, cardKey, jsonLdScript, siteUrl } from '../lib/seo';
 
 interface Props {
   title: string;
   description: string;
   /** The page's Markdown copy, linked as an alternate for agents. */
   markdownPath?: string;
+  /** 'article' for blog posts, case studies and compare pages. */
+  type?: 'website' | 'article';
+  /** schema.org objects, each written as a JSON-LD script. */
+  jsonLd?: Record<string, unknown>[];
 }
 
-const { title, description, markdownPath } = Astro.props;
+const { title, description, markdownPath, type = 'website', jsonLd = [] } = Astro.props;
 const base = BASE_PATH;
 const canonical = new URL(Astro.url.pathname, Astro.site);
+// Every page has a generated social card (src/pages/og/); check-seo fails the build when one is missing.
+const image = siteUrl(Astro.site, `/og/${cardKey(Astro.url.pathname)}.png`);
 ---
 
 <!doctype html>
@@ -37,9 +45,22 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       )
     }
     <link rel="help" type="text/plain" href={`${base}/llms.txt`} title="llms.txt" />
+    <link rel="sitemap" href={`${base}/sitemap-index.xml`} />
+    <link rel="alternate" type="application/rss+xml" title="cigen blog" href={`${base}/rss.xml`} />
+    <meta property="og:site_name" content={SITE_NAME} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={type} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content={String(CARD_WIDTH)} />
+    <meta property="og:image:height" content={String(CARD_HEIGHT)} />
+    <meta property="og:image:alt" content={title} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    {jsonLd.map((data) => <script type="application/ld+json" set:html={jsonLdScript(data)} />)}
     <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f1218" media="(prefers-color-scheme: dark)" />
     <script is:inline>

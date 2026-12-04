@@ -37,6 +37,16 @@ enum Commands {
         #[command(flatten)]
         args: commands::HashArgs,
     },
+    /// Show what a job's hash covers: its inputs, the files they match, and the hash
+    Explain {
+        #[command(flatten)]
+        args: commands::ExplainArgs,
+    },
+    /// Print the whole config as one cigen.yml document, the way the loader sees it
+    Expand {
+        #[command(flatten)]
+        args: commands::ExpandArgs,
+    },
     /// Check the config and list every problem in it
     Validate {
         #[command(flatten)]
@@ -66,6 +76,8 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Hash { args }) => {
             commands::hash_command(args)?;
         }
+        Some(Commands::Expand { args }) => commands::expand_command(args)?,
+        Some(Commands::Explain { args }) => commands::explain_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
         None => {
             // Default to generate command

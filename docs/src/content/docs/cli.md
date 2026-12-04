@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen validate, cigen generate and cigen hash, with every option.
+description: cigen validate, generate, hash, explain and expand, with every option.
 ---
 
 ```text
@@ -97,8 +97,141 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                 |
 | `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                            |
 | `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                         |
+| `--matrix <json>`        | The job's matrix entry (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. Each entry gets its own hash.                  |
 
 Patterns that match no files hash to the word `empty`.
+
+## `cigen explain`
+
+Shows what a job's hash covers: each declared input with the files it matches, the inputs cigen derived from the job,
+and the hash. Use it to see why a job ran or skipped, or to check that a new job's `inputs` match the files you meant.
+
+```sh
+cigen explain test
+cigen explain test --format json   # the same, as data
+```
+
+| Option                  | What it does                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------- |
+| `<job>`                 | The job's id.                                                                     |
+| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`.                                     |
+| `--base-dir <dir>`      | The project root, where input patterns and step paths are looked up. Default `.`. |
+| `--format <format>`     | `text` (the default) or `json`.                                                   |
+| `--matrix <json>`       | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.    |
+
+For this config:
+
+```yaml
+# cigen.yml
+provider: github
+input_groups:
+  rust:
+    - 'src/**/*.rs'
+    - Cargo.toml
+    - Cargo.lock
+workflows:
+  ci:
+    jobs:
+      test:
+        image: rust:1.85
+        inputs:
+          - '@rust'
+          - scripts/test.sh
+        steps:
+          - run: ./scripts/test.sh
+```
+
+```text
+$ cigen explain test
+Job `test` in workflow `ci`
+
+Declared inputs:
+  @rust
+    Cargo.lock (1 file)
+      Cargo.lock
+    Cargo.toml (1 file)
+      Cargo.toml
+    src/**/*.rs (1 file)
+      src/main.rs
+  scripts/test.sh (1 file)
+    scripts/test.sh
+
+Derived inputs:
+  Cargo.lock (lockfile)
+  rust-toolchain (toolchain pin)
+  scripts/test.sh (named in a step)
+  **/package.json (every package.json, no files)
+
+Also hashed:
+  cigen 0.1.0
+  the job's definition (workflows.ci.jobs.test)
+  the settings of workflow `ci`
+
+Hash: 843bac1cb1ef04feb36b3f4f95fa1d00cf1fbacab3372cbead8d85ad403c4d19
+```
+
+A declared pattern that matches no files shows `(no files)`, which usually means a typo. Derived inputs are the files
+cigen adds on its own (see [derived inputs](/docs/inputs/#derived-inputs)); commands and services the job uses are
+listed by their config path, and patterns cigen adds (every `package.json`, and the files a job's modules contribute)
+say which. A job that `needs` others lists them under `Needs` with their own hashes, which are part of its hash, so a
+change upstream makes it run too. The hash is the one `cigen hash --job test` prints, and the one the generated workflow
+looks up while it's up to date with the config. A job that runs GitHub's own matrix hashes each entry in, so each entry
+has its own hash: explain says so, and `--matrix '{"rust": "nightly"}'` shows one entry's hash.
+
+With `--format json`, it prints one object with `job`, `workflow`, `inputs` (each `entry` with its `patterns` and their
+`files`), `derived` (`config` paths, and `files` and `patterns`, each with a `reason`), `needs` (each `job` with its
+`hash`), `also_hashed`, `runs_matrix`, `matrix_entry` (the entry given, or `null`) and `hash`. An unknown job is an
+error that suggests the closest id.
+
+## `cigen expand`
+
+Prints the whole config as one `cigen.yml`, the way the loader sees it: a `.cigen/` directory's files merged into one
+document. Use it to read a split config in one place, to turn a `.cigen/` directory into a single `cigen.yml`, or to
+hand an agent the whole config at once.
+
+```sh
+cigen expand                        # finds cigen.yml or .cigen/ in the current directory
+cigen expand --config .cigen > cigen.yml
+cigen expand --format json
+```
+
+| Option                  | What it does                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever the current directory has. |
+| `--format <format>`     | `yaml` (the default) or `json`.                                                                        |
+
+For a `.cigen/` directory with `config.yml`, `commands/setup.yml`, `workflows/ci.yml` and
+`workflows/ci/jobs/test.yml`:
+
+```text
+$ cigen expand
+provider: github
+input_groups:
+  rust:
+  - src/**/*.rs
+  - Cargo.lock
+commands:
+  setup:
+    steps:
+    - run: cargo fetch
+workflows:
+  ci:
+    jobs:
+      test:
+        image: rust:1.85
+        inputs:
+        - '@rust'
+        steps:
+        - setup
+        - run: cargo test
+    github:
+      on:
+      - push
+```
+
+The YAML loads to the same config as the directory, but comments aren't kept. Commands
+stay as references (`- setup`): expanding them into steps is the provider's job. The config is checked first, so a
+config with problems prints the same errors as `cigen validate` and nothing on stdout.
 
 ## Environment
 

@@ -10,13 +10,18 @@
 //!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path`) brings every file
 //!   in its directory. Files those files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
-//!   `Cargo.lock`, `pnpm-lock.yaml`, and so on) and `package.json`'s `packageManager`, for every
-//!   job: cigen can't tell which tools a step runs.
+//!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
+//!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
+//!   tell which tools a step runs.
 //! - **Modules**: each module's resolved parameters and its steps for every provider, and the
 //!   files it contributes (see `crate::modules`).
 
+mod packages;
+
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result};
+pub use packages::PACKAGE_FILES;
+use packages::package_manager;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -61,7 +66,8 @@ pub struct Derived {
     pub config: Vec<(String, String)>,
     /// Files relative to the project root, sorted.
     pub files: Vec<String>,
-    /// Patterns, relative to the project root, of files the job's modules contribute.
+    /// Patterns, relative to the project root, of tracked files: those the job's modules
+    /// contribute, and every `package.json`.
     pub patterns: Vec<String>,
     /// The digest of the job's module expansions (see `crate::modules::for_job`).
     pub modules_digest: String,
@@ -101,6 +107,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.config.extend(modules.entries);
     derived.patterns = modules.inputs;
     derived.modules_digest = modules.digest;
+    derived
+        .patterns
+        .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
     if let Some(manager) = package_manager(project_root)? {
         derived
             .config
@@ -123,19 +132,6 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.files = files.into_iter().collect();
     Ok(derived)
-}
-
-/// `packageManager` from the root `package.json` (it pins the package manager's version).
-fn package_manager(root: &Path) -> Result<Option<String>> {
-    let path = root.join("package.json");
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let json: Value = serde_json::from_str(&text)
-        .with_context(|| format!("parsing {} to find `packageManager`", path.display()))?;
-    Ok(json.get("packageManager").map(Value::to_string))
 }
 
 /// Commands the job's steps use, directly or through other commands. A step uses a command by

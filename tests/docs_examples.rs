@@ -1,5 +1,5 @@
-//! Every YAML example in the docs and the README must do what the docs say: a config loads and
-//! generates, an example of an error fails with that error. So the docs can't drift from the
+//! Every YAML example in the docs, the case studies, the compare pages and the README must do what the docs say: a
+//! config loads and generates, an example of an error fails with that error. So the docs can't drift from the
 //! schema. How a block says what it is: `tests/support/doc_examples.rs`. The site's own example
 //! configs (`docs/src/examples/*.yml`, shown on the homepage) must generate too.
 
@@ -8,12 +8,18 @@ mod support;
 use support::doc_examples::{Example, examples_in, markdown_files};
 
 const DOCS_DIR: &str = "docs/src/content/docs";
+const CASE_STUDIES_DIR: &str = "docs/src/content/case-studies";
+const COMPARE_DIR: &str = "docs/src/content/compare";
+const BLOG_DIR: &str = "docs/src/content/blog";
 const SITE_EXAMPLES_DIR: &str = "docs/src/examples";
 
 fn pages() -> Vec<(String, String)> {
     let root = support::repo_root();
     let mut files = markdown_files(&root.join(DOCS_DIR));
     assert!(!files.is_empty(), "no docs found in {DOCS_DIR}");
+    files.extend(markdown_files(&root.join(CASE_STUDIES_DIR)));
+    files.extend(markdown_files(&root.join(COMPARE_DIR)));
+    files.extend(markdown_files(&root.join(BLOG_DIR)));
     files.push(root.join("README.md"));
     files
         .into_iter()
@@ -129,4 +135,45 @@ fn a_repeated_path_starts_a_new_split_project() {
     let page = "```yaml\n# .cigen/config.yml\nprovider: github\n```\n```yaml\n# .cigen/config.yml\nprovider: circleci\n```\n";
     let found = examples_in("page.md", page);
     assert_eq!(found.examples.len(), 2);
+}
+
+/// The patterns of a job's inputs, with `@group` references expanded.
+fn expanded_inputs(config: &cigen::schema::CigenConfig, entries: &[String], out: &mut Vec<String>) {
+    for entry in entries {
+        match entry.strip_prefix('@') {
+            Some(group) => expanded_inputs(config, &config.input_groups[group], out),
+            None => out.push(entry.clone()),
+        }
+    }
+}
+
+#[test]
+fn every_file_this_test_reads_is_an_input_of_cigens_test_job() {
+    // cigen's own CI skips its `test` job when its inputs haven't changed. A page this test
+    // reads that isn't an input would let a broken example skip: a false skip.
+    let root = support::repo_root();
+    let config = cigen::config::load(&root.join(".cigen")).expect("cigen's own config loads");
+    let mut patterns = Vec::new();
+    expanded_inputs(&config, &config.jobs["test"].inputs, &mut patterns);
+    let mut inputs = std::collections::BTreeSet::new();
+    for pattern in &patterns {
+        inputs.extend(cigen::pathspec::list_files(&root, pattern).expect("pattern matches"));
+    }
+    let read = pages()
+        .into_iter()
+        .map(|(name, _)| std::path::PathBuf::from(name))
+        .chain(site_examples().into_iter().map(|path| {
+            path.strip_prefix(&root)
+                .expect("examples are in the repository")
+                .to_path_buf()
+        }));
+    let missing: Vec<String> = read
+        .filter(|path| !inputs.contains(path))
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "add these to the test job's inputs in .cigen/config.yml: {}",
+        missing.join(", ")
+    );
 }

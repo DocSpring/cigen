@@ -13,4 +13,4 @@ github:
   if: github.event_name == 'push'
   environment:
     name: github-pages
-    url: https://docspring.github.io/cigen/
+    url: https://cigen.dev/

@@ -3,6 +3,7 @@ use petgraph::algo::{is_cyclic_directed, toposort};
 use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::job_names;
 use crate::schema::{CigenConfig, Job, JobMatrix, WorkflowConfig};
 
 /// A concrete job instance after matrix expansion
@@ -37,6 +38,7 @@ impl JobDAG {
         let mut graph = DiGraph::new();
         let mut node_map = BTreeMap::new();
         let mut jobs = BTreeMap::new();
+        let mut names = BTreeMap::new();
 
         // 1. Expand matrix jobs into concrete instances
         for (job_id, job) in &config.jobs {
@@ -48,7 +50,14 @@ impl JobDAG {
 
             let instances = expand_matrix_job(job_id, job, wf_config)?;
 
-            for instance in instances {
+            for mut instance in instances {
+                instance.instance_id = job_names::provider_job_name(job_id, &instance.instance_id)?;
+                job_names::check_unique(
+                    &mut names,
+                    &instance.instance_id,
+                    job_id,
+                    &instance.matrix_values,
+                )?;
                 let instance_id = instance.instance_id.clone();
                 let node = graph.add_node(instance_id.clone());
                 node_map.insert(instance_id.clone(), node);
@@ -75,42 +84,27 @@ impl JobDAG {
 
             let mut new_needs = BTreeSet::new();
 
-            // 2a. Explicit Dependencies
+            // 2a. Explicit Dependencies: an exact instance id, or every instance of a job id.
+            // With stage prefixing, a job takes the instances in its own stage when there are
+            // any, and otherwise those in every other stage (an approval stage that gates the
+            // builds of every region).
             for needed_job_id in &concrete_job.job.needs {
-                let mut found_match = false;
-                for (candidate_id, candidate) in &jobs {
-                    // Match exact instance ID
-                    if candidate_id == needed_job_id {
-                        new_needs.insert(candidate_id.clone());
-                        graph.update_edge(node_map[candidate_id], dependent_node, ());
-                        found_match = true;
-                        continue;
-                    }
-
-                    // Match base job ID (scoped to same stage if prefixing active)
-                    if &candidate.job_id == needed_job_id {
-                        if should_prefix(&concrete_job.stage, wf_config)
-                            && should_prefix(&candidate.stage, wf_config)
-                        {
-                            if concrete_job.stage == candidate.stage {
-                                new_needs.insert(candidate_id.clone());
-                                graph.update_edge(node_map[candidate_id], dependent_node, ());
-                                found_match = true;
-                            }
-                        } else {
-                            // Global match (e.g. no stage prefixing)
-                            new_needs.insert(candidate_id.clone());
-                            graph.update_edge(node_map[candidate_id], dependent_node, ());
-                            found_match = true;
-                        }
-                    }
-                }
-                if !found_match {
+                let matched = resolve_need(
+                    &jobs,
+                    &concrete_job,
+                    needed_job_id,
+                    should_prefix(&concrete_job.stage, wf_config),
+                );
+                if matched.is_empty() {
                     bail!(
                         "Job '{}' depends on '{}', but no matching job instance exists",
                         instance_id,
                         needed_job_id
                     );
+                }
+                for candidate_id in matched {
+                    graph.update_edge(node_map[&candidate_id], dependent_node, ());
+                    new_needs.insert(candidate_id);
                 }
             }
 
@@ -414,6 +408,33 @@ fn expand_matrix_job(
     }
 }
 
+/// The instances a `needs` entry names: the instance with that id, or every instance of that job.
+/// With stage prefixing, the instances in `dependent`'s own stage win when there are any.
+fn resolve_need(
+    jobs: &BTreeMap<String, ConcreteJob>,
+    dependent: &ConcreteJob,
+    needed: &str,
+    prefixed: bool,
+) -> Vec<String> {
+    if jobs.contains_key(needed) {
+        return vec![needed.to_string()];
+    }
+    let all: Vec<(&String, &ConcreteJob)> = jobs
+        .iter()
+        .filter(|(_, candidate)| candidate.job_id == needed)
+        .collect();
+    let same_stage: Vec<&String> = all
+        .iter()
+        .filter(|(_, candidate)| prefixed && candidate.stage == dependent.stage)
+        .map(|(id, _)| *id)
+        .collect();
+    if same_stage.is_empty() {
+        all.into_iter().map(|(id, _)| id.clone()).collect()
+    } else {
+        same_stage.into_iter().cloned().collect()
+    }
+}
+
 fn should_prefix(stage: &str, config: &WorkflowConfig) -> bool {
     if stage == "default" {
         config.default_stage_prefix
@@ -570,12 +591,12 @@ mod tests {
 
         let dag = JobDAG::build(&config).unwrap();
 
-        // Should have 3 instances: setup, test-3.2, test-3.3
+        // Should have 3 instances: setup, test-3_2, test-3_3 (dots aren't allowed in job names)
         assert_eq!(dag.jobs().len(), 3);
 
         // Both test instances should depend on setup
-        let test_32_deps = dag.get_dependencies("test-3.2");
-        let test_33_deps = dag.get_dependencies("test-3.3");
+        let test_32_deps = dag.get_dependencies("test-3_2");
+        let test_33_deps = dag.get_dependencies("test-3_3");
 
         assert_eq!(test_32_deps, vec!["setup"]);
         assert_eq!(test_33_deps, vec!["setup"]);

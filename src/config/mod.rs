@@ -47,6 +47,12 @@ fn holds_split_config(dir: &Path) -> bool {
 
 /// Loads and checks the config at `path` (a `cigen.yml` file or a `.cigen/` directory).
 pub fn load(path: &Path) -> Result<CigenConfig, ConfigErrors> {
+    let document = read(path)?;
+    lower::lower(&document)
+}
+
+/// Reads either layout into one document, refusing a project that has both.
+fn read(path: &Path) -> Result<layout::Document, ConfigErrors> {
     if !path.exists() {
         return Err(ConfigError::new("config not found")
             .in_file(path)
@@ -68,8 +74,15 @@ pub fn load(path: &Path) -> Result<CigenConfig, ConfigErrors> {
             return Err(both_layouts(project_dir).into());
         }
     }
-    let document = layout::read(path)?;
-    lower::lower(&document)
+    Ok(layout::read(path)?)
+}
+
+/// The config at `path` as one `cigen.yml` document: a `.cigen/` directory's files merged the
+/// way the loader merges them. The config is checked first, so the document always loads.
+pub fn expand(path: &Path) -> Result<serde_yaml::Mapping, ConfigErrors> {
+    let document = read(path)?;
+    lower::lower(&document)?;
+    Ok(document.root)
 }
 
 /// Loads and checks a whole config from text, in the single-file (`cigen.yml`) layout.
