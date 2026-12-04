@@ -104,7 +104,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 5. Resolved (PR #9): the JSON schemas in `schemas/v1/` are generated from the schema types.
 6. The plugin directory falls back to the compile-time `CARGO_MANIFEST_DIR`, a development path baked into the binary.
 7. Resolved (PR #7, #11): both providers are split into modules under 300 lines.
-8. Resolved (PR #19, #SITEPR): the README and the docs site described old keys and features that don't exist.
+8. Resolved (PR #19, #22): the README and the docs site described old keys and features that don't exist.
 9. The GitHub skip flow runs `./.cigen/bin/cigen`, which only cigen's own CI provides. The provider treats a job
    named `build_cigen` specially, by name: every other job gets `needs: build_cigen` and steps that download its
    artifact. Any other repo has nothing that installs cigen there. The plan is prebuilt binaries in base images.
