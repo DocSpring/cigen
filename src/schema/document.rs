@@ -51,6 +51,11 @@ pub struct ConfigDocument {
     #[serde(default)]
     pub cigen_install: CigenInstall,
 
+    /// An HTTP pass-record store for `skip: planner` workflows, in place of the GitHub Actions
+    /// cache: `{ url: https://…, generation: 0 }`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_store: Option<super::PassStoreConfig>,
+
     /// Top-level keys passed untouched to GitHub Actions
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
