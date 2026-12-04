@@ -120,17 +120,29 @@ workflows:
     jobs:
       test:
         image: rust:latest
+        inputs: ['src/**']
         matrix:
           toolchain: [stable, beta]
         steps:
-          - run: cargo test
+          - run: cargo +${{ matrix.toolchain }} test
 ```
 
 Each combination becomes its own job, named after the job and its values: `test-stable` and `test-beta`. A job name
 keeps only letters, digits, `-` and `_`, the characters both GitHub and CircleCI accept, so any other character in a
 value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations that would get the same name are an error,
-and so is a name that doesn't start with a letter. Today the values aren't passed into the job's steps, and a matrix job
-gets no skip flow, so it runs on every commit: `cigen hash` doesn't know its instances (`test-1_90`) yet.
+and so is a name that doesn't start with a letter.
+
+Each job gets its values wherever the job says `${{ matrix.<key> }}`: its steps, module parameters, `image`, `env`,
+`inputs`, `services` and provider blocks. With the [rust module](/docs/modules/),
+`- rust: { toolchain: '${{ matrix.toolchain }}' }` installs each instance's toolchain. A module checks each value as it
+checks a literal one, so `toolchain: [stable, "be ta"]` is a config error at the module. A key the matrix doesn't have is an error, and so is an
+expression that reads the matrix some other way (`${{ matrix.os == 'linux' }}`): there's no provider matrix for it to
+read.
+
+Each instance [skips](/docs/skipping/) on its own. Its hash step passes its entry to `cigen hash --matrix`, which
+hashes the job as that instance runs it, so changing one entry's value (`beta` to `nightly`) reruns that entry alone,
+and a change every instance runs (a step, an input) reruns them all. A job can't have both a cigen `matrix:` and a
+GitHub `strategy`.
 
 GitHub's own matrix also works, passed through the `github:` block (`github: { strategy: { matrix: … } }`), with
 `${{ matrix.x }}` in the steps. Every entry runs the same job definition, so the generated hash step passes the entry

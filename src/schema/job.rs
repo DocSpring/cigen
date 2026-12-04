@@ -82,9 +82,10 @@ pub struct Job {
     #[serde(skip)]
     pub modules_digest: Option<String>,
 
-    /// One instance of a `matrix:` job, as the core expands it for a provider
+    /// The entry of a cigen `matrix:` instance (empty otherwise), which its generated hash step
+    /// passes to `cigen hash --matrix`
     #[serde(skip)]
-    pub from_matrix: bool,
+    pub matrix_entry: BTreeMap<String, String>,
 
     /// The job's id in the config (`build/test`), set when the core expands jobs for a provider
     /// and names them by what they're generated as (`test`, or `build_test` with `stage_prefix`)

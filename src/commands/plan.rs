@@ -110,7 +110,7 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
             Ok(job_hash) => {
                 if job_hash.runs_matrix {
                     eprintln!(
-                        "warning: job `{id}` runs GitHub's own matrix, and `cigen plan` has no `--matrix`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
+                        "warning: job `{id}` runs a matrix, and `cigen plan` has no `--matrix`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
                     );
                 }
                 println!("{id} {}", job_hash.hash);

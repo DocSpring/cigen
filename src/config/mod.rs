@@ -72,8 +72,9 @@ pub fn load_for(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigEr
 /// Lowers the document and runs every job's modules through the registry and the project.
 fn check(document: &layout::Document, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
     let config = lower::lower(document)?;
-    let (mut errors, expanded) = modules::check(&config, document, project_dir);
-    errors.extend(services::check(&config, document, &expanded));
+    let checked = modules::check(&config, document, project_dir);
+    let mut errors = services::check(&config, document, &checked);
+    errors.splice(0..0, checked.errors);
     if errors.is_empty() {
         Ok(config)
     } else {

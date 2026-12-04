@@ -50,7 +50,7 @@ Options:
   -c, --config <CONFIG>      The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
       --base-dir <BASE_DIR>  The project root, where input patterns and step paths are looked up [default: .]
       --format <FORMAT>      Output format [default: text] [possible values: text, json]
-      --matrix <MATRIX>      A matrix entry as JSON, for a job that runs GitHub's own matrix: the hash is that entry's, as its CI hash step computes it
+      --matrix <MATRIX>      A matrix entry as JSON, for a job that runs a matrix (GitHub's own or a cigen `matrix:`): the hash is that entry's, as its CI hash step computes it
   -v, --verbose...           Enable verbose output (use -vv for debug output)
   -h, --help                 Print help
 
@@ -115,7 +115,7 @@ Options:
       --modules-digest <MODULES_DIGEST>
           The digest of the job's module expansions when its CI config was generated. It goes into the hash, so the hash covers the steps that config runs
       --matrix <MATRIX>
-          The job's matrix entry as JSON (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. It goes into the hash, so each entry has its own hash and pass marker
+          The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's instance runs it. It goes into the hash, so each entry has its own hash and pass marker
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
   -h, --help

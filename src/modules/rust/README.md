@@ -25,6 +25,10 @@ jobs:
 The toolchain file is the one rustup reads: the nearest `rust-toolchain` or `rust-toolchain.toml` in `path` or a
 directory above it, up to the project root. Two files in one directory, or a file and `toolchain:`, are an error.
 
+In a [`matrix:` job](/docs/jobs/#matrix), `toolchain: '${{ matrix.rust }}'` gives each instance its own toolchain.
+Each value is checked like a literal one, and each instance's hash covers its own, so changing one entry reruns only
+that entry.
+
 ## What it adds to a job
 
 Both providers get a run step that installs the toolchain (GitHub's runners and the Rust images ship rustup):

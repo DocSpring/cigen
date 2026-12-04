@@ -15,9 +15,6 @@ pub enum AlwaysRuns {
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
     NoInputs,
-    /// A cigen `matrix:` job: its hash step would name an instance (`test-stable`) that
-    /// `cigen hash` doesn't know (STATUS known problem 16).
-    CigenMatrix,
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -26,14 +23,13 @@ impl fmt::Display for AlwaysRuns {
             Self::UnsupportedProvider => "only GitHub and CircleCI skip jobs",
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
-            Self::CigenMatrix => "it's a cigen `matrix:` job (STATUS known problem 16)",
         })
     }
 }
 
 /// Whether `job_id` gets a skip flow when generated for `provider`. The job is looked up in
 /// `config`, either as written (a `matrix:` job) or as the core expands it for a provider (one
-/// job per matrix instance, marked `from_matrix`).
+/// job per matrix instance, whose hash step passes its entry to `cigen hash --matrix`).
 pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
     if provider != "github" && provider != "circleci" {
         return Err(AlwaysRuns::UnsupportedProvider);
@@ -48,9 +44,6 @@ pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(
     let Some(job) = job else {
         return Err(AlwaysRuns::NoInputs);
     };
-    if job.matrix.is_some() || job.from_matrix {
-        return Err(AlwaysRuns::CigenMatrix);
-    }
     if job.inputs.is_empty() {
         return Err(AlwaysRuns::NoInputs);
     }
@@ -113,20 +106,17 @@ mod tests {
     }
 
     #[test]
-    fn a_cigen_matrix_job_always_runs_as_written_and_expanded() {
+    fn a_cigen_matrix_job_skips_as_written_and_expanded() {
         let mut matrix = job(&["src/**"]);
         matrix.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([(
             "rust".to_string(),
             vec!["stable".to_string()],
         )])));
         let mut instance = job(&["src/**"]);
-        instance.from_matrix = true;
+        instance.matrix_entry = BTreeMap::from([("rust".to_string(), "stable".to_string())]);
         let config = config(vec![("test", matrix), ("test-stable", instance)]);
         for id in ["test", "test-stable"] {
-            assert_eq!(
-                skip_flow(&config, id, "github"),
-                Err(AlwaysRuns::CigenMatrix)
-            );
+            assert_eq!(skip_flow(&config, id, "github"), Ok(()));
         }
     }
 }

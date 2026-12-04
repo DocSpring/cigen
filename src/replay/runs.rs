@@ -155,15 +155,42 @@ fn is_windows(runner: &[String], entry: &Mapping) -> bool {
     })
 }
 
-/// The instances the core expands a cigen `matrix:` job into, by name (`test-1_80`, ...).
-pub fn instances(config: &CigenConfig, job_id: &str) -> anyhow::Result<Vec<String>> {
-    let dag = crate::orchestrator::JobDAG::build(config)?;
-    Ok(dag
-        .jobs()
-        .iter()
-        .filter(|(_, concrete)| concrete.job_id == job_id)
-        .map(|(name, _)| name.clone())
-        .collect())
+/// One job as the core generates it: a job as written, or one instance of a cigen `matrix:` job.
+pub struct Instance {
+    /// What it's generated as (`test`, `test-1_80`), which keys its pass markers
+    pub name: String,
+    /// A matrix instance's entry as JSON, which its hash step passes to `cigen hash --matrix`
+    pub entry: Option<String>,
+    pub job: Job,
+}
+
+impl Instance {
+    pub fn whole(id: &str, job: &Job) -> Self {
+        Self {
+            name: id.to_string(),
+            entry: None,
+            job: job.clone(),
+        }
+    }
+}
+
+/// The jobs the core generates from `job_id`: the job itself, or one per instance of its cigen
+/// `matrix:`, each with its entry.
+pub fn instances(config: &CigenConfig, job_id: &str) -> anyhow::Result<Vec<Instance>> {
+    let job = &config.jobs[job_id];
+    if job.matrix.is_none() {
+        return Ok(vec![Instance::whole(job_id, job)]);
+    }
+    crate::orchestrator::job_instances(config, job_id)?
+        .into_iter()
+        .map(|instance| {
+            Ok(Instance {
+                name: instance.instance_id,
+                entry: Some(serde_json::to_string(&instance.matrix_values)?),
+                job: instance.job,
+            })
+        })
+        .collect()
 }
 
 /// Jobs that don't run on a push to the branch as far as replay can tell, with why: those whose
