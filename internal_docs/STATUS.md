@@ -39,11 +39,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   job and hash ran on an earlier commit and its marker hasn't gone 7 days unused (by commit date; a hit refreshes it).
   It counts only what generated CI could skip: GitHub workflows whose `on` runs them on every push to the replayed
   branch (`src/replay/triggers.rs`: path filters, tags only, other branches and no `push` are left out and listed,
-  unless named with `--workflow`), and jobs with a skip flow (`cigen::skip_flow`). A config with no GitHub provider is
-  refused with `--config` and left out per commit (known problem 13). A job it can't hash at a commit counts as ran
-  there and is listed with the commit. It assumes every run passed and one push per commit, models no pull requests,
-  counts a GitHub `strategy` matrix job once per commit, and its notes say which way each assumption moves the
-  number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a worktree left by a killed replay is
+  unless named with `--workflow`), and jobs with a skip flow (`cigen::skip_flow`). A job whose `github:` block has an
+  `if:`, and every job that needs it, is left out and listed (`src/replay/runs.rs`). Each instance of a cigen
+  `matrix:` job counts as an always-running job of its own, a GitHub `strategy.matrix` job counts one run per entry
+  (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
+  and a run on a Windows runner never skips (DocSpring/cigen#45). A config with no GitHub provider is refused with
+  `--config` and left out per commit (known problem 13). A job it can't hash at a commit counts as ran there and is
+  listed with the commit. It assumes every run passed and one push per commit, models no pull requests, and its notes
+  say which way each assumption moves the number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a worktree left by a killed replay is
   removed when the next one starts. `--config` applies one config to every commit, for projects whose history has
   none; otherwise commits with no config, or one this cigen can't load, are listed and left out of the counts.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
@@ -231,8 +234,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/replay_model.rs`: replay counts no skip that generated CI couldn't make: a config with no GitHub provider is
   refused (or its commits left out), several providers model only GitHub, a cigen `matrix:` job and the
   `cigen_install` job always run, a workflow behind a path filter or cigen's default trigger on another branch is left
-  out unless named, a job it can't hash at one commit counts as ran there, and a job with inputs at some commits isn't
-  marked as always running.
+  out unless named, a job it can't hash at one commit counts as ran there, a job with inputs at some commits isn't
+  marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
+  entries always run; one from an expression counts as one and says so), and a job with an `if:` and the jobs that
+  need it are left out.
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
 - `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs, but not to the

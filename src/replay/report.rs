@@ -16,6 +16,10 @@ pub struct Report {
     /// to the replayed branch, with why. `--workflow` puts one back in.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub left_out: BTreeMap<String, String>,
+    /// Jobs left out because they may not run on a push: a job whose `github:` block has an
+    /// `if:`, and the jobs that need it, with why.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_out_jobs: BTreeMap<String, String>,
     pub totals: Totals,
 }
 
@@ -108,6 +112,9 @@ pub struct JobTotals {
     /// Runs without a skip flow
     #[serde(skip)]
     pub always_ran: u64,
+    /// Runs per push, when that isn't one: the entries of a GitHub `strategy.matrix`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minutes_per_run: Option<f64>,
 }

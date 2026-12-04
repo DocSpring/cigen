@@ -41,6 +41,9 @@ impl Report {
         if let Some(branch) = &model.replayed_branch {
             let _ = writeln!(out, "Branch: {branch}");
         }
+        for (job, reason) in &self.left_out_jobs {
+            let _ = writeln!(out, "  Left out job `{job}`: {reason}.");
+        }
         for (workflow, reason) in &self.left_out {
             let _ = writeln!(
                 out,
@@ -125,11 +128,14 @@ impl Report {
         );
         for (id, job) in &self.jobs {
             let reasons: Vec<&str> = job.always_runs_because.iter().map(String::as_str).collect();
-            let note = match (job.always_runs, reasons.is_empty()) {
+            let mut note = match (job.always_runs, reasons.is_empty()) {
                 (_, true) => String::new(),
                 (true, false) => format!("  (always runs: {})", reasons.join("; ")),
-                (false, false) => format!("  (sometimes can't skip: {})", reasons.join("; ")),
+                (false, false) => format!("  (some runs can't skip: {})", reasons.join("; ")),
             };
+            if let Some(entries) = job.entries {
+                note = format!("  ({entries} matrix entries per push){note}");
+            }
             let _ = writeln!(
                 out,
                 "{id:width$}  {:>6}  {:>7}  {:>9}{note}",

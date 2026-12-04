@@ -22,8 +22,9 @@ cigen replay --last 100 --format json   # the same, as data
 2. Loads the config: the commit's own, or the one given with `--config`.
 3. Picks the workflows that run on every push to the replayed branch, reading each workflow's `on` (see
    [triggers](#triggers)).
-4. Counts a job that can't skip in generated CI as **ran**: one with no `inputs`, the `cigen_install` job, and a cigen
-   `matrix:` job (its hash step can't run yet).
+4. Leaves out jobs with an `if:` and the jobs that need them, and counts a job that can't skip in generated CI as
+   **ran**: one with no `inputs`, the `cigen_install` job, each instance of a cigen `matrix:` job (its hash step can't
+   run yet), and a run on a Windows runner.
 5. Hashes every other job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
    everything cigen [derives](/docs/inputs/#derived-inputs): lockfiles, toolchain pins, files the steps name, the files
    its modules contribute, the job's definition, and the hashes of the jobs it `needs`. So a job reruns when a job it
@@ -63,7 +64,7 @@ Note: every commit counts as a push of its own; CI runs only on the last commit 
 Note: every run is assumed to pass; a failed run records no pass, so real CI skips less.
 Note: GitHub's cache has a size limit per repository (10 GB by default) and evicts the oldest entries past it, so pass markers can go before 7 days and real CI skips less.
 Note: pull requests aren't modelled; in CI they can also reuse the branch's passes, so real CI skips more there.
-Note: a GitHub `strategy.matrix` job counts once per commit, as one job id. In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so with every run passing they skip or run together: multiply by the entry count for entry runs.
+Note: a GitHub `strategy.matrix` job counts one run per entry. In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so with every run passing they skip or run together.
 Config: each commit's own
 Workflows: every one that runs on each push to the branch (use --workflow to choose)
 Branch: main
@@ -102,6 +103,10 @@ top-level `github:` block, then cigen's default (pushes to `main` and pull reque
 Counting such a workflow would credit cigen with runs GitHub's own filter saved. The output lists each workflow it left
 out and why (`left_out` in JSON). Name a workflow with `--workflow` to count it anyway.
 
+A job whose `github:` block has an `if:` is left out too, with every job that needs it: replay can't evaluate the
+condition, and many (pull requests only, tags only) never hold on a push. They're listed the same way
+(`left_out_jobs` in JSON).
+
 ## The model
 
 Everything the estimate assumes, and which way each assumption moves the number:
@@ -120,9 +125,13 @@ Everything the estimate assumes, and which way each assumption moves the number:
 - **Only GitHub workflows count.** A config with no GitHub provider is refused (`--config`) or left out (each commit's
   own), because CircleCI's skipping can't run end to end yet. With several providers, only the GitHub workflows are
   modelled.
-- **A GitHub `strategy.matrix` job counts once** per commit, as one job id. In CI each entry has its own hash and skips
-  on its own, but every entry hashes the same inputs, so with every run passing they skip or run together. Multiply a
-  job's counts by its entry count for entry runs.
+- **A GitHub `strategy.matrix` job counts one run per entry**, worked out as GitHub does from its dimensions, `include`
+  and `exclude`. In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so with
+  every run passing they skip or run together. A matrix built from an expression (`${{ fromJSON(...) }}`) can't be
+  counted, so it counts as one run per commit, and the output names it.
+- **A cigen `matrix:` job is one job per instance** (`test-1_80`, `test-1_81`), as generated, and each always runs.
+- **A job or matrix entry on a Windows runner always runs**: the generated skip steps assume bash, and there's no
+  Windows release yet.
 - **A job cigen can't hash at a commit counts as ran there**, as CI's hash step would fail and record no pass. The
   output lists each one with its commit (`hash_errors` in JSON).
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
@@ -217,5 +226,6 @@ assumptions:
 `expiry_days` is `null` with `--no-expiry`, `workflows` is `null` when every workflow that runs on each push is
 replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given with
 `--config`. A commit can also carry `no_config: true`, a `config_error`, `no_github: true` or `hash_errors` (each with
-its `job` and `error`). A job that can't skip has `always_runs_because`, the reasons. `left_out`, when present, maps each
+its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons, and a matrix job has `entries`, its runs per
+push. `left_out`, when present, maps each
 workflow left out to why.

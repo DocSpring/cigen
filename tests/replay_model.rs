@@ -62,8 +62,10 @@ fn a_cigen_matrix_job_always_runs() {
     let matrix = "        matrix:\n          rust: [stable, beta]\n";
     let repo = history(&config("github", "", &job("test", matrix)));
     let report = report(repo.path(), &["--last", "3"], &[]);
-    assert_eq!(counts(&report, "test"), (3, 0));
-    assert_eq!(report["jobs"]["test"]["always_runs"], true);
+    for instance in ["test-stable", "test-beta"] {
+        assert_eq!(counts(&report, instance), (3, 0));
+        assert_eq!(report["jobs"][instance]["always_runs"], true);
+    }
     assert!(notes(&report).contains("STATUS known problem 16"));
 }
 
@@ -131,4 +133,90 @@ fn a_job_with_inputs_at_some_commits_doesnt_always_run() {
     let report = report(repo.path(), &["--last", "3"], &[]);
     assert_eq!(counts(&report, "test"), (2, 1));
     assert_eq!(report["jobs"]["test"]["always_runs"], false);
+}
+
+/// Five commits: c1 adds everything, c2 to c5 change only the README.
+fn five_commits(config: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", config)
+        .write("src/lib.rs", "v1")
+        .write("README.md", "v1");
+    repo.commit_at("c1", START);
+    for n in 2..=5 {
+        repo.write("README.md", &format!("v{n}"));
+        repo.commit_at(&format!("c{n}"), START + n * DAY);
+    }
+    repo
+}
+
+#[test]
+fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
+    let matrix = "        matrix:\n          rust: ['1.80', '1.81', '1.82', '1.83']\n";
+    let jobs = job("test", matrix) + &job("lint", "");
+    let report = report(
+        five_commits(&config("github", "", &jobs)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    // Four always-running instances and lint: 25 runs, lint's 4 skips.
+    assert_eq!(report["totals"]["job_runs"], 25);
+    assert_eq!(report["totals"]["skipped"], 4);
+    assert_eq!(counts(&report, "test-1_80"), (5, 0));
+    assert_eq!(counts(&report, "lint"), (1, 4));
+}
+
+#[test]
+fn a_github_matrix_counts_its_entries_and_windows_entries_always_run() {
+    let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
+    let jobs = job("test", strategy).replace("image: rust:latest", "image: '${{ matrix.os }}'");
+    let report = report(
+        five_commits(&config("github", "", &jobs)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    // Three entries a commit; on c2 to c5 the Linux and macOS entries skip, Windows runs.
+    assert_eq!(counts(&report, "test"), (3 + 4, 8));
+    assert_eq!(report["jobs"]["test"]["entries"], 3);
+    assert!(notes(&report).contains("Windows"));
+}
+
+#[test]
+fn a_github_matrix_from_an_expression_counts_as_one_run_and_says_so() {
+    let strategy = "        github:\n          strategy:\n            matrix: '${{ fromJSON(vars.MATRIX) }}'\n";
+    let report = report(
+        five_commits(&config("github", "", &job("test", strategy))).path(),
+        &["--last", "5"],
+        &[],
+    );
+    assert_eq!(counts(&report, "test"), (1, 4));
+    assert!(notes(&report).contains("comes from an expression"));
+}
+
+#[test]
+fn a_job_with_an_if_and_the_jobs_that_need_it_are_left_out() {
+    let gated = "        github:\n          if: github.event_name == 'pull_request'\n";
+    let jobs =
+        job("preview", gated) + &job("comment", "        needs: [preview]\n") + &job("test", "");
+    let report = report(
+        five_commits(&config("github", "", &jobs)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    assert_eq!(counts(&report, "test"), (1, 4));
+    assert!(report["jobs"].get("preview").is_none());
+    let left_out = &report["left_out_jobs"];
+    assert!(
+        left_out["preview"]
+            .as_str()
+            .unwrap()
+            .contains("pull_request"),
+        "{left_out}"
+    );
+    assert!(
+        left_out["comment"]
+            .as_str()
+            .unwrap()
+            .contains("needs `preview`"),
+        "{left_out}"
+    );
 }

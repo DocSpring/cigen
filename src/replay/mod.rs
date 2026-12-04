@@ -9,6 +9,7 @@ mod configs;
 mod history;
 mod model;
 mod report;
+mod runs;
 mod text;
 mod triggers;
 mod worktree;
@@ -51,9 +52,9 @@ const NOTES: &[&str] = &[
      entries past it, so pass markers can go before 7 days and real CI skips less.",
     "pull requests aren't modelled; in CI they can also reuse the branch's passes, so real CI \
      skips more there.",
-    "a GitHub `strategy.matrix` job counts once per commit, as one job id. In CI each entry has \
-     its own hash and skips on its own, but every entry hashes the same inputs, so with every run \
-     passing they skip or run together: multiply by the entry count for entry runs.",
+    "a GitHub `strategy.matrix` job counts one run per entry. In CI each entry has its own hash \
+     and skips on its own, but every entry hashes the same inputs, so with every run passing they \
+     skip or run together.",
 ];
 
 /// Set by Ctrl-C or SIGTERM; the replay stops before the next commit.
@@ -77,6 +78,9 @@ pub fn replay(options: &Options) -> Result<Report> {
         left_out: BTreeMap::new(),
         always_runs: BTreeSet::new(),
         other_providers: false,
+        left_out_jobs: BTreeMap::new(),
+        unlisted_matrix: BTreeSet::new(),
+        windows: false,
     };
     let mut results = Vec::with_capacity(commits.len());
 
@@ -169,6 +173,7 @@ pub fn replay(options: &Options) -> Result<Report> {
         commits: results,
         jobs: state.jobs,
         left_out: state.left_out,
+        left_out_jobs: state.left_out_jobs,
         totals,
     })
 }
@@ -182,10 +187,25 @@ fn notes(state: &State) -> Vec<String> {
                 .to_string(),
         );
     }
+    if !state.unlisted_matrix.is_empty() {
+        let jobs: Vec<&str> = state.unlisted_matrix.iter().map(String::as_str).collect();
+        notes.push(format!(
+            "the `strategy.matrix` of {} comes from an expression, so each counts as one run per \
+             commit however many entries it has.",
+            jobs.join(", ")
+        ));
+    }
+    if state.windows {
+        notes.push(
+            "jobs and matrix entries on Windows runners always run: the generated skip steps assume \
+             bash and there's no Windows release (DocSpring/cigen#45)."
+                .to_string(),
+        );
+    }
     if state.always_runs.contains(&AlwaysRuns::CigenMatrix) {
         notes.push(
-            "cigen `matrix:` jobs always run: their generated hash step can't run yet (STATUS \
-             known problem 16)."
+            "cigen `matrix:` jobs always run, each instance as a job of its own: their generated \
+             hash step can't run yet (STATUS known problem 16)."
                 .to_string(),
         );
     }
