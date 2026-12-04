@@ -162,7 +162,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
 
   <section class="modules wrap" aria-labelledby="modules-title">
     <div class="modules__head">
-      <p class="chip chip--soon"><span class="chip__dot" aria-hidden="true"></span>Coming · designed, not built</p>
+      <p class="chip chip--soon"><span class="chip__dot" aria-hidden="true"></span>Started · rust is built; node, Playwright and services are coming</p>
       <h2 id="modules-title">Modules replace the setup you paste into every job</h2>
       <p>
         Toolchains, dependency caches, services and upload steps, pinned and tested once. Each module also adds the
@@ -193,6 +193,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li><code>cigen hash</code> with derived inputs</li>
           <li>Skipping on GitHub Actions, with markers in its cache</li>
           <li>Byte-for-byte deterministic output</li>
+          <li>Modules, starting with <code>rust</code></li>
         </ul>
       </div>
       <div>
@@ -200,7 +201,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
         <ul class="ticks ticks--soon">
           <li>Prebuilt binaries, so skipping works in any repository</li>
           <li>A planner job, so skipped jobs never start a runner</li>
-          <li>Modules for toolchains, caches and services</li>
+          <li>More modules: Node, Playwright, services and caches</li>
           <li><code>cigen plan</code>, <code>explain</code> and <code>expand</code> for agents</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
           <li>Skipping on CircleCI</li>

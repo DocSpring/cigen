@@ -17,34 +17,67 @@ use std::path::{Path, PathBuf};
 use tempfile::tempdir;
 use walkdir::WalkDir;
 
-const FIXTURES: &[&str] = &[
-    "circleci_node_simple_inline",
-    "circleci_node_simple_split",
-    "circleci_rails",
+/// Each fixture, with the directories its generated output is committed in.
+const FIXTURES: &[(&str, &[&str])] = &[
+    ("circleci_node_simple_inline", &[".circleci"]),
+    ("circleci_node_simple_split", &[".circleci"]),
+    ("circleci_rails", &[".circleci"]),
+    ("module_rust", &[".circleci", ".github"]),
 ];
 
-/// The directory a fixture's generated output is committed in, relative to the fixture.
-const OUTPUT_DIR: &str = ".circleci";
+/// The output directories of a fixture.
+fn output_dirs(name: &str) -> &'static [&'static str] {
+    FIXTURES
+        .iter()
+        .find(|(fixture, _)| *fixture == name)
+        .map(|(_, dirs)| *dirs)
+        .unwrap_or_else(|| panic!("{name} isn't in FIXTURES"))
+}
 
 fn fixture_dir(name: &str) -> PathBuf {
     support::repo_root().join("integration_tests").join(name)
 }
 
-/// Generates a fixture into a fresh directory and returns its files, keyed by relative path.
+/// Generates a fixture into a fresh directory and returns its files, keyed by path relative
+/// to the output directory.
 fn generate(name: &str) -> BTreeMap<PathBuf, String> {
     let fixture = fixture_dir(name);
+    let config = if fixture.join("cigen.yml").is_file() {
+        "cigen.yml"
+    } else {
+        ".cigen"
+    };
     let out = tempdir().expect("failed to create tempdir");
     support::cigen()
         .current_dir(&fixture)
         .env("CIGEN_SKIP_CIRCLECI_CLI", "1")
-        .args(["generate", "--config", ".cigen", "--output"])
+        .args(["generate", "--config", config, "--output"])
         .arg(out.path())
         .assert()
         .success();
-    read_tree(&out.path().join(OUTPUT_DIR))
+    read_outputs(out.path(), name)
+}
+
+/// The committed output of a fixture, keyed like `generate`'s.
+fn committed(name: &str) -> BTreeMap<PathBuf, String> {
+    read_outputs(&fixture_dir(name), name)
+}
+
+fn read_outputs(root: &Path, name: &str) -> BTreeMap<PathBuf, String> {
+    output_dirs(name)
+        .iter()
+        .flat_map(|dir| {
+            read_tree(&root.join(dir))
+                .into_iter()
+                .map(move |(path, content)| (Path::new(dir).join(path), content))
+        })
+        .collect()
 }
 
 fn read_tree(root: &Path) -> BTreeMap<PathBuf, String> {
+    if !root.exists() {
+        return BTreeMap::new();
+    }
     WalkDir::new(root)
         .into_iter()
         .map(|entry| entry.expect("failed to walk generated output"))
@@ -67,25 +100,29 @@ fn generated_output_matches_committed_fixtures() {
     let update = std::env::var("CIGEN_UPDATE_GOLDEN").is_ok_and(|value| value == "1");
     let mut mismatches = Vec::new();
 
-    for name in FIXTURES {
+    for (name, dirs) in FIXTURES {
         let generated = generate(name);
-        assert!(!generated.is_empty(), "{name}: generate wrote no files");
-
-        let committed_root = fixture_dir(name).join(OUTPUT_DIR);
-        let committed = read_tree(&committed_root);
-        if generated == committed {
+        for dir in *dirs {
+            assert!(
+                generated.keys().any(|path| path.starts_with(dir)),
+                "{name}: generate wrote nothing in {dir}"
+            );
+        }
+        if generated == committed(name) {
             continue;
         }
 
         if update {
-            let _ = fs::remove_dir_all(&committed_root);
+            for dir in *dirs {
+                let _ = fs::remove_dir_all(fixture_dir(name).join(dir));
+            }
             for (relative, content) in &generated {
-                let path = committed_root.join(relative);
+                let path = fixture_dir(name).join(relative);
                 fs::create_dir_all(path.parent().expect("output file has a parent")).unwrap();
                 fs::write(&path, content).unwrap();
             }
         } else {
-            mismatches.push(format!("{name}/{OUTPUT_DIR}"));
+            mismatches.push(name.to_string());
         }
     }
 
@@ -100,7 +137,7 @@ fn generated_output_matches_committed_fixtures() {
 
 #[test]
 fn generation_is_deterministic() {
-    for name in FIXTURES {
+    for (name, _) in FIXTURES {
         assert_eq!(
             generate(name),
             generate(name),

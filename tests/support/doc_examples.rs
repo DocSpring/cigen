@@ -10,6 +10,10 @@
 //!
 //! A second line `# error: <text>` says the config must fail to generate, with `<text>` in the
 //! error.
+//!
+//! A block in another language with a title, such as ```` ```toml title="Cargo.toml" ````, is a
+//! project file: it's written into every example on its page (a module needs its project's
+//! `Cargo.toml` or `package.json`).
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +41,14 @@ pub struct PageExamples {
 struct Block {
     line: usize,
     text: String,
+    /// A non-YAML block's `title="<path>"`: a project file.
+    file: Option<String>,
+}
+
+/// `title="Cargo.toml"` in a fence's info string.
+fn fence_title(info: &str) -> Option<String> {
+    let rest = info.split("title=\"").nth(1)?;
+    Some(rest.split('"').next()?.to_string())
 }
 
 fn yaml_blocks(markdown: &str) -> Vec<Block> {
@@ -45,15 +57,8 @@ fn yaml_blocks(markdown: &str) -> Vec<Block> {
     for (index, line) in markdown.lines().enumerate() {
         let trimmed = line.trim_start();
         match current.as_mut() {
-            Some(block) if trimmed.starts_with("```") => {
-                blocks.push(std::mem::replace(
-                    block,
-                    Block {
-                        line: 0,
-                        text: String::new(),
-                    },
-                ));
-                current = None;
+            Some(_) if trimmed.starts_with("```") => {
+                blocks.extend(current.take());
             }
             Some(block) => {
                 block.text.push_str(line);
@@ -62,18 +67,14 @@ fn yaml_blocks(markdown: &str) -> Vec<Block> {
             None => {
                 if let Some(info) = trimmed.strip_prefix("```") {
                     let lang = info.split_whitespace().next().unwrap_or("");
-                    if lang == "yaml" || lang == "yml" {
-                        current = Some(Block {
-                            line: index + 1,
-                            text: String::new(),
-                        });
-                    } else {
-                        // Skip non-YAML fences by tracking them as a block we discard.
-                        current = Some(Block {
-                            line: 0,
-                            text: String::new(),
-                        });
-                    }
+                    let yaml = lang == "yaml" || lang == "yml";
+                    let file = if yaml { None } else { fence_title(info) };
+                    // Other untitled fences are tracked only so their contents are skipped.
+                    current = Some(Block {
+                        line: if yaml || file.is_some() { index + 1 } else { 0 },
+                        text: String::new(),
+                        file,
+                    });
                 }
             }
         }
@@ -85,7 +86,12 @@ fn yaml_blocks(markdown: &str) -> Vec<Block> {
 pub fn examples_in(page: &str, markdown: &str) -> PageExamples {
     let mut found = PageExamples::default();
     let mut split: Option<Example> = None;
+    let mut project_files = Vec::new();
     for block in yaml_blocks(markdown) {
+        if let Some(path) = block.file {
+            project_files.push((path, block.text));
+            continue;
+        }
         let origin = format!("{page}:{}", block.line);
         let mut lines = block.text.lines();
         let header = lines
@@ -132,6 +138,9 @@ pub fn examples_in(page: &str, markdown: &str) -> PageExamples {
         }
     }
     found.examples.extend(split.take());
+    for example in &mut found.examples {
+        example.files.extend(project_files.iter().cloned());
+    }
     found
 }
 

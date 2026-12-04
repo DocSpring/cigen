@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::plugin::manager::PluginManager;
 use crate::plugin::protocol::{GenerateRequest, PlanRequest};
@@ -27,11 +27,13 @@ impl WorkflowOrchestrator {
     }
 
     /// Execute the full workflow: detect → plan → generate → merge. `config_file` is the
-    /// config's path from the project root (`cigen.yml`, `.cigen`).
+    /// config's path from the project root (`cigen.yml`, `.cigen`); `project_root` is the
+    /// project the config belongs to, which modules read (`rust-toolchain.toml`, lockfiles).
     pub async fn execute(
         &mut self,
         mut config: CigenConfig,
         config_file: &str,
+        project_root: &Path,
     ) -> Result<GenerationResult> {
         // 1. Build DAG from job definitions (expands matrix and resolves dependencies)
         let dag = JobDAG::build(&config)
@@ -59,8 +61,11 @@ impl WorkflowOrchestrator {
         // 6. For each plugin, execute plan → generate workflow
         let mut all_fragments = Vec::new();
         for (provider, plugin_id) in providers.iter().zip(&plugin_ids) {
-            // Each provider gets its own conversion, with only its own provider blocks.
-            let proto_schema = config_to_proto(&config, provider, config_file);
+            // Each provider gets its own conversion: its modules' steps and only its own
+            // provider blocks.
+            let mut provider_config = config.clone();
+            crate::modules::expand_jobs(&mut provider_config, provider, project_root)?;
+            let proto_schema = config_to_proto(&provider_config, provider, config_file);
             // Send PlanRequest
             let plan_request = PlanRequest {
                 capabilities: vec![],      // TODO: Collect from all plugins

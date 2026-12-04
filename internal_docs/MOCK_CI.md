@@ -25,7 +25,8 @@ what GitHub would do with it.
 - **Artifacts:** `actions/upload-artifact` (a file as itself, a directory's contents, hidden files under a directory
   left out unless `include-hidden-files: true`) and `actions/download-artifact` by name, within a run.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
-  prebuilt runner image would provide the cigen binary.
+  prebuilt runner image would provide the cigen binary. `Simulator::provide_command` puts a command first on every step's
+  `PATH` (a fake `rustup` that records how it was called), the way a runner image provides its tools.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
 

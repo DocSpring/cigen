@@ -3,13 +3,23 @@ use crate::context::JobVariant;
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
+/// The `cigen hash` command for a job, with the digest of the module expansions it was
+/// generated with, so the hash covers the steps this config runs.
+fn cigen_hash_command(job: &JobDefinition, config_flag: &str) -> String {
+    let mut command = format!("cigen hash --job {}{config_flag}", job.id);
+    if !job.modules_digest.is_empty() {
+        command.push_str(&format!(" --modules-digest {}", job.modules_digest));
+    }
+    command
+}
+
 pub(crate) fn build_job_hash_step(variant: &JobVariant, config_flag: &str) -> Value {
     let command = [
         "set -euo pipefail".to_string(),
         "mkdir -p /tmp/cigen".to_string(),
         format!(
-            "JOB_HASH=$(cigen hash --job {}{config_flag} | tr -d '\\r')",
-            variant.job.id
+            "JOB_HASH=$({} | tr -d '\\r')",
+            cigen_hash_command(variant.job, config_flag)
         ),
         "printf '%s' \"$JOB_HASH\" > /tmp/cigen/job_hash".to_string(),
         "echo \"export JOB_HASH=$JOB_HASH\" >> $BASH_ENV".to_string(),
@@ -66,8 +76,8 @@ pub(crate) fn build_job_runtime_hash_step(job: &JobDefinition, config_flag: &str
         "set -euo pipefail".to_string(),
         "mkdir -p /tmp/cigen /tmp/cigen_job_exists".to_string(),
         format!(
-            "JOB_HASH=$(cigen hash --job {}{config_flag} | tr -d '\\r')",
-            job.id
+            "JOB_HASH=$({} | tr -d '\\r')",
+            cigen_hash_command(job, config_flag)
         ),
         "printf '%s' \"$JOB_HASH\" > /tmp/cigen/job_hash".to_string(),
         "echo \"export JOB_HASH=$JOB_HASH\" >> $BASH_ENV".to_string(),
@@ -94,8 +104,8 @@ pub(crate) fn build_job_completion_marker_step(job: &JobDefinition, config_flag:
         "mkdir -p /tmp/cigen_job_exists".to_string(),
         "if [ -z \"${JOB_HASH:-}\" ]; then".to_string(),
         format!(
-            "  JOB_HASH=$(cigen hash --job {}{config_flag} | tr -d '\\r')",
-            job.id
+            "  JOB_HASH=$({} | tr -d '\\r')",
+            cigen_hash_command(job, config_flag)
         ),
         "fi".to_string(),
         "printf '%s' \"$JOB_HASH\" > /tmp/cigen/job_hash".to_string(),

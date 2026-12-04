@@ -36,6 +36,11 @@ pub struct HashArgs {
     /// Optional cache file path to persist per-file hashes
     #[arg(long = "cache")]
     pub cache_path: Option<PathBuf>,
+
+    /// The digest of the job's module expansions when its CI config was generated. It goes
+    /// into the hash, so the hash covers the steps that config runs.
+    #[arg(long = "modules-digest", requires = "job")]
+    pub modules_digest: Option<String>,
 }
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
@@ -173,6 +178,30 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
         final_hasher.update(rel.as_bytes());
         final_hasher.update([0u8]);
         final_hasher.update(&digest);
+    }
+
+    for pattern in &derived.patterns {
+        let digest = hash_pattern(pattern, &base_dir, &mut file_hasher, &mut pattern_cache)?;
+        final_hasher.update(b"\0module-input\0");
+        final_hasher.update(pattern.as_bytes());
+        final_hasher.update([0u8]);
+        final_hasher.update(&digest);
+    }
+    if let Some(generated) = &args.modules_digest {
+        if *generated != derived.modules_digest {
+            eprintln!(
+                "warning: job `{job_id}`'s CI config was generated with modules digest {generated}, \
+                 but this cigen expands its modules to {}. Regenerate the CI config with the cigen \
+                 version CI runs. The job's hash covers both, so it won't reuse a pass meanwhile.",
+                if derived.modules_digest.is_empty() {
+                    "nothing"
+                } else {
+                    &derived.modules_digest
+                }
+            );
+        }
+        final_hasher.update(b"\0modules-digest\0");
+        final_hasher.update(generated.as_bytes());
     }
 
     for entry in entries {

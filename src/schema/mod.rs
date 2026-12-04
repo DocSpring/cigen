@@ -5,13 +5,15 @@ mod config;
 mod document;
 mod job;
 pub mod json;
+mod module_use;
 mod step;
 mod workflow;
 
 pub use command::{CommandDefinition, CommandParameter};
 pub use config::CigenConfig;
 pub use document::{ConfigDocument, WorkflowDocument};
-pub use job::{Job, JobMatrix, PackageSpec};
+pub use job::{Job, JobMatrix};
+pub use module_use::ModuleUse;
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,

@@ -1,5 +1,5 @@
 //! Steps cigen adds around a job's own steps: checkout, the cigen binary, the Node runtime for
-//! `act`, and package caches.
+//! `act`.
 use crate::yaml::parse_yaml_value;
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
@@ -81,66 +81,4 @@ pub(crate) fn install_node_runtime_step() -> Mapping {
         ),
     );
     step
-}
-
-pub(crate) fn build_package_cache_steps(job: &JobDefinition) -> Vec<Mapping> {
-    let mut steps = Vec::new();
-
-    if job.packages.iter().any(|pkg| pkg == "rust") {
-        let mut with = Mapping::new();
-        with.insert(
-            Value::String("path".into()),
-            Value::String("~/.cargo/registry\n~/.cargo/git\ntarget".into()),
-        );
-        with.insert(
-            Value::String("key".into()),
-            Value::String("${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}".into()),
-        );
-        with.insert(
-            Value::String("restore-keys".into()),
-            Value::String("${{ runner.os }}-cargo-".into()),
-        );
-
-        let mut step = Mapping::new();
-        step.insert(
-            Value::String("name".into()),
-            Value::String("Restore cargo cache".into()),
-        );
-        step.insert(
-            Value::String("uses".into()),
-            Value::String("actions/cache@v4".into()),
-        );
-        step.insert(Value::String("with".into()), Value::Mapping(with));
-        steps.push(step);
-    }
-
-    if job.packages.iter().any(|pkg| pkg == "node") {
-        let mut with = Mapping::new();
-        with.insert(
-            Value::String("path".into()),
-            Value::String("~/.pnpm-store\nnode_modules".into()),
-        );
-        with.insert(
-            Value::String("key".into()),
-            Value::String("${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}".into()),
-        );
-        with.insert(
-            Value::String("restore-keys".into()),
-            Value::String("${{ runner.os }}-pnpm-".into()),
-        );
-
-        let mut step = Mapping::new();
-        step.insert(
-            Value::String("name".into()),
-            Value::String("Restore pnpm cache".into()),
-        );
-        step.insert(
-            Value::String("uses".into()),
-            Value::String("actions/cache@v4".into()),
-        );
-        step.insert(Value::String("with".into()), Value::Mapping(with));
-        steps.push(step);
-    }
-
-    steps
 }

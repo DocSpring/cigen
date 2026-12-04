@@ -1,0 +1,33 @@
+---
+name: rust
+description: Set up a Rust toolchain and cargo cache in a cigen job with `modules: [rust]`. Use when a cigen job runs cargo, rustc or rustup, instead of writing toolchain install and cache steps by hand.
+---
+
+# The `rust` module
+
+Add `rust` to the job's `modules:` instead of writing `rustup` and cache steps:
+
+```yaml
+jobs:
+  test:
+    modules:
+      - rust: { components: [clippy, rustfmt] }
+    inputs: ['src/**', 'tests/**']
+    steps:
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+```
+
+- Pin the toolchain in `rust-toolchain.toml` rather than with `toolchain:`. The module reads the file, and setting both
+  is an error.
+- List only extra `components` and `targets`; ones the toolchain file names are installed already.
+- For a workspace that isn't at the repository root, set `path:` to the directory with its `Cargo.toml`.
+- `cache: false` leaves out the cargo cache, for jobs that don't build (a `cargo fmt --check` job).
+- Don't add `Cargo.lock`, `Cargo.toml` or the toolchain file to `inputs`: the module adds them. Declare the job's
+  sources (`src/**`, `tests/**`).
+- Don't write `uses: Swatinem/rust-cache` or `dtolnay/rust-toolchain` steps beside the module; it adds the cache
+  itself.
+
+Parameters: `toolchain`, `components`, `targets`, `cache`, `path`. An unknown parameter is an error that names the
+closest one.

@@ -1,46 +1,11 @@
 use schemars::JsonSchema;
-use serde::de::{self, Deserializer};
+use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
+use super::module_use::ModuleUse;
 use super::step::{Artifact, Step};
-
-/// Package requirement for a job
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
-pub struct PackageSpec {
-    /// Logical package name (e.g., ruby, node)
-    pub name: String,
-
-    /// Optional package manager override
-    #[serde(default)]
-    pub manager: Option<String>,
-
-    /// Directory to install or use the package manager from
-    #[serde(default)]
-    pub path: Option<String>,
-
-    /// Explicit version requirement
-    #[serde(default)]
-    pub version: Option<String>,
-
-    /// Preserve any additional keys for provider-specific behaviour
-    #[serde(default, flatten)]
-    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
-    pub extra: BTreeMap<String, Value>,
-}
-
-impl PackageSpec {
-    pub fn from_name(name: String) -> Self {
-        Self {
-            name,
-            manager: None,
-            path: None,
-            version: None,
-            extra: BTreeMap::new(),
-        }
-    }
-}
 
 /// A job, as written in a config. Unknown keys are errors; settings only one provider
 /// understands go in its `github:` or `circleci:` block.
@@ -56,10 +21,9 @@ pub struct Job {
     #[serde(default)]
     pub matrix: Option<JobMatrix>,
 
-    /// Package managers to use
-    #[serde(default, deserialize_with = "deserialize_packages")]
-    #[schemars(with = "Packages")]
-    pub packages: Vec<PackageSpec>,
+    /// Modules the job uses, in order: `- rust` or `- rust: { components: [clippy] }`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<ModuleUse>,
 
     /// Service containers, by name from the top-level `services`
     #[serde(default)]
@@ -112,6 +76,10 @@ pub struct Job {
     /// Stage this job belongs to (set by the loader from its id)
     #[serde(skip)]
     pub stage: Option<String>,
+
+    /// Digest of the job's module expansions (set when modules are expanded for generation)
+    #[serde(skip)]
+    pub modules_digest: Option<String>,
 }
 
 impl Job {
@@ -125,60 +93,12 @@ impl Job {
     }
 }
 
-fn deserialize_packages<'de, D>(deserializer: D) -> Result<Vec<PackageSpec>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let value = Option::<Value>::deserialize(deserializer)?;
-    match value {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::String(name)) => Ok(vec![PackageSpec::from_name(name)]),
-        Some(Value::Sequence(seq)) => {
-            let mut specs = Vec::new();
-            for item in seq {
-                specs.push(value_to_package(item).map_err(de::Error::custom)?);
-            }
-            Ok(specs)
-        }
-        Some(Value::Mapping(map)) => value_to_package(Value::Mapping(map))
-            .map(|spec| vec![spec])
-            .map_err(de::Error::custom),
-        Some(other) => Err(de::Error::custom(format!(
-            "Unsupported packages format: {other:?}"
-        ))),
-    }
-}
-
-fn value_to_package(value: Value) -> Result<PackageSpec, serde_yaml::Error> {
-    match value {
-        Value::String(name) => Ok(PackageSpec::from_name(name)),
-        other => serde_yaml::from_value(other),
-    }
-}
-
 /// A string or a list of strings.
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
 enum OneOrMany {
     One(String),
     Many(Vec<String>),
-}
-
-/// A package name or spec, or a list of them (schema only: `deserialize_packages` reads it).
-#[derive(JsonSchema)]
-#[serde(untagged)]
-#[allow(dead_code)]
-enum Packages {
-    One(PackageRef),
-    Many(Vec<PackageRef>),
-}
-
-#[derive(JsonSchema)]
-#[serde(untagged)]
-#[allow(dead_code)]
-enum PackageRef {
-    Name(String),
-    Spec(PackageSpec),
 }
 
 fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
@@ -213,44 +133,25 @@ mod tests {
     #[test]
     fn test_simple_job() {
         let yaml = r#"
-packages:
+modules:
   - ruby
 steps:
   - run: bundle exec rspec
 "#;
 
         let job: Job = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(job.packages.len(), 1);
-        assert_eq!(job.packages[0].name, "ruby");
+        assert_eq!(job.modules.len(), 1);
+        assert_eq!(job.modules[0].name, "ruby");
         assert_eq!(job.steps.len(), 1);
     }
 
     #[test]
-    fn test_packages_string() {
-        let yaml = r#"
-packages: ruby
-steps: []
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(job.packages.len(), 1);
-        assert_eq!(job.packages[0].name, "ruby");
-    }
-
-    #[test]
-    fn test_packages_objects() {
-        let yaml = r#"
-packages:
-  - name: node
-    path: docs
-  - ruby
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(job.packages.len(), 2);
-        assert_eq!(job.packages[0].name, "node");
-        assert_eq!(job.packages[0].path.as_deref(), Some("docs"));
-        assert_eq!(job.packages[1].name, "ruby");
+    fn packages_is_no_longer_a_key() {
+        let error = serde_yaml::from_str::<Job>("packages: [ruby]\n").unwrap_err();
+        assert!(
+            error.to_string().contains("unknown field `packages`"),
+            "{error}"
+        );
     }
 
     #[test]

@@ -26,6 +26,8 @@ pub struct Simulator {
     pub(crate) files: Vec<(String, PathBuf)>,
     pub(crate) stubs: BTreeMap<String, BTreeMap<String, String>>,
     pub(crate) secrets: BTreeMap<String, String>,
+    /// Commands on every step's `PATH`, like tools installed in a runner image.
+    pub(crate) bin_dir: PathBuf,
     _state: TempDir,
 }
 
@@ -50,6 +52,7 @@ impl Simulator {
             files: Vec::new(),
             stubs: BTreeMap::new(),
             secrets: BTreeMap::new(),
+            bin_dir: state.path().join("bin"),
             _state: state,
         })
     }
@@ -73,6 +76,18 @@ impl Simulator {
             .collect();
         self.stubs.insert(name.to_string(), outputs);
         self
+    }
+
+    /// Puts a command named `name` first on every step's `PATH`, running `script` with `sh`,
+    /// like a tool installed in a runner image (a fake `rustup` that records its arguments).
+    pub fn provide_command(&mut self, name: &str, script: &str) -> Result<&mut Self> {
+        std::fs::create_dir_all(&self.bin_dir)?;
+        let path = self.bin_dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}"))?;
+        let mut permissions = std::fs::metadata(&path)?.permissions();
+        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+        std::fs::set_permissions(&path, permissions)?;
+        Ok(self)
     }
 
     pub fn secret(&mut self, name: &str, value: &str) -> &mut Self {

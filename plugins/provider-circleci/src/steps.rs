@@ -76,7 +76,9 @@ pub(crate) fn convert_step(step: &Step) -> Result<Value> {
                     Value::String(step.name.clone()),
                 );
             }
-            restore_map.insert(Value::String("key".into()), Value::String(step.key.clone()));
+            if !step.key.is_empty() {
+                restore_map.insert(Value::String("key".into()), Value::String(step.key.clone()));
+            }
             if !step.keys.is_empty() {
                 restore_map.insert(
                     Value::String("keys".into()),

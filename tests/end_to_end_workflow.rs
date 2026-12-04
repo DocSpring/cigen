@@ -11,8 +11,6 @@ workflows:
   ci:
     jobs:
       test:
-        packages:
-          - ruby
         steps:
           - run: bundle exec rspec
 "#;
@@ -36,7 +34,7 @@ workflows:
 
     // Execute the workflow with github provider
     let result = orchestrator
-        .execute(config, "cigen.yml")
+        .execute(config, "cigen.yml", std::path::Path::new("."))
         .await
         .expect("Failed to execute workflow");
 
@@ -74,8 +72,6 @@ workflows:
           ruby:
             - "3.2"
             - "3.3"
-        packages:
-          - ruby
         steps:
           - run: bundle exec rspec
 "#;
@@ -93,7 +89,7 @@ workflows:
     let mut orchestrator = WorkflowOrchestrator::new(plugin_dir);
 
     let result = orchestrator
-        .execute(config, "cigen.yml")
+        .execute(config, "cigen.yml", std::path::Path::new("."))
         .await
         .expect("Failed to execute workflow");
 
