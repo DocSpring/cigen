@@ -113,6 +113,8 @@ fn check_instance(
             root: project_root,
             image: &job.image,
             job: &instance.name,
+            // Checking a module doesn't depend on its job's hash step.
+            hashed: false,
         };
         let loaded = match crate::modules::check(module, &context) {
             Ok(loaded) => loaded,

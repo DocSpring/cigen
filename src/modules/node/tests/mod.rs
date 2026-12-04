@@ -27,6 +27,7 @@ fn node_on(params: &str, dir: &TempDir, image: &str) -> Result<Box<dyn Module>> 
             root: dir.path(),
             image,
             job: "test",
+            hashed: false,
         },
     )
 }
@@ -72,6 +73,7 @@ const PNPM: &[(&str, &str)] = &[
 ];
 
 mod circleci;
+mod hashed;
 
 #[test]
 fn pnpm_on_github() {
