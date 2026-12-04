@@ -42,6 +42,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::ExplainArgs,
     },
+    /// List the modules a job can use, or show one's parameters and docs
+    Modules {
+        #[command(subcommand)]
+        command: commands::ModulesCommand,
+    },
     /// Print the whole config as one cigen.yml document, the way the loader sees it
     Expand {
         #[command(flatten)]
@@ -94,6 +99,7 @@ fn run(cli: Cli) -> Result<bool> {
         }
         Some(Commands::Expand { args }) => commands::expand_command(args)?,
         Some(Commands::Explain { args }) => commands::explain_command(args)?,
+        Some(Commands::Modules { command }) => commands::modules_command(command)?,
         Some(Commands::Plan { args }) => commands::plan_command(*args)?,
         Some(Commands::Record { args }) => commands::record_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,

@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen validate, generate, hash, explain, expand, plan and replay, with every option.
+description: cigen validate, generate, hash, explain, expand, modules, plan and replay, with every option.
 ---
 
 ```text
@@ -251,6 +251,36 @@ workflows:
 The YAML loads to the same config as the directory, but comments aren't kept. Commands
 stay as references (`- setup`): expanding them into steps is the provider's job. The config is checked first, so a
 config with problems prints the same errors as `cigen validate` and nothing on stdout.
+
+## `cigen modules`
+
+From 0.2.1 (unreleased, on `main`). Lists the [modules](/docs/modules/) a job can name under `modules:`, or shows one:
+its parameters with their defaults and meanings, then its README. It reads the registry the module docs are generated
+from, so it always matches the cigen you run, and needs no config.
+
+```sh
+cigen modules list
+cigen modules show rust
+cigen modules list --format json   # {modules: [{name, summary, family, providers, requires, parameters}]}
+cigen modules show node --format json   # the same fields for one module, plus readme
+```
+
+```text
+$ cigen modules list
+kache: Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time.
+  family: none; providers: circleci, github; needs first: rust
+  parameters: version, save_branch
+…
+```
+
+Each parameter has a `name`, a `default` and a `meaning`, as the module's README documents it. `family` is the
+toolchain whose pins and lockfiles the module adds to a job's inputs (`null` for none), and `requires` lists the
+modules a job must name before this one. The files a module adds to a job's hash depend on its parameters and the
+project: `cigen explain <job>` shows them. An unknown name is an error that suggests the closest module.
+
+| Option              | What it does      |
+| ------------------- | ----------------- |
+| `--format <format>` | `text` or `json`. |
 
 ## `cigen plan`
 
