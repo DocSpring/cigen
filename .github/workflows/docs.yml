@@ -51,6 +51,7 @@ jobs:
       with:
         cache: pnpm
         cache-dependency-path: docs/pnpm-lock.yaml
+        check-latest: true
         node-version: '24'
     - name: Install dependencies
       run: cd docs && pnpm install --frozen-lockfile
