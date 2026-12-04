@@ -6,7 +6,9 @@
 //!   its own branch and then `main`, which restores `/tmp/cigen/passed/<job>` if the job passed
 //!   with that hash there. `cigen plan --circleci-continue` leaves those jobs out of the config it continues with.
 //! - A planned job hashes its inputs before its own steps, and after they all succeed copies
-//!   its hash to `/tmp/cigen/passed/<job>` and saves it under the same key. `cigen plan` counts
+//!   its hash to `/tmp/cigen/passed/<job>` and saves it under the same key. A job with
+//!   `parallelism` leaves that to its recorder job, which runs after every container succeeded
+//!   (`recorder.rs`). `cigen plan` counts
 //!   a pass only if that file holds the hash the setup job computed. A fork build stops first, so it
 //!   never records.
 //!
@@ -15,24 +17,42 @@
 //! a cache restores to the absolute path it was saved from and every image has `/tmp`; steps
 //! write through `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI.
 use crate::context::CircleciContext;
-use crate::yaml::{run_step, single};
+use crate::yaml::{parse_yaml_value, run_step, single};
+use anyhow::{Result, bail};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 /// Whether `job` takes part: the core gives it a skip flow (`cigen::skip_flow`: it has inputs,
-/// and isn't a cigen `matrix:` job or the install job), it runs in one container, and it uses no
-/// pipeline values. A job with `parallelism` never records, since one container could pass
-/// while another fails; one that uses pipeline values could run differently with the same hash
-/// (`pipeline_values.rs`).
+/// and isn't a cigen `matrix:` job or the install job), and it uses no pipeline values, since one
+/// that does could run differently with the same hash (`pipeline_values.rs`). The setup job looks
+/// its pass up, and `cigen plan` can leave it out.
 pub(crate) fn is_planned(job: &JobDefinition, context: &CircleciContext) -> bool {
-    job.skip_flow && parallelism(job) <= 1 && !context.uses_pipeline_values.contains(&job.id)
+    job.skip_flow && !context.uses_pipeline_values.contains(&job.id)
 }
 
-pub(crate) fn parallelism(job: &JobDefinition) -> u64 {
-    job.extra
-        .get("parallelism")
-        .and_then(|value| value.trim().parse().ok())
-        .unwrap_or(1)
+/// Whether a planned job records its own pass, after its steps. A job with `parallelism` can't:
+/// one container could pass while another fails. Its recorder job does (`recorder.rs`).
+pub(crate) fn records_itself(job: &JobDefinition, context: &CircleciContext) -> Result<bool> {
+    Ok(is_planned(job, context) && parallelism(job)? <= 1)
+}
+
+/// How many containers run `job`: its `parallelism`, which must be a whole number from 1. cigen
+/// needs the number to record the job's pass (`recorder.rs`) and to check every container in
+/// `cigen_gate`; read as one container, a value it can't parse would let each container record
+/// its own pass and the gate count one marker. CircleCI would accept a parameter such as
+/// `<< parameters.n >>`, so that's refused with the fix.
+pub(crate) fn parallelism(job: &JobDefinition) -> Result<u64> {
+    let Some(raw) = job.extra.get("parallelism") else {
+        return Ok(1);
+    };
+    match parse_yaml_value(raw) {
+        Ok(Value::Number(n)) if n.as_u64().is_some_and(|n| n >= 1) => Ok(n.as_u64().unwrap_or(1)),
+        _ => bail!(
+            "Job `{}`: `parallelism` must be a whole number from 1, found `{}`. cigen needs the number to record the job's pass once every container has passed, and to check each container in cigen_gate, so a parameter or a quoted string can't be used: write the number.",
+            job.id,
+            raw.trim()
+        ),
+    }
 }
 
 /// The branch whose passes every branch may reuse, as on GitHub, where a branch's cache can

@@ -546,6 +546,70 @@ A time bucket in the hash was rejected: a release inside the bucket false-skips 
 with a floating pin can't false-skip either, but the rust module's default is `stable`, so most Rust jobs would never
 skip.
 
+#### Scheduled pipelines on CircleCI (known problem 31)
+
+A scheduled run never skips on GitHub Actions. On CircleCI it still does: the setup workflow plans a scheduled pipeline
+like any other, so a nightly schedule that exists to catch a new compiler or a republished image skips every job whose
+hash already passed, and tests nothing. That's a false skip under the wrong trigger, the same class as #87.
+
+**Proposal.** The setup job's `Plan jobs` step already has one way to run everything: the `skip_cache` pipeline
+parameter copies `main.yml` to `planned.yml` unplanned. A scheduled pipeline takes that path too, and its jobs record
+their passes as usual, as on GitHub. Pushes after it skip as before.
+
+**Whose passes it can see.** CircleCI's pass keys are scoped by branch, and the setup job looks up its own branch's
+key and then `main`'s. A scheduled pipeline on `main` records its passes under `main`'s key, so a pull request branch
+whose lookup falls back to `main` sees them, the same as a pass from a push to `main`. A schedule on another branch
+records under that branch only.
+
+**Telling a scheduled pipeline apart.** CircleCI has three pipeline values for it, none available everywhere (from
+CircleCI's [pipeline values reference](https://circleci.com/docs/reference/variables/), read 4 December 2026):
+
+| Value                    | Scheduled when | Where it exists                                              |
+| ------------------------ | -------------- | ------------------------------------------------------------ |
+| `pipeline.trigger.type`  | `schedule`     | Cloud: GitHub App, GitHub OAuth, Bitbucket                   |
+| `pipeline.event.name`    | `schedule`     | Cloud: the same                                              |
+| `pipeline.schedule.name` | not empty      | Cloud and Server: GitHub OAuth and Bitbucket, not GitHub App |
+
+`pipeline.trigger_source` (`scheduled_pipeline`) is deprecated, and CircleCI ends it on 21 September 2026. Its
+[end-of-life notice](https://circleci.com/changelog/eol-notice-for-some-pipeline-values-starting-with-pipeline), updated
+on 10 July 2026, moved that date from 1 August 2026, and CircleCI's
+[migration article](https://support.circleci.com/en/articles/16098920-migrating-from-pipeline-trigger_source-to-pipeline-trigger-type)
+maps `scheduled_pipeline` to `pipeline.trigger.type` `schedule`.
+
+A config can't safely name both. CircleCI refuses to compile a config that names a pipeline value its pipeline
+doesn't define ("Unknown variable(s): …"; seen in
+[this CircleCI community thread](https://discuss.circleci.com/t/the-config-fails-if-i-use-some-pipeline-values/50591),
+with values the project's integration doesn't provide), so naming
+`pipeline.schedule.name` would break GitHub App pipelines, and `pipeline.trigger.type` would break Server.
+
+So the step checks one, chosen by a `circleci:` setting (`scheduled_pipeline_signal`, name to settle):
+
+- **Default, `pipeline.trigger.type`:** `[ "<< pipeline.trigger.type >>" = schedule ]`. Every Cloud pipeline type
+  defines it.
+- **`pipeline.schedule.name`**, for Server: `[ -n "<< pipeline.schedule.name >>" ]`.
+
+The wrong choice fails loudly: CircleCI won't compile the config, and nothing skips silently. A pipeline parameter the
+schedule passes (`scheduled: true`) was considered and rejected as the signal: one schedule set up without it skips
+silently.
+
+**Not yet verified against CircleCI.** The compile check couldn't run on 4 December 2026: the CircleCI token meant for
+it hasn't been stored yet, so no config naming `pipeline.trigger.type` or `pipeline.schedule.name` was compiled. Even
+with a token, the compile API may not reproduce the refusal, since it doesn't know which pipeline type or trigger a
+real pipeline has. No CircleCI Server instance is available, so everything above about Server is from the docs and
+unverified.
+
+So implementation starts by checking with a throwaway Cloud project: one GitHub App pipeline and one GitHub OAuth
+pipeline, each with a schedule, whose config names `pipeline.trigger.type` and then `pipeline.schedule.name`. Record
+which compile and what each holds on a scheduled run and on a push, then settle the default. Server stays unverified
+until someone has an instance; the docs page says so.
+
+**Test first.** mockci's CircleCI mode fills in `pipeline.trigger.type`, `pipeline.event.name` and
+`pipeline.schedule.name` from the event: an `Event::OnBranch { name: "schedule" }` gives `schedule`, `schedule` and a
+schedule name, and a push gives its integration (`github_app`), `push` and empty. mockci refuses a value the
+pipeline type doesn't define, as CircleCI does. The end-to-end test: a job passes on a push, a scheduled pipeline at
+the same commit runs it and records its pass, and the push after that skips it. Docs: skipping.md's CircleCI limits and
+"Scheduled runs" lose their CircleCI caveat, and STATUS known problem 31 loses its last sentence.
+
 ### The catalogue
 
 The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.rs` checks that every module:
@@ -692,6 +756,110 @@ release from a real one (STATUS known problem 19). Two ways to check where the b
 - GitHub artifact attestations: `release.yml` attests each archive, and the install step checks the attestation.
 - `cigen generate` embeds the expected checksums of its own released version (four, one per target) in the step, so
   the release's own `.sha256` is no longer trusted.
+
+## Windows runners (#45)
+
+A job on a Windows runner never skips today: the generated steps are POSIX shell, GitHub runs a step without `shell:`
+on Windows with PowerShell, and there's no Windows release to install. Replay counts those runs as always running, and
+they're most of what neither case study can save (ripgrep's three Windows entries run on every push). This is GitHub
+Actions only; CircleCI's Windows executors come later (below).
+
+**What the runners have.** Read from the runner image docs on 4 December 2026, not from memory:
+
+- `windows-latest` is Windows Server 2025
+  ([readme](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md), image
+  20261129.346.1): Git 2.56.1.windows.1 with Git Bash (`C:\Program Files\Git\bin\bash.exe`, Bash 5.3), PowerShell
+  7.6, 7zip, zstd and Rust 1.100.1.
+- `windows-11-arm` is GitHub's partner image
+  ([readme](https://github.com/actions/partner-runner-images/blob/main/images/arm-windows-11-image.md)): Git
+  2.52.0.windows.1, Bash 5.2, PowerShell 7.4 and Rust 1.92.0. The readme doesn't say where Git Bash is: check that
+  first.
+- GitHub's [`shell: bash`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) on
+  Windows is Git for Windows' bash, run as `bash --noprofile --norc -eo pipefail {0}`; the default shell there is
+  `pwsh`.
+- The image installs Git with symlinks enabled (`/o:EnableSymlinks=Enabled` in
+  [Install-Git.ps1](https://github.com/actions/runner-images/blob/main/images/windows/scripts/build/Install-Git.ps1)) and
+  sets nothing about line endings, so `core.autocrlf` is Git for Windows' default, `true`. The installer default and
+  [Rust's CI](https://rust.googlesource.com/rust/+/HEAD/src/ci/scripts/disable-git-crlf-conversion.sh), which turns
+  it off because the Windows image has it on, agree; the first implementation step confirms it on a runner.
+
+**Confirmed on both images** by a throwaway run on 4 December 2026
+([run 47351477475](https://github.com/DocSpring/cigen/actions/runs/47351477475)):
+
+- `core.autocrlf` is `true` and `core.symlinks` is `true`, both from `C:/Program Files/Git/etc/gitconfig`; a checkout
+  sets `core.ignorecase` to `true` in `.git/config`. Checked-out text files have CRLF (`install.sh` starts
+  `#!/bin/sh\r\n`).
+- `bash` in a step is `C:\Program Files\Git\bin\bash.exe`, Bash 5.3.15, on both, and PowerShell is 7.6.10 on both
+  (the Arm readme lags: it lists Bash 5.2 and PowerShell 7.4).
+- Git Bash has `curl`, `tar` (GNU tar 1.35), `sha256sum`, `cut`, `awk` and `unzip`; it has no `wget` or `shasum`.
+- `RUNNER_TEMP` is `D:\a\_temp`, and `mkdir -p "$RUNNER_TEMP/cigen/bin"` works.
+- `uname -s` is `MINGW64_NT-10.0-26100` on `windows-latest` and `MINGW64_NT-10.0-26200-ARM64` on `windows-11-arm`.
+  On Arm, Git Bash runs emulated as x64: `uname -m` says `x86_64` and `PROCESSOR_ARCHITECTURE` says `AMD64`. Only
+  `uname -s` tells them apart.
+
+**The generated steps.** Every step cigen adds to a GitHub job (install, hash, skip, record, and the run steps modules
+add) gets `shell: bash`, on every runner. Linux and macOS already run `run:` steps with bash, so their behaviour stays
+the same, and a job whose runner is a matrix expression (`runs-on: ${{ matrix.os }}`, GitHub's matrix passed through)
+needn't be told apart. Steps the user wrote keep their own shell. The scripts are written for Git Bash too: paths
+through `$RUNNER_TEMP`, which Git Bash accepts as a Windows path, and no tools Git Bash lacks (it has `curl`, `tar`, `sha256sum` and `cut`). A self-hosted Windows runner without Git for Windows fails at the install step, with a
+message that names it.
+
+**The release.** `release.yml` builds two more targets: `x86_64-pc-windows-msvc` on `windows-latest` and
+`aarch64-pc-windows-msvc` on `windows-11-arm`, each a `.tar.gz` of `cigen.exe` and the two provider plugins, with its
+`.sha256`, so the install step stays one script (Git Bash's `tar` reads `.tar.gz`). On Windows, protoc comes from its own release archive, pinned and checked (Linux and macOS install it with apt and brew). The archive check runs `install.sh` under Git Bash and generates a fixture,
+as the other targets do.
+
+**The install step and `install.sh`.** Both read `uname -s`: `MINGW*`, `MSYS*` and `CYGWIN*` are Windows, giving
+`pc-windows-msvc`. On Windows the architecture comes from `uname -s`: one ending in `-ARM64` is Arm. `uname -m` and
+`PROCESSOR_ARCHITECTURE` report the emulated x64 Git Bash there, not the machine (the x64 build would still run,
+emulated, but slower). The binaries end in `.exe`, and `cigen generate` looks for its plugins
+with the platform's executable suffix.
+
+**False skips particular to Windows.** Passes are already scoped by `runner.os` (it's in the skip cache key), so a
+Windows run never reuses a Linux pass. What's left is a Windows hash missing something the Windows build reads:
+
+- **CRLF.** cigen hashes the files on disk, so with `core.autocrlf` on, a Windows hash covers the CRLF text the build
+  reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
+  normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
+  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash.
+- **Path separators.** `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
+  gives `\` on Windows. A path compared with a glob or put into a digest is made `/` first, so the same file matches
+  the same globs and hashes the same whichever way it was listed. A glob that silently matches nothing there would be a
+  false skip.
+- **Case.** Windows paths are case-insensitive and Git for Windows sets `core.ignorecase`, but glob matching stays
+  case-sensitive, as on Linux, so both hash the same file list. The false skip it leaves is a build that names a file
+  in another case than git's (`include_str!("README.MD")` for `README.md`): an explicit input in the build's spelling
+  matches nothing, which is already an error. Two tracked paths that differ only in case can't both be checked out on
+  Windows; cigen warns about them.
+- **Symlinks.** With symlinks enabled, a tracked link checks out as a link, and cigen hashes it as on Linux (its text,
+  where it resolves and what it reaches). A runner that can't make links checks it out as a file holding the link's
+  text, which is also what the build reads there, so hashing the file's content stays right. Directory links and
+  junctions need `read_link` tests on a real runner.
+
+**Testing without a Windows machine, and with one.**
+
+- **mockci** models a Windows runner on Linux: a `windows-*` label sets `runner.os` and `RUNNER_OS` to `Windows`, a
+  step with `shell: bash` runs in bash on the host, and a run step with no `shell:` is PowerShell, which mockci refuses
+  to run, failing the job. A generated step missing `shell: bash` fails the existing skip scenarios when they run on a
+  `windows-latest` job. The install step is tested with a stub `uname` (`MINGW64_NT-10.0-26100`, and `MINGW64_NT-10.0-26200-ARM64` with `-m` still `x86_64`), against a local release directory through `CIGEN_RELEASE_URL`.
+- **cigen's own CI** gets a `windows-latest` job: `cargo test` for the hashing, path and glob tests, then a smoke
+  script under Git Bash. It builds `cigen.exe`, packages it as a release archive in a local directory, and runs a
+  fixture's generated install, hash and record scripts twice: the second hash must equal the first, and after an input
+  changes it must differ. That runs on a real runner, with real CRLF checkouts, real symlinks and real separators,
+  which mockci can't fake. mockci itself stays Unix-only.
+
+**CircleCI.** A CircleCI Windows job is hashed in the Linux setup job, which reads LF text, while the job reads CRLF.
+Its skip would have to hash on the Windows machine, as GitHub's does. Not part of this.
+
+**Order.** Small PRs, each test first:
+
+1. Confirm the runner facts with a throwaway workflow run. Done: see "Confirmed on both images" above.
+2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it.
+3. Paths made `/` before matching and hashing, with Windows unit tests, and the `windows-latest` CI job running them.
+4. The Windows release targets and `install.sh` (archive check under Git Bash).
+5. The generated install step for Windows, and the smoke script in the `windows-latest` job.
+6. Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
+   setup.md, the case studies, STATUS known problems).
 
 ## Order of work
 

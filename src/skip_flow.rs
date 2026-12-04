@@ -6,6 +6,13 @@
 use crate::schema::CigenConfig;
 use std::fmt;
 
+/// On CircleCI, a job with `parallelism` records its pass through a recorder job named with this
+/// prefix and its id (`cigen_record_<job>`). The provider writes recorders, and
+/// `cigen plan --circleci-continue` leaves one out with its job.
+pub const CIRCLECI_RECORDER_PREFIX: &str = "cigen_record_";
+/// The variable in a recorder's `environment` naming the job whose pass it records.
+pub const CIRCLECI_RECORDS_VAR: &str = "CIGEN_RECORDS";
+
 /// Why a job has no skip flow, so it runs on every commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AlwaysRuns {
@@ -110,7 +117,7 @@ mod tests {
         let mut matrix = job(&["src/**"]);
         matrix.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([(
             "rust".to_string(),
-            vec!["stable".to_string()],
+            vec!["stable".into()],
         )])));
         let mut instance = job(&["src/**"]);
         instance.matrix_entry = BTreeMap::from([("rust".to_string(), "stable".to_string())]);

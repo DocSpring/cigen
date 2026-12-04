@@ -19,21 +19,7 @@ pub(crate) fn build_setup_job(
     context: &CircleciContext,
     job_variants: &[JobVariant],
 ) -> Result<Value> {
-    let mut job = Mapping::new();
-    let image = context
-        .setup_options
-        .image
-        .clone()
-        .unwrap_or_else(|| SETUP_IMAGE.to_string());
-    let mut image_map = Mapping::new();
-    image_map.insert("image".into(), image.into());
-    job.insert(
-        "docker".into(),
-        Value::Sequence(vec![Value::Mapping(image_map)]),
-    );
-    if let Some(resource_class) = &context.setup_options.resource_class {
-        job.insert("resource_class".into(), resource_class.clone().into());
-    }
+    let mut job = setup_executor(context);
 
     let planned: Vec<_> = job_variants
         .iter()
@@ -58,6 +44,27 @@ pub(crate) fn build_setup_job(
     steps.push(build_continuation_step(&context.raw_config));
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
+}
+
+/// The setup job's image and resource class. A recorder job runs in them too, so it hashes
+/// where the setup job did.
+pub(crate) fn setup_executor(context: &CircleciContext) -> Mapping {
+    let mut job = Mapping::new();
+    let image = context
+        .setup_options
+        .image
+        .clone()
+        .unwrap_or_else(|| SETUP_IMAGE.to_string());
+    let mut image_map = Mapping::new();
+    image_map.insert("image".into(), image.into());
+    job.insert(
+        "docker".into(),
+        Value::Sequence(vec![Value::Mapping(image_map)]),
+    );
+    if let Some(resource_class) = &context.setup_options.resource_class {
+        job.insert("resource_class".into(), resource_class.clone().into());
+    }
+    job
 }
 
 /// Writes each planned job's hash for the lookups. If `cigen plan` fails, every job gets a

@@ -201,7 +201,7 @@
           "additionalProperties": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/$defs/MatrixScalar"
             }
           }
         },
@@ -211,9 +211,28 @@
           "items": {
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "$ref": "#/$defs/MatrixScalar"
             }
           }
+        }
+      ]
+    },
+    "MatrixScalar": {
+      "description": "One matrix value: a string, a boolean or a number, kept as written so an expression compares\nit as a provider matrix would (`!matrix.experimental` with `false` is true).",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
         }
       ]
     },

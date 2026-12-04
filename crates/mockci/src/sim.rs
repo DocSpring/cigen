@@ -38,16 +38,19 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
+    /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
+    pub(crate) keep: bool,
     _state: TempDir,
 }
 
 impl Simulator {
-    /// A simulator for the git repository at `repo`. Its state lives in a temporary directory;
-    /// set `MOCKCI_KEEP=1` to keep it and print where it is.
+    /// A simulator for the git repository at `repo`. Its state lives in a temporary directory,
+    /// deleted when the simulator drops, or by the next simulator if this process is killed
+    /// first; set `MOCKCI_KEEP=1` to keep it and print where it is.
     pub fn new(repo: impl Into<PathBuf>) -> Result<Self> {
-        let mut state = tempfile::Builder::new().prefix("mockci-").tempdir()?;
-        if std::env::var_os("MOCKCI_KEEP").is_some() {
-            state.disable_cleanup(true);
+        let keep = std::env::var_os("MOCKCI_KEEP").is_some();
+        let state = crate::state::create(keep)?;
+        if keep {
             eprintln!("mockci state: {}", state.path().display());
         }
         let db = Db::open(&state.path().join("mockci.sqlite"))?;
@@ -67,6 +70,7 @@ impl Simulator {
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
+            keep,
             _state: state,
         })
     }
@@ -225,7 +229,7 @@ impl Simulator {
                         .join("temp"),
                     home: self
                         .runs_dir
-                        .join(run_id.to_string())
+                        .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("home"),
                 };

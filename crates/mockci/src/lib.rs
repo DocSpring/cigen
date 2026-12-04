@@ -25,6 +25,7 @@ mod rerun;
 pub mod services;
 mod shell;
 mod sim;
+mod state;
 pub mod workflow;
 mod yaml;
 

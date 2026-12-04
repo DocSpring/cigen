@@ -132,9 +132,46 @@ fn default_image() -> String {
 #[serde(untagged)]
 pub enum JobMatrix {
     /// Standard Cartesian dimensions: { key: [v1, v2] }
-    Dimensions(BTreeMap<String, Vec<String>>),
+    Dimensions(BTreeMap<String, Vec<MatrixScalar>>),
     /// Explicit rows: [ { key: v1 }, { key: v2 } ]
-    Explicit(Vec<BTreeMap<String, String>>),
+    Explicit(Vec<BTreeMap<String, MatrixScalar>>),
+}
+
+/// One matrix value: a string, a boolean or a number, kept as written so an expression compares
+/// it as a provider matrix would (`!matrix.experimental` with `false` is true).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(untagged)]
+pub enum MatrixScalar {
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Text(String),
+}
+
+impl MatrixScalar {
+    /// The value as text, as it goes into job names, steps and `cigen hash --matrix`.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Bool(value) => value.to_string(),
+            Self::Int(value) => value.to_string(),
+            Self::Float(value) => value.to_string(),
+            Self::Text(value) => value.clone(),
+        }
+    }
+
+    /// The value as an expression literal: a string quoted (`'it''s'`), anything else bare.
+    pub fn literal(&self) -> String {
+        match self {
+            Self::Text(value) => format!("'{}'", value.replace('\'', "''")),
+            other => other.text(),
+        }
+    }
+}
+
+impl From<&str> for MatrixScalar {
+    fn from(value: &str) -> Self {
+        Self::Text(value.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -184,7 +221,7 @@ matrix:
                 assert_eq!(dims.len(), 2);
                 assert_eq!(
                     dims.get("ruby").unwrap(),
-                    &vec!["3.2".to_string(), "3.3".to_string()]
+                    &vec![MatrixScalar::from("3.2"), MatrixScalar::from("3.3")]
                 );
             }
             _ => panic!("Expected dimensions matrix"),
