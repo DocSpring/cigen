@@ -8,10 +8,12 @@
 
 pub mod catalogue;
 mod expand;
+mod problem;
 pub mod rust;
 mod shell;
 
 pub use expand::{JobModules, expand_jobs, for_job};
+pub use problem::Problem;
 
 use crate::schema::{ModuleUse, Step};
 use anyhow::{Context, Result, bail};
@@ -63,40 +65,54 @@ pub struct Expansion {
 
 /// The module registered as `name`, or an error naming the closest one.
 pub fn spec(name: &str) -> Result<&'static ModuleSpec> {
+    find(name).map_err(|problem| anyhow::anyhow!("{problem}"))
+}
+
+fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
     if let Some(spec) = REGISTRY.iter().find(|spec| spec.name == name) {
         return Ok(spec);
     }
     let names: Vec<&str> = REGISTRY.iter().map(|spec| spec.name).collect();
-    match closest(name, &names) {
-        Some(candidate) => bail!("there's no module named `{name}`: did you mean `{candidate}`?"),
-        None => bail!(
-            "there's no module named `{name}` (modules: {})",
-            quoted(&names)
-        ),
-    }
+    let problem = Problem::new(&[], format!("there's no module named `{name}`"));
+    Err(match closest(name, &names) {
+        Some(candidate) => problem.suggest(format!("did you mean `{candidate}`?")),
+        None => problem.suggest(format!("the modules are {}", quoted(&names))),
+    })
 }
 
 /// Configures the module a job lists, checking its parameters first.
 pub fn load(module: &ModuleUse, project_root: &Path) -> Result<Box<dyn Module>> {
-    let spec = spec(&module.name)?;
+    check(module, project_root).map_err(|problem| anyhow::anyhow!("{problem}"))
+}
+
+/// Configures the module a job lists, or says what's wrong and where under its entry.
+pub fn check(
+    module: &ModuleUse,
+    project_root: &Path,
+) -> std::result::Result<Box<dyn Module>, Problem> {
+    let spec = find(&module.name)?;
+    let name = module.name.as_str();
     let names: Vec<&str> = spec.parameters.iter().map(|p| p.name).collect();
     for key in module.params.keys() {
         let Value::String(key) = key else {
-            bail!(
-                "parameter names are strings (parameters: {})",
-                quoted(&names)
-            );
+            return Err(Problem::new(&[name], "parameter names are strings")
+                .suggest(format!("the parameters are {}", quoted(&names))));
         };
         if !names.contains(&key.as_str()) {
-            match closest(key, &names) {
-                Some(candidate) => {
-                    bail!("unknown parameter `{key}`: did you mean `{candidate}`?")
-                }
-                None => bail!("unknown parameter `{key}` (parameters: {})", quoted(&names)),
-            }
+            let problem = Problem::new(&[name, key], format!("unknown parameter `{key}`"));
+            return Err(match closest(key, &names) {
+                Some(candidate) => problem.suggest(format!("did you mean `{candidate}`?")),
+                None => problem.suggest(format!("the parameters are {}", quoted(&names))),
+            });
         }
     }
-    (spec.load)(&module.params, project_root)
+    // A bare `- rust` has no parameters to point at; its errors belong to the entry.
+    let at: &[&str] = if module.params.is_empty() {
+        &[]
+    } else {
+        &[name]
+    };
+    (spec.load)(&module.params, project_root).map_err(|error| Problem::from_module(at, &error))
 }
 
 /// Parses a module's parameters into its own type, with serde's error explained.
@@ -168,7 +184,7 @@ mod tests {
         let error = spec("rsut").err().unwrap().to_string();
         assert!(error.contains("did you mean `rust`?"), "{error}");
         let error = spec("elixir").err().unwrap().to_string();
-        assert!(error.contains("modules: `rust`"), "{error}");
+        assert!(error.contains("the modules are `rust`"), "{error}");
     }
 
     #[test]

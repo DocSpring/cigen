@@ -1,5 +1,5 @@
 //! Golden tests: every fixture under `integration_tests/` is generated into a temporary
-//! directory and compared byte for byte with the output committed next to it.
+//! directory and must match the output committed next to it exactly.
 //!
 //! After an intended change to generated output, refresh the committed files with:
 //!

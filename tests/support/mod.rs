@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+pub mod circleci;
 pub mod doc_examples;
 pub mod fixture_repo;
 pub mod release;

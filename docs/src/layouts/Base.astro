@@ -46,6 +46,7 @@ const image = siteUrl(Astro.site, `/og/${cardKey(Astro.url.pathname)}.png`);
     }
     <link rel="help" type="text/plain" href={`${base}/llms.txt`} title="llms.txt" />
     <link rel="sitemap" href={`${base}/sitemap-index.xml`} />
+    <link rel="alternate" type="application/rss+xml" title="cigen blog" href={`${base}/rss.xml`} />
     <meta property="og:site_name" content={SITE_NAME} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />

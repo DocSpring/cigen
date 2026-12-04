@@ -165,3 +165,75 @@ fn validate_and_generate_print_the_same_errors() {
     assert_eq!(stderr(&["generate"]), validate);
     assert_eq!(stderr(&["hash", "--job", "test"]), validate);
 }
+
+#[test]
+fn module_mistakes_are_config_errors_with_their_place_and_fix() {
+    let dir = tempdir().unwrap();
+    let cigen = dir.path().join(".cigen");
+    write(&cigen.join("config.yml"), "provider: github\n");
+    write(&dir.path().join("Cargo.toml"), "[package]\nname = \"x\"\n");
+    write(
+        &cigen.join("workflows/ci/jobs/typo.yml"),
+        "modules: [rsut]\nsteps:\n  - run: cargo test\n",
+    );
+    write(
+        &cigen.join("workflows/ci/jobs/param.yml"),
+        "modules:\n  - rust: { component: [clippy] }\nsteps:\n  - run: cargo clippy\n",
+    );
+    write(
+        &cigen.join("workflows/ci/jobs/project.yml"),
+        "modules:\n  - rust: { path: web }\nsteps:\n  - run: cargo test\n",
+    );
+    write(
+        &cigen.join("workflows/ci/jobs/twice.yml"),
+        "modules: [rust, rust]\nsteps:\n  - run: cargo test\n",
+    );
+    std::fs::create_dir_all(dir.path().join("web")).unwrap();
+    let (success, report) = validate_json(dir.path());
+    assert!(!success);
+    let errors = report["errors"].as_array().unwrap();
+    let by_job = |job: &str| {
+        errors
+            .iter()
+            .find(|error| error["path"][3] == job)
+            .unwrap_or_else(|| panic!("no error for `{job}`: {report:#}"))
+    };
+
+    let typo = by_job("typo");
+    assert_eq!(typo["file"], ".cigen/workflows/ci/jobs/typo.yml");
+    assert_eq!(
+        typo["path"],
+        serde_json::json!(["workflows", "ci", "jobs", "typo", "modules", "0"])
+    );
+    assert_eq!(typo["message"], "there's no module named `rsut`");
+    assert_eq!(typo["suggestion"], "did you mean `rust`?");
+
+    let param = by_job("param");
+    assert_eq!(
+        param["path"],
+        serde_json::json!([
+            "workflows",
+            "ci",
+            "jobs",
+            "param",
+            "modules",
+            "0",
+            "rust",
+            "component"
+        ])
+    );
+    assert_eq!(param["message"], "unknown parameter `component`");
+    assert_eq!(param["suggestion"], "did you mean `components`?");
+
+    let project = by_job("project");
+    assert_eq!(project["message"], "there's no `Cargo.toml` in `web`");
+    assert_eq!(project["suggestion"], "set `path:` to the workspace root");
+
+    let twice = by_job("twice");
+    assert_eq!(
+        twice["path"],
+        serde_json::json!(["workflows", "ci", "jobs", "twice", "modules", "1"])
+    );
+    assert_eq!(twice["message"], "`rust` is listed twice with `path: .`");
+    assert_eq!(errors.len(), 4, "{report:#}");
+}
