@@ -167,6 +167,11 @@ fn job_to_proto(
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
         skip_flow: crate::skip_flow::skip_flow(config, id, provider).is_ok(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
+        matrix_entry: if job.matrix_entry.is_empty() {
+            String::new()
+        } else {
+            serde_json::to_string(&job.matrix_entry).expect("a map of strings serializes")
+        },
     }
 }
 

@@ -3,9 +3,72 @@
 //! (`${{ toJSON(matrix) }}`) to `cigen hash --matrix`, and the entry goes into the job's hash, so
 //! each entry has its own hash, skip key and pass marker. Otherwise an entry that failed could
 //! reuse the pass of one that succeeded.
+//!
+//! A cigen `matrix:` job is generated as one job per entry, each with the entry's values in its
+//! steps and modules. Its hash step passes that entry too, and the job is hashed as that instance
+//! runs it, so changing one entry leaves the other entries' hashes as they were. A job that
+//! needs it hashes every instance the same way, so it reruns when any one of them does.
 
-use anyhow::{Context, Result};
+use crate::orchestrator::{job_instances, matrix::describe};
+use crate::schema::{CigenConfig, Job};
+use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+/// `config` with the cigen `matrix:` job `job_id` replaced by its instance for `entry` (JSON).
+pub(super) fn instance_config(
+    config: &CigenConfig,
+    job_id: &str,
+    entry: &str,
+) -> Result<CigenConfig> {
+    let values: BTreeMap<String, String> = serde_json::from_str(entry).with_context(|| {
+        format!("`--matrix` must be an entry of job `{job_id}`'s `matrix:` as a JSON object of strings, got `{entry}`")
+    })?;
+    let instances = job_instances(config, job_id)?;
+    let Some(instance) = instances
+        .iter()
+        .find(|instance| instance.matrix_values == values)
+    else {
+        let entries: Vec<String> = instances
+            .iter()
+            .map(|instance| describe(&instance.matrix_values))
+            .collect();
+        bail!(
+            "`--matrix {entry}` isn't an entry of job `{job_id}`'s `matrix:`; its entries are {}",
+            entries.join(", ")
+        );
+    };
+    Ok(with_instance(config, job_id, &instance.job))
+}
+
+fn with_instance(config: &CigenConfig, job_id: &str, instance: &Job) -> CigenConfig {
+    let mut config = config.clone();
+    config.jobs.insert(job_id.to_string(), instance.clone());
+    config
+}
+
+/// The digest of a cigen `matrix:` job that another job needs. Each instance is hashed as its
+/// own hash step hashes it (`hash`, on the config with that instance in place, then its entry
+/// mixed in), and the instance hashes are folded in by instance name. A change that reruns any
+/// one instance changes this digest, so the jobs that need it rerun too.
+pub(super) fn instances_digest(
+    config: &CigenConfig,
+    job_id: &str,
+    mut hash: impl FnMut(&CigenConfig) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    let mut instances = job_instances(config, job_id)?;
+    instances.sort_by(|a, b| a.instance_id.cmp(&b.instance_id));
+    let mut hasher = Sha256::new();
+    for instance in instances {
+        let entry = serde_json::to_string(&instance.matrix_values)?;
+        let digest = hash(&with_instance(config, job_id, &instance.job))
+            .with_context(|| format!("job `{}`", instance.instance_id))?;
+        hasher.update(instance.instance_id.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(with_matrix_entry(&digest, &entry)?);
+    }
+    Ok(hasher.finalize().to_vec())
+}
 
 /// `digest` with the matrix entry mixed in. The entry is JSON, compared with its keys sorted, so
 /// the same entry gives the same hash however GitHub orders it.

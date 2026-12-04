@@ -5,7 +5,7 @@ use crate::install::{download_cigen_step, install_release_step, prepare_cigen_st
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
-use crate::skip::build_skip_flow;
+use crate::skip::{Matrix, build_skip_flow};
 use crate::steps::apply_condition;
 use crate::user_steps::render_steps;
 use crate::yaml::{map_from_string_map, parse_yaml_value};
@@ -114,7 +114,13 @@ pub(crate) fn render_job(
             &job.config_id,
             &context.config_flag,
             &job.modules_digest,
-            job.extra.contains_key("strategy"),
+            &if !job.matrix_entry.is_empty() {
+                Matrix::Entry(job.matrix_entry.clone())
+            } else if job.extra.contains_key("strategy") {
+                Matrix::Provider
+            } else {
+                Matrix::None
+            },
         ))
     };
 

@@ -39,8 +39,9 @@ pub struct HashArgs {
     #[arg(long = "modules-digest", requires = "job")]
     pub modules_digest: Option<String>,
 
-    /// The job's matrix entry as JSON (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own
-    /// matrix. It goes into the hash, so each entry has its own hash and pass marker.
+    /// The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own
+    /// (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's
+    /// instance runs it. It goes into the hash, so each entry has its own hash and pass marker.
     #[arg(long = "matrix", requires = "job")]
     pub matrix: Option<String>,
 }

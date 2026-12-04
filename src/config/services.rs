@@ -5,19 +5,29 @@
 //! `generate` does it, for each provider, so a clash is a config error at the module.
 use super::error::ConfigError;
 use super::layout::Document;
-use super::modules::{Expanded, job_path, report};
+use super::modules::{Checked, Expanded, Instance, job_path, report};
 use crate::modules::{Problem, add_to_job};
 use crate::schema::CigenConfig;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub fn check(config: &CigenConfig, document: &Document, expanded: &[Expanded]) -> Vec<ConfigError> {
-    let mut errors = undefined(config, document, expanded);
-    errors.extend(clashes(config, document, expanded));
+pub fn check(config: &CigenConfig, document: &Document, checked: &Checked) -> Vec<ConfigError> {
+    let mut errors = undefined(config, document, &checked.instances, &checked.expanded);
+    errors.extend(clashes(
+        config,
+        document,
+        &checked.instances,
+        &checked.expanded,
+    ));
     errors
 }
 
 /// A job's `services:` entries that name no top-level service.
-fn undefined(config: &CigenConfig, document: &Document, expanded: &[Expanded]) -> Vec<ConfigError> {
+fn undefined(
+    config: &CigenConfig,
+    document: &Document,
+    instances: &[Instance],
+    expanded: &[Expanded],
+) -> Vec<ConfigError> {
     // Each service name a module adds, with the first job (in id order) whose module adds it.
     let mut added: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
     for module in expanded {
@@ -28,18 +38,20 @@ fn undefined(config: &CigenConfig, document: &Document, expanded: &[Expanded]) -
         }
     }
     let mut errors = Vec::new();
-    for (id, job) in &config.jobs {
-        for (index, name) in job.services.iter().enumerate() {
+    let mut reported = BTreeSet::new();
+    for instance in instances {
+        let id = &instance.name;
+        for (index, name) in instance.job.services.iter().enumerate() {
             if config.services.contains_key(name.as_str()) {
                 continue;
             }
-            let mut path = job_path(id, job);
+            let mut path = job_path(&instance.config_id, &instance.job);
             path.extend(["services".to_string(), index.to_string()]);
             let problem = Problem::new(
                 &[],
                 format!("service `{name}` isn't defined under the top-level `services`"),
             );
-            errors.push(report(
+            let error = report(
                 document,
                 &path,
                 match added.get(name.as_str()) {
@@ -51,7 +63,11 @@ fn undefined(config: &CigenConfig, document: &Document, expanded: &[Expanded]) -
                     )),
                     None => problem.suggest("define it under the top-level `services`"),
                 },
-            ));
+            );
+            // Each instance of a `matrix:` job names the same entry.
+            if reported.insert(error.to_string()) {
+                errors.push(error);
+            }
         }
     }
     errors
@@ -59,11 +75,20 @@ fn undefined(config: &CigenConfig, document: &Document, expanded: &[Expanded]) -
 
 /// Defines and names each module's services, for each provider, as `generate` does, and reports
 /// where that fails: a different service of the same name, or one the job names itself.
-fn clashes(config: &CigenConfig, document: &Document, expanded: &[Expanded]) -> Vec<ConfigError> {
+fn clashes(
+    config: &CigenConfig,
+    document: &Document,
+    instances: &[Instance],
+    expanded: &[Expanded],
+) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     let mut reported = BTreeSet::new();
     for provider in &config.providers {
         let mut generated = config.clone();
+        generated.jobs = instances
+            .iter()
+            .map(|instance| (instance.name.clone(), instance.job.clone()))
+            .collect();
         // Undefined names are reported above, and would only repeat here.
         for job in generated.jobs.values_mut() {
             job.services

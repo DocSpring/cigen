@@ -24,8 +24,8 @@ pub struct JobHash {
     pub needs: Vec<NeededJob>,
     /// Hashed besides the inputs: they change what the job does
     pub also_hashed: Vec<String>,
-    /// Whether the job runs GitHub's own matrix (a `strategy` in its `github:` block). Each entry
-    /// is hashed in, so each has its own hash.
+    /// Whether the job runs a matrix: GitHub's own (a `strategy` in its `github:` block) or a
+    /// cigen `matrix:`. Each entry is hashed in, so each has its own hash.
     pub runs_matrix: bool,
     /// The matrix entry hashed in (`--matrix`), with its keys sorted
     pub matrix_entry: Option<serde_json::Value>,
@@ -113,7 +113,8 @@ pub struct NeededJob {
 /// `modules_digest` is the digest of the job's module expansions that its generated CI config
 /// passes (`--modules-digest`); without it, the digest this cigen computes is used. Either way
 /// it goes into the hash, with a warning when the generated one differs. `matrix_entry` is the
-/// job's GitHub matrix entry as JSON (`--matrix`), mixed into its hash (see `matrix`).
+/// job's matrix entry as JSON (`--matrix`), mixed into its hash; for a cigen `matrix:` job, the
+/// job is hashed as that entry's instance runs it (see `matrix`).
 pub fn hash_job(
     config: &CigenConfig,
     job_id: &str,
@@ -122,11 +123,21 @@ pub fn hash_job(
     modules_digest: Option<&str>,
     matrix_entry: Option<&str>,
 ) -> Result<JobHash> {
-    if !config.jobs.contains_key(job_id) {
+    let Some(job) = config.jobs.get(job_id) else {
         return Err(unknown_job(config, job_id).into());
-    }
+    };
+    let cigen_matrix = job.matrix.is_some();
+    let instance;
+    let config = match matrix_entry {
+        Some(entry) if job.matrix.is_some() => {
+            instance = matrix::instance_config(config, job_id, entry)?;
+            &instance
+        }
+        _ => config,
+    };
     let (digest, mut explained) =
         JobHasher::new(config, base_dir, files).explain(job_id, modules_digest)?;
+    explained.runs_matrix |= cigen_matrix;
     if let Some(entry) = matrix_entry {
         explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);
         explained.matrix_entry = Some(serde_json::from_str(entry)?);
