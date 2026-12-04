@@ -109,6 +109,8 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 - A job's `circleci:` block reaches the generated job (`working_directory`, `shell`, `machine` and the rest), its
   `environment` merges with `env:`, and `context` and `serial-group` go on the workflow entry. 0.1.0 kept only
   `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
+- A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.1.0 wrote `ubuntu-latest`, a GitHub
+  runner label, as its Docker image.
 - Strings that CircleCI's YAML 1.1 would read as something else (`yes`, `no`, `1_000`, `1:20`) are quoted in the
   generated config, so they stay strings.
 - A literal `<<` in a generated CircleCI string (a shell heredoc such as `cat <<EOF`) that isn't a `<< pipeline.* >>`,

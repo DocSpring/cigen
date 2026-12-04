@@ -140,3 +140,21 @@ fn a_job_without_an_image_can_set_its_own_executor() {
     );
     assert!(main["jobs"]["build"].get("docker").is_none());
 }
+
+/// A job with no `image` gets the core's default, `ubuntu-latest`: a GitHub runner label, not
+/// a Docker image. On CircleCI it runs on the image the setup job uses, a pinned `cimg/base`.
+#[test]
+fn a_job_without_an_image_runs_on_the_setup_jobs_image() {
+    let (repo, output) = generate("        inputs: ['src/**']\n");
+    assert!(output.status.success(), "{output:?}");
+    let setup: serde_yaml::Value = serde_yaml::from_str(
+        &std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap(),
+    )
+    .unwrap();
+    let setup_image = setup["jobs"]["setup"]["docker"][0]["image"]
+        .as_str()
+        .unwrap();
+    assert!(setup_image.starts_with("cimg/base:"), "{setup_image}");
+    let main = main_yml(&repo);
+    assert_eq!(main["jobs"]["build"]["docker"][0]["image"], setup_image);
+}

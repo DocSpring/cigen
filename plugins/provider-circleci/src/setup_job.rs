@@ -9,8 +9,8 @@ use crate::yaml::run_step;
 use anyhow::Result;
 use serde_yaml::{Mapping, Value};
 
-/// The setup job's and the gate's image: CircleCI's base image, which has curl and jq for the
-/// continuation orb.
+/// The setup job's and the gate's image, and the one a job with no `image` runs on: CircleCI's
+/// base image, which has curl and jq for the continuation orb.
 pub(crate) const SETUP_IMAGE: &str = "cimg/base:2026.11";
 
 pub(crate) fn build_setup_job(

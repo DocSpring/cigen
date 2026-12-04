@@ -170,7 +170,7 @@ commands:
 jobs:
   app:
     docker:
-    - image: ubuntu-latest
+    - image: cimg/base:2026.11
     steps:
     - checkout
     - run:
@@ -269,7 +269,7 @@ jobs:
         - /tmp/cigen/passed/app
   clippy:
     docker:
-    - image: ubuntu-latest
+    - image: cimg/base:2026.11
     steps:
     - checkout
     - run:
@@ -367,7 +367,7 @@ jobs:
         - /tmp/cigen/passed/clippy
   fmt:
     docker:
-    - image: ubuntu-latest
+    - image: cimg/base:2026.11
     steps:
     - checkout
     - run:
