@@ -4,7 +4,7 @@
 //! (#105). A command called with parameters can't be inlined that way, so reading the matrix in
 //! one is an error.
 
-use super::matrix_expr::reads_matrix;
+use super::matrix_expr::{outside_expressions, reads_matrix};
 use crate::schema::{CommandDefinition, Job, Step};
 use anyhow::{Result, bail};
 use serde_yaml::Value;
@@ -89,10 +89,10 @@ fn value_reads(value: &Value, condition: bool) -> bool {
     }
 }
 
-/// Whether text reads the matrix: in a `${{ }}`, or anywhere in a condition without one.
+/// Whether text reads the matrix: in a `${{ }}`, or outside one in a condition.
 fn text_reads(text: &str, condition: bool) -> bool {
-    if condition && !text.contains("${{") {
-        return reads_matrix(text);
+    if condition && reads_matrix(&outside_expressions(text)) {
+        return true;
     }
     text.match_indices("${{").any(|(start, _)| {
         text[start + 3..]

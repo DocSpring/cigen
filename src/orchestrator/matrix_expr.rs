@@ -17,6 +17,14 @@ pub fn substitute_text(
     if condition && !text.contains("${{") {
         return substitute_expression(text, entry);
     }
+    if condition && reads_matrix(&outside_expressions(text)) {
+        // GitHub reads a condition with `${{ }}` in it as text around those expressions, so a
+        // bare `matrix` beside one would reach the job as written.
+        bail!(
+            "`{}` reads the matrix outside `${{{{ }}}}` in a condition that also has one; write the whole condition without `${{{{ }}}}`, or put every part inside it",
+            text.trim()
+        );
+    }
     let mut result = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("${{") {
@@ -92,6 +100,22 @@ fn substitute_expression(expression: &str, entry: &BTreeMap<String, String>) -> 
         index += c.len_utf8();
     }
     Ok(result)
+}
+
+/// `text` without its `${{ … }}` parts.
+pub fn outside_expressions(text: &str) -> String {
+    let mut outside = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("${{") {
+        outside.push_str(&rest[..start]);
+        outside.push(' ');
+        match rest[start..].find("}}") {
+            Some(length) => rest = &rest[start + length + 2..],
+            None => return outside,
+        }
+    }
+    outside.push_str(rest);
+    outside
 }
 
 fn keys(entry: &BTreeMap<String, String>) -> String {
@@ -186,6 +210,10 @@ mod tests {
             (
                 "matrix.arch == 'x64'",
                 "`matrix.arch` in `matrix.arch == 'x64'` names no key",
+            ),
+            (
+                "matrix.os == 'linux' && ${{ success() }}",
+                "reads the matrix outside `${{ }}`",
             ),
         ] {
             let error = substitute_text(text, &entry(), true)
