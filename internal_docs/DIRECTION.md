@@ -43,19 +43,215 @@ useful escape hatch.
    at, skills shipped with the CLI, a strict published JSON schema, and `cigen adopt` to propose a config from existing
    workflows.
 
-## Pass-record stores
+## The planner and pass-record stores
 
-Pluggable behind one trait, with the GitHub Actions cache as the zero-setup default:
+Designed December 2026; not built. Today each job checks its own marker after it starts (STATUS, "What works"). This
+replaces that with a plan made once, before any job starts.
 
-- GitHub Actions cache (exact-key markers; limited by branch scoping and 7-day eviction).
-- Redis, S3/R2 and other self-hosted stores.
-- **A free hosted store on visualci.com.** Sign up for a free VisualCI account with GitHub and create an API token.
-  Every key is scoped by account, so accounts can't overwrite each other's records. Records hold hashes, job names and
-  who wrote them (ref, commit, run link), never code. It fixes the GitHub cache's problems: visible across branches, no
-  7-day eviction, batch lookup, and history that answers "why did this run?". The protocol is open so anyone can run
-  their own.
-  Signed in, the account has a page showing recent records and usage, with **Purge all** (the next run starts fresh)
-  and purging by job, path or key prefix.
+### The planned workflow
+
+Every generated GitHub workflow with skippable jobs gets two extra jobs, `cigen_plan` first and `cigen_gate` last:
+
+```yaml
+cigen_plan:
+  runs-on: ubuntu-latest
+  outputs: # one pair per job, declared statically by cigen generate
+    test: ${{ steps.plan.outputs.test }} # "run" or "skip"
+    test_hash: ${{ steps.plan.outputs.test_hash }}
+  steps:
+    - uses: actions/checkout@v4 # the union of the planned jobs' checkout options
+    - name: Install cigen 0.3.0 # the install step (cigen_install)
+    - id: plan
+      run: cigen plan --github-output
+test:
+  needs: [cigen_plan, build]
+  if: ${{ !cancelled() && needs.cigen_plan.outputs.test != 'skip'
+    && (needs.build.result == 'success' || needs.cigen_plan.outputs.build == 'skip') }}
+  steps:
+    - checkout, install cigen
+    - run: cigen hash --job test --expect ${{ needs.cigen_plan.outputs.test_hash }} --github-output
+    - the job's own steps
+    - record the pass under the hash the job computed (only reached if every step passed)
+cigen_gate:
+  needs: [build, test] # every job in the workflow, not cigen_plan
+  if: ${{ always() }}
+  runs-on: ubuntu-latest
+  steps:
+    # one clause per job: anything but success or skipped (failure, cancelled, empty, unknown) fails
+    - if:
+        ${{ !(needs.build.result == 'success' || needs.build.result == 'skipped')
+        || !(needs.test.result == 'success' || needs.test.result == 'skipped') }}
+      run: exit 1
+```
+
+- `cigen plan` hashes every planned job, looks the hashes up in the store in one batch, applies the rules below, and
+  writes all its outputs at once at the end. A skipped job gets no runner.
+- **Fail-open by construction.** A job runs unless the planner's output for it is exactly `skip`. A planner that
+  crashes, times out or never starts leaves the output empty, so everything runs. `!cancelled()` stops GitHub's rule
+  that a job is skipped when a job it needs failed: this way a failed planner doesn't skip the whole workflow. The
+  explicit `needs` checks then put that rule back for the job's other needs. A dependency the planner skipped counts
+  as passed; one the user's own `if:` skipped still skips the job, as GitHub would.
+- A job's own `if:` is ANDed onto the generated condition, never replaced.
+- The planner costs one small runner on the critical path: checkout, install and hashing, about 20-40 seconds before
+  any job starts. A workflow where nearly everything runs on every push can turn planning off (`skip: false`).
+- Locally, `cigen plan` prints the same plan with a reason per job ("inputs changed: src/lib.rs", "passed in run
+  1234 on main", "a job that needs it runs"). It reads any store reachable from a laptop; the GitHub Actions cache
+  isn't, so with that store it shows hashes only.
+
+### Required checks are never "skipped"
+
+GitHub reports a job skipped by its `if:` as passing a required check. That still breaks in three ways:
+
+- a workflow that never starts leaves its required checks pending for good;
+- a GitHub matrix job skipped before expansion reports one check under the unexpanded name, so per-leg required checks
+  stay pending (cigen expands matrices itself, so it avoids this one);
+- other tools that read check runs (merge bots, dashboards, VisualCI's own aggregator) see "skipped" and may count it
+  as missing or neutral. (DocSpring's VisualCI CI asks that required checks never show as skipped.)
+
+Three ways to report success for a job that passed earlier:
+
+- **The job starts and exits early (today's flow).** Each skipped job costs a runner: queue wait (minutes when
+  runners are backed up), checkout and install, and a full billed minute on GitHub-hosted runners. That's most of what
+  planning is meant to save.
+- **One gate job, the only required check.** It costs nothing per skipped job: one job of about 5 seconds per workflow,
+  with no checkout or install. Existing branch protection has to switch to requiring the gate alone, and skipped jobs
+  still show grey in the run view.
+- **The planner posts a commit status named after each skipped job.** It costs nothing either, but needs
+  `statuses: write`, which fork pull requests don't get. A status isn't a check run, so a required check pinned to the
+  GitHub Actions app won't accept it, and the job's own "skipped" check run still appears beside it.
+
+**Decision: the gate.** `cigen_gate` is generated for every planned workflow. The docs and `cigen explain` tell users
+to require `cigen_gate` and nothing else, and `cigen generate` prints that once when a workflow first gains a gate. The
+gate passes only when every job's result is `success` or `skipped`. Failed, cancelled, empty or unknown results all
+fail it, so it also stands in for "all checks green"; a mockci test pins that condition once it's built. Its name is
+stable, so renaming or adding jobs never touches branch protection. A job that must be required on its own can opt out
+of planning (`skip: in_job`) and keep today's early exit.
+
+### The store trait
+
+```rust
+trait PassStore {
+    /// The keys among `keys` that have a pass this run may trust. An error means "no passes".
+    fn lookup(&self, run: &RunIdentity, keys: &[PassKey]) -> Result<BTreeMap<PassKey, PassRecord>>;
+    /// Records a pass, in the scope of the run that earned it.
+    fn record(&self, run: &RunIdentity, key: &PassKey, record: &PassRecord) -> Result<()>;
+}
+```
+
+Backends, in order: the GitHub Actions cache (the default, no setup), the HTTP protocol below (VisualCI, or your own
+server), then S3/R2 and Redis.
+
+- **GitHub Actions cache.** The planner generates one `actions/cache/restore` step per job with `lookup-only: true` and
+  `continue-on-error: true`. It reads their `cache-hit` outputs, so a cache-service error reads as a miss. The job
+  records with `actions/cache/save`, using the same `path` (the cache's version hashes it). Batch lookup through the
+  cache service's internal API is possible but undocumented, so it isn't the default.
+- **S3/R2 and Redis.** One object or key per pass, with a lifecycle rule or TTL for expiry.
+- **A free hosted store on visualci.com**, speaking the protocol: sign in with GitHub, no secrets to set up. Unlike the
+  GitHub cache, it has no 7-day eviction and supports batch lookup. Its account page shows recent records, usage and
+  "why did this run?" history, with **Purge all** and purging by job or key prefix.
+
+### The protocol (specifies VisualCI's pass-record API)
+
+Key: `cigen/<scheme>/<generation>/<job id>/<hash>`.
+
+- `scheme` changes only when the hashing changes, so a cigen upgrade that hashes the same way keeps old passes.
+- `generation` comes from the config (`skip.generation`, default 0). Bumping it purges every pass.
+- The job's hash covers its runner (`image`, `runs-on`), so the key needs no OS part.
+
+Over HTTP, JSON both ways:
+
+```text
+POST /v1/lookup  {"keys": ["cigen/1/0/test/9f2c…", …]}         (at most 256 keys)
+  → 200 {"passed": [{"key", "sha", "ref", "run_url", "recorded_at", "cigen_version"}]}
+POST /v1/record  {"key", "job", "sha", "ref", "run_url", "run_attempt", "cigen_version"}
+  → 201 (or 200 if this scope already has the key; a record is never changed)
+```
+
+**Auth and scope: the server decides, never the request.** On GitHub Actions the client sends a GitHub OIDC token
+(audience `cigen`). Elsewhere it sends an API token. The server reads the token's claims, `repository`, `ref`,
+`event_name` and `job_workflow_ref`, and assigns a scope:
+
+- **trusted:** a push to the default branch or to a ref the account lists as trusted (release branches);
+- **ref:** every other ref, each in its own scope (`refs/pull/123/merge`).
+
+A lookup reads the run's own scope and then trusted. A record goes to the writer's own scope only. So a pull request
+reads `main`'s passes, but `main` never reads a pull request's, and pull requests can't read each other's.
+
+- Lookup and record send the repository from the token, never from the body. One repository can't read or write
+  another's passes.
+- A record holds hashes, job names and who wrote it (ref, commit, run link), never code.
+- **Errors fail open.** A timeout (2 seconds per call, no retries), any non-2xx response or a malformed body counts as
+  no passes, and the run still goes green.
+- **Expiry and purging.** A pass expires 30 days after its last hit. The store keeps history ("why did this run?")
+  separately from the live keys, and purges by account, job or key prefix.
+
+### Keeping untrusted runs from writing trusted passes
+
+A pull request can edit the workflow, and its code runs in the job. Any credential the job holds is therefore the
+pull request's to use. Scoping has to be enforced by the store:
+
+- **GitHub Actions cache:** GitHub enforces it. Caches written on a pull request's ref are visible only to that pull
+  request, while the default branch's caches are visible to all. Forks get the same rule.
+- **HTTP protocol (VisualCI):** OIDC claims, checked by the server as above. Fork pull requests get no OIDC token. For
+  public repositories they may read trusted passes without a token, which exposes job names and hashes (fine for
+  public code); otherwise they run everything.
+- **S3/R2 and Redis:** static credentials can't tell one pull request from another. The credentials that write trusted
+  passes live in a GitHub environment (`cigen-pass-write`) whose deployment branches are the trusted refs. Pull requests
+  get read-only credentials, and their own passes go to the GitHub Actions cache, which scopes them.
+- **Triggers that run trusted code on untrusted input** (`pull_request_target`, `workflow_run`) never record. A planned
+  job under one of them is a generation error.
+- **Forced reruns.** "Re-run all jobs" reruns the planner with `github.run_attempt > 1`, and the planner then plans
+  every job to run. "Re-run failed jobs" doesn't rerun the planner, which succeeded, so its outputs carry over, and only
+  the failed jobs (which have no pass) run again. A `workflow_dispatch` input `cigen_force` plans every job to run.
+  Nobody deletes caches by hand.
+- Open question, for VisualCI only: promoting a merged pull request's passes to trusted, so `main` doesn't rerun the
+  tree it just tested. The trust boundary would be "code that merged was reviewed". The store would need the GitHub
+  App's view of the merge to check that the merged tree is the tree that was hashed.
+
+### Why it can't skip falsely
+
+- **One binary.** The planner and the jobs install the same pinned release, or take the same `cigen_install` artifact.
+- **The same files.** The planner's checkout is the union of its jobs' options (submodules, LFS). A job whose checkout
+  the planner can't reproduce (another repository, ref or `path`, or a sparse checkout) is always planned to run, with
+  that as the reason.
+- **Upstream changes reach downstream jobs.** A job's hash includes the hashes of the jobs it `needs`, so a changed
+  build makes the tests that use its artifact run. Today's hash does this too (PR #30).
+- **Skips are closed under `needs`.** A job is skipped only if every job that needs it is skipped too, because a
+  skipped job leaves no outputs or artifacts behind. Later, an order-only dependency that consumes nothing could opt
+  out.
+- **The job checks the plan.** It recomputes its hash before its own steps and records under its own hash. A
+  difference from the planner's hash is a warning annotation (a cigen bug), never a failure. mockci asserts it never
+  happens.
+- **Only full passes are recorded.** A job writes its record as its last step, only after every step before it
+  succeeded. It never records when cancelled, and never under the triggers above.
+- **Doubt runs.** Store down, a slow store, garbage, a planner error, or a plan whose output is missing all mean the job
+  runs. A skip needs an exact key match on a record the run's scope may trust.
+
+### Migration from the per-job flow
+
+1. Hash `needs` (done in PR #30) and add `cigen hash --expect`.
+2. `cigen plan` locally, read-only, with reasons. This is also the first agent tool in order-of-work item 5.
+3. Generate the planner, the job conditions and the gate behind `skip: planner`. Jobs lose their in-job lookup and
+   early exit and keep the record step. Keys move to the new format, so the first run after upgrading runs every job.
+   Once cigen's own CI runs green on it, `planner` becomes the default and `in_job` the opt-out.
+4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
+   implements the same protocol.
+5. S3/R2, then Redis.
+6. CircleCI: the same plan in the setup workflow, under CircleCI parity.
+
+What mockci needs first. It already has job `if:`, `needs.<job>.result` and outputs, status functions, and the
+skip-when-a-need-failed rule.
+
+- `lookup-only` on `actions/cache/restore` (accepted today, but it restores anyway), and `github.run_attempt` with
+  "re-run all" and "re-run failed" runs.
+- A checks report: each check name with what branch protection would see (success, skipped, failure or pending), so
+  scenarios can assert that the gate is the only required check and is never skipped.
+- Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target`, and environments with
+  deployment-branch rules.
+- The reference store, with a down mode, a slow mode and a garbage mode, plus OIDC-style claims set per run.
+- Scenarios: a build input change makes the dependent test run; a dependency of a running job isn't skipped; store
+  down, a crashed planner and a cancelled planner each run everything and end green; a pull request can't make `main`
+  skip; a fork reads but never writes; "re-run all jobs" runs everything.
 
 ## Config: one schema, two layouts
 
@@ -403,7 +599,8 @@ release from a real one (STATUS known problem 19). Two ways to check where the b
 1. Clean up (done December 2026): Woodpecker removed, skip key fixed, deterministic output, golden tests, truthful docs.
 2. The mock CI harness (first version done December 2026: [MOCK_CI.md](MOCK_CI.md)).
 3. One schema in two layouts (above), then automatically derived inputs, then modules.
-4. The planner job for GitHub Actions and the pass-record store trait (GitHub cache, Redis, S3, VisualCI).
+4. The planner job for GitHub Actions and the pass-record store trait (GitHub cache, Redis, S3, VisualCI): see "The
+   planner and pass-record stores" for the design and its migration steps.
 5. Agent tools: `plan`, `explain`, `expand`, the published schema, JSON errors.
 6. First users: cigen's own CI on GitHub Actions, then VisualCI on Blacksmith.
 7. The hosted pass-record API in VisualCI.
