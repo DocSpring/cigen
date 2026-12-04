@@ -8,6 +8,7 @@ use super::order::order;
 use super::params::{self, Values};
 use super::paths::JobDirs;
 use super::report::PipelineReport;
+use super::workspace;
 use crate::event::Event;
 use crate::report::{JobReport, Outcome, RunReport};
 use crate::sim::Simulator;
@@ -125,7 +126,9 @@ impl Simulator {
             self.db
                 .start_run(name, event.name(), &event.git_ref(), event.sha(), self.now)?;
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        for entry in order(workflow, &branch)? {
+        let ordered = order(workflow, &branch)?;
+        let layers = self.runs_dir.join(run_id.to_string()).join("workspace");
+        for &entry in &ordered {
             let job_row = self.db.start_job(run_id, &entry.name)?;
             // A required job the branch filters left out has no report and is ignored.
             let blocked = entry.requires.iter().any(|need| {
@@ -190,6 +193,8 @@ impl Simulator {
                     temp: dir.join("temp"),
                     tmp,
                     bin: dir.join("bin"),
+                    workspace: layers.join(&entry.name),
+                    upstream: workspace::upstream_layers(&ordered, entry, &layers),
                     env,
                     template_env,
                     continuation: continuation.as_deref_mut(),

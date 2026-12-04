@@ -14,5 +14,6 @@ mod report;
 mod steps;
 mod template;
 mod workflow_config;
+mod workspace;
 
 pub use report::PipelineReport;

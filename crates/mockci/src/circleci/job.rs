@@ -34,6 +34,10 @@ pub struct JobRun<'a> {
     /// The job's own `/tmp`, which steps reach through `TMPDIR`; cache paths and checksums
     /// under `/tmp/` resolve here.
     pub tmp: PathBuf,
+    /// Where this job's `persist_to_workspace` layer goes.
+    pub workspace: PathBuf,
+    /// The layers of the jobs upstream of it, oldest first, for `attach_workspace`.
+    pub upstream: Vec<PathBuf>,
     /// Commands on `PATH` that stand in for CircleCI's own (`circleci step halt`).
     pub bin: PathBuf,
     pub env: BTreeMap<String, String>,
