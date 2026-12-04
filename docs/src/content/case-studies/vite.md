@@ -324,9 +324,9 @@ cigen replay --config path/to/cigen.yml --repo path/to/vite --last 100
 - **Node versions have to be pinned by hand**, as above: cigen doesn't resolve a `26` that a step passes to its own
   install. Installing Node through the `node` module, with a cigen `matrix:` for the versions, would let cigen resolve
   them.
-- **The Windows entry can't run the generated steps** ([#45](https://github.com/DocSpring/cigen/issues/45)). The step
-  that installs cigen is a bash script and cigen has no Windows release, so as generated today the Windows entry fails
-  before Vite's own steps. This config can't go into Vite until that's fixed.
+- **The Windows entry can't run the generated steps** ([#45](https://github.com/DocSpring/cigen/issues/45)). Releases
+  from 0.2.1 have Windows builds, but the generated step that installs cigen doesn't fetch them yet, so as generated
+  today the Windows entry fails before Vite's own steps. This config can't go into Vite until that's fixed.
 
 ## What a maintainer would notice
 
