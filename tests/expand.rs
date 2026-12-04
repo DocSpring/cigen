@@ -35,8 +35,14 @@ fn an_expanded_directory_loads_to_the_same_config() {
         let original = cigen::config::load(&dir).unwrap();
         let expanded = expand(&dir, "yaml");
 
-        let project = tempdir().unwrap();
-        let file = project.path().join("cigen.yml");
+        // Beside the original, so it loads against the same project: a module checks the files
+        // it reads (the node module, `package.json`). Deleted when dropped.
+        let temp = tempfile::Builder::new()
+            .prefix(".cigen-expanded-")
+            .suffix(".yml")
+            .tempfile_in(dir.parent().unwrap())
+            .unwrap();
+        let file = temp.path().to_path_buf();
         fs::write(&file, &expanded).unwrap();
         assert_eq!(
             cigen::config::load(&file).unwrap(),

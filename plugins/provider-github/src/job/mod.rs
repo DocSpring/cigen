@@ -11,7 +11,7 @@ use crate::skip::{Matrix, build_skip_flow};
 use crate::steps::apply_condition;
 use crate::user_steps::render_steps;
 use crate::yaml::{map_from_string_map, parse_yaml_value};
-use anyhow::{Context as _, bail};
+use anyhow::Context as _;
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
@@ -20,23 +20,11 @@ pub(crate) fn install_job<'a>(
     jobs: &'a [JobDefinition],
     context: &Context,
 ) -> anyhow::Result<Option<&'a str>> {
-    // `cigen_install` names the job's config id (`tools/build`); the workflow uses the name it's
-    // generated as (`build`).
-    Ok(match &context.install {
-        Install::Job(id) if let Some(job) = jobs.iter().find(|job| &job.config_id == id) => {
-            Some(job.id.as_str())
-        }
-        Install::Job(id) => {
-            if let Some(job) = jobs.iter().find(|job| !job.source_files.is_empty()) {
-                bail!(
-                    "job '{}' needs cigen to check its inputs, but the `cigen_install` job '{id}' is in another workflow. Jobs take cigen from the install job in their own workflow.",
-                    job.id
-                );
-            }
-            None
-        }
+    let install = match &context.install {
+        Install::Job(id) => Some(id.as_str()),
         Install::Release { .. } => None,
-    })
+    };
+    cigen::planning::install_job(jobs, install)
 }
 
 /// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
