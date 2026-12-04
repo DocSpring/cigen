@@ -131,6 +131,22 @@ fn the_install_step_installs_the_windows_build_under_git_bash() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn thirty_two_bit_windows_is_refused() {
+    let release = stub_release("9.9.9", "x86_64-pc-windows-msvc", ".exe");
+    let temp = tempdir().unwrap();
+    let output = install(
+        release.path(),
+        temp.path(),
+        "9.9.9",
+        Some("MINGW32_NT-10.0-26100"),
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no release for 32-bit Windows"), "{stderr}");
+}
+
 /// `RUNNER_TEMP` is `D:\a\_temp` on Windows. Given a path with `\` in it, `sha256sum` puts a `\`
 /// before the hash, so the script must read the archive from stdin.
 #[cfg(unix)]

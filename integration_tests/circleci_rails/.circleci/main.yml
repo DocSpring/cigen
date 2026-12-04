@@ -323,6 +323,7 @@ jobs:
           case "$system" in
             Linux) os=unknown-linux-musl ;;
             Darwin) os=apple-darwin ;;
+            MINGW32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
             MINGW* | MSYS* | CYGWIN*) os=pc-windows-msvc ;;
             *) echo "cigen has no release for $system" >&2; exit 1 ;;
           esac
