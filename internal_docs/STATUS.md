@@ -599,8 +599,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   the script; without it (`bash {0}`, `sh {0}`, `set +e`, `set +o errexit`) the script carries on where it was; a
   backslash in a `cd` or a `working-directory` on a runner from an expression makes the job always run.
   `tests/working_directory_unreadable.rs`: `eval`, `$'cd tools'`, a quote that never closes, a here-doc that never
-  ends or mentions `cd`, any function (a `{ }`, an `if` as its body, `function f`) and more than 16 places make the
-  job always run; a here-doc with an apostrophe is skipped and the script after it followed; a long word is shown on
+  ends or mentions `cd`, a `cd` after any function (a `{ }`, an `if` as its body, `function f`) and more than 16 places
+  make the job always run, a function with no `cd` after it doesn't; a here-doc with an apostrophe is skipped and the script after it followed; a long word is shown on
   one line.
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
   (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
@@ -688,8 +688,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    a `case` branch, a `{ }` group, a pipeline, the background, a quoted script, `eval` or a substitution, a `cd` in
    the command word, an alias, a here-doc's body, `CDPATH`, sourcing a project script, `env -C`, `make -C`, `git -C`,
    `pnpm -C`, `docker run -w`, `pushd -n`, a `popd` or `cd -` with nowhere to go back to, `Set-Location`, a
-   backslash on a runner cigen can't tell is Windows or not), or a script it can't read (any function definition, a
-   quote or substitution that never closes, a here-doc that never ends) always runs
+   backslash on a runner cigen can't tell is Windows or not), a move after a function definition (the body may hold it), or a
+   script it can't read (a quote or substitution that never closes, a here-doc that never ends) always runs
    (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning from `cigen generate`. Here-doc
    bodies are skipped as data. A `cd` in a script the step runs isn't seen, nor a command that runs in another
    directory through its own option (`find -execdir`, `sudo -D`, `Start-Process -WorkingDirectory`), and a `cd`

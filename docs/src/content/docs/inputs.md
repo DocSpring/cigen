@@ -140,8 +140,8 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
   exactly: it follows only plain sequences, `&&` and `||` lists, `if`, subshells, `pushd` and `popd`. A `cd` in a
   loop, a `case` branch or a `{ }` group, in a pipeline or a list sent to the background (`cd a && make &`), inside a
   quoted script, `eval` or a substitution (`bash -c 'cd a && make'`, `eval "cd a"`, `x=$(cd a && pwd)`), in an alias,
-  or in a here-doc's body makes the job always run, as do any function definition, a quote or substitution that never
-  closes, a here-doc that never ends, `CDPATH`, sourcing a project script (`. ./tools/enter.sh`), `env -C`,
+  or in a here-doc's body makes the job always run, as does any change of directory after a function definition (the
+  function may run it), a quote or substitution that never closes, a here-doc that never ends, `CDPATH`, sourcing a project script (`. ./tools/enter.sh`), `env -C`,
   `make -C`, `git -C`, `pnpm -C`, `docker run -w`, `pushd -n`, a `popd` or `cd -` with nowhere to go back to,
   PowerShell's `Set-Location`, and, on a runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a
   backslash in a path. Write the directory as a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let

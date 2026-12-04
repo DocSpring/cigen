@@ -119,6 +119,8 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
     let mut moves = Vec::new();
     let mut blocks: Vec<Block> = Vec::new();
     let mut command_position = true;
+    // The first function the script defines, once it has
+    let mut function: Option<String> = None;
     let mut index = 0;
     while index < tokens.len() {
         let token = tokens[index].as_str();
@@ -172,19 +174,20 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
             continue;
         }
         // A function definition: `name() …` or `function name …`. Its body may be any compound
-        // command, run any number of times.
+        // command, run any number of times, and cigen doesn't find where it ends: any move after
+        // the definition may be in it, so none is followed.
         if tokens.get(index + 1).map(String::as_str) == Some("(")
             && tokens.get(index + 2).map(String::as_str) == Some(")")
         {
-            moves.push(Move::Unreadable(format!("a function (`{token}()`)")));
-            return moves;
+            function = Some(format!("{token}()"));
+            index += 3;
+            continue;
         }
         if name == "function" {
             let defined = tokens.get(index + 1).map_or("", String::as_str);
-            moves.push(Move::Unreadable(format!(
-                "a function (`function {defined}`)"
-            )));
-            return moves;
+            function = Some(format!("function {defined}"));
+            index += 2;
+            continue;
         }
         let in_if = blocks.last() == Some(&Block::If);
         match name.as_str() {
@@ -250,8 +253,14 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
                         && tokens.get(end).map(String::as_str) != Some("|")
                         && !list_in_background(tokens, end)
                         && !tokens[..index].last().is_some_and(|word| word == "!");
-                    match directory_move(&name, args, windows) {
-                        Some(step) if followed && lasts => moves.push(step),
+                    match (directory_move(&name, args, windows), &function) {
+                        (_, Some(defined)) => {
+                            moves.push(Move::Unreadable(format!(
+                                "`{}` after a function (`{defined}`), which may run it",
+                                written()
+                            )));
+                        }
+                        (Some(step), None) if followed && lasts => moves.push(step),
                         _ => moves.push(Move::Lost(written())),
                     }
                 } else {

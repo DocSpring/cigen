@@ -64,25 +64,33 @@ fn a_quote_that_never_closes_always_runs() {
     }
 }
 
-/// A function's body may be any compound command, run any number of times.
+/// A function's body may be any compound command, run any number of times, so no move after a
+/// function's definition is followed. One with no move after it keeps the job skipping.
 #[test]
 fn any_function_always_runs() {
     for (command, why) in [
         (
             "cd tools/sub; f() if true; then cd ..; fi; f; f; sh check.sh",
-            "a function (`f()`)",
+            "`cd ..` after a function (`f()`), which may run it",
         ),
         (
             "cd tools/sub; f() { cd ..; }; f; sh check.sh",
-            "a function (`f()`)",
+            "`cd ..` after a function (`f()`), which may run it",
         ),
         (
             "function f { cd tools; }; f; sh check.sh",
-            "a function (`function f`)",
+            "`cd tools` after a function (`function f`), which may run it",
         ),
     ] {
         always_runs_because(&fixture("", "", &quoted_step(command)), why);
     }
+    let repo = fixture(
+        "",
+        "",
+        &quoted_step("cd tools; install() { echo installing; }; install; sh check.sh"),
+    );
+    assert_eq!(always_runs_warning(&repo), None);
+    editing_the_script_reruns(&repo);
 }
 
 /// Each `cd` that may not run doubles the places the script may be in: past 16, cigen stops.

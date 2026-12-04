@@ -175,9 +175,22 @@ fn sourcing_a_home_or_absolute_script_is_fine() {
 fn what_cigen_cant_read_is_unreadable() {
     let unreadable = |why: &str| Move::Unreadable(why.to_string());
     for (text, why) in [
-        ("f() { cd ..; }; f", "a function (`f()`)"),
-        ("f() if true; then cd ..; fi; f; f", "a function (`f()`)"),
-        ("function f { cd ..; }", "a function (`function f`)"),
+        (
+            "f() { cd ..; }; f",
+            "`cd ..` after a function (`f()`), which may run it",
+        ),
+        (
+            "f() if true; then cd ..; fi; f; f",
+            "`cd ..` after a function (`f()`), which may run it",
+        ),
+        (
+            "function f { cd ..; }",
+            "`cd ..` after a function (`function f`), which may run it",
+        ),
+        (
+            "f() { echo; }; f; cd tools",
+            "`cd tools` after a function (`f()`), which may run it",
+        ),
         ("echo 'it never ends; cd tools", "a quote that never closes"),
         ("echo \"never; cd tools", "a quote that never closes"),
         ("x=$(cd tools; cd tools", "a substitution that never closes"),
@@ -215,4 +228,20 @@ fn a_here_doc_body_is_skipped() {
     assert!(moves("echo << pipeline.parameters.e >>; cd tools").contains(&cd("tools")));
     // A here-string isn't a here-doc.
     assert!(moves("cat <<< 'x'; cd tools").contains(&cd("tools")));
+}
+
+/// A function's body comes after its definition: a move before it, or none at all, is fine.
+#[test]
+fn a_function_without_a_move_after_it_is_fine() {
+    assert_eq!(
+        moves("cd tools; install() { curl -o x y; }; install; sh check.sh")[0],
+        cd("tools")
+    );
+    assert!(
+        !moves("install() { curl -o x y; }; install")
+            .iter()
+            .any(|step| matches!(step, Move::Lost(_) | Move::Unreadable(_)))
+    );
+    // `always()` in an expression isn't a script.
+    assert_eq!(moves("always()"), Vec::<Move>::new());
 }
