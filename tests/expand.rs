@@ -29,13 +29,28 @@ fn expand(config: &Path, format: &str) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+/// A project with the same files as `project` (linked), but no config, so an expanded
+/// `cigen.yml` written there loads with its modules checked against the files they use.
+fn beside(project: &Path) -> tempfile::TempDir {
+    let copy = tempdir().unwrap();
+    for entry in fs::read_dir(project).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if [".cigen", "cigen.yml", ".git", "target"].contains(&name.to_str().unwrap_or_default()) {
+            continue;
+        }
+        std::os::unix::fs::symlink(entry.path(), copy.path().join(&name)).unwrap();
+    }
+    copy
+}
+
 #[test]
 fn an_expanded_directory_loads_to_the_same_config() {
     for dir in configs_in_repo() {
         let original = cigen::config::load(&dir).unwrap();
         let expanded = expand(&dir, "yaml");
 
-        let project = tempdir().unwrap();
+        let project = beside(dir.parent().unwrap());
         let file = project.path().join("cigen.yml");
         fs::write(&file, &expanded).unwrap();
         assert_eq!(
