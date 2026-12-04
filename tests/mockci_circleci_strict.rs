@@ -149,16 +149,26 @@ fn generated_circleci_config_uses_no_environment_in_keys() {
     }
 }
 
+/// A directory in the host's own `/tmp` (not `TMPDIR`), deleted when dropped, even when the test
+/// fails first.
+fn host_tmp(prefix: &str) -> (tempfile::TempDir, String) {
+    let dir = tempfile::Builder::new()
+        .prefix(prefix)
+        .tempdir_in("/tmp")
+        .unwrap();
+    let path = dir.path().display().to_string();
+    (dir, path)
+}
+
 /// A step that writes a literal `/tmp` path reaches the host's `/tmp`; saving that path from
 /// the job's own `/tmp` would silently find nothing, so it's an error that names the fix.
 #[test]
 fn saving_a_tmp_path_a_step_wrote_on_the_host_is_an_error() {
-    let unique = format!("mockci-host-{}", std::process::id());
+    let (_dir, host) = host_tmp("mockci-host-");
     let steps = format!(
-        "      - run: mkdir -p /tmp/{unique} && touch /tmp/{unique}/x\n      - save_cache: {{ key: k, paths: [/tmp/{unique}] }}\n"
+        "      - run: mkdir -p {host}/sub && touch {host}/sub/x\n      - save_cache: {{ key: k, paths: [{host}/sub] }}\n"
     );
     let error = error_for(&job("", &steps));
-    let _ = std::fs::remove_dir_all(format!("/tmp/{unique}"));
     assert!(error.contains("TMPDIR"), "{error}");
 }
 
@@ -166,9 +176,7 @@ fn saving_a_tmp_path_a_step_wrote_on_the_host_is_an_error() {
 /// finds nothing, as on CircleCI.
 #[test]
 fn a_host_tmp_path_older_than_the_job_is_not_blamed_on_it() {
-    let unique = format!("mockci-stale-{}", std::process::id());
-    let host = format!("/tmp/{unique}");
-    std::fs::create_dir_all(&host).unwrap();
+    let (_dir, host) = host_tmp("mockci-stale-");
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
     std::fs::File::open(&host)
         .unwrap()
@@ -180,9 +188,7 @@ fn a_host_tmp_path_older_than_the_job_is_not_blamed_on_it() {
     );
     let (repo, sha) = repo_with(&config);
     let mut sim = Simulator::new(repo.path()).unwrap();
-    let report = sim.run_circleci(&push_to("main", &sha));
-    let _ = std::fs::remove_dir_all(&host);
-    let report = report.unwrap();
+    let report = sim.run_circleci(&push_to("main", &sha)).unwrap();
     let log: String = report
         .job("only")
         .steps
@@ -196,8 +202,7 @@ fn a_host_tmp_path_older_than_the_job_is_not_blamed_on_it() {
 /// looks at the newest change anywhere under the path.
 #[test]
 fn a_write_deep_inside_an_old_host_tmp_directory_is_still_blamed() {
-    let unique = format!("mockci-deep-{}", std::process::id());
-    let host = format!("/tmp/{unique}");
+    let (_dir, host) = host_tmp("mockci-deep-");
     std::fs::create_dir_all(format!("{host}/sub")).unwrap();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
     for dir in [host.clone(), format!("{host}/sub")] {
@@ -210,7 +215,6 @@ fn a_write_deep_inside_an_old_host_tmp_directory_is_still_blamed() {
         "      - run: touch {host}/sub/x\n      - save_cache: {{ key: k, paths: [{host}] }}\n"
     );
     let error = error_for(&job("", &steps));
-    let _ = std::fs::remove_dir_all(&host);
     assert!(error.contains("TMPDIR"), "{error}");
 }
 
