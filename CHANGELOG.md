@@ -76,6 +76,9 @@ Each release's section is its GitHub release notes.
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
 - A scheduled run (`on: schedule`) never skips, and still records its pass.
+- `cigen replay` counts a job or matrix entry on Windows as skipping like any other, now that the install step installs
+  cigen's Windows build (#45). With `cigen_install: { job }`, a run on another OS than the install job (or on a runner
+  cigen can't resolve) always runs, and the notes say why.
 - `cigen replay` resolves floating channels as of each commit's date. `--no-resolve` treats them as never changing, for
   offline use, and says that overstates skips.
 - CircleCI jobs skip when their inputs already passed. The generated setup workflow installs cigen, looks up each job's

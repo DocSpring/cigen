@@ -25,11 +25,11 @@ pub(super) struct State {
     pub left_out_jobs: BTreeMap<String, String>,
     /// GitHub `strategy.matrix` jobs whose entries come from an expression, counted as one run
     pub unlisted_matrix: BTreeSet<String>,
-    /// Some job ran on a Windows runner, which can't install cigen yet
-    pub windows: bool,
+    /// Some run was on another OS than the `cigen_install` job, so it couldn't run its cigen build
+    pub no_cigen: bool,
 }
 
-const WINDOWS: &str = "Windows runners can't install cigen yet, DocSpring/cigen#45";
+const NO_CIGEN: &str = "its runner can't run the cigen the `cigen_install` job builds";
 
 /// Replays `config` at one commit, checked out at `root`. `workflows` are the ones named with
 /// `--workflow` (all of them, triggers permitting, when empty). When `hashable` is false (the
@@ -48,6 +48,7 @@ pub(super) fn replay_commit(
     let mut files = FileHasher::new(None);
     let mut result = CommitResult::new(commit);
     let left_out_jobs = runs::left_out_jobs(config);
+    let install_os = runs::install_os(config);
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or("ci");
         state.seen_workflows.insert(workflow.to_string());
@@ -77,7 +78,7 @@ pub(super) fn replay_commit(
         });
         for instance in instances {
             let name = instance.name;
-            let entries = runs::entries(&instance.job);
+            let entries = runs::entries(&instance.job, install_os);
             let outcome = match eligible {
                 Err(reason) => {
                     state.always_runs.insert(reason);
@@ -124,16 +125,16 @@ pub(super) fn replay_commit(
                     result.ran.push(name);
                 }
                 Ok(Outcome::Skipped) => {
-                    // A Windows entry runs the job: it can't install cigen there yet.
-                    totals.ran += entries.windows;
-                    totals.skipped += entries.count - entries.windows;
+                    // A run that can't run the install job's cigen build can't skip.
+                    totals.ran += entries.no_cigen;
+                    totals.skipped += entries.count - entries.no_cigen;
                     result.skipped.push(name);
                 }
             }
-            if entries.windows > 0 && can_skip {
-                state.windows = true;
-                totals.always_ran += entries.windows;
-                totals.always_runs_because.insert(WINDOWS.to_string());
+            if entries.no_cigen > 0 && can_skip {
+                state.no_cigen = true;
+                totals.always_ran += entries.no_cigen;
+                totals.always_runs_because.insert(NO_CIGEN.to_string());
             }
         }
     }

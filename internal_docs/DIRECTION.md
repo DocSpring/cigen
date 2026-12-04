@@ -916,8 +916,10 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    Done: in `cigen_install: job` mode a job on another OS than the install job (`cigen::schema::runner_oses`, which
    replay shares), or on a runner cigen can't resolve, takes no cigen from it, and such a job with `inputs` is a
    generate error. It can skip once it has a Windows cigen to hash with: a
-   Windows build in the install job, or the release install. Still to do: replay stops counting Windows runs as always
-   running, and the docs lose their Windows caveats (skipping.md, setup.md, the case studies, STATUS known problems).
+   Windows build in the install job, or the release install. Then the planner leaves Windows jobs out (CRLF), replay
+   counts Windows runs as skipping like any other (with `cigen_install: { job }`, a run on another OS than the install
+   job always runs), and the docs lose their Windows caveats. Done. The case studies and the 0.2.1 post are marketing's
+   to rerun.
 
 ## Pipeline values on CircleCI
 

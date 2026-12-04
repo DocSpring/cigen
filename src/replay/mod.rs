@@ -87,7 +87,7 @@ pub fn replay(options: &Options) -> Result<Report> {
         other_providers: false,
         left_out_jobs: BTreeMap::new(),
         unlisted_matrix: BTreeSet::new(),
-        windows: false,
+        no_cigen: false,
     };
     let mut results = Vec::with_capacity(commits.len());
     let floating = std::rc::Rc::new(crate::hashing::floating::ReplayChannels::default());
@@ -224,10 +224,11 @@ fn notes(state: &State, floating: Option<String>) -> Vec<String> {
             jobs.join(", ")
         ));
     }
-    if state.windows {
+    if state.no_cigen {
         notes.push(
-            "jobs and matrix entries on Windows runners always run: no cigen release has Windows \
-             builds for the install step yet (DocSpring/cigen#45)."
+            "jobs and matrix entries on another OS than the `cigen_install` job always run: they \
+             can't run the cigen the `cigen_install` job builds, and `cigen generate` refuses \
+             their `inputs`."
                 .to_string(),
         );
     }
