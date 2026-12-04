@@ -100,12 +100,14 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                                                                                                |
 | `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                                                                                             |
 | `--matrix <json>`        | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash. |
+| `--expect <hash>`        | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation (a cigen bug) and still prints its own.                                                                    |
 
 Patterns that match no files hash to the word `empty`.
 
 A job that uses a floating Rust channel (`stable`, `nightly`, `1.80`) fetches what the channel points to now from
-`static.rust-lang.org` and hashes that, so a new release changes the hash. If the fetch fails, it warns and the hash is
-one no other run gets, so the job runs. See [floating toolchains](/docs/skipping/#floating-toolchains).
+`static.rust-lang.org` and hashes that, and one whose `node` module has a loose version on GitHub (`22`, `lts/*`, an
+`engines.node` range) hashes the newest release in `nodejs.org/dist/index.json` that the version takes in, so a new
+release changes the hash. If the fetch fails, it warns and the hash is one no other run gets, so the job runs. See [floating toolchains](/docs/skipping/#floating-toolchains).
 
 ## `cigen explain`
 
@@ -285,6 +287,35 @@ runs a matrix and gets no `--matrix` gets a warning: its hash is the job's, whic
 | `--passed <dir>`                 | A directory holding a file named after each job whose pass was found.                             |
 | `--output <file>`                | Where to write the planned config.                                                                |
 
+### On GitHub Actions
+
+Two more modes are the steps of the GitHub planner job (`cigen_plan`), which plans a whole workflow before any job
+starts. A workflow with [`skip: planner`](/docs/skipping/#the-planner) runs them, from 0.2.1 (unreleased).
+
+```sh
+cigen plan --github-hashes --github-job build --github-job test:build/test
+cigen plan --github-decide --github-job build --github-job test --hit build=true --hit test=false --needs test=build
+```
+
+`--github-hashes` writes each job's hash to `$GITHUB_OUTPUT` as `hash_<name>`: the hash `cigen hash --job` gives the
+job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs.
+
+`--github-decide` writes `plan_<name>=run` or `plan_<name>=skip` for every job at once, and a table of the reasons to the step
+summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and left it
+empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or artifacts
+behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event schedule` run every job.
+
+| Option                                  | What it does                                                                     |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest. |
+| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.        |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                               |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                             |
+| `--run-attempt <n>`                     | `github.run_attempt`.                                                            |
+| `--force <value>`                       | `true` runs every job.                                                           |
+| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                  |
+
 ## `cigen replay`
 
 Estimates how many job runs cigen would have skipped over the project's git history, with no CI. It's an estimate from
@@ -297,7 +328,8 @@ cigen replay --last 200 --config ../my-cigen.yml --format json
 
 ## Environment
 
-| Variable              | What it does                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `CIGEN_PLUGIN_DIR`    | The directory that holds the provider binaries.                                    |
-| `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`. |
+| Variable              | What it does                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `CIGEN_PLUGIN_DIR`    | The directory that holds the provider binaries.                                               |
+| `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`.            |
+| `CIGEN_NODE_DIST_URL` | Where loose Node versions are resolved (its `index.json`). Default `https://nodejs.org/dist`. |

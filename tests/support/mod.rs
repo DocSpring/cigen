@@ -9,6 +9,7 @@
 pub mod circleci;
 pub mod doc_examples;
 pub mod fixture_repo;
+pub mod planner;
 pub mod playwright;
 pub mod release;
 pub mod replay;
@@ -40,12 +41,22 @@ pub fn rust_dist_url() -> String {
     )
 }
 
+/// The stand-in for Node's release index, as a `file://` URL.
+pub fn node_dist_url() -> String {
+    format!(
+        "file://{}",
+        repo_root().join("tests/fixtures/node-dist").display()
+    )
+}
+
 /// A `cigen` command that finds freshly built provider binaries, and resolves floating
-/// toolchains from `rust_dist_url()` (a test can set `CIGEN_RUST_DIST_URL` again to override).
+/// toolchains from `rust_dist_url()` and `node_dist_url()` (a test can set
+/// `CIGEN_RUST_DIST_URL` or `CIGEN_NODE_DIST_URL` again to override).
 pub fn cigen() -> Command {
     let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
     cmd.env("CIGEN_PLUGIN_DIR", plugin_dir())
-        .env("CIGEN_RUST_DIST_URL", rust_dist_url());
+        .env("CIGEN_RUST_DIST_URL", rust_dist_url())
+        .env("CIGEN_NODE_DIST_URL", node_dist_url());
     // `cigen hash` runs git. Inside a git hook, inherited GIT_DIR and GIT_INDEX_FILE would
     // point it at this repository instead of the test's.
     for (name, _) in std::env::vars_os() {

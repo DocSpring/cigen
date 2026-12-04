@@ -6,7 +6,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 ## What works
 
 - **CLI** (`src/main.rs`): `cigen generate [--config <dir|file>] [--output <dir>]` and `cigen hash` (file-pattern and
-  per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support). Without `--output`, generated files go in the
+  per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support; `--expect <hash>` prints a warning annotation when a job's hash
+  differs from the planner's, and a planned job passes the planner's hash to it). Without `--output`, generated files go in the
   project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
   the config and exits non-zero with every problem it found; `--format json` prints
   `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
@@ -24,6 +25,33 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
+  `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
+  steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
+  the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
+  (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest`; its run steps and the gate's say
+  `shell: bash`, so a workflow's `defaults.run.shell` can't change them) hashes the planned jobs, looks each
+  up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
+  each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
+  everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
+  `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
+  condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
+  and `cigen_gate` (on `ubuntu-latest`, `if: always()`, needing every job but `cigen_plan`) fails on
+  `cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')` (a cancel turns jobs
+  that hadn't started into `cancelled`, as observed on GitHub), and records and saves the pass of each planned job
+  that succeeded and output `cigen_passed=true` (a failed job with job-level `continue-on-error` reports `success`),
+  under the hash the job output, on the recording triggers only. With several planned workflows each gate is
+  `cigen_gate_<workflow>`. The gate saves rather
+  than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
+  has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
+  and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
+  options differ from its own, and the `cigen_install` job; the planner runs every job those need. It also leaves out
+  a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
+  its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
+  planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
+  skipped a need. Each instance of a
+  cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
+  job resolve a floating Rust channel separately, so a release between the two (or a fetch only one of them could
+  make) gives the job a different hash: it warns (`--expect`), runs, and records under its own hash. (PR #90.)
   `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
   config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
   left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
@@ -51,9 +79,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   for projects whose history has none, with its modules checked against the replayed repository and then each commit
   (`config::load_for`; a commit they don't fit counts every job as ran, as CI's hash step would fail, and carries
   `module_error`); otherwise commits with no config, or one this cigen can't load, are listed and left out of the
-  counts. A floating Rust channel resolves as of each commit's UTC date from `static.rust-lang.org/manifests.txt`
-  (fetched once per replay; `src/replay/channels.rs`), so its jobs rerun after each release; without the list replay
-  fails and names `--no-resolve`, which treats channels as fixed and says that overstates skips.
+  counts. A floating Rust channel resolves as of each commit's UTC date from `static.rust-lang.org/manifests.txt`, and
+  a loose Node version from the release dates in `nodejs.org/dist/index.json` (each fetched once per replay, only when
+  a job needs it; `src/replay/channels.rs`), so their jobs rerun after each release; without the list replay fails and
+  names `--no-resolve`, which treats them as fixed and says that overstates skips.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -101,12 +130,18 @@ What the code does today, checked against the code in December 2026. Where cigen
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
-  A module's floating pins (`Module::floating`; today the `rust` module's `stable`, `beta`, `nightly` or `X.Y`, from
-  `toolchain:` or the toolchain file) are resolved at hash time (`src/hashing/floating/`): `cigen hash` and
-  `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from `CIGEN_RUST_DIST_URL`
-  (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it, so a new release
-  reruns the job. A failed fetch warns and hashes a value used once, so the job runs. Exact toolchains (`1.80.1`,
-  `nightly-2026-12-01`) aren't fetched.
+  A module's floating pins (`Module::floating`) are resolved at hash time (`src/hashing/floating/`), so a new release
+  reruns the job. The `rust` module's `stable`, `beta`, `nightly` or `X.Y` (from `toolchain:` or the toolchain file):
+  `cigen hash` and `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from
+  `CIGEN_RUST_DIST_URL` (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it.
+  The `node` module's loose version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as
+  `engines.node`'s `>=20 <23`; `src/hashing/floating/node/mod.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL` (default
+  `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out, that the
+  version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. Setup-node gets
+  `check-latest: true` for a loose version. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
+  failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
+  `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
+  resolved there.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
@@ -140,8 +175,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `node`: installs Node from `.nvmrc` or `.node-version` (or `version:`, or the image's with `preinstalled`) and the
     package manager `packageManager` pins (npm, pnpm through `pnpm/action-setup`, Yarn through Corepack), runs a frozen
     install and caches downloads (`actions/setup-node`'s cache on GitHub, `restore_cache`/`save_cache` on CircleCI).
-    On CircleCI, Node comes from the job's image, and a `node` or `cimg/node` image whose tag doesn't match the pinned
-    version fails generation. It installs the pinned Corepack rather than an image's own. It adds every tracked
+    On CircleCI, Node comes from the job's image, which must be a `node` or `cimg/node` image tagged with an exact
+    version the pin takes in (`cimg/node:22.12.0` for `22` or `>=20 <23`): a tag outside the pin, a tag that moves
+    (`22`, `lts`, `current`, none) or a pin cigen can't check against a tag (`lts/*`) fails generation. A digest pins
+    the image, so its tag only has to match. It installs the pinned Corepack rather than an image's own. It adds every tracked
     `package.json` under `path`, and in `path` and each folder above it the lockfiles, workspace and package manager
     config, the pnpmfile, Yarn's plugins, releases and cache, patches and the version files, nested package manager
     config under `path`, and files the config names elsewhere (a `pnpmfile`; Yarn's `yarnPath`, plugin paths,
@@ -275,6 +312,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
     Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
+    The shallow checkout (`shallow_checkout.yml`, with `checkout: { shallow: true }`) checks out `$CIRCLE_SHA1` or
+    fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A fork
+    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`).
     A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
     error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
@@ -293,7 +333,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   it into the build). v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
-  provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step.
+  provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
+  workflow has `skip: planner` (`.cigen/workflows/ci.yml`): `cigen_plan` waits for `build_cigen` and plans `fmt`,
+  `clippy` and `test`, and `cigen_gate` should be the branch's one required check. The docs workflow's `ci_gate` waits
+  for the `cigen_gate` check, since `test` can now be skipped.
 
 ## Tests
 
@@ -318,6 +361,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   report a match without downloading; "re-run all jobs" and "re-run failed jobs" make the next attempt (failed jobs and
   their dependents run again, the rest keep their outputs and artifacts); the checks report shows what branch
   protection sees, and today's in-job flow reports a skipped job's check as a success, never "skipped".
+- `tests/planner_scenarios.rs`: the generated planner in mockci. A job that passed gets no runner and the gate stays
+  green; a change runs its jobs, every job that needs them and every job they need; a lookup that fails runs the job; a
+  planner that crashes while hashing or deciding, or never runs, runs everything green; the gate fails on a failed job
+  and is never skipped; "re-run all jobs" runs everything and "re-run failed jobs" records the job that passed the
+  second time; a `schedule` run does every job and records it; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; each cigen `matrix:` instance skips on its own pass; and no job
+  ever prints `--expect`'s warning. `tests/planner_failures.rs`: unplanned jobs after planned ones (directly and
+  through another) run when the planner crashes; a failure hidden by job-level `continue-on-error` is never recorded
+  and runs again; a job with its own `failure()` keeps it and doesn't run its needs; a job whose `if:` uses
+  `success()` runs when its inputs change though its needs were planned away; a cancelled job, or a cancel
+  during the planner, fails the gate and runs again; two planned workflows name their gates. `tests/mockci_cancel.rs`
+  replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow.
+  `tests/planner_hashes.rs` runs each golden fixture's generated
+  planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
   test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
@@ -492,6 +548,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   fetch gives a hash used once; an exact version isn't fetched; `explain` and `hash` agree; replay reruns after a
   release by commit date, `--no-resolve` doesn't, and replay without the release list fails naming `--no-resolve`. No
   test reaches the network.
+- `tests/floating_node.rs`: with a `file://` release index, a new release that the `node` module's loose version takes
+  in (`.nvmrc` `22`, `lts/*`, `lts/iron`, an `engines.node` range, `version:`) changes the hash, and one it doesn't
+  take in, or any release for an exact version or on CircleCI, doesn't; an unreachable index warns and gives a hash
+  used once; replay reruns after a release by commit date, `--no-resolve` doesn't, and replay without the index fails
+  naming `--no-resolve`. `tests/module_node_floating.rs`: in mockci, a GitHub job reruns when a matching release is
+  published, a pass recorded while the index was unreachable is never matched by a later resolved run on the same
+  commit, and a CircleCI job reruns on a new image tag and not on a new release in the index.
 - `tests/scheduled_runs.rs`: a scheduled run (mockci's `OnBranch` event named `schedule`) runs a job that passed with the same hash,
   and pushes after it still skip.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
@@ -506,14 +569,15 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
    steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
-   moving image tag (`rust:latest`) isn't resolved to a digest, and neither is a loose Node version in the `node`
-   module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. A Rust toolchain a step installs itself
+   moving image tag (`rust:latest`) isn't resolved to a digest. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
    as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into
    every job, so a
    `yarn.lock` change reruns Rust jobs.
-2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
-   The planner job in DIRECTION.md replaces it.
+2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
+   still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix always
+   runs under the planner (each entry checks its own pass in the job), and the planner costs a runner on the critical
+   path.
 3. Markers in the GitHub Actions cache inherit its limits: scoped by branch (a pull request's pass is invisible to
    `main`), evicted after 7 days unused or sooner once the repository's cache passes its size limit (10 GB by default;
    oldest first), one lookup per job. `cigen replay` models the 7 days but not the limit.
@@ -604,8 +668,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
-    needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
-    problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
+    needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
+    `nodejs.org/dist/index.json`, with the same limits (and known problem 34). Moving image tags aren't resolved
+    (known problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
@@ -615,6 +680,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     job is written (its `${{ matrix.* }}` inputs unexpanded), so two instances got one hash. The setup job's hash
     didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
     false skip.
+34. On GitHub, a loose Node version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest release in
+    nodejs.org's index, but `actions/setup-node` installs the newest one in its own manifest (the module sets
+    `check-latest: true`, so not an older one in the runner's tool cache), and that manifest lags nodejs.org by hours.
+    A job that runs in that window passes on an older Node than its hash names, and then keeps skipping on the newer
+    one. Installing exactly the resolved version, from the hash step's output, comes after #90 (#115). Pin an exact
+    version where that matters.
 
 ## Next
 
