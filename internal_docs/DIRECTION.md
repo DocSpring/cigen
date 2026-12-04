@@ -532,6 +532,31 @@ modules' toolchains plus what it visibly runs; where that isn't true, set `narro
 other module, or add the files to `inputs`. `cigen explain <job>` shows, for each family, whether the job got its files
 and why (the default, a module, a command word and where it is, something opaque, or narrowed away).
 
+### Floating toolchains (proposed, #46)
+
+A pin can name a moving target: `toolchain: stable`, `nightly` or `1.80` in the rust module, or `channel = "stable"` in
+`rust-toolchain.toml`. Hashing the word means a new release never changes the hash, so a job that only fails with the
+new compiler keeps skipping: a false skip. The fix resolves the channel at hash time, so the hash covers which
+toolchain the job gets:
+
+- **Rust channels.** `cigen hash` fetches `https://static.rust-lang.org/dist/channel-rust-<channel>.toml.sha256` (64
+  bytes) for a floating channel (`stable`, `beta`, `nightly`, or a version without its patch, such as `1.80`) and puts
+  the checksum in the job's hash. A new release of that channel publishes a new manifest, so the hash changes. A full
+  version (`1.80.1`) or a dated channel (`nightly-2026-12-01`) is already exact and isn't fetched.
+- **Never skip on doubt.** If the fetch fails, the hash gets a value used once, so no pass matches it and the job runs.
+- **Scheduled runs never skip.** A workflow run by `schedule` exists to rerun unchanged code, so the generated skip
+  step doesn't skip on that event.
+- **Replay** resolves a channel as of each commit's date from `https://static.rust-lang.org/manifests.txt`, which lists
+  every dated manifest of every channel, point releases included.
+- **Outside the hash, and documented:** the runner image (`ubuntu-latest`), floating container tags (`rust:latest`), and
+  tools a step installs without a version (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe. Node
+  version ranges (`lts/*`, `22`, `engines.node`) can be resolved the same way from `https://nodejs.org/dist/index.json`
+  in a follow-up.
+
+A time bucket in the hash was rejected: a release inside the bucket false-skips until it ends. Refusing to skip any job
+with a floating pin can't false-skip either, but the rust module's default is `stable`, so most Rust jobs would never
+skip.
+
 ### The catalogue
 
 The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.rs` checks that every module:
