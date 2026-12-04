@@ -91,7 +91,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     hit, and a marker is recorded on success. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. Generated `cigen` commands pass `--config` only
     when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
-    command.
+    command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
+    waits for its required checks, which report only on `merge_group`.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
       release's `.sha256`, and puts it on `PATH`; a checksum mismatch fails the job. `cigen_install: { job: <id> }`
@@ -128,6 +129,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
+  `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are),
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
@@ -242,6 +245,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 24. Resolved (PR #53): `tests/docs_examples.rs` read the case studies (PR #40) and the compare pages (PR #55), but
     cigen's own `test` job didn't have them as inputs, so a commit that broke one of their configs alone would have
     skipped the test that checks it. The test now checks that every file it reads is an input of that job.
+25. Under a GitHub merge queue, a job whose inputs a pull request changed runs three times: on the pull request, in the
+    merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
+    the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
+    the merge group's result on `main` is in DIRECTION.md ("Merge queues").
 
 ## Next
 
