@@ -1,0 +1,39 @@
+---
+import { href } from '../lib/docs';
+
+const path = Astro.url.pathname;
+const links = [
+  { label: 'Docs', to: '/docs/', match: (p: string) => p.includes('/docs/') && !p.endsWith('/roadmap/') },
+  { label: 'Roadmap', to: '/docs/roadmap/', match: (p: string) => p.endsWith('/roadmap/') },
+];
+---
+
+<header class="nav">
+  <div class="wrap nav__inner">
+    <a class="nav__mark" href={href('/')} aria-label="cigen home">
+      <span class="nav__glyph" aria-hidden="true"></span>cigen
+    </a>
+    <nav class="nav__links" aria-label="Main">
+      {
+        links.map((link) => (
+          <a href={href(link.to)} aria-current={link.match(path) ? 'page' : undefined}>
+            {link.label}
+          </a>
+        ))
+      }
+      <a href="https://github.com/DocSpring/cigen">GitHub</a>
+    </nav>
+    <div class="nav__tools">
+      <button class="nav__search" type="button" data-palette-open aria-haspopup="dialog">
+        <span>Search docs</span>
+        <kbd data-palette-key>⌘K</kbd>
+      </button>
+      <button class="nav__theme" type="button" data-theme-toggle aria-label="Switch to dark theme">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+          <circle cx="10" cy="10" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
+          <path d="M10 3.75a6.25 6.25 0 0 1 0 12.5Z" fill="currentColor"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>

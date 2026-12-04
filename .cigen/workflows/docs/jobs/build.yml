@@ -1,55 +1,38 @@
-image: rust:latest
+image: ubuntu-latest
 
 needs:
   - ci_gate
 
-steps:
-  - name: Setup Node.js
-    uses: actions/setup-node@v4
-    with:
-      node-version: "20"
+# The site is built for https://docspring.github.io/cigen/ until cigen.dev points at GitHub
+# Pages. Then remove these two variables: the site defaults to https://cigen.dev/.
+env:
+  CIGEN_SITE_URL: https://docspring.github.io
+  CIGEN_SITE_BASE: /cigen/
 
+steps:
   - name: Setup pnpm
     uses: pnpm/action-setup@v4
     with:
       version: 10
 
-  - run:
-      name: Install root deps (if any)
-      command: |
-        pnpm install --frozen-lockfile || pnpm install
+  - name: Setup Node.js
+    uses: actions/setup-node@v4
+    with:
+      node-version: "24"
+      cache: pnpm
+      cache-dependency-path: docs/pnpm-lock.yaml
 
   - run:
-      name: Build docs (if present)
-      command: |
-        set -e
-        if [ -f docs/package.json ]; then
-          cd docs
-          pnpm install --frozen-lockfile || pnpm install
-          if pnpm run -s build; then
-            echo "Docs built with pnpm"
-          elif npm run build; then
-            echo "Docs built with npm"
-          else
-            echo "Docs build script not found" >&2
-            exit 1
-          fi
-          if [ ! -d dist ]; then
-            echo "Docs build output not found at dist/" >&2
-            exit 1
-          fi
-        else
-          echo "docs/package.json not found; docs site missing" >&2
-          exit 1
-        fi
+      name: Install site dependencies
+      command: pnpm --dir docs install --frozen-lockfile
 
   - run:
-      name: Verify docs output exists
-      command: |
-        if [ ! -d docs/dist ]; then
-          echo "Docs build output not found at docs/dist" >&2
-          exit 1
-        fi
+      name: Type-check the site
+      command: pnpm --dir docs check
+
+  - run:
+      name: Build the site
+      command: pnpm --dir docs build
 
   - name: Configure Pages
     uses: actions/configure-pages@v5

@@ -1,0 +1,57 @@
+---
+import { render } from 'astro:content';
+import { docPath, href, orderedDocs, sections } from '../lib/docs';
+
+const docs = await orderedDocs();
+const sectionOf = new Map(sections.flatMap((s) => s.pages.map((id) => [id, s.title])));
+const headings = await Promise.all(
+  docs.map(async (doc) =>
+    (await render(doc)).headings
+      .filter((h) => h.depth === 2 || h.depth === 3)
+      .map((h) => ({
+        title: h.text,
+        detail: doc.data.title,
+        group: 'Section',
+        href: `${href(docPath(doc))}#${h.slug}`,
+      }))
+  )
+);
+const items = [
+  ...docs.map((doc) => ({
+    title: doc.data.title,
+    detail: doc.data.description,
+    group: sectionOf.get(doc.id) ?? 'Docs',
+    href: href(docPath(doc)),
+  })),
+  ...headings.flat(),
+  { title: 'llms.txt', detail: 'Every docs page, listed for agents', group: 'For agents', href: href('/llms.txt') },
+  { title: 'llms-full.txt', detail: 'All the docs in one Markdown file', group: 'For agents', href: href('/llms-full.txt') },
+  { title: 'install.md', detail: 'Install instructions an agent can follow', group: 'For agents', href: href('/install.md') },
+  { title: 'GitHub', detail: 'DocSpring/cigen', group: 'Project', href: 'https://github.com/DocSpring/cigen' },
+];
+---
+
+<div class="palette" data-palette hidden>
+  <div class="palette__backdrop" data-palette-close></div>
+  <div class="palette__panel" role="dialog" aria-modal="true" aria-label="Search the docs">
+    <div class="palette__field">
+      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+        <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
+        <path d="m13 13 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+      </svg>
+      <input
+        type="text"
+        data-palette-input
+        placeholder="Search pages"
+        aria-label="Search pages"
+        aria-controls="palette-list"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <kbd>Esc</kbd>
+    </div>
+    <ul class="palette__list" id="palette-list" role="listbox" data-palette-list></ul>
+    <p class="palette__empty" data-palette-empty hidden>No page matches. Try a key name, like <code>inputs</code>.</p>
+  </div>
+</div>
+<script type="application/json" id="palette-data" set:html={JSON.stringify(items)} />

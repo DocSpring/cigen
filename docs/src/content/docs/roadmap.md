@@ -1,0 +1,29 @@
+---
+title: Roadmap
+description: What's planned for cigen, in order. Nothing here is built yet.
+---
+
+cigen is being rebuilt as an agent-first CI compiler whose main job is skipping work that already passed, and getting that
+right. This page lists what's planned. Nothing on it exists yet; what exists is on the other pages.
+
+## In order
+
+1. **Modules.** Packaged setups for common toolchains (Rust, pnpm and Node, Ruby and Bundler, Playwright, Docker builds,
+   release matrices), each adding the inputs it knows about. A Rust module adds `rust-toolchain.toml` and `Cargo.lock`
+   to the jobs that use Rust, and to no others.
+2. **A planner job for GitHub Actions.** One cheap job computes every hash and looks them all up in one batch. Jobs that
+   already passed never start a runner, and a final job counts "skipped" as passed for required checks.
+3. **Pluggable pass-record stores.** The GitHub Actions cache by default, self-hosted stores such as Redis and S3, and an
+   open protocol. If a store can't be reached, everything runs.
+4. **Agent tools.** `cigen plan`, `cigen explain <job>` (why a job will run or skip) and `cigen expand <job>`, and
+   errors as JSON. (The [JSON schemas](/docs/configuration/#json-schemas) are already published.)
+5. **Prebuilt binaries** and Docker images with cigen installed, so generated workflows work in any repository.
+6. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
+   no 7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
+   never code.
+7. **CircleCI parity**, including skipping in the setup workflow.
+
+## Not planned
+
+Runners or compute, Docker layer or dependency caches, build-artifact caches, test selection inside a job, test
+analytics, flaky-test tracking, merge queues, local CI runners, or a CI platform.

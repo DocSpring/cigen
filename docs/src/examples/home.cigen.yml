@@ -1,0 +1,13 @@
+provider: github
+
+input_groups:
+  rust: ["src/**/*.rs", "Cargo.toml", "Cargo.lock"]
+
+workflows:
+  ci:
+    jobs:
+      test:
+        image: rust:latest
+        inputs: ["@rust", "tests/**"]
+        steps:
+          - run: cargo test

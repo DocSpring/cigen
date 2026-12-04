@@ -1,0 +1,65 @@
+---
+import '@fontsource-variable/inter';
+import '@fontsource-variable/space-grotesk';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/tokens.css';
+import '../styles/base.css';
+import '../styles/chrome.css';
+import CommandPalette from '../components/CommandPalette.astro';
+import Footer from '../components/Footer.astro';
+import Nav from '../components/Nav.astro';
+import { BASE_PATH } from '../lib/docs';
+
+interface Props {
+  title: string;
+  description: string;
+  /** The page's Markdown copy, linked as an alternate for agents. */
+  markdownPath?: string;
+}
+
+const { title, description, markdownPath } = Astro.props;
+const base = BASE_PATH;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
+    {
+      markdownPath && (
+        <link rel="alternate" type="text/markdown" href={`${base}${markdownPath}`} />
+      )
+    }
+    <link rel="help" type="text/plain" href={`${base}/llms.txt`} title="llms.txt" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1218" media="(prefers-color-scheme: dark)" />
+    <script is:inline>
+      (() => {
+        const stored = localStorage.getItem('cigen-theme');
+        const dark = stored ? stored === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <Nav />
+    <main id="main">
+      <slot />
+    </main>
+    <Footer />
+    <CommandPalette />
+    <script>
+      import '../lib/client.ts';
+    </script>
+  </body>
+</html>

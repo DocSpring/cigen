@@ -69,6 +69,16 @@ passes.
 - Remove `tmp/artifacts` between runs so stale artifacts don't mask problems. Rebuild the runner image when
   `docker/ci-runner/Dockerfile` changes.
 
+## Docs and website
+
+- The homepage and docs are in `docs/` ([docs/README.md](docs/README.md)). Docs describe what exists today, and say
+  plainly what's planned.
+- **Every PR that changes behaviour updates its docs page** in `docs/src/content/docs/` (and the homepage, if it shows
+  that behaviour as built or coming), in the same PR as STATUS.md. A limit you fix comes out of the docs; a limit you
+  find goes in.
+- Every YAML block in the docs and the README starts with a line saying what it is (`# cigen.yml`, `# .cigen/<path>`,
+  `# fragment` or `# generated: <path>`), and `tests/docs_examples.rs` runs the configs through `cigen generate`.
+
 ## Rust code style
 
 - Inline format arguments: `format!("{workflow_name}/{job_name}")`, never `format!("{}/{}", a, b)` (clippy enforces it).

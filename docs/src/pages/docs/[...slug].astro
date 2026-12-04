@@ -1,0 +1,120 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { type Doc, docPath, href, orderedDocs, sections } from '../../lib/docs';
+import '../../styles/docs.css';
+
+export async function getStaticPaths() {
+  const docs = await orderedDocs();
+  return docs.map((doc, index) => ({
+    params: { slug: doc.id === 'index' ? undefined : doc.id },
+    props: { doc, prev: docs[index - 1], next: docs[index + 1], all: docs },
+  }));
+}
+
+interface Props {
+  doc: Doc;
+  prev?: Doc;
+  next?: Doc;
+  all: Doc[];
+}
+
+const { doc, prev, next, all } = Astro.props;
+const { Content, headings } = await render(doc);
+const byId = new Map(all.map((d) => [d.id, d]));
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const markdownPath = `/docs/${doc.id}.md`;
+const editUrl = `https://github.com/DocSpring/cigen/edit/main/docs/src/content/docs/${doc.id}.md`;
+const title = doc.id === 'index' ? 'cigen docs' : `${doc.data.title} · cigen docs`;
+---
+
+<Base title={title} description={doc.data.description} markdownPath={markdownPath}>
+  <div class="wrap docs">
+    <aside class="docs__side">
+      <details class="docs__menu" open>
+        <summary>Docs menu</summary>
+        <nav aria-label="Docs">
+          {
+            sections.map((section) => (
+              <div class="docs__group">
+                <p class="label">{section.title}</p>
+                <ul>
+                  {section.pages.map((id) => {
+                    const page = byId.get(id) as Doc;
+                    return (
+                      <li>
+                        <a
+                          href={href(docPath(page))}
+                          aria-current={id === doc.id ? 'page' : undefined}
+                        >
+                          {page.data.title}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))
+          }
+        </nav>
+      </details>
+    </aside>
+
+    <article class="docs__main">
+      <header class="docs__head">
+        <h1>{doc.data.title}</h1>
+        <p class="docs__lede">{doc.data.description}</p>
+        <p class="docs__meta">
+          <a href={href(markdownPath)}>View as Markdown</a>
+          <a href={editUrl}>Edit on GitHub</a>
+        </p>
+      </header>
+      <div class="prose">
+        <Content />
+      </div>
+      <nav class="docs__pager" aria-label="Previous and next page">
+        {
+          prev ? (
+            <a href={href(docPath(prev))} rel="prev">
+              <span class="label">Previous</span>
+              {prev.data.title}
+            </a>
+          ) : (
+            <span />
+          )
+        }
+        {
+          next && (
+            <a href={href(docPath(next))} rel="next" class="docs__next">
+              <span class="label">Next</span>
+              {next.data.title}
+            </a>
+          )
+        }
+      </nav>
+    </article>
+
+    {
+      toc.length > 1 && (
+        <aside class="docs__toc" aria-label="On this page">
+          <p class="label">On this page</p>
+          <ul>
+            {toc.map((h) => (
+              <li class={h.depth === 3 ? 'is-sub' : undefined}>
+                <a href={`#${h.slug}`}>{h.text}</a>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )
+    }
+  </div>
+</Base>
+
+<script>
+  // On narrow screens the docs menu starts closed.
+  const menu = document.querySelector<HTMLDetailsElement>('.docs__menu');
+  if (menu && matchMedia('(max-width: 900px)').matches) {
+    menu.open = false;
+  }
+</script>

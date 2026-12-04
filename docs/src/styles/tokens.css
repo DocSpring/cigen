@@ -1,0 +1,95 @@
+/* Hallmark · genre: modern-minimal · macrostructure: Narrative Workflow · theme: Cobalt · enrichment: Tier A (HTML run log + config cards, no images) · nav: N13 inline ⌘K-pill · footer: Ft2 inline
+ * tone: technical · anchor hue: cobalt 256
+ * axes: light cool paper (dark mode: graphite) / grotesk-sans / cool
+ */
+:root {
+  color-scheme: light;
+
+  --color-paper: oklch(98.5% 0.004 250);
+  --color-paper-2: oklch(96.4% 0.006 252);
+  --color-ink: oklch(24% 0.02 258);
+  --color-ink-2: oklch(34% 0.018 257);
+  --color-muted: oklch(48% 0.016 257);
+  --color-rule: oklch(90.5% 0.008 255);
+  --color-rule-2: oklch(84% 0.01 255);
+  --color-accent: oklch(55% 0.2 258);
+  --color-accent-hover: oklch(49% 0.2 260);
+  --color-accent-text: oklch(50% 0.2 259);
+  --color-accent-ink: oklch(98.5% 0.004 250);
+  --color-accent-wash: oklch(94% 0.03 256);
+  --color-focus: oklch(55% 0.2 258);
+
+  --color-graphite: oklch(22% 0.016 260);
+  --color-graphite-2: oklch(26.5% 0.016 260);
+  --color-graphite-rule: oklch(34% 0.016 260);
+  --color-on-graphite: oklch(93% 0.006 255);
+  --color-on-graphite-muted: oklch(72% 0.014 256);
+  --color-on-graphite-accent: oklch(76% 0.13 256);
+  --color-ran: oklch(78% 0.13 160);
+  --color-skip: oklch(76% 0.13 256);
+  --color-error: oklch(74% 0.15 25);
+
+  --font-display:
+    "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-md: 1.125rem;
+  --text-lg: 1.375rem;
+  --text-xl: clamp(1.5rem, 1.1rem + 1.4vw, 2rem);
+  --text-2xl: clamp(1.9rem, 1.3rem + 2.4vw, 2.75rem);
+  --text-display: clamp(2.5rem, 1.4rem + 4.6vw, 4.5rem);
+
+  --space-2xs: 0.25rem;
+  --space-xs: 0.5rem;
+  --space-sm: 0.75rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --space-2xl: 3rem;
+  --space-3xl: 5rem;
+  --space-4xl: 8rem;
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --rule: 1px solid var(--color-rule);
+  --rule-2: 1px solid var(--color-rule-2);
+  --shadow-lift: 0 1px 2px oklch(24% 0.02 258 / 0.06);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 600ms;
+
+  --measure: 68ch;
+  --page-max: 76rem;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-paper: oklch(17.5% 0.012 260);
+  --color-paper-2: oklch(20.5% 0.014 260);
+  --color-ink: oklch(95.5% 0.005 255);
+  --color-ink-2: oklch(84% 0.01 255);
+  --color-muted: oklch(69% 0.014 256);
+  --color-rule: oklch(28% 0.014 260);
+  --color-rule-2: oklch(35% 0.016 260);
+  --color-accent: oklch(68% 0.16 256);
+  --color-accent-hover: oklch(74% 0.14 256);
+  --color-accent-text: oklch(76% 0.13 256);
+  --color-accent-ink: oklch(16% 0.014 260);
+  --color-accent-wash: oklch(26% 0.05 258);
+  --color-focus: oklch(74% 0.14 256);
+
+  --color-graphite: oklch(13.5% 0.012 260);
+  --color-graphite-2: oklch(19% 0.014 260);
+  --color-graphite-rule: oklch(29% 0.016 260);
+  --shadow-lift: 0 1px 2px oklch(0% 0 0 / 0.3);
+}

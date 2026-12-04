@@ -1,20 +1,44 @@
-//! Every YAML example in the README must do what it says: a config loads and generates, an
-//! example of an error fails with that error. So the README can't drift from the schema. How a
-//! block says what it is: `tests/support/doc_examples.rs`.
+//! Every YAML example in the docs and the README must do what the docs say: a config loads and
+//! generates, an example of an error fails with that error. So the docs can't drift from the
+//! schema. How a block says what it is: `tests/support/doc_examples.rs`. The site's own example
+//! configs (`docs/src/examples/*.yml`, shown on the homepage) must generate too.
 
 mod support;
 
-use support::doc_examples::{Example, examples_in};
+use support::doc_examples::{Example, examples_in, markdown_files};
+
+const DOCS_DIR: &str = "docs/src/content/docs";
+const SITE_EXAMPLES_DIR: &str = "docs/src/examples";
 
 fn pages() -> Vec<(String, String)> {
     let root = support::repo_root();
-    ["README.md"]
+    let mut files = markdown_files(&root.join(DOCS_DIR));
+    assert!(!files.is_empty(), "no docs found in {DOCS_DIR}");
+    files.push(root.join("README.md"));
+    files
         .into_iter()
-        .map(|name| {
-            let text = std::fs::read_to_string(root.join(name)).expect("readable page");
-            (name.to_string(), text)
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).expect("readable page");
+            let name = path
+                .strip_prefix(&root)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            (name, text)
         })
         .collect()
+}
+
+fn site_examples() -> Vec<std::path::PathBuf> {
+    let dir = support::repo_root().join(SITE_EXAMPLES_DIR);
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .expect("docs/src/examples exists")
+        .map(|entry| entry.expect("readable entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "yml"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no examples in {SITE_EXAMPLES_DIR}");
+    files
 }
 
 /// Generates one example in a scratch project; returns a problem, if there is one.
@@ -56,7 +80,7 @@ fn check(example: &Example) -> Option<String> {
 }
 
 #[test]
-fn every_readme_example_does_what_it_says() {
+fn every_docs_example_does_what_the_docs_say() {
     let mut problems = Vec::new();
     let mut checked = 0;
     for (page, text) in pages() {
@@ -72,7 +96,16 @@ fn every_readme_example_does_what_it_says() {
             problems.extend(check(example));
         }
     }
-    assert!(checked > 0, "the README has no config examples");
+    for path in site_examples() {
+        let text = std::fs::read_to_string(&path).expect("readable example");
+        checked += 1;
+        problems.extend(check(&Example {
+            origin: path.display().to_string(),
+            files: vec![("cigen.yml".to_string(), text)],
+            expect_error: None,
+        }));
+    }
+    assert!(checked > 0, "the docs have no config examples");
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
 }
 

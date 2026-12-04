@@ -8,22 +8,31 @@ on:
     - main
     paths:
     - docs/**
+    - install.sh
+    - Cargo.toml
+    - .github/workflows/docs.yml
+  pull_request:
+    paths:
+    - docs/**
+    - install.sh
+    - Cargo.toml
     - .github/workflows/docs.yml
 permissions:
   contents: read
   pages: write
   id-token: write
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 name: DOCS
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: rust:latest
     needs:
     - ci_gate
+    env:
+      CIGEN_SITE_BASE: /cigen/
+      CIGEN_SITE_URL: https://docspring.github.io
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -35,45 +44,22 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
     - name: Setup pnpm
       uses: pnpm/action-setup@v4
       with:
         version: 10
-    - name: Install root deps (if any)
-      run: |
-        pnpm install --frozen-lockfile || pnpm install
-    - name: Build docs (if present)
-      run: |
-        set -e
-        if [ -f docs/package.json ]; then
-          cd docs
-          pnpm install --frozen-lockfile || pnpm install
-          if pnpm run -s build; then
-            echo "Docs built with pnpm"
-          elif npm run build; then
-            echo "Docs built with npm"
-          else
-            echo "Docs build script not found" >&2
-            exit 1
-          fi
-          if [ ! -d dist ]; then
-            echo "Docs build output not found at dist/" >&2
-            exit 1
-          fi
-        else
-          echo "docs/package.json not found; docs site missing" >&2
-          exit 1
-        fi
-    - name: Verify docs output exists
-      run: |
-        if [ ! -d docs/dist ]; then
-          echo "Docs build output not found at docs/dist" >&2
-          exit 1
-        fi
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        cache: pnpm
+        cache-dependency-path: docs/pnpm-lock.yaml
+        node-version: '24'
+    - name: Install site dependencies
+      run: pnpm --dir docs install --frozen-lockfile
+    - name: Type-check the site
+      run: pnpm --dir docs check
+    - name: Build the site
+      run: pnpm --dir docs build
     - name: Configure Pages
       uses: actions/configure-pages@v5
     - name: Upload artifact
@@ -103,6 +89,7 @@ jobs:
     environment:
       name: github-pages
       url: https://docspring.github.io/cigen/
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     needs:
     - build

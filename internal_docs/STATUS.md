@@ -92,8 +92,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses or a toolchain pin makes the job
   run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
-- `tests/docs_examples.rs`: every YAML example in the README is run through `cigen generate`; examples of errors must
-  fail with the error they show.
+- `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`) and the README, and the homepage's
+  config, is run through `cigen generate`; examples of errors must fail with the error they show.
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
   writes.
@@ -113,8 +113,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 5. Resolved (PR #9): the JSON schemas in `schemas/v1/` are generated from the schema types.
 6. The plugin directory falls back to the compile-time `CARGO_MANIFEST_DIR`, a development path baked into the binary.
 7. Resolved (PR #7, #11): both providers are split into modules under 300 lines.
-8. The docs site in `docs/` and the README describe the old config keys and features that don't exist, and the site
-   contains images from another project. They will be rewritten with the cigen.dev homepage.
+8. Resolved (PR #19, #22): the README and the docs site described old keys and features that don't exist.
 9. The GitHub skip flow runs `./.cigen/bin/cigen`, which only cigen's own CI provides. The provider treats a job
    named `build_cigen` specially, by name: every other job gets `needs: build_cigen` and steps that download its
    artifact. Any other repo has nothing that installs cigen there. The plan is prebuilt binaries in base images.
