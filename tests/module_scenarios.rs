@@ -77,6 +77,14 @@ fn changing_a_file_the_module_contributes_reruns_the_job() {
         ),
         ("crates/extra/Cargo.toml", "[package]\nname = \"extra\"\n"),
         (".cargo/config.toml", "[build]\njobs = 2\n"),
+        // A nested workspace a step can `cd` into (a fuzz crate) reads its own lockfile,
+        // config and toolchain file.
+        ("fuzz/Cargo.lock", "version = 4\n# fuzz\n"),
+        ("fuzz/.cargo/config.toml", "[build]\njobs = 3\n"),
+        (
+            "fuzz/rust-toolchain.toml",
+            "[toolchain]\nchannel = \"nightly\"\n",
+        ),
     ] {
         repo.write(path, contents);
         let changed = repo.commit(&format!("change {path}"));

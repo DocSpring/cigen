@@ -179,15 +179,22 @@ fn mistakes_fail_with_a_fix() {
 }
 
 #[test]
-fn at_the_root_the_lockfile_and_toolchain_file_are_anchored() {
-    // Issue #37: a bare `Cargo.lock` would match every nested crate's lockfile too.
+fn nested_lockfiles_configs_and_toolchain_files_are_inputs() {
+    // A nested workspace (a fuzz crate) reads its own; over-including is the safe direction.
     let dir = project(&["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]);
     let inputs = rust("{}", &dir).unwrap().inputs();
-    assert!(inputs.contains(&"/Cargo.lock".to_string()), "{inputs:?}");
-    assert!(
-        inputs.contains(&"/rust-toolchain.toml".to_string()),
-        "{inputs:?}"
-    );
-    assert!(inputs.contains(&"**/Cargo.toml".to_string()), "{inputs:?}");
-    assert!(!inputs.contains(&"Cargo.lock".to_string()), "{inputs:?}");
+    for expected in [
+        "/Cargo.lock",
+        "**/Cargo.lock",
+        "**/Cargo.toml",
+        "**/.cargo/config.toml",
+        "**/.cargo/config",
+        "**/rust-toolchain",
+        "**/rust-toolchain.toml",
+    ] {
+        assert!(
+            inputs.contains(&expected.to_string()),
+            "{expected}: {inputs:?}"
+        );
+    }
 }

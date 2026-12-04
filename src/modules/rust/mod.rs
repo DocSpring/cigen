@@ -255,18 +255,22 @@ impl Module for Rust {
     fn inputs(&self) -> Vec<String> {
         // Cargo reads the workspace's manifest and lockfile and every `.cargo/config.toml` from
         // `path` up to the root, and rustup the nearest toolchain file.
-        let mut inputs = paths::in_dirs_up(
-            &self.path,
-            &[
-                "Cargo.toml",
-                "Cargo.lock",
-                "rust-toolchain",
-                "rust-toolchain.toml",
-                ".cargo/config.toml",
-                ".cargo/config",
-            ],
+        const FILES: &[&str] = &[
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain",
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+            ".cargo/config",
+        ];
+        let mut inputs = paths::in_dirs_up(&self.path, FILES);
+        // Under `path`, at any depth too: a step can `cd` into a nested workspace (a fuzz
+        // crate) that reads its own lockfile, config and toolchain file.
+        inputs.extend(
+            FILES
+                .iter()
+                .map(|file| in_path(&self.path, &format!("**/{file}"))),
         );
-        inputs.push(in_path(&self.path, "**/Cargo.toml"));
         if let Toolchain::File(file) = &self.toolchain {
             let (dir, name) = file.rsplit_once('/').unwrap_or((".", file));
             inputs.push(paths::anchored(dir, name));

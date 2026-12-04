@@ -57,9 +57,9 @@ The cache, when `cache` is true:
 Cargo reads the workspace's `Cargo.toml` and `Cargo.lock` and every `.cargo/config.toml` from the crate up to the
 root, and rustup the nearest toolchain file, so the module adds `Cargo.toml`, `Cargo.lock`, `rust-toolchain`,
 `rust-toolchain.toml`, `.cargo/config.toml` and `.cargo/config` in `path` and in every directory above it, up to the
-project root, to the hash of every job that uses it. It also adds every tracked `Cargo.toml` under `path`, and the
-toolchain file it found. Files at the root are anchored there (`/Cargo.lock`), so a nested crate's own lockfile isn't
-an input. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
+project root, to the hash of every job that uses it. It also adds the same files at any depth under `path`, since a
+step can `cd` into a nested workspace (a fuzz crate) that reads its own lockfile, config and toolchain file, and the
+toolchain file it found. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
 
 ## Pinned actions
 

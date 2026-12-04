@@ -95,8 +95,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
     every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
-    `.cargo/config.toml` in `path` and each directory above it (anchored at the root, so a nested crate's lockfile
-    isn't one), to the job's inputs.
+    `.cargo/config.toml` in `path` and each directory above it, and the same files at any depth under `path` (a nested
+    workspace such as a fuzz crate reads its own), to the job's inputs.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`).
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
@@ -190,7 +190,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   file written into every example on its page. Every file it reads must be an input of cigen's own `test` job.
 - `tests/module_scenarios.rs`: a job using the `rust` module installs nothing when it skips, and reruns in mockci when
   a file the module contributes or its parameters change, including, for a crate below the root, the workspace's
-  `Cargo.toml` and `Cargo.lock`, a `.cargo/config.toml` in any directory above it, and the root toolchain file; the generated `--modules-digest` changes the hash, and a
+  `Cargo.toml` and `Cargo.lock`, a `.cargo/config.toml` in any directory above it, and the root toolchain file, and
+  for a crate at the root, a nested workspace's lockfile, config and toolchain file; the generated `--modules-digest` changes the hash, and a
   local `hash --job` without it gives the CI step's hash; unknown modules and parameters fail generation with a fix.
 - `tests/module_node.rs`: a job using the `node` module installs nothing when it skips, and reruns in mockci when its
   lockfile, `.npmrc`, `pnpm-workspace.yaml`, a workspace package's `package.json`, `patches/`, a pnpmfile (default or
