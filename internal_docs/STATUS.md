@@ -43,11 +43,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   top level allows `$schema`. `tests/json_schema.rs`
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
-- **Derived inputs** (`src/inputs.rs`): `cigen hash --job` adds, on top of a job's `inputs`, the commands it uses
-  (through other commands too), the services it names, the top-level provider blocks, every project file its steps
-  name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root toolchain
-  pins, lockfiles and `package.json` `packageManager`, plus each module's resolved parameters, its steps for every
-  provider the config names, and the files it contributes. Each rule includes too much rather than too little.
+- **Derived inputs** (`src/inputs.rs`, `src/commands/needs_hash.rs`): `cigen hash --job` adds, on top of a job's
+  `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
+  commands it uses (through other commands too), the services it names, the top-level provider blocks, every project
+  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
+  toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
+  scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
+  every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
@@ -66,7 +68,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
     `Cargo.toml`, `**/Cargo.toml`, `Cargo.lock`, the toolchain files and `.cargo/config.toml` to the job's inputs.
-- **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion.
+- **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
+  accept (`src/orchestrator/job_names.rs`).
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. Jobs with `inputs` get a skip flow: `cigen hash`
@@ -124,11 +127,12 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
   (`GIT_TEST_ASSUME_DIFFERENT_OWNER`), at the repository root and in a subdirectory, matches the hash computed as its
   owner.
-- `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses or a toolchain pin makes the job
-  run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
+- `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
+  `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
-- `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`) and the README, and the homepage's
-  config, is run through `cigen generate`; examples of errors must fail with the error they show.
+- `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
+  (`docs/src/content/case-studies/`, drafts included) and the README, and the homepage's config, is run through
+  `cigen generate`; examples of errors must fail with the error they show.
 - `tests/module_scenarios.rs`: a job using the `rust` module installs nothing when it skips, and reruns in mockci when
   a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash; unknown
   modules and parameters fail generation with a fix.
@@ -172,10 +176,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 14. Resolved (PR #21): generated hash steps ran `cigen hash --config .cigen`, which failed in a `cigen.yml` project.
 15. Resolved (PR #21): the generated GitHub workflow header named `.cigen/workflows/` and a `cargo run` command
     whatever the layout.
-16. `matrix` expands a job into one job per combination, named `<job>-<value>`, but the values never reach the job's
-    steps. On CircleCI a value with a dot (`1.90`) gives a job name (`test-1.90`) that `circleci config validate`
-    rejects. The CircleCI provider runs that validation only when the `circleci` CLI is installed, so the same config
-    generates on one machine and fails on another.
+16. `matrix` expands a job into one job per combination, named `<job>-<values>`, but the values never reach the job's
+    steps. A matrix job with `inputs` fails at its hash step: the step runs `cigen hash --job test-stable`, and
+    `cigen hash` only knows the job as `test`. (Job names were fixed in PR #31: characters neither GitHub nor CircleCI
+    allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are errors.)
 17. A job's `artifacts:` loads, but neither provider generates anything from it.
 18. The install step downloads the release whose version generated the workflow, with the asset names of the
     v0.2.0 release workflow (PR #23). No release has those assets yet, so a workflow generated by an unreleased build
@@ -193,6 +197,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     owned by another user, so git always failed ("detected dubious ownership") and the job hashed a different file
     list from the one computed anywhere else. cigen now passes git `-c safe.directory=<repository root>` and fails
     with git's message on any other git error.
+22. Resolved (PR #30): a job's hash didn't include the jobs it `needs`, so a change to `build`'s inputs alone left a
+    `test` that uses its artifact skipping.
 
 ## Next
 

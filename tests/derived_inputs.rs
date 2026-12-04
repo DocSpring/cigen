@@ -105,6 +105,41 @@ fn lockfiles_and_the_package_manager_pin_are_inputs() {
     assert_ne!(job_hash(&nine), job_hash(&ten));
 }
 
+/// A job that runs `npm run test`: what runs is the `test` script in `package.json`.
+#[test]
+fn changing_the_package_script_the_job_runs_makes_it_run() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "inputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: npm run test\n",
+        )
+        .write("package.json", "{\"scripts\": {\"test\": \"node --test\"}}\n")
+        .write("web/package.json", "{\"scripts\": {\"test\": \"vitest\"}}\n")
+        .write("src/index.js", "export const one = 1;\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    sim.provide_command("npm", "echo \"npm $*\"\n").unwrap();
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write(
+        "package.json",
+        "{\"scripts\": {\"test\": \"node --test --bail\"}}\n",
+    );
+    let root = repo.commit("change the root test script");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&root)).unwrap()));
+
+    // cigen can't tell which package a step's npm runs in, so every package.json counts.
+    repo.write(
+        "web/package.json",
+        "{\"scripts\": {\"test\": \"vitest run\"}}\n",
+    );
+    let web = repo.commit("change a sub-package's test script");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&web)).unwrap()));
+}
+
 #[test]
 fn a_file_no_step_names_still_skips() {
     let repo = script_fixture();
@@ -210,4 +245,58 @@ fn local_actions_are_inputs() {
         ])
     };
     assert_ne!(hash("echo one\n"), hash("echo two\n"));
+}
+
+#[test]
+fn changing_a_job_this_job_needs_makes_it_run() {
+    // `test` uses what `build` makes. Its own inputs don't change, but `build`'s do.
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/build.yml",
+            "image: rust:latest\ninputs: \"build/**\"\nsteps:\n  - name: Build\n    run: cat build/version\n",
+        )
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: rust:latest\nneeds: [build]\ninputs: \"src/**\"\nsteps:\n  - name: Run tests\n    run: echo testing\n",
+        )
+        .write("build/version", "1\n")
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write("build/version", "2\n");
+    let changed = repo.commit("change what build makes");
+    let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+    assert!(run.job("build").ran("Build"), "{run}");
+    assert!(
+        tests_ran(&run),
+        "a job that needs a changed job runs: {run}"
+    );
+}
+
+/// `test` needs `check`, which needs `build`; `lint` is unrelated. Each declares its own inputs.
+fn chain(build: &str, lint: &str) -> String {
+    let config = "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        inputs: \"build/**\"\n        steps: [{ run: make }]\n      check:\n        needs: [build]\n        inputs: \"check/**\"\n        steps: [{ run: make check }]\n      lint:\n        inputs: \"lint/**\"\n        steps: [{ run: make lint }]\n      test:\n        needs: [check]\n        inputs: \"src/**\"\n        steps: [{ run: make test }]\n";
+    job_hash(&[
+        ("cigen.yml", config),
+        ("build/version", build),
+        ("check/rules", "strict\n"),
+        ("lint/rules", lint),
+        ("src/lib.rs", "pub fn one() {}\n"),
+    ])
+}
+
+#[test]
+fn a_job_hash_covers_the_jobs_it_needs_transitively_and_no_others() {
+    let base = chain("1\n", "a\n");
+    assert_ne!(base, chain("2\n", "a\n"), "a change two jobs upstream");
+    assert_eq!(
+        base,
+        chain("1\n", "b\n"),
+        "a change to a job it doesn't need"
+    );
 }

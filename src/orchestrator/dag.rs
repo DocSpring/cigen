@@ -3,6 +3,7 @@ use petgraph::algo::{is_cyclic_directed, toposort};
 use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::job_names;
 use crate::schema::{CigenConfig, Job, JobMatrix, WorkflowConfig};
 
 /// A concrete job instance after matrix expansion
@@ -37,6 +38,7 @@ impl JobDAG {
         let mut graph = DiGraph::new();
         let mut node_map = BTreeMap::new();
         let mut jobs = BTreeMap::new();
+        let mut names = BTreeMap::new();
 
         // 1. Expand matrix jobs into concrete instances
         for (job_id, job) in &config.jobs {
@@ -48,7 +50,14 @@ impl JobDAG {
 
             let instances = expand_matrix_job(job_id, job, wf_config)?;
 
-            for instance in instances {
+            for mut instance in instances {
+                instance.instance_id = job_names::provider_job_name(job_id, &instance.instance_id)?;
+                job_names::check_unique(
+                    &mut names,
+                    &instance.instance_id,
+                    job_id,
+                    &instance.matrix_values,
+                )?;
                 let instance_id = instance.instance_id.clone();
                 let node = graph.add_node(instance_id.clone());
                 node_map.insert(instance_id.clone(), node);
@@ -570,12 +579,12 @@ mod tests {
 
         let dag = JobDAG::build(&config).unwrap();
 
-        // Should have 3 instances: setup, test-3.2, test-3.3
+        // Should have 3 instances: setup, test-3_2, test-3_3 (dots aren't allowed in job names)
         assert_eq!(dag.jobs().len(), 3);
 
         // Both test instances should depend on setup
-        let test_32_deps = dag.get_dependencies("test-3.2");
-        let test_33_deps = dag.get_dependencies("test-3.3");
+        let test_32_deps = dag.get_dependencies("test-3_2");
+        let test_33_deps = dag.get_dependencies("test-3_3");
 
         assert_eq!(test_32_deps, vec!["setup"]);
         assert_eq!(test_33_deps, vec!["setup"]);
