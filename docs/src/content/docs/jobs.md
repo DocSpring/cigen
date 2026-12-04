@@ -102,6 +102,10 @@ workflows:
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
 
+From 0.2.1 (unreleased, on `main`), every name in a job's `services` must be defined under the top-level `services`,
+and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
+0.2.1, defines Postgres, Redis and MySQL services for you.
+
 ## `matrix`
 
 ```yaml
