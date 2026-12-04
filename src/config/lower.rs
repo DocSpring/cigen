@@ -95,6 +95,18 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 );
                 continue;
             }
+            let leaf = id.rsplit('/').next().unwrap_or(&id);
+            if id.starts_with("cigen_") || leaf.starts_with("cigen_") {
+                errors.push(
+                    document
+                        .error_at(&at, format!("job id `{id}` starts with `cigen_`"))
+                        .suggest(
+                            "Names starting with `cigen_` are reserved for the jobs cigen adds (`cigen_gate`): rename the job.",
+                        ),
+                );
+                broken.insert(id);
+                continue;
+            }
             match parse::<Job>(value, document, &at) {
                 Ok(mut job) => {
                     job.workflow = Some(name.clone());

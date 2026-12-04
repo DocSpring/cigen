@@ -23,9 +23,33 @@ pub const GATE: &str = "cigen_gate";
 /// The gate's variable listing the jobs it checks, space-separated.
 pub const GATE_JOBS: &str = "CIGEN_GATE_JOBS";
 
-/// Whether `name` is a gate: `cigen_gate`, or `cigen_gate_<workflow>`.
-pub fn is_gate(name: &str) -> bool {
-    name == GATE || name.starts_with("cigen_gate_")
+/// The gates in `root`: a job named `cigen_gate`, or `cigen_gate_<workflow>` for one of its
+/// workflows, that has `CIGEN_GATE_JOBS` in its `environment`. Anything else is the user's job,
+/// whose `requires` keep the jobs it needs (cigen reserves `cigen_` ids, but the plan doesn't
+/// rely on that).
+fn gates(root: &Value) -> BTreeSet<String> {
+    let workflows: Vec<&str> = root
+        .get("workflows")
+        .and_then(Value::as_mapping)
+        .map(|workflows| workflows.keys().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let Some(jobs) = root.get("jobs").and_then(Value::as_mapping) else {
+        return BTreeSet::new();
+    };
+    jobs.iter()
+        .filter_map(|(name, job)| {
+            let name = name.as_str()?;
+            let named = name == GATE
+                || name
+                    .strip_prefix("cigen_gate_")
+                    .is_some_and(|workflow| workflows.contains(&workflow));
+            let checks = job
+                .get("environment")
+                .and_then(|env| env.get(GATE_JOBS))
+                .is_some_and(Value::is_string);
+            (named && checks).then(|| name.to_string())
+        })
+        .collect()
 }
 
 /// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
@@ -110,6 +134,7 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
     let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;
     root.apply_merge().context("applying `<<` merge keys")?;
 
+    let gates = gates(&root);
     let (names, approvals, dependents) = {
         let workflows = workflows(&root)?;
         check_names(&workflows)?;
@@ -118,7 +143,7 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
         // Who requires whom; the gate requires everything, so it doesn't count.
         let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (_, entries) in &workflows {
-            for entry in entries.iter().filter(|entry| !is_gate(&entry.name)) {
+            for entry in entries.iter().filter(|entry| !gates.contains(&entry.name)) {
                 for required in entry.requires()? {
                     dependents
                         .entry(required)
@@ -172,7 +197,21 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
         });
     }
 
-    rewrite::without(&mut root, &leaving)?;
+    // Rewriting writes every value as YAML 1.2 read it; a plain scalar CircleCI's YAML 1.1
+    // reads differently (`default: no`, `RETRIES: 1_000`) would change meaning.
+    let ambiguous = cigen::yaml11::plain_scalars_read_differently(text)?;
+    if !ambiguous.is_empty() {
+        let listed: Vec<String> = ambiguous
+            .iter()
+            .take(5)
+            .map(|found| format!("`{}` (line {})", found.value, found.line))
+            .collect();
+        bail!(
+            "it has unquoted values that CircleCI's YAML 1.1 reads differently from YAML 1.2: {}",
+            listed.join(", ")
+        );
+    }
+    rewrite::without(&mut root, &leaving, &gates)?;
     rewrite::check_requires(&root)?;
     // JSON is YAML, and quotes every string: re-serialised YAML would write `"yes"`, `"1:20"`
     // or `"1_000"` bare, and CircleCI reads YAML 1.1, where those are a boolean and numbers.

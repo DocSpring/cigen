@@ -85,9 +85,14 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
     for (id, hash) in hashes {
         let value = match hash {
-            Ok(hash) => {
-                println!("{id} {hash}");
-                hash
+            Ok(job_hash) => {
+                if job_hash.runs_matrix {
+                    eprintln!(
+                        "warning: job `{id}` runs GitHub's own matrix, and `cigen plan` has no `--matrix`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
+                    );
+                }
+                println!("{id} {}", job_hash.hash);
+                job_hash.hash
             }
             Err(error) => {
                 eprintln!("warning: cigen plan can't hash job `{id}`, so it runs: {error:#}");

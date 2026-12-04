@@ -1,14 +1,18 @@
 //! Taking jobs out of a CircleCI config: their workflow entries, their names in `requires`,
 //! and the gates' lists of jobs to check.
 
+use super::GATE_JOBS;
 use super::entries::{entry, key, required_name, workflows};
-use super::{GATE_JOBS, is_gate};
 use anyhow::{Result, bail};
 use serde_yaml::Value;
 use std::collections::BTreeSet;
 
 /// `root` without the `leaving` entries.
-pub fn without(root: &mut Value, leaving: &BTreeSet<String>) -> Result<()> {
+pub fn without(
+    root: &mut Value,
+    leaving: &BTreeSet<String>,
+    gates: &BTreeSet<String>,
+) -> Result<()> {
     if let Some(Value::Mapping(workflows)) = root.get_mut("workflows") {
         for (name, workflow) in workflows.iter_mut() {
             let Some(Value::Sequence(jobs)) = workflow.get_mut("jobs") else {
@@ -27,7 +31,7 @@ pub fn without(root: &mut Value, leaving: &BTreeSet<String>) -> Result<()> {
             *jobs = kept;
         }
     }
-    trim_gates(root, leaving);
+    trim_gates(root, leaving, gates);
     Ok(())
 }
 
@@ -57,12 +61,12 @@ fn without_requires(mut item: Value, leaving: &BTreeSet<String>) -> Result<Value
 
 /// Takes the leaving jobs out of each gate's list of jobs to check (`job`, or
 /// `job:<containers>`). A gate left with nothing to check has no workspace to attach.
-fn trim_gates(root: &mut Value, leaving: &BTreeSet<String>) {
+fn trim_gates(root: &mut Value, leaving: &BTreeSet<String>, gates: &BTreeSet<String>) {
     let Some(Value::Mapping(jobs)) = root.get_mut("jobs") else {
         return;
     };
     for (name, gate) in jobs.iter_mut() {
-        if !name.as_str().is_some_and(is_gate) {
+        if !name.as_str().is_some_and(|name| gates.contains(name)) {
             continue;
         }
         let Some(Value::String(list)) = gate

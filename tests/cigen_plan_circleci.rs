@@ -157,3 +157,33 @@ fn with_hashes_a_pass_counts_only_for_the_jobs_current_hash() {
     assert_eq!(entries(&text, "ci"), ["test"], "{log}\n{text}");
     assert!(log.contains("isn't for its current hash"), "{log}");
 }
+
+#[test]
+fn a_job_named_like_a_gate_keeps_the_jobs_it_requires() {
+    // `cigen_gate_smoke` isn't a gate: no workflow `smoke`, no CIGEN_GATE_JOBS. It needs build.
+    let main = format!(
+        "version: 2.1\n{JOBS}  cigen_gate_smoke: {{ docker: [{{ image: cimg/base:current }}], steps: [{{ run: make smoke }}] }}\nworkflows:\n  ci:\n    jobs:\n      - build\n      - cigen_gate_smoke: {{ requires: [build] }}\n      - test\n"
+    );
+    let (text, log) = plan(&main, &[("build", ""), ("test", "")], None);
+    assert_eq!(
+        entries(&text, "ci"),
+        ["build", "cigen_gate_smoke"],
+        "build stays for the job that needs it: {log}\n{text}"
+    );
+}
+
+#[test]
+fn unquoted_values_yaml_1_1_reads_differently_leave_the_config_unchanged() {
+    // CircleCI reads `no` as false and `1_000` as 1000; rewritten from YAML 1.2 they'd be the
+    // strings "no" and "1_000", and the boolean parameter wouldn't compile.
+    let main = format!(
+        "version: 2.1\nparameters:\n  slow: {{ type: boolean, default: no }}\n{JOBS}workflows:\n  ci:\n    jobs: [build, test]\n"
+    );
+    let (text, log) = plan(&main, &[("build", "")], None);
+    assert_eq!(text, main, "{log}");
+    assert!(log.contains("`no` (line 3)"), "{log}");
+
+    let quoted = main.replace("default: no", "default: false");
+    let (text, log) = plan(&quoted, &[("build", "")], None);
+    assert_eq!(entries(&text, "ci"), ["test"], "{log}\n{text}");
+}

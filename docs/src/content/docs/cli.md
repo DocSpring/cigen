@@ -209,7 +209,10 @@ The planned config is JSON, which CircleCI reads as YAML: every string stays quo
 meaning.
 
 It writes the config unchanged, so every job runs, when it can't plan it: a workflow entry with `matrix`, one name for
-different jobs in two workflows, or a planned `requires` that would name a job no longer in its workflow.
+different jobs in two workflows, a planned `requires` that would name a job no longer in its workflow, or an unquoted
+value that CircleCI's YAML 1.1 reads differently from YAML 1.2 (`no`, `on`, `1_000`, `1:20`, `0755`). A gate is a job
+named `cigen_gate` or `cigen_gate_<workflow>` with `CIGEN_GATE_JOBS` in its `environment`. With `--hash-dir`, a job that
+runs GitHub's own matrix gets a warning: its hash is the job's, which no entry's pass matches.
 
 | Option                       | What it does                                                                                      |
 | ---------------------------- | ------------------------------------------------------------------------------------------------- |

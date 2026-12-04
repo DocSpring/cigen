@@ -26,8 +26,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
   left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
   (`--circleci-continue`; with `--hash-dir`, a pass counts only if it holds the job's current hash). Both fail open: a
-  matrix entry, one name for different jobs in two workflows, or a `requires` the plan would leave dangling means the
-  config continues unchanged. No generated config calls it yet.
+  matrix entry, one name for different jobs in two workflows, a `requires` the plan would leave dangling, or a plain
+  scalar YAML 1.1 reads differently (`src/yaml11/`, with saphyr-parser for scalar styles) means the config continues
+  unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
+  `cigen_` are config errors. No generated config calls it yet.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -136,8 +138,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
   running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none
   leave the hash directory. `tests/cigen_plan_circleci.rs`: merge keys, matrix entries, unresolvable `requires`,
-  values YAML 1.1 would reread, one name in two workflows, approvals with nothing after them, and passes checked
-  against current hashes.
+  values YAML 1.1 would reread (quoted, kept as written; unquoted, config unchanged), one name in two workflows, a
+  user job named like a gate, approvals with nothing after them, and passes checked against current hashes.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they

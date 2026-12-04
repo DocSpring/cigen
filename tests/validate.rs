@@ -165,3 +165,25 @@ fn validate_and_generate_print_the_same_errors() {
     assert_eq!(stderr(&["generate"]), validate);
     assert_eq!(stderr(&["hash", "--job", "test"]), validate);
 }
+
+#[test]
+fn job_ids_starting_with_cigen_are_reserved() {
+    let dir = tempdir().unwrap();
+    write(
+        &dir.path().join("cigen.yml"),
+        "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      cigen_gate_smoke:\n        steps: [{ run: make smoke }]\n      build/cigen_x:\n        steps: [{ run: make }]\n",
+    );
+    let (valid, report) = validate_json(dir.path());
+    assert!(!valid, "{report}");
+    let messages: Vec<String> = report["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| format!("{} / {}", error["message"], error["suggestion"]))
+        .collect();
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    for message in &messages {
+        assert!(message.contains("starts with `cigen_`"), "{message}");
+        assert!(message.contains("reserved"), "{message}");
+    }
+}

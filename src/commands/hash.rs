@@ -176,7 +176,7 @@ pub fn job_hashes(
     base_dir: &Path,
     config: Option<&Path>,
     jobs: &[(String, Option<String>)],
-) -> Result<BTreeMap<String, Result<String>>> {
+) -> Result<BTreeMap<String, Result<JobHash>>> {
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
         Some(path) => resolve_path(&root, path),
@@ -194,8 +194,7 @@ pub fn job_hashes(
                 &mut file_hasher,
                 modules_digest.as_deref(),
                 None,
-            )
-            .map(|job_hash| job_hash.hash);
+            );
             (job_id.clone(), hash)
         })
         .collect())

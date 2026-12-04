@@ -240,3 +240,31 @@ fn a_config_it_cant_plan_is_continued_unchanged() {
         }
     }
 }
+
+/// `plan --hash-dir` has no `--matrix`, so a job running GitHub's own matrix gets the job's
+/// hash, which matches none of its entries': it says so.
+#[test]
+fn a_job_running_githubs_matrix_gets_a_warning() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: ubuntu-latest\n        inputs: ['src/**']\n        github:\n          strategy:\n            matrix:\n              rust: [stable, nightly]\n        steps:\n          - run: cargo test\n      lint:\n        image: ubuntu-latest\n        inputs: ['src/**']\n        steps:\n          - run: cargo clippy\n",
+    )
+    .write("src/lib.rs", "one\n");
+    repo.commit("initial");
+    let output = cigen(
+        repo.path(),
+        &[
+            "plan",
+            "--hash-dir",
+            "hashes",
+            "--job",
+            "test",
+            "--job",
+            "lint",
+        ],
+    );
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(log.contains("job `test` runs GitHub's own matrix"), "{log}");
+    assert!(!log.contains("job `lint` runs"), "{log}");
+}
