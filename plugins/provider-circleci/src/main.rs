@@ -18,6 +18,7 @@ mod options;
 mod setup_config;
 mod setup_job;
 mod steps;
+mod tags;
 mod yaml;
 
 use context::build_circleci_fragments;
