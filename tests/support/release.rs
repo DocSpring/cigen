@@ -1,13 +1,25 @@
 //! A cigen release on disk, laid out like the GitHub releases (`v<version>/cigen-<target>.tar.gz`
 //! and its `.sha256`), holding the cigen binary under test. Generated workflows install the
 //! release that generated them; mockci points them here with `CIGEN_RELEASE_URL`.
+//!
+//! The release folder is named after the binary's SHA-256, so every test process that tests one
+//! build shares one folder instead of leaving its own behind (each is a 30 MB archive). It's built
+//! in a staging folder beside it and renamed into place, so a folder under the final name is
+//! always complete. Folders older than a day, from earlier builds or crashed runs, are pruned.
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::{Duration, SystemTime};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Every folder this module makes starts with this, so pruning finds them all.
+const PREFIX: &str = "cigen-release-";
+
+/// A folder this old isn't in use: the one in use is touched each time a process picks it.
+const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The release target the install step picks on this machine.
 pub fn target() -> String {
@@ -27,29 +39,55 @@ pub fn target() -> String {
 /// A release whose checksum matches.
 pub fn release_url() -> String {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
-    file_url(DIR.get_or_init(|| build("release", false)))
+    file_url(DIR.get_or_init(|| release_dir("release", false)))
 }
 
 /// A release whose `.sha256` doesn't match its archive, as if the download were corrupt.
 pub fn tampered_release_url() -> String {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
-    file_url(DIR.get_or_init(|| build("tampered", true)))
+    file_url(DIR.get_or_init(|| release_dir("tampered", true)))
 }
 
 fn file_url(dir: &Path) -> String {
     format!("file://{}", dir.display())
 }
 
-fn build(name: &str, tamper: bool) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("cigen-release-{}", std::process::id()))
-        .join(name);
-    let _ = std::fs::remove_dir_all(&root);
-    let staging = root.join("staging");
-    let release = root.join(format!("v{VERSION}"));
-    std::fs::create_dir_all(&staging).unwrap();
+/// Where release folders go: cargo's scratch directory for integration tests.
+pub fn parent_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+}
+
+/// The release folder for the binary under test, built if no process has built it yet.
+pub fn release_dir(name: &str, tamper: bool) -> PathBuf {
+    let parent = parent_dir();
+    std::fs::create_dir_all(&parent).unwrap();
+    let binary = std::fs::read(env!("CARGO_BIN_EXE_cigen")).unwrap();
+    let digest = format!("{:x}", Sha256::digest(&binary));
+    let dir = parent.join(format!("{PREFIX}{}-{name}", &digest[..16]));
+    if !dir.is_dir() {
+        build_into(&dir, name, tamper);
+    }
+    touch(&dir);
+    prune(&parent, &dir);
+    dir
+}
+
+/// Builds the release in a staging folder beside `dir`, then renames it into place. If another
+/// process got there first, its folder is used and this one deleted.
+fn build_into(dir: &Path, name: &str, tamper: bool) {
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let staging = dir.with_file_name(format!(
+        "{PREFIX}staging-{name}-{}-{nanos}",
+        std::process::id()
+    ));
+    let binary_dir = staging.join("bin");
+    let release = staging.join(format!("v{VERSION}"));
+    std::fs::create_dir_all(&binary_dir).unwrap();
     std::fs::create_dir_all(&release).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_cigen"), staging.join("cigen")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_cigen"), binary_dir.join("cigen")).unwrap();
 
     let asset = format!("cigen-{}.tar.gz", target());
     let archive = release.join(&asset);
@@ -57,11 +95,12 @@ fn build(name: &str, tamper: bool) -> PathBuf {
         .arg("-czf")
         .arg(&archive)
         .arg("-C")
-        .arg(&staging)
+        .arg(&binary_dir)
         .arg("cigen")
         .status()
         .unwrap();
     assert!(status.success(), "tar failed");
+    std::fs::remove_dir_all(&binary_dir).unwrap();
 
     let mut digest = format!("{:x}", Sha256::digest(std::fs::read(&archive).unwrap()));
     if tamper {
@@ -72,5 +111,44 @@ fn build(name: &str, tamper: bool) -> PathBuf {
         format!("{digest}  {asset}\n"),
     )
     .unwrap();
-    root
+
+    // Renaming onto a folder that exists and isn't empty fails, so the first one wins.
+    if let Err(error) = std::fs::rename(&staging, dir) {
+        std::fs::remove_dir_all(&staging).unwrap();
+        assert!(
+            dir.is_dir(),
+            "couldn't move the release into place: {error}"
+        );
+    }
+}
+
+/// Marks `dir` as in use, so pruning leaves it alone.
+fn touch(dir: &Path) {
+    if let Ok(file) = std::fs::File::open(dir) {
+        let _ = file.set_modified(SystemTime::now());
+    }
+}
+
+/// Deletes release and staging folders beside `keep` that nobody has used for a day.
+fn prune(parent: &Path, keep: &Path) {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ours = entry.file_name().to_string_lossy().starts_with(PREFIX);
+        if !ours || path == keep {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > STALE_AFTER);
+        if stale {
+            // Another process may be pruning it too.
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
 }
