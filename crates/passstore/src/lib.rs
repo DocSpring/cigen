@@ -43,8 +43,8 @@ pub enum Mode {
     Slow(Duration),
     /// Answers 200 with a body that isn't JSON.
     Garbage,
-    /// Answers lookups 200 with well-formed JSON for the wrong thing: a pass for a key nobody
-    /// asked about.
+    /// Answers lookups 200 with a well-formed pass for the wrong thing: a valid key nobody asked
+    /// about, with a `sha` and `ref`.
     WrongKey,
     /// Answers 500 with a body shaped exactly like a successful lookup: a trusted pass for every
     /// key asked about. Only a client that checks the status treats it as a miss.
@@ -191,7 +191,12 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         }),
         Mode::WrongKey if path == "/v1/lookup" => Some(Response::json(
             200,
-            &json!({ "passed": [{ "key": "cigen/1/0/other/0", "scope": "trusted" }] }),
+            &json!({ "passed": [{
+                "key": format!("cigen/1/0/other/{}", "0".repeat(64)),
+                "scope": "trusted",
+                "sha": "0000000",
+                "ref": "refs/heads/main",
+            }] }),
         )),
         Mode::Error => Some(Response::json(500, &passes_for_every_key(&request.body))),
         Mode::OverQuota if path == "/v1/record" => Some(Response::error(429, "over quota")),
