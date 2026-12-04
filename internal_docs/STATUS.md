@@ -389,7 +389,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   fetch gives a hash used once; an exact version isn't fetched; `explain` and `hash` agree; replay reruns after a
   release by commit date, `--no-resolve` doesn't, and replay without the release list fails naming `--no-resolve`. No
   test reaches the network.
-- `tests/scheduled_runs.rs`: a scheduled run (mockci's `Event::Schedule`) runs a job that passed with the same hash,
+- `tests/scheduled_runs.rs`: a scheduled run (mockci's `OnBranch` event named `schedule`) runs a job that passed with the same hash,
   and pushes after it still skip.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
@@ -494,8 +494,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
-
-30. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed, so on a runner that
+31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed, so on a runner that
     can't reach it every job using one runs (with a warning). Replay resolves by commit date, not push time, and
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that

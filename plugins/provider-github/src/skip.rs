@@ -145,10 +145,14 @@ pub(crate) fn build_skip_flow(
         Value::String("${{ env.ACT != 'true' }}".into()),
     );
 
-    let condition = "steps.job_skip_cache.outputs.cache-hit != 'true'".to_string();
-    let records = format!("success() && {condition} && {}", recording_event());
+    // A scheduled run never skips: it's how a project notices that something outside the
+    // hash broke the build (a new nightly, a yanked dependency). It still records its pass.
+    let missed = "steps.job_skip_cache.outputs.cache-hit != 'true'";
+    let condition = format!("{missed} || github.event_name == 'schedule'");
+    let records = format!("success() && ({condition}) && {}", recording_event());
 
     // An explicit save, where `actions/cache` would save in its post step under any trigger.
+    // A hit's key already exists, so only a miss saves.
     let mut save_step = Mapping::new();
     save_step.insert(
         Value::String("name".into()),
@@ -161,7 +165,10 @@ pub(crate) fn build_skip_flow(
     save_step.insert(Value::String("with".into()), Value::Mapping(cache_with));
     save_step.insert(
         Value::String("if".into()),
-        Value::String(format!("env.ACT != 'true' && {records}")),
+        Value::String(format!(
+            "env.ACT != 'true' && success() && {missed} && {}",
+            recording_event()
+        )),
     );
 
     let mut record_step = Mapping::new();
@@ -200,7 +207,10 @@ date > \"$MARKER\"
     );
     skip_step.insert(
         Value::String("if".into()),
-        Value::String("steps.job_skip_cache.outputs.cache-hit == 'true'".into()),
+        Value::String(
+            "steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'"
+                .into(),
+        ),
     );
     skip_step.insert(
         Value::String("run".into()),
@@ -252,14 +262,25 @@ mod tests {
                 .unwrap()
                 .to_string()
         };
-        let records = "success() && steps.job_skip_cache.outputs.cache-hit != 'true' && \
-                       (github.event_name == 'push' || github.event_name == 'pull_request' || \
-                       github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || \
-                       github.event_name == 'schedule')";
+        let events = "(github.event_name == 'push' || github.event_name == 'pull_request' || \
+                      github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || \
+                      github.event_name == 'schedule')";
+        let records = format!(
+            "success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || \
+             github.event_name == 'schedule') && {events}"
+        );
         assert_eq!(condition(&flow.record_step), records);
+        // A scheduled run's hit already has its marker saved under the key.
         assert_eq!(
             condition(&flow.save_step),
-            format!("env.ACT != 'true' && {records}")
+            format!(
+                "env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' \
+                 && {events}"
+            )
+        );
+        assert_eq!(
+            condition(&flow.skip_step),
+            "steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'"
         );
         let uses = |step: &Mapping| {
             step[&Value::String("uses".into())]
