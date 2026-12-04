@@ -94,6 +94,7 @@ These may land before 0.2.1 is tagged:
 - On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
   and each instance of a cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can
   push can still write a pass that `main` will trust.
+- A CircleCI scheduled pipeline still skips jobs that passed: the never-skip-on-schedule rule is GitHub's only.
 - A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)).
 - Passes live in each provider's cache: scoped by branch, evicted after 7 days unused on GitHub and 15 days after saving
   on CircleCI.
