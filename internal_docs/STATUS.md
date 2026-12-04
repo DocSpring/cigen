@@ -22,6 +22,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
   job that runs GitHub's matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
+  `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
+  a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -146,6 +148,11 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files and
   the jobs a job needs, in JSON and text, and its hash equals `cigen hash --job`'s before and after an input, a module
   input or a needed job changes, and for a matrix entry.
+- `tests/expand.rs`: expanding every config in the repository gives a `cigen.yml` that loads to the same config and
+  expands to itself; the JSON form is the same document; an invalid config isn't expanded.
+- `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
+  config (text, JSON and `generate`'s matching errors), and `validate`, `explain`, `hash --job` and `expand` on a
+  small project. Refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage` and review the diff.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.

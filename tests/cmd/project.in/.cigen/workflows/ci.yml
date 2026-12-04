@@ -1,0 +1,4 @@
+github:
+  on:
+    push:
+      branches: [main]

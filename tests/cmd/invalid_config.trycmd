@@ -1,4 +1,0 @@
-$ cigen generate --config does-not-exist
-? status = 1
-Generating CI configuration from:
-Error: Failed to load configuration
