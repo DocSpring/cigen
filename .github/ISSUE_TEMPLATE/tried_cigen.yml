@@ -1,0 +1,60 @@
+name: I tried cigen on my repo
+description: Tell us how it went, good or bad. This is the most useful report you can send right now.
+labels: [field report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        cigen is young, and reports from real repositories decide what gets built next. Short is fine.
+        Please remove secrets, private hostnames and anything else you can't share.
+  - type: input
+    id: version
+    attributes:
+      label: cigen version
+      description: The output of `cigen --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      multiple: true
+      options:
+        - GitHub Actions
+        - GitHub Actions on another runner (Blacksmith, Depot, Namespace, ...)
+        - CircleCI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: repo
+    attributes:
+      label: Your repository
+      description: Languages and toolchains, roughly how many CI jobs, how long CI takes, monorepo or not. A link if it's public.
+    validations:
+      required: true
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked
+  - type: textarea
+    id: didnt
+    attributes:
+      label: What didn't
+      description: Errors, missing features, confusing docs, generated config you had to fix by hand. Link or open separate bug reports for anything specific.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Your config
+      description: Optional. `cigen expand` prints it as one file.
+      render: yaml
+  - type: dropdown
+    id: keep
+    attributes:
+      label: Will you keep using it?
+      options:
+        - "Yes"
+        - Maybe, once something is fixed or added
+        - "No"

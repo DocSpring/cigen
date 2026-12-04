@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How cigen works
+    url: https://github.com/DocSpring/cigen#readme
+    about: What cigen does, the config format and the commands.
+  - name: Known problems
+    url: https://github.com/DocSpring/cigen/blob/main/internal_docs/STATUS.md#known-problems
+    about: What works today and what doesn't yet. Check here before reporting a gap.
