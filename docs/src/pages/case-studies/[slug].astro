@@ -1,0 +1,35 @@
+---
+import { getCollection, render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import '../../styles/docs.css';
+
+// Drafts are built by the dev server only, so `astro build` never publishes one.
+export async function getStaticPaths() {
+  const studies = await getCollection('caseStudies', (study) => import.meta.env.DEV || !study.data.draft);
+  return studies.map((study) => ({ params: { slug: study.id }, props: { study } }));
+}
+
+const { study } = Astro.props;
+const { Content } = await render(study);
+const { title, description, project, repository, commit, studied, draft } = study.data;
+---
+
+<Base title={`${title} · cigen case study`} description={description}>
+  <div class="wrap docs docs--single">
+    <article class="docs__main">
+      <header class="docs__head">
+        {draft && <p class="label">Draft: built by the dev server only</p>}
+        <h1>{title}</h1>
+        <p class="docs__lede">{description}</p>
+        <p class="docs__meta">
+          <a href={repository}>{project}</a>
+          <a href={`${repository}/tree/${commit}`}>at {commit.slice(0, 9)}</a>
+          <span>{studied.toISOString().slice(0, 10)}</span>
+        </p>
+      </header>
+      <div class="prose">
+        <Content />
+      </div>
+    </article>
+  </div>
+</Base>

@@ -4,21 +4,7 @@
 pre-commit:
   jobs:
     - name: trim-trailing-whitespace
-      run: |
-        for file in {staged_files}; do
-          if [[ -f "$file" ]]; then
-            # Remove trailing whitespace (portable sed usage)
-            if [[ "$OSTYPE" == "darwin"* ]]; then
-              sed -i '' 's/[[:space:]]*$//' "$file"
-            else
-              sed -i 's/[[:space:]]*$//' "$file"
-            fi
-            # Ensure file ends with newline
-            if [[ -s "$file" && -z $(tail -c 1 "$file" | od -An -tx1) ]]; then
-              echo >> "$file"
-            fi
-          fi
-        done
+      run: sh scripts/trim-trailing-whitespace.sh {staged_files}
       file_types:
         - text
       stage_fixed: true
@@ -65,7 +51,7 @@ pre-commit:
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
       run: |
-        if ! command -v actionlint &> /dev/null; then
+        if ! command -v actionlint > /dev/null 2>&1; then
           echo "actionlint not found. Please install it:"
           echo "  brew install actionlint"
           echo "  or"

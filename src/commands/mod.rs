@@ -1,5 +1,6 @@
 mod generate;
 mod hash;
+mod matrix_entry;
 mod needs_hash;
 mod plan;
 mod plan_circleci;

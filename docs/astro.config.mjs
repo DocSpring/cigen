@@ -1,6 +1,7 @@
 // @ts-check
 import process from 'node:process'
 import { satteri } from '@astrojs/markdown-satteri'
+import sitemap from '@astrojs/sitemap'
 import { defineConfig } from 'astro/config'
 import { baseLinks } from './src/lib/base-links.mjs'
 import { installScript } from './src/lib/install-script.mjs'
@@ -14,7 +15,7 @@ export default defineConfig({
   site,
   base,
   trailingSlash: 'ignore',
-  integrations: [installScript(new URL('../install.sh', import.meta.url))],
+  integrations: [installScript(new URL('../install.sh', import.meta.url)), sitemap()],
   build: { format: 'directory' },
   markdown: {
     shikiConfig: { theme: 'github-dark-dimmed' },

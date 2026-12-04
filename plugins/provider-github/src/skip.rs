@@ -13,11 +13,24 @@ pub(crate) struct SkipFlow {
 /// `config_flag` is what `cigen hash` needs to find the config (empty for the default names).
 /// `modules_digest` is the digest of the job's module expansions when it was generated, so the
 /// hash covers the steps this workflow runs even if a different cigen computes it.
-pub(crate) fn build_skip_flow(job_id: &str, config_flag: &str, modules_digest: &str) -> SkipFlow {
+/// `matrix` is true for a job that runs GitHub's own matrix (a `strategy` in its `github:`
+/// block): every entry runs the same definition, so the hash step passes the entry
+/// (`toJSON(matrix)`) and each entry gets its own hash, skip key and pass marker.
+pub(crate) fn build_skip_flow(
+    job_id: &str,
+    config_flag: &str,
+    modules_digest: &str,
+    matrix: bool,
+) -> SkipFlow {
     let digest_arg = if modules_digest.is_empty() {
         String::new()
     } else {
         format!("  --modules-digest {modules_digest} \\\n")
+    };
+    let matrix_arg = if matrix {
+        "  --matrix \"$CIGEN_MATRIX\" \\\n"
+    } else {
+        ""
     };
     let compute_script = format!(
         concat!(
@@ -28,12 +41,14 @@ pub(crate) fn build_skip_flow(job_id: &str, config_flag: &str, modules_digest: &
             "  --job {job_id}{config_flag} \\\n",
             "  --base-dir . \\\n",
             "{digest_arg}",
+            "{matrix_arg}",
             "  --output job_hash \\\n",
             "  --cache .cigen/cache/file-hashes.json\n"
         ),
         job_id = job_id,
         config_flag = config_flag,
-        digest_arg = digest_arg
+        digest_arg = digest_arg,
+        matrix_arg = matrix_arg
     );
 
     let mut compute_step = Mapping::new();
@@ -46,6 +61,15 @@ pub(crate) fn build_skip_flow(job_id: &str, config_flag: &str, modules_digest: &
         Value::String("compute_hash".into()),
     );
     compute_step.insert(Value::String("run".into()), Value::String(compute_script));
+    if matrix {
+        let mut env = Mapping::new();
+        // In an environment variable, so the shell never parses the JSON.
+        env.insert(
+            Value::String("CIGEN_MATRIX".into()),
+            Value::String("${{ toJSON(matrix) }}".into()),
+        );
+        compute_step.insert(Value::String("env".into()), Value::Mapping(env));
+    }
 
     let mut cache_with = Mapping::new();
     cache_with.insert(
@@ -142,7 +166,7 @@ mod tests {
 
     #[test]
     fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
-        let flow = build_skip_flow("clippy", "", "");
+        let flow = build_skip_flow("clippy", "", "", false);
         let with = flow
             .restore_step
             .get(Value::String("with".into()))
