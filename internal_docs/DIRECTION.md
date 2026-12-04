@@ -904,9 +904,12 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 3. Paths made `/` before matching and hashing, with Windows unit tests, and the `windows-latest` CI job running them.
    Done.
 4. The Windows release targets and `install.sh` (archive check under Git Bash). Done.
-5. The generated install step for Windows, and the smoke script in the `windows-latest` job. `sha256sum` must read the archive from stdin
-   there: given a path with `\` in it (`RUNNER_TEMP` is `D:\a\_temp`), it puts a `\` before the hash, as the
-   `windows` job's protoc check found.
+5. The generated install step for Windows, and the smoke script in the `windows-latest` job. Done: the smoke script is
+   `tests/install_step_scripts.rs`, which runs the generated install and hash steps in bash (Git Bash on the `windows`
+   job). The install step feeds the archive to `sha256sum` on stdin (given a path with `\` in it, such as
+   `RUNNER_TEMP`'s `D:\a\_temp`, it puts a `\` before the hash) and extracts from inside its directory (GNU tar reads
+   `D:\...` as a remote host). It installs from Git Bash and from MSYS2's and Cygwin's shells, and a checksum that isn't
+   64 characters never matches.
 6. The `windows` job stops waiting for `build_cigen` (it downloads the Linux binary it never runs, about two minutes).
    Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
    setup.md, the case studies, STATUS known problems).
