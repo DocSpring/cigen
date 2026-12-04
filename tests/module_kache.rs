@@ -123,3 +123,16 @@ fn the_circleci_job_tells_branches_apart_in_the_shell_not_with_pipeline_values()
         "no conditional `when` step\n{text}"
     );
 }
+
+/// #73 never plans a CircleCI job that uses pipeline values, so a kache job that used one would
+/// lose its skip. The setup workflow's `cigen plan` lists every job it plans as `--job <id>=`, and
+/// isn't there at all when it plans none.
+#[test]
+fn the_circleci_job_that_uses_kache_is_still_planned() {
+    let repo = fixture("circleci");
+    let setup = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
+    let planned = setup
+        .lines()
+        .any(|line| line.contains("cigen plan --hash-dir") && line.contains(" --job test="));
+    assert!(planned, "test isn't planned\n{setup}");
+}
