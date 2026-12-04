@@ -17,9 +17,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
   the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
   two always agree. Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
-  hash equals the CI step's for a config that hasn't changed since it was generated. For a job that runs GitHub's
-  matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash (`src/hashing/matrix.rs`
-  mixes the entry into the job's hash, for `hash --matrix` too).
+  hash equals the CI step's for a config that hasn't changed since it was generated. The jobs a job needs are hashed the
+  same way, with this cigen's modules digest, so a job that needs a job with modules got a new hash in CI with #14 (its
+  generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
+  job that runs GitHub's matrix, explain says each entry is hashed in, and with `--matrix` it shows that entry's hash
+  (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and

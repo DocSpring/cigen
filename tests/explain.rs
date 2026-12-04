@@ -132,7 +132,7 @@ fn an_unknown_job_suggests_the_closest() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(
         stderr,
-        "error: there's no job named `tset`\n  help: did you mean `test`?\n"
+        "error: there's no job named `tset`\n  help: did you mean `test`?\n\nThe config has 1 problem. `cigen validate --format json` lists them as data.\n"
     );
 }
 

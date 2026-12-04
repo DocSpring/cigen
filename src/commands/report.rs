@@ -29,10 +29,9 @@ pub fn print_error(error: &anyhow::Error) {
     for config_error in &errors {
         eprintln!("error: {config_error}");
     }
-    if errors.len() > 1 {
-        eprintln!(
-            "\nThe config has {} problems. `cigen validate --format json` lists them as data.",
-            errors.len()
-        );
-    }
+    let count = errors.len();
+    let noun = if count == 1 { "problem" } else { "problems" };
+    eprintln!(
+        "\nThe config has {count} {noun}. `cigen validate --format json` lists them as data."
+    );
 }
