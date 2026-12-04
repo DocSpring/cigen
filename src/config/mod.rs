@@ -4,6 +4,7 @@
 mod error;
 mod layout;
 mod lower;
+mod matrix_values;
 mod modules;
 mod parse;
 mod services;
