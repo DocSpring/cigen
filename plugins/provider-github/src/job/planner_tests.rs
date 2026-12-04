@@ -7,7 +7,7 @@ use super::*;
 /// `--needs` in the plan, and no `Record` in the gate. It never gets a hash from the plan.
 #[test]
 fn a_windows_job_is_planned_like_an_in_job_one() {
-    use crate::planner::WINDOWS_REASON;
+    use cigen::planning::WINDOWS_REASON;
     let job = |id: &str, image: &str, mode: &str| JobDefinition {
         id: id.into(),
         config_id: id.into(),

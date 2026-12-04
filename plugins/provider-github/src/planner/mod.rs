@@ -11,15 +11,12 @@
 mod condition;
 mod gate;
 mod plan_job;
-mod reasons;
 
 use crate::context::Context;
 use crate::job::cigen_from;
 use anyhow::{Result, bail};
+use cigen::planning::{SELF_DECIDED, unplanned_reason};
 use cigen::plugin::protocol::JobDefinition;
-#[cfg(test)]
-pub(crate) use reasons::WINDOWS_REASON;
-use reasons::{SELF_DECIDED, unplanned_reason};
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,10 +66,9 @@ fn marker_path(name: &str) -> String {
     format!(".cigen/skip-cache/{name}")
 }
 
-/// Job `name`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where `hash` is a GitHub
-/// expression. The hash covers the job's runner, so the key needs no OS part.
+/// Job `name`'s pass key ([`cigen::planning::pass_key`]), where `hash` is a GitHub expression.
 fn pass_key(name: &str, hash: &str) -> String {
-    format!("cigen/1/0/{name}/${{{{ {hash} }}}}")
+    cigen::planning::pass_key(name, &format!("${{{{ {hash} }}}}"))
 }
 
 /// Quotes `value` for a POSIX shell when it holds anything but plain word characters.

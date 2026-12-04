@@ -2,12 +2,15 @@
 //! hashes the jobs (`--hash-dir`), and then writes the config to continue with, without the jobs
 //! whose passes the setup job restored (`--circleci-continue`). On GitHub Actions it's the
 //! planner job's two steps (`--github-hashes`, `--github-decide`; see `plan_github`). It fails
-//! open: a job it can't hash, or a config it can't plan, means jobs run.
+//! open: a job it can't hash, or a config it can't plan, means jobs run. Run locally, with none
+//! of those flags, it prints what the GitHub planner would do with each job (`plan_local`).
 
 use super::hash::{ToHash, job_hashes};
 use super::pipeline_args::PipelineValueArgs;
 use super::plan_circleci;
 use super::plan_github::{self, GithubPlanArgs};
+use super::plan_local;
+use super::report::OutputFormat;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use std::collections::BTreeMap;
@@ -60,6 +63,23 @@ pub struct PlanArgs {
 
     #[command(flatten)]
     pub github: GithubPlanArgs,
+
+    /// Run locally (none of the flags above): plan only this workflow
+    #[arg(
+        long = "workflow",
+        value_name = "NAME",
+        conflicts_with_all = ["hash_dir", "circleci_continue", "github_hashes", "github_decide"]
+    )]
+    pub workflow: Option<String>,
+
+    /// Run locally: the plan's format
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = OutputFormat::Text,
+        conflicts_with_all = ["hash_dir", "circleci_continue", "github_hashes", "github_decide"]
+    )]
+    pub format: OutputFormat,
 }
 
 pub fn plan_command(args: PlanArgs) -> Result<()> {
@@ -72,9 +92,23 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         };
         return plan_circleci::continue_config(main, passed, args.hash_dir.as_deref(), output);
     }
+    if let Some(flag) = args.github.ci_only_flag() {
+        bail!("`{flag}` needs `--github-hashes` or `--github-decide`");
+    }
     let Some(dir) = &args.hash_dir else {
-        bail!(
-            "say what to plan: `--hash-dir <dir> --job <id>...` hashes jobs, `--circleci-continue <file> --passed <dir> --output <file>` writes the config to continue with, and `--github-hashes` or `--github-decide` runs a GitHub planner job's steps"
+        if !args.jobs.is_empty() {
+            bail!("`--job` needs `--hash-dir <dir>`");
+        }
+        if !args.pipeline.values.is_empty() || !args.pipeline.uses.is_empty() {
+            bail!(
+                "a local `cigen plan` plans GitHub Actions workflows, which have no pipeline values: leave out `--pipeline-value` and `--uses-pipeline-value`"
+            );
+        }
+        return plan_local::run(
+            &args.base_dir,
+            args.config.as_deref(),
+            args.workflow.as_deref(),
+            args.format,
         );
     };
     if args.jobs.is_empty() {

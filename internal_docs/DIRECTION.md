@@ -298,7 +298,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 ### Migration from the per-job flow
 
 1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).
-2. `cigen plan` locally, read-only, with reasons. This is also the first agent tool in order-of-work item 5.
+2. `cigen plan` locally, read-only, with reasons (done for GitHub workflows, hashes only, since the Actions cache
+   can't be read from a laptop). This is also the first agent tool in order-of-work item 5.
 3. Generate the planner, the job conditions and the gate behind `skip: planner` (done in PR #90, with cigen's own CI
    switched to it). Jobs lose their in-job lookup, early exit and record step: the gate records each planned job that
    succeeded, under the hash the job output, because the Actions cache's entry version hashes the compression method
