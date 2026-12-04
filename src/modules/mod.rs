@@ -13,6 +13,7 @@ pub mod node;
 mod paths;
 pub mod playwright;
 mod problem;
+pub mod ruby;
 pub mod rust;
 mod service;
 pub mod services;
@@ -36,6 +37,7 @@ pub const REGISTRY: &[ModuleSpec] = &[
     kache::SPEC,
     node::SPEC,
     playwright::SPEC,
+    ruby::SPEC,
     rust::SPEC,
     services::SPEC,
 ];
@@ -237,7 +239,9 @@ mod tests {
         assert!(error.contains("did you mean `rust`?"), "{error}");
         let error = spec("elixir").err().unwrap().to_string();
         assert!(
-            error.contains("the modules are `kache`, `node`, `playwright`, `rust`, `services`"),
+            error.contains(
+                "the modules are `kache`, `node`, `playwright`, `ruby`, `rust`, `services`"
+            ),
             "{error}"
         );
     }
