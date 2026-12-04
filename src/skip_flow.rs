@@ -22,8 +22,8 @@ pub enum AlwaysRuns {
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
     NoInputs,
-    /// A step runs from a directory cigen can't place (an expression or a variable), so it
-    /// can't tell which files the step uses.
+    /// A step uses a directory cigen can't place (a variable, an expression, a glob or a path
+    /// outside the project), so it can't tell which files the step uses.
     UnplacedDirectory,
 }
 
@@ -34,7 +34,7 @@ impl fmt::Display for AlwaysRuns {
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
             Self::UnplacedDirectory => {
-                "a step runs from a directory cigen can't place (an expression or a variable)"
+                "a step uses a directory cigen can't place (a variable, an expression, a glob or a path outside the project)"
             }
         })
     }

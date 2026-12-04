@@ -5,53 +5,10 @@
 
 mod support;
 
-use support::fixture_repo::FixtureRepo;
-use support::skip::{WORKFLOW, push, simulator, tests_ran};
-
-/// A GitHub job that declares `src/**` and runs `tools/check.sh` through `step` (its config,
-/// indented under `steps:`), with `extra` added to the job's config. `top` goes at the top of
-/// the config.
-fn fixture(top: &str, extra: &str, step: &str) -> FixtureRepo {
-    fixture_in(top, "", extra, step, SCRIPT)
-}
-
-const SCRIPT: &str = "tools/check.sh";
-
-/// The fixture with `workflow` added to the workflow's config and the script at `script`.
-fn fixture_in(top: &str, workflow: &str, extra: &str, step: &str, script: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    repo.write(
-        ".cigen/config.yml",
-        &format!(
-            "provider: github\n{top}workflows:\n  ci:\n{workflow}    jobs:\n      test:\n        \
-             image: rust:latest\n        inputs: ['src/**']\n{extra}        steps:\n{step}"
-        ),
-    )
-    .write(script, "echo checking\n")
-    .write("tools/sub/README.md", "a directory below tools\n")
-    .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
-    repo
-}
-
-/// Runs the job, runs it again (it skips), edits the script, and asserts the job runs.
-fn editing_the_script_reruns(repo: &FixtureRepo) {
-    editing_reruns(repo, SCRIPT);
-}
-
-fn editing_reruns(repo: &FixtureRepo, script: &str) {
-    let mut sim = simulator(repo);
-    let first = repo.commit("initial");
-    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
-    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
-
-    repo.write(script, "echo checking harder\n");
-    let changed = repo.commit("change the script");
-    assert!(
-        tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()),
-        "editing {script} left the job skipping"
-    );
-}
+use support::skip::{WORKFLOW, push, simulator};
+use support::working_directory::{
+    SCRIPT, editing_reruns, editing_the_script_reruns, fixture, fixture_in, job_hash,
+};
 
 #[test]
 fn a_steps_working_directory() {
@@ -186,7 +143,7 @@ fn a_directory_cigen_cant_place_always_runs() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&generate.stderr);
     assert!(
-        stderr.contains("job `test` always runs: a step runs from `$DIR`"),
+        stderr.contains("job `test` always runs: its steps use `$DIR`"),
         "{stderr}"
     );
     let mut sim = simulator(&repo);
@@ -195,22 +152,6 @@ fn a_directory_cigen_cant_place_always_runs() {
         let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
         assert!(run.job("test").ran("Run tests"), "{run}");
     }
-}
-
-/// `cigen hash --job test` in a repository holding `files`.
-fn job_hash(files: &[(&str, &str)]) -> String {
-    let repo = FixtureRepo::new();
-    for (path, contents) in files {
-        repo.write(path, contents);
-    }
-    repo.commit("initial");
-    let output = support::cigen()
-        .current_dir(repo.path())
-        .args(["hash", "--job", "test"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout).unwrap()
 }
 
 /// A CircleCI job checks the repository out into its own `working_directory`, so only a run

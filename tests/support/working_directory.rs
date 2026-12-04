@@ -1,0 +1,66 @@
+//! Helpers for the tests of where a step's paths start (`working_directory_*.rs`): a GitHub job
+//! that runs `tools/check.sh`, and the checks that editing a script reruns the job.
+
+use super::fixture_repo::FixtureRepo;
+use super::skip::{WORKFLOW, push, simulator, tests_ran};
+
+/// A GitHub job that declares `src/**` and runs `tools/check.sh` through `step` (its config,
+/// indented under `steps:`), with `extra` added to the job's config. `top` goes at the top of
+/// the config.
+pub fn fixture(top: &str, extra: &str, step: &str) -> FixtureRepo {
+    fixture_in(top, "", extra, step, SCRIPT)
+}
+
+pub const SCRIPT: &str = "tools/check.sh";
+
+/// The fixture with `workflow` added to the workflow's config and the script at `script`.
+pub fn fixture_in(top: &str, workflow: &str, extra: &str, step: &str, script: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: github\n{top}workflows:\n  ci:\n{workflow}    jobs:\n      test:\n        \
+             image: rust:latest\n        inputs: ['src/**']\n{extra}        steps:\n{step}"
+        ),
+    )
+    .write(script, "echo checking\n")
+    .write("tools/sub/README.md", "a directory below tools\n")
+    .write("src/lib.rs", "pub fn one() {}\n")
+    .generate();
+    repo
+}
+
+/// Runs the job, runs it again (it skips), edits the script, and asserts the job runs.
+pub fn editing_the_script_reruns(repo: &FixtureRepo) {
+    editing_reruns(repo, SCRIPT);
+}
+
+pub fn editing_reruns(repo: &FixtureRepo, script: &str) {
+    let mut sim = simulator(repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write(script, "echo checking harder\n");
+    let changed = repo.commit("change the script");
+    assert!(
+        tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()),
+        "editing {script} left the job skipping"
+    );
+}
+
+/// `cigen hash --job test` in a repository holding `files`.
+pub fn job_hash(files: &[(&str, &str)]) -> String {
+    let repo = FixtureRepo::new();
+    for (path, contents) in files {
+        repo.write(path, contents);
+    }
+    repo.commit("initial");
+    let output = super::cigen()
+        .current_dir(repo.path())
+        .args(["hash", "--job", "test"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}

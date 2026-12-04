@@ -376,8 +376,13 @@ fn skip_flow(config: &schema::CigenConfig, id: &str, provider: &str) -> bool {
         Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
             let unplaced = crate::inputs::unplaced_directories(config, id).unwrap_or_default();
             let unplaced: Vec<String> = unplaced.iter().map(|dir| format!("`{dir}`")).collect();
+            let fix = if provider == "github" {
+                "a path in the project, or as `${{ github.workspace }}/<path>`"
+            } else {
+                "a path in the project"
+            };
             eprintln!(
-                "warning: job `{id}` always runs: a step runs from {}, which cigen can't place, so it can't tell which files the step uses. Write the directory as a project path (or `${{{{ github.workspace }}}}/<path>`) to let it skip.",
+                "warning: job `{id}` always runs: its steps use {}, which cigen can't place (a variable, an expression, a glob or a path outside the project), so it can't tell which files they reach. Write each directory as {fix} to let the job skip.",
                 unplaced.join(", ")
             );
             false

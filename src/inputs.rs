@@ -11,9 +11,10 @@
 //!   from every directory the step may start in: its `working-directory` (GitHub) or
 //!   `working_directory` (a CircleCI run step), GitHub's `defaults.run.working-directory` (the
 //!   job's, its workflow's or the top-level `github:` block's), and each directory a `cd` or
-//!   `pushd` in the step names (each from wherever the step may be by then). The workspace written
-//!   as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or CircleCI's `~/project` counts as the
-//!   root. A job with a directory cigen can't place (another expression or variable) always runs
+//!   `pushd` in the step names (each from wherever the step may be by then; see `steps`). The
+//!   workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
+//!   `working_directory` counts as the root. A job with a directory cigen can't place (a
+//!   variable, an expression, a glob, a path outside the project) always runs
 //!   (`crate::skip_flow`). A local action (`uses: ./path`) brings every file in its directory. Files those
 //!   files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,

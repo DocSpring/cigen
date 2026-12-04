@@ -100,8 +100,10 @@ On top of the job's `inputs`, a job's hash covers:
   from each directory the step may start in: its `working-directory` (a CircleCI run step's `working_directory`),
   GitHub's `defaults.run.working-directory` (the job's, the workflow's or the top-level `github:` block's), and any
   directory a `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. Each `cd` is
-  followed from wherever earlier ones went (`cd tools && cd sub` reaches `tools/sub`). The workspace written as
-  `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or CircleCI's `~/project` is the project root. A local action
+  followed from wherever earlier ones went (`cd tools && cd sub` reaches `tools/sub`), with quotes read as the shell
+  reads them (`cd "a b"` is one directory). The workspace is the project root however it's written: GitHub's
+  `${{ github.workspace }}` or `$GITHUB_WORKSPACE` (quoted or not), or the CircleCI job's `working_directory`
+  (`~/project` by default) as `~/`, `$HOME/` or `/home/circleci/`. A local action
   (`uses: ./path`) brings every file in its directory.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
@@ -116,9 +118,12 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 ### Known gaps
 
 - Files that a named script mentions aren't followed.
-- A job with a working directory or `cd` target cigen can't place (`${{ matrix.dir }}`, `cd "$APP_DIR"`) always runs,
-  and `cigen generate` warns about it: a script there could be any file. Write the directory as a project path, or
-  as `${{ github.workspace }}/<path>`, to let the job skip.
+- A job with a working directory or `cd` target cigen can't place always runs, and `cigen generate` warns about it: a
+  script there could be any file. That's a variable or an expression (`${{ matrix.dir }}`, `cd "$APP_DIR"`,
+  `cd "$(dirname "$0")"`), a glob (`cd build-*`), a path that leaves the project (`cd ..` from the root), more than 64
+  `cd`s in one step, and on CircleCI any home or absolute path other than the checkout's. Write the directory as a
+  project path (on GitHub, `${{ github.workspace }}/<path>` too) to let the job skip.
+- `env -C`, `make -C`, `git -C` and the like change directory without a `cd`, and aren't followed.
 - A `cd` through a symbolic link is followed by name, so `cd link && sh ../check.sh` is looked up beside the link, not
   beside the directory it points to.
 - A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
