@@ -150,7 +150,8 @@ impl Simulator {
     /// if their `if` holds with `cancelled()` true, and the job ends `cancelled`. Jobs that
     /// haven't started run only if their `if` holds with `cancelled()` true (`always()`,
     /// `cancelled()`); every other one ends `cancelled` without running. Jobs that already
-    /// finished keep their results. Observed on GitHub: see MOCK_CI.md.
+    /// finished keep their results. Observed on GitHub: see MOCK_CI.md. It applies to the next
+    /// run only.
     pub fn cancel_during(&mut self, job: &str, step: &str) -> &mut Self {
         self.cancel_at = Some((job.to_string(), step.to_string()));
         self

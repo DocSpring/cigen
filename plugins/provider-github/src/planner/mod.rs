@@ -1,12 +1,14 @@
 //! The GitHub planner (`skip: planner`). A `cigen_plan` job hashes every planned job and looks
 //! the hashes up before any job starts; a planned job whose plan is `skip` never gets a runner;
-//! and a `cigen_gate` job, the workflow's one required check, passes when every job passed or
-//! was skipped, and records the passes.
+//! and a `cigen_gate` job, the workflow's one required check, fails when any job failed or was
+//! cancelled, and records the passes. With more than one planned workflow, each gate is named
+//! `cigen_gate_<workflow>`, so each workflow has its own required check.
 //!
 //! The planner and the gate both run on `ubuntu-latest`, so the pass markers are saved and
 //! looked up from the same kind of runner. The Actions cache's version hashes the compression
 //! method (zstd where the runner has it, gzip where it doesn't), so a marker saved from a
 //! container without zstd would never match the planner's lookup.
+mod condition;
 mod gate;
 mod plan_job;
 
@@ -14,12 +16,32 @@ use crate::context::Context;
 use anyhow::{Result, bail};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const PLAN_JOB: &str = "cigen_plan";
-pub(crate) const GATE_JOB: &str = "cigen_gate";
+const GATE_JOB: &str = "cigen_gate";
 /// The output each planned job sets to the hash it computed, which the gate records.
 const HASH_OUTPUT: &str = "cigen_hash";
+/// The output and step id of a planned job's last step, which runs only if every step before it
+/// succeeded. A job with job-level `continue-on-error` that fails reports `success` to the jobs
+/// that need it, so the gate records a pass only when this output is `true`.
+pub(crate) const PASSED: &str = "cigen_passed";
+
+/// The gate's job id: `cigen_gate`, or `cigen_gate_<workflow>` when `several_planned`, so two
+/// workflows' gates never report check runs of the same name.
+pub(crate) fn gate_job_name(workflow: &str, several_planned: bool) -> String {
+    if several_planned {
+        format!("{GATE_JOB}_{workflow}")
+    } else {
+        GATE_JOB.to_string()
+    }
+}
+
+/// Whether the planner plans any of `jobs`, so their workflow gets a planner and a gate.
+pub(crate) fn plans_any(jobs: &[JobDefinition], install_job: Option<&str>) -> bool {
+    jobs.iter()
+        .any(|job| matches!(unplanned_reason(job, install_job), Ok(None)))
+}
 
 /// Where job `name`'s pass marker goes before the cache saves it.
 fn marker_path(name: &str) -> String {
@@ -49,9 +71,14 @@ fn shell_quote(value: &str) -> String {
 pub(crate) struct Planning<'a> {
     jobs: &'a [JobDefinition],
     planned: BTreeMap<&'a str, &'a JobDefinition>,
-    /// The jobs the planner doesn't plan, which always run, with the reason.
+    /// The jobs the planner doesn't plan, which always run, with the reason. Every job one of
+    /// them needs runs too.
     always: BTreeMap<&'a str, &'static str>,
+    /// Jobs whose own `if` uses a status function: the planner doesn't plan them, leaves their
+    /// `if` alone, and doesn't run their needs for them.
+    self_decided: BTreeSet<&'a str>,
     install_job: Option<&'a str>,
+    gate: String,
 }
 
 impl<'a> Planning<'a> {
@@ -59,13 +86,18 @@ impl<'a> Planning<'a> {
     pub(crate) fn new(
         jobs: &'a [JobDefinition],
         install_job: Option<&'a str>,
+        gate: String,
     ) -> Result<Option<Self>> {
         let mut planned = BTreeMap::new();
         let mut always = BTreeMap::new();
+        let mut self_decided = BTreeSet::new();
         for job in jobs {
-            match unplanned_reason(job, install_job) {
+            match unplanned_reason(job, install_job)? {
                 None => {
                     planned.insert(job.id.as_str(), job);
+                }
+                Some(SELF_DECIDED) => {
+                    self_decided.insert(job.id.as_str());
                 }
                 Some(reason) => {
                     always.insert(job.id.as_str(), reason);
@@ -75,10 +107,7 @@ impl<'a> Planning<'a> {
         if planned.is_empty() {
             return Ok(None);
         }
-        if let Some(job) = jobs
-            .iter()
-            .find(|job| job.id == PLAN_JOB || job.id == GATE_JOB)
-        {
+        if let Some(job) = jobs.iter().find(|job| job.id == PLAN_JOB || job.id == gate) {
             bail!(
                 "job '{}' has a name cigen gives the jobs it adds to a workflow with `skip: planner`: rename it",
                 job.id
@@ -88,8 +117,33 @@ impl<'a> Planning<'a> {
             jobs,
             planned,
             always,
+            self_decided,
             install_job,
+            gate,
         }))
+    }
+
+    pub(crate) fn gate_name(&self) -> &str {
+        &self.gate
+    }
+
+    /// Whether `job` waits, directly or through other jobs, for a planned job.
+    fn follows_a_planned_job(&self, job: &JobDefinition) -> bool {
+        let by_id: BTreeMap<&str, &JobDefinition> =
+            self.jobs.iter().map(|job| (job.id.as_str(), job)).collect();
+        let mut seen = BTreeSet::new();
+        let mut queue = self.needs(job);
+        while let Some(need) = queue.pop() {
+            if self.is_planned(need) {
+                return true;
+            }
+            if seen.insert(need)
+                && let Some(need) = by_id.get(need)
+            {
+                queue.extend(self.needs(need));
+            }
+        }
+        false
     }
 
     pub(crate) fn is_planned(&self, id: &str) -> bool {
@@ -117,38 +171,10 @@ impl<'a> Planning<'a> {
     }
 
     /// Makes a rendered job a planned one: it waits for the planner, runs unless the plan is
-    /// `skip`, and outputs the hash it computed for the gate to record.
+    /// `skip`, and outputs the hash it computed for the gate to record, and whether it passed.
     pub(crate) fn plan(&self, job: &'a JobDefinition, job_map: &mut Mapping) -> Result<()> {
-        let mut clauses = vec![
-            "!cancelled()".to_string(),
-            format!("needs.{PLAN_JOB}.outputs.plan_{} != 'skip'", job.id),
-        ];
-        // `!cancelled()` turns off GitHub's rule that a job whose need failed is skipped (so a
-        // failed planner runs everything): these put it back for the job's own needs.
-        for need in self.needs(job) {
-            clauses.push(if self.is_planned(need) {
-                format!(
-                    "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.plan_{need} == 'skip')"
-                )
-            } else {
-                format!("needs.{need}.result == 'success'")
-            });
-        }
-        if let Some(own) = job_map.remove("if") {
-            let own = match own {
-                Value::String(expression) => unwrap_expression(&expression).to_string(),
-                Value::Bool(value) => value.to_string(),
-                other => bail!(
-                    "job '{}': `if` must be an expression, found {other:?}",
-                    job.id
-                ),
-            };
-            clauses.push(format!("({own})"));
-        }
-        job_map.insert(
-            "if".into(),
-            Value::String(format!("${{{{ {} }}}}", clauses.join(" && "))),
-        );
+        let plan = format!("needs.{PLAN_JOB}.outputs.plan_{} != 'skip'", job.id);
+        self.set_condition(job, job_map, Some(plan))?;
 
         match job_map.get_mut("needs") {
             Some(Value::Sequence(needs)) => needs.push(PLAN_JOB.into()),
@@ -163,34 +189,89 @@ impl<'a> Planning<'a> {
         let Value::Mapping(outputs) = outputs else {
             bail!("job '{}': `outputs` must be a mapping", job.id);
         };
-        if outputs.contains_key(HASH_OUTPUT) {
-            bail!(
-                "job '{}' has an output named `{HASH_OUTPUT}`, which cigen sets in a workflow with `skip: planner`: rename it",
-                job.id
-            );
+        for output in [HASH_OUTPUT, PASSED] {
+            if outputs.contains_key(output) {
+                bail!(
+                    "job '{}' has an output named `{output}`, which cigen sets in a workflow with `skip: planner`: rename it",
+                    job.id
+                );
+            }
         }
         outputs.insert(
             HASH_OUTPUT.into(),
             "${{ steps.compute_hash.outputs.job_hash }}".into(),
         );
+        outputs.insert(
+            PASSED.into(),
+            Value::String(format!("${{{{ steps.{PASSED}.outputs.{PASSED} }}}}")),
+        );
+        Ok(())
+    }
+
+    /// Gives a job the planner doesn't plan, but which waits for a planned job, the condition a
+    /// planned job gets (without the plan): GitHub's implicit `success()` covers every job a job
+    /// depends on, directly or not, so `cigen_plan` failing (or a planned job's plan being
+    /// `skip`) would otherwise skip it. A job whose own `if` uses a status function keeps it.
+    pub(crate) fn guard(&self, job: &'a JobDefinition, job_map: &mut Mapping) -> Result<()> {
+        if self.is_planned(&job.id)
+            || self.self_decided.contains(job.id.as_str())
+            || !self.follows_a_planned_job(job)
+        {
+            return Ok(());
+        }
+        self.set_condition(job, job_map, None)
+    }
+
+    /// Replaces the job's `if` with `!cancelled()`, then `plan`, then a clause for each job it
+    /// needs, then its own `if`.
+    fn set_condition(
+        &self,
+        job: &'a JobDefinition,
+        job_map: &mut Mapping,
+        plan: Option<String>,
+    ) -> Result<()> {
+        let own = condition::own_condition(&job.id, job_map.remove("if").as_ref())?;
+        // Planned jobs whose own `if` uses a status function aren't planned (`unplanned_reason`).
+        debug_assert!(!own.as_deref().is_some_and(condition::uses_status_function));
+        let mut clauses = vec!["!cancelled()".to_string()];
+        clauses.extend(plan);
+        // `!cancelled()` turns off GitHub's rule that a job whose need failed is skipped (so a
+        // failed planner runs everything): these put it back for the job's own needs.
+        for need in self.needs(job) {
+            clauses.push(if self.is_planned(need) {
+                format!(
+                    "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.plan_{need} == 'skip')"
+                )
+            } else {
+                format!("needs.{need}.result == 'success'")
+            });
+        }
+        if let Some(own) = own {
+            clauses.push(format!("({own})"));
+        }
+        job_map.insert(
+            "if".into(),
+            Value::String(format!("${{{{ {} }}}}", clauses.join(" && "))),
+        );
         Ok(())
     }
 }
 
-/// The expression inside `${{ }}`, or the text itself when it isn't wrapped.
-fn unwrap_expression(expression: &str) -> &str {
-    let trimmed = expression.trim();
-    trimmed
-        .strip_prefix("${{")
-        .and_then(|rest| rest.strip_suffix("}}"))
-        .map(str::trim)
-        .unwrap_or(trimmed)
-}
+/// The reason given for a job whose own `if` uses a status function.
+const SELF_DECIDED: &str = "its `if` uses a status function, so it decides itself when it runs";
 
 /// Why the planner leaves a job out, or `None` if it plans it.
-fn unplanned_reason(job: &JobDefinition, install_job: Option<&str>) -> Option<&'static str> {
-    if install_job == Some(job.id.as_str()) {
+fn unplanned_reason(
+    job: &JobDefinition,
+    install_job: Option<&str>,
+) -> Result<Option<&'static str>> {
+    let own = condition::configured_condition(job)?;
+    Ok(if install_job == Some(job.id.as_str()) {
         Some("it builds the cigen the planner runs")
+    } else if own.as_deref().is_some_and(condition::uses_status_function) {
+        // Before the other reasons: such a job mustn't run its needs for them, as a job the
+        // planner always runs would (a notify job with `if: failure()` would run every job).
+        Some(SELF_DECIDED)
     } else if job.skip_mode != "planner" {
         Some("`skip: in_job`")
     } else if !job.skip_flow {
@@ -201,5 +282,5 @@ fn unplanned_reason(job: &JobDefinition, install_job: Option<&str>) -> Option<&'
         Some("its checkout options differ from the planner's")
     } else {
         None
-    }
+    })
 }

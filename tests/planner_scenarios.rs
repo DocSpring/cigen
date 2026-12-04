@@ -4,88 +4,10 @@
 
 mod support;
 
-use cigen_mockci::{Event, Outcome, RunReport, Simulator};
+use cigen_mockci::{Event, Outcome};
 use support::fixture_repo::FixtureRepo;
-use support::skip::{WORKFLOW, push, simulator};
-
-const PLANNED: [&str; 3] = ["build", "test", "docs"];
-
-/// `build` hashes `src/` and `Cargo.toml`; `test` needs `build` and hashes `src/` and `tests/`
-/// (and build's hash, as every job that needs one does); `docs` hashes `docs/`.
-fn fixture() -> FixtureRepo {
-    fixture_with("", "")
-}
-
-/// The fixture, with `test_extra` added to `test`'s config and `on` as the workflow's triggers.
-fn fixture_with(test_extra: &str, on: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    let on = if on.is_empty() {
-        String::new()
-    } else {
-        format!("    github:\n      on:\n{on}")
-    };
-    repo.write(
-        ".cigen/config.yml",
-        &format!(
-            "provider: github\nworkflows:\n  ci:\n    skip: planner\n{on}    jobs:\n      \
-             build:\n        image: rust:latest\n        inputs: ['src/**', 'Cargo.toml']\n        \
-             steps:\n          - run: {{ name: Build, command: sh src/build.sh }}\n      \
-             test:\n        image: rust:latest\n        needs: [build]\n        \
-             inputs: ['src/**', 'tests/**']\n{test_extra}        \
-             steps:\n          - run: {{ name: Run tests, command: sh tests/test.sh }}\n      \
-             docs:\n        image: rust:latest\n        inputs: ['docs/**']\n        \
-             steps:\n          - run: {{ name: Build docs, command: sh docs/build.sh }}\n"
-        ),
-    )
-    .write("src/build.sh", "echo building\n")
-    .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
-    .write("tests/test.sh", "echo testing\n")
-    .write("docs/build.sh", "echo docs\n")
-    .generate();
-    repo
-}
-
-/// The planned jobs that did their work. A job the plan skips must have had no runner at all.
-fn ran(run: &RunReport) -> Vec<&'static str> {
-    PLANNED
-        .into_iter()
-        .filter(|job| {
-            let job = run.job(job);
-            match job.result {
-                Outcome::Success | Outcome::Failure | Outcome::Cancelled => true,
-                Outcome::Skipped => {
-                    assert!(job.steps.is_empty(), "a skipped job got a runner\n{run}");
-                    false
-                }
-            }
-        })
-        .collect()
-}
-
-/// Asserts the run passed through its gate, and that no job's hash differed from the plan.
-fn green(run: &RunReport) {
-    assert_eq!(run.job("cigen_gate").result, Outcome::Success, "{run}");
-    assert_eq!(run.checks().get("cigen_gate"), cigen_mockci::Check::Success);
-    no_expect_warning(run);
-}
-
-fn no_expect_warning(run: &RunReport) {
-    for job in run.jobs.values() {
-        for step in &job.steps {
-            assert!(
-                !step.log.contains("cigen hash differs from the plan"),
-                "job `{}` hashed differently from the plan\n{run}",
-                job.id
-            );
-        }
-    }
-}
-
-fn run(sim: &mut Simulator, event: &Event) -> RunReport {
-    let run = sim.run(WORKFLOW, event).expect("run the workflow");
-    assert!(run.triggered, "{run}");
-    run
-}
+use support::planner::{PLANNED, break_planner, change, fixture, fixture_with, green, ran, run};
+use support::skip::{push, simulator};
 
 #[test]
 fn a_job_that_passed_gets_no_runner_and_the_gate_stays_green() {
@@ -100,12 +22,6 @@ fn a_job_that_passed_gets_no_runner_and_the_gate_stays_green() {
     let second = run(&mut sim, &push(&sha));
     green(&second);
     assert!(ran(&second).is_empty(), "{second}");
-}
-
-/// Changes a file and commits it.
-fn change(repo: &FixtureRepo, path: &str, contents: &str) -> String {
-    repo.write(path, contents);
-    repo.commit(&format!("change {path}"))
 }
 
 #[test]
@@ -148,16 +64,6 @@ fn a_lookup_that_fails_runs_the_job() {
     let plan = failed.job("cigen_plan");
     assert_eq!(plan.result, Outcome::Success, "{failed}");
     assert_eq!(plan.step("Look up build").outcome, Outcome::Failure);
-}
-
-/// Rewrites the generated workflow (and commits it), to break the planner the way a crash, a
-/// bug or GitHub would.
-fn break_planner(repo: &FixtureRepo, from: &str, to: &str) -> String {
-    let path = repo.path().join(WORKFLOW);
-    let workflow = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(workflow.matches(from).count(), 1, "{from}");
-    std::fs::write(&path, workflow.replace(from, to)).unwrap();
-    repo.commit("break the planner")
 }
 
 #[test]

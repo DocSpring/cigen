@@ -143,23 +143,29 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   artifacts behind. "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
   code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
   `on:`.
-- **`cigen_gate`** runs last, whatever happened (`if: always()`). It fails unless every job in the workflow succeeded or
-  was skipped, so a failed or cancelled job fails it, and it fails whenever the run was cancelled, so a cancelled run
-  never shows a green check. It's never skipped itself. It also records the pass of each
-  planned job that succeeded, under the hash that job computed, on the same triggers that record in the per-job flow.
+- **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow. It fails when any
+  of them failed or was cancelled. When a run is cancelled, GitHub cancels every job that hadn't started yet (unless
+  its `if` has `always()` or `cancelled()`) rather than skipping it, so a cancelled run never shows a green gate. It's
+  never skipped itself. It also records the pass of each planned job that passed, under the hash that job computed, on
+  the same triggers that record in the per-job flow. A planned job passed when its last step, `Mark the job passed`
+  (`if: success()`), ran: a job with `continue-on-error: true` that fails reports `success` to the jobs that need it,
+  so the gate can't tell from its result, and its failure is never recorded as a pass.
 
 Each instance of a cigen [`matrix:` job](/docs/jobs/#matrix) is planned on its own, with its entry in its hash, as its
 own hash step has it.
 
 Each planned job runs unless its plan is exactly `skip`, after the jobs it needs passed or were planned away. Its own
-`if:` still applies, added to the generated condition. It hashes itself with `--expect <the planner's hash>`, so a
+`if:` still applies, added to the generated condition. A job after a planned one that the planner leaves out (it needs
+a planned job, directly or through other jobs) gets the same condition without the plan, so it still runs when the
+planner fails: GitHub would otherwise skip every job that depends, however indirectly, on a job that failed. It hashes itself with `--expect <the planner's hash>`, so a
 difference prints a warning annotation (a cigen bug); it records under its own hash either way.
 
 **Make `cigen_gate` the only required check.** A job the planner skips shows as skipped, and while GitHub counts a
 skipped required check as passing, other tools that read check runs may not, and a job that didn't run proves nothing
-on its own. The gate reports on every run, passes only when every job passed or was skipped for an earlier pass, and
-fails on anything else. A workflow that waits for other checks, as cigen's docs deploy does, should wait for
-`cigen_gate` too.
+on its own. The gate reports on every run, and fails when any job failed or was cancelled. A workflow that waits for other checks, as cigen's docs deploy does, should wait for
+`cigen_gate` too. With more than one workflow using `skip: planner`, each gate is named `cigen_gate_<workflow>`
+(`cigen_gate_ci`), so each workflow has its own check; adding a second planned workflow renames the first one's gate,
+so update the required checks with it.
 
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
@@ -167,12 +173,19 @@ zstd would never match the planner's lookup on `ubuntu-latest`, so the planner a
 a job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
-never starts leaves its outputs empty, and every job runs, while the gate still checks them.
+never starts leaves its outputs empty, and every job runs, while the gate still checks them. A run cancelled while the
+planner runs is cancelled whole, and the gate fails.
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
 they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that run GitHub's own matrix
-(`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), and the `cigen_install` job. The
-planner runs every job they need.
+(`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), and the `cigen_install` job.
+**Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
+that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
+[`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip.
+
+A job whose `if:` uses a status function (`always()`, `failure()`, `success()`, `cancelled()`) decides for itself what
+its needs' results mean, so the planner leaves it out and its `if:` alone, and doesn't run the jobs it needs for it: a
+notify job with `if: failure()` doesn't stop the jobs before it from skipping.
 
 ## Floating toolchains
 

@@ -31,13 +31,20 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest`) hashes the planned jobs, looks each
   up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
   each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
-  everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it; and `cigen_gate` (on
-  `ubuntu-latest`, `if: always()`) fails when the run was cancelled or unless every job succeeded or was skipped, and records and saves the pass of
-  each planned job that succeeded, under the hash the job output, on the recording triggers only. The gate saves rather
+  everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
+  `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
+  condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
+  and `cigen_gate` (on `ubuntu-latest`, `if: always()`, needing every job but `cigen_plan`) fails on
+  `cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')` (a cancel turns jobs
+  that hadn't started into `cancelled`, as observed on GitHub), and records and saves the pass of each planned job
+  that succeeded and output `cigen_passed=true` (a failed job with job-level `continue-on-error` reports `success`),
+  under the hash the job output, on the recording triggers only. With several planned workflows each gate is
+  `cigen_gate_<workflow>`. The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
-  options differ from its own, and the `cigen_install` job; the planner runs every job those need. Each instance of a
+  options differ from its own, and the `cigen_install` job; the planner runs every job those need. It also leaves out
+  a job whose own `if:` uses a status function, keeps that `if:` as written, and doesn't run its needs for it. Each instance of a
   cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
   job resolve a floating Rust channel separately, so a release between the two (or a fetch only one of them could
   make) gives the job a different hash: it warns (`--expect`), runs, and records under its own hash. (PR #90.)
@@ -291,8 +298,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner that crashes while hashing or deciding, or never runs, runs everything green; the gate fails on a failed job
   and is never skipped; "re-run all jobs" runs everything and "re-run failed jobs" records the job that passed the
   second time; a `schedule` run does every job and records it; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; each cigen `matrix:` instance skips on its own pass; and no job
-  ever prints `--expect`'s warning. Cancelled jobs aren't modelled in mockci, so the gate's handling of `cancelled` is
-  tested only by its condition in the golden file. `tests/planner_hashes.rs` runs each golden fixture's generated
+  ever prints `--expect`'s warning. `tests/planner_failures.rs`: unplanned jobs after planned ones (directly and
+  through another) run when the planner crashes; a failure hidden by job-level `continue-on-error` is never recorded
+  and runs again; a job with its own status function keeps it and doesn't run its needs; a cancelled job, or a cancel
+  during the planner, fails the gate and runs again; two planned workflows name their gates. `tests/mockci_cancel.rs`
+  replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow.
+  `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
   test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull

@@ -180,9 +180,15 @@ jobs:
       run: rustup component add clippy
     - name: Clippy check
       run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_clippy != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   fmt:
     runs-on: ubuntu-latest
     container:
@@ -229,9 +235,15 @@ jobs:
       run: rustup component add rustfmt
     - name: Format check
       run: cargo fmt --all -- --check
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_fmt != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   self_check:
     runs-on: ubuntu-latest
     container:
@@ -321,9 +333,15 @@ jobs:
       run: cargo build --workspace --all-targets
     - name: Run tests
       run: cargo test --workspace --all-features
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   cigen_gate:
     needs:
     - build_cigen
@@ -335,7 +353,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Record clippy
-      if: needs.clippy.result == 'success' && needs.clippy.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.clippy.outputs.cigen_hash }}
       run: |
@@ -343,14 +361,14 @@ jobs:
         mkdir -p .cigen/skip-cache/clippy
         date > ".cigen/skip-cache/clippy/$JOB_HASH"
     - name: Save clippy
-      if: env.ACT != 'true' && needs.clippy.result == 'success' && needs.clippy.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/clippy
         key: cigen/1/0/clippy/${{ needs.clippy.outputs.cigen_hash }}
     - name: Record fmt
-      if: needs.fmt.result == 'success' && needs.fmt.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.fmt.result == 'success' && needs.fmt.outputs.cigen_passed == 'true' && needs.fmt.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.fmt.outputs.cigen_hash }}
       run: |
@@ -358,14 +376,14 @@ jobs:
         mkdir -p .cigen/skip-cache/fmt
         date > ".cigen/skip-cache/fmt/$JOB_HASH"
     - name: Save fmt
-      if: env.ACT != 'true' && needs.fmt.result == 'success' && needs.fmt.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.fmt.result == 'success' && needs.fmt.outputs.cigen_passed == 'true' && needs.fmt.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/fmt
         key: cigen/1/0/fmt/${{ needs.fmt.outputs.cigen_hash }}
     - name: Record test
-      if: needs.test.result == 'success' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.test.outputs.cigen_hash }}
       run: |
@@ -373,14 +391,14 @@ jobs:
         mkdir -p .cigen/skip-cache/test
         date > ".cigen/skip-cache/test/$JOB_HASH"
     - name: Save test
-      if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/test
         key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
-    - name: Fail if the run was cancelled, or unless every job passed or was skipped
-      if: ${{ cancelled() || !((needs.build_cigen.result == 'success' || needs.build_cigen.result == 'skipped') && (needs.clippy.result == 'success' || needs.clippy.result == 'skipped') && (needs.fmt.result == 'success' || needs.fmt.result == 'skipped') && (needs.self_check.result == 'success' || needs.self_check.result == 'skipped') && (needs.test.result == 'success' || needs.test.result == 'skipped')) }}
+    - name: Fail if any job failed or was cancelled
+      if: ${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
       run: |
         echo 'run cancelled: ${{ cancelled() }}'
         echo 'build_cigen: ${{ needs.build_cigen.result }}'

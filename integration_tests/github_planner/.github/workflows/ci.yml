@@ -197,11 +197,17 @@ jobs:
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_build }}
     - run: cargo build
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_build != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   lint:
     runs-on: ubuntu-latest
     container:
@@ -307,6 +313,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
     - run: echo done
+    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_test == 'skip') }}
   platforms:
     strategy:
       matrix:
@@ -412,6 +419,7 @@ jobs:
         path: .cigen/skip-cache/platforms
         key: job-skip-${{ runner.os }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
   test:
     steps:
     - name: Checkout repository
@@ -470,6 +478,11 @@ jobs:
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
     - run: cargo test
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
     runs-on: ubuntu-latest
     container:
       image: rust:latest
@@ -479,6 +492,7 @@ jobs:
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') && (github.actor != 'dependabot[bot]') }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   toolchains-beta:
     runs-on: ubuntu-latest
     container:
@@ -542,11 +556,17 @@ jobs:
         CIGEN_MATRIX: '{"toolchain":"beta"}'
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-beta }}
     - run: cargo +beta test
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_toolchains-beta != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   toolchains-stable:
     runs-on: ubuntu-latest
     container:
@@ -610,11 +630,17 @@ jobs:
         CIGEN_MATRIX: '{"toolchain":"stable"}'
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-stable }}
     - run: cargo +stable test
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_toolchains-stable != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   cigen_gate:
     needs:
     - build
@@ -628,7 +654,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Record build
-      if: needs.build.result == 'success' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.build.outputs.cigen_hash }}
       run: |
@@ -636,14 +662,14 @@ jobs:
         mkdir -p .cigen/skip-cache/build
         date > ".cigen/skip-cache/build/$JOB_HASH"
     - name: Save build
-      if: env.ACT != 'true' && needs.build.result == 'success' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/build
         key: cigen/1/0/build/${{ needs.build.outputs.cigen_hash }}
     - name: Record test
-      if: needs.test.result == 'success' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.test.outputs.cigen_hash }}
       run: |
@@ -651,14 +677,14 @@ jobs:
         mkdir -p .cigen/skip-cache/test
         date > ".cigen/skip-cache/test/$JOB_HASH"
     - name: Save test
-      if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/test
         key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
     - name: Record toolchains-beta
-      if: needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.toolchains-beta.outputs.cigen_hash }}
       run: |
@@ -666,14 +692,14 @@ jobs:
         mkdir -p .cigen/skip-cache/toolchains-beta
         date > ".cigen/skip-cache/toolchains-beta/$JOB_HASH"
     - name: Save toolchains-beta
-      if: env.ACT != 'true' && needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/toolchains-beta
         key: cigen/1/0/toolchains-beta/${{ needs.toolchains-beta.outputs.cigen_hash }}
     - name: Record toolchains-stable
-      if: needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.toolchains-stable.outputs.cigen_hash }}
       run: |
@@ -681,14 +707,14 @@ jobs:
         mkdir -p .cigen/skip-cache/toolchains-stable
         date > ".cigen/skip-cache/toolchains-stable/$JOB_HASH"
     - name: Save toolchains-stable
-      if: env.ACT != 'true' && needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ needs.toolchains-stable.outputs.cigen_hash }}
-    - name: Fail if the run was cancelled, or unless every job passed or was skipped
-      if: ${{ cancelled() || !((needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (needs.notify.result == 'success' || needs.notify.result == 'skipped') && (needs.platforms.result == 'success' || needs.platforms.result == 'skipped') && (needs.test.result == 'success' || needs.test.result == 'skipped') && (needs.toolchains-beta.result == 'success' || needs.toolchains-beta.result == 'skipped') && (needs.toolchains-stable.result == 'success' || needs.toolchains-stable.result == 'skipped')) }}
+    - name: Fail if any job failed or was cancelled
+      if: ${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
       run: |
         echo 'run cancelled: ${{ cancelled() }}'
         echo 'build: ${{ needs.build.result }}'

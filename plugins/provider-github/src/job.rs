@@ -3,7 +3,7 @@
 use crate::context::{Context, Install};
 use crate::hash_step::compute_hash_step;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
-use crate::planner::{GATE_JOB, PLAN_JOB, Planning};
+use crate::planner::{PASSED, PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
@@ -15,13 +15,14 @@ use anyhow::{Context as _, bail};
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
-pub(crate) fn build_jobs_mapping(
-    jobs: &[JobDefinition],
+/// The workflow's `cigen_install` job, which builds the cigen its other jobs use, if it has one.
+pub(crate) fn install_job<'a>(
+    jobs: &'a [JobDefinition],
     context: &Context,
-) -> anyhow::Result<Mapping> {
+) -> anyhow::Result<Option<&'a str>> {
     // `cigen_install` names the job's config id (`tools/build`); the workflow uses the name it's
     // generated as (`build`).
-    let install_job = match &context.install {
+    Ok(match &context.install {
         Install::Job(id) if let Some(job) = jobs.iter().find(|job| &job.config_id == id) => {
             Some(job.id.as_str())
         }
@@ -35,8 +36,18 @@ pub(crate) fn build_jobs_mapping(
             None
         }
         Install::Release { .. } => None,
-    };
-    let planning = Planning::new(jobs, install_job)?;
+    })
+}
+
+/// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
+/// named `gate`).
+pub(crate) fn build_jobs_mapping(
+    jobs: &[JobDefinition],
+    context: &Context,
+    gate: String,
+) -> anyhow::Result<Mapping> {
+    let install_job = install_job(jobs, context)?;
+    let planning = Planning::new(jobs, install_job, gate)?;
     let mut mapping = Mapping::new();
     if let Some(planning) = &planning {
         mapping.insert(PLAN_JOB.into(), Value::Mapping(planning.plan_job(context)?));
@@ -46,7 +57,10 @@ pub(crate) fn build_jobs_mapping(
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     if let Some(planning) = &planning {
-        mapping.insert(GATE_JOB.into(), Value::Mapping(planning.gate_job()));
+        mapping.insert(
+            planning.gate_name().into(),
+            Value::Mapping(planning.gate_job()),
+        );
     }
     Ok(mapping)
 }
@@ -204,12 +218,35 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(flow.save_step));
     }
 
+    // PHASE 6: A planned job says it passed, for the gate to record (only if every step
+    // succeeded: `continue-on-error` on the job hides a failure from the gate's `needs`).
+    if planned {
+        steps.push(Value::Mapping(passed_step()));
+    }
+
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
-    if let Some(planning) = planning.filter(|_| planned) {
-        planning.plan(job, &mut job_map)?;
+    if let Some(planning) = planning {
+        if planned {
+            planning.plan(job, &mut job_map)?;
+        } else {
+            planning.guard(job, &mut job_map)?;
+        }
     }
 
     Ok(job_map)
+}
+
+/// A planned job's last step: sets `cigen_passed=true` only when every step before it succeeded.
+fn passed_step() -> Mapping {
+    let mut step = Mapping::new();
+    step.insert("name".into(), "Mark the job passed".into());
+    step.insert("id".into(), PASSED.into());
+    step.insert("if".into(), "${{ success() }}".into());
+    step.insert(
+        "run".into(),
+        Value::String(format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n")),
+    );
+    step
 }
 
 #[cfg(test)]

@@ -1,21 +1,31 @@
-//! The `cigen_gate` job: the workflow's one required check. It runs whatever happened
-//! (`always()`), records a pass for each planned job that succeeded, and fails unless every job's
-//! result is `success` or `skipped`, so failed, cancelled and missing results all fail it. It also
-//! fails whenever the run was cancelled: jobs a cancel stopped before they started may report
-//! `skipped`, and a cancelled run must never show a green required check. The `cancelled()` also
-//! keeps the step from GitHub's implicit `success()`, which is false in a cancelled run and would
-//! skip it.
-use super::{HASH_OUTPUT, Planning, marker_path, pass_key};
+//! The `cigen_gate` job: the workflow's one required check. It needs every job and runs whatever
+//! happened (`always()`). It records a pass for each planned job that passed, and fails when any
+//! job failed or was cancelled.
+//!
+//! What GitHub does when a run is cancelled (MOCK_CI.md cites the run): a running job ends
+//! `cancelled`, and every job that hadn't started and has no `always()` or `cancelled()` in its
+//! `if` ends `cancelled` too, not `skipped`, so the gate sees `cancelled` in `needs`. The gate
+//! itself starts afterwards, and in its steps `cancelled()` is false, so the check can't rely
+//! on it; it's there for a cancel that arrives while the gate runs. `cigen_plan` isn't one of
+//! the gate's needs: a planner that fails or times out runs every job, and the gate judges them.
+//!
+//! A planned job's `skipped` passes: the plan skipped it, or its own `if` was false. A job
+//! whose need failed is skipped too, but then that need's failure fails the gate.
+use super::{HASH_OUTPUT, PASSED, Planning, marker_path, pass_key};
 use cigen::github_events::recording_event;
 use serde_yaml::{Mapping, Value};
+
+/// The condition of the step that fails the gate. Its size doesn't grow with the workflow.
+const FAILS: &str = "${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
 
 pub(super) fn render(planning: &Planning) -> Mapping {
     let mut steps = Vec::new();
     for name in planning.planned.keys() {
         let hash = format!("needs.{name}.outputs.{HASH_OUTPUT}");
-        // Only a job that passed, and only under a trigger that runs its own ref's code.
+        // Only a job that passed (every step succeeded, so not a failure hidden by job-level
+        // `continue-on-error`), and only under a trigger that runs its own ref's code.
         let records = format!(
-            "needs.{name}.result == 'success' && {hash} != '' && {}",
+            "needs.{name}.result == 'success' && needs.{name}.outputs.{PASSED} == 'true' && {hash} != '' && {}",
             recording_event()
         );
 
@@ -53,14 +63,6 @@ pub(super) fn render(planning: &Planning) -> Mapping {
         steps.push(Value::Mapping(save));
     }
 
-    let passed: Vec<String> = planning
-        .jobs
-        .iter()
-        .map(|job| {
-            let id = &job.id;
-            format!("(needs.{id}.result == 'success' || needs.{id}.result == 'skipped')")
-        })
-        .collect();
     let mut report = String::from("echo 'run cancelled: ${{ cancelled() }}'\n");
     for job in planning.jobs {
         report.push_str(&format!(
@@ -71,15 +73,9 @@ pub(super) fn render(planning: &Planning) -> Mapping {
     let mut check = Mapping::new();
     check.insert(
         "name".into(),
-        "Fail if the run was cancelled, or unless every job passed or was skipped".into(),
+        "Fail if any job failed or was cancelled".into(),
     );
-    check.insert(
-        "if".into(),
-        Value::String(format!(
-            "${{{{ cancelled() || !({}) }}}}",
-            passed.join(" && ")
-        )),
-    );
+    check.insert("if".into(), Value::String(FAILS.into()));
     check.insert("run".into(), Value::String(format!("{report}exit 1\n")));
     steps.push(Value::Mapping(check));
 
@@ -117,17 +113,22 @@ mod tests {
     }
 
     #[test]
-    fn the_gate_fails_on_a_cancelled_run_and_on_any_result_but_success_or_skipped() {
+    fn the_gate_fails_on_any_failed_or_cancelled_job() {
         let jobs = [job("build"), job("test")];
-        let planning = Planning::new(&jobs, None).unwrap().unwrap();
+        let planning = Planning::new(&jobs, None, "cigen_gate".into())
+            .unwrap()
+            .unwrap();
         let gate = planning.gate_job();
         assert_eq!(gate["if"], Value::from("${{ always() }}"));
+        assert_eq!(
+            gate["needs"],
+            Value::Sequence(vec!["build".into(), "test".into()])
+        );
         let check = gate["steps"].as_sequence().unwrap().last().unwrap().clone();
         assert_eq!(
             check["if"],
             Value::from(
-                "${{ cancelled() || !((needs.build.result == 'success' || needs.build.result == 'skipped') \
-                 && (needs.test.result == 'success' || needs.test.result == 'skipped')) }}"
+                "${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"
             )
         );
         assert!(
@@ -136,6 +137,19 @@ mod tests {
                 .unwrap()
                 .starts_with("echo 'run cancelled: ${{ cancelled() }}'\n"),
             "{check:?}"
+        );
+        let record = &gate["steps"][0];
+        assert_eq!(
+            record["if"]
+                .as_str()
+                .unwrap()
+                .split(" && ")
+                .take(2)
+                .collect::<Vec<_>>(),
+            [
+                "needs.build.result == 'success'",
+                "needs.build.outputs.cigen_passed == 'true'"
+            ]
         );
     }
 }

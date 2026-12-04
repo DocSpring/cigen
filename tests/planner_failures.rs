@@ -1,0 +1,210 @@
+//! The GitHub planner when things go wrong: a crashed planner with jobs after the planned ones,
+//! a failure hidden by `continue-on-error`, cancelled runs, jobs with their own status
+//! functions, and several planned workflows.
+
+mod support;
+
+use cigen_mockci::{Check, Outcome, RunReport};
+use support::fixture_repo::FixtureRepo;
+use support::planner::{
+    PLANNED, break_planner, fixture, fixture_with, fixture_with_jobs, green, ran, run,
+};
+use support::skip::{WORKFLOW, push, simulator};
+
+/// `report` has no inputs, so the planner doesn't plan it, and it needs `test`; `publish` needs
+/// only `report`, so it follows a planned job through an unplanned one.
+const AFTER_TEST: &str = "      report:\n        image: rust:latest\n        needs: [test]\n        \
+     steps:\n          - run: { name: Report, command: echo report }\n      \
+     publish:\n        image: rust:latest\n        needs: [report]\n        \
+     steps:\n          - run: { name: Publish, command: echo publish }\n";
+
+/// GitHub's implicit `success()` covers every job a job depends on, directly or not, so a failed
+/// `cigen_plan` would skip `report` and `publish` without the condition cigen gives them.
+#[test]
+fn jobs_after_planned_ones_run_when_the_planner_crashes() {
+    let repo = fixture_with_jobs("", "", AFTER_TEST);
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+
+    let sha = break_planner(
+        &repo,
+        "        cigen plan --github-hashes",
+        "        exit 3\n        cigen plan --github-hashes",
+    );
+    let broken = run(&mut sim, &push(&sha));
+    assert_eq!(
+        broken.job("cigen_plan").result,
+        Outcome::Failure,
+        "{broken}"
+    );
+    green(&broken);
+    assert_eq!(ran(&broken), PLANNED, "{broken}");
+    for job in ["report", "publish"] {
+        assert_eq!(broken.job(job).result, Outcome::Success, "{job}\n{broken}");
+    }
+
+    // And when `test` fails, `report` and `publish` don't run, as GitHub's rule would have it.
+    repo.write("tests/test.sh", "echo failing; exit 1\n");
+    let failing = run(&mut sim, &push(&repo.commit("fail the tests")));
+    for job in ["report", "publish"] {
+        assert_eq!(
+            failing.job(job).result,
+            Outcome::Skipped,
+            "{job}\n{failing}"
+        );
+    }
+    assert_eq!(
+        failing.job("cigen_gate").result,
+        Outcome::Failure,
+        "{failing}"
+    );
+}
+
+/// A job with job-level `continue-on-error` that fails reports `success` to the gate (as GitHub
+/// does: MOCK_CI.md cites the run), so the gate checks the job's own `cigen_passed` output.
+#[test]
+fn a_failure_hidden_by_continue_on_error_is_never_recorded() {
+    let repo = fixture_with("        github:\n          continue-on-error: true\n", "");
+    repo.write("tests/test.sh", "echo failing; exit 1\n");
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+
+    let first = run(&mut sim, &push(&sha));
+    assert_eq!(
+        first.job("test").check_conclusion(),
+        Outcome::Failure,
+        "{first}"
+    );
+    // The job asked for its failure not to fail the workflow, so the gate passes...
+    green(&first);
+    // ...but records no pass for it, and the same commit runs it again.
+    assert!(!first.job("cigen_gate").ran("Record test"), "{first}");
+    assert!(first.job("cigen_gate").ran("Record build"), "{first}");
+    let again = run(&mut sim, &push(&sha));
+    assert_eq!(ran(&again), ["build", "test"], "{again}");
+    assert_eq!(
+        again.job("test").check_conclusion(),
+        Outcome::Failure,
+        "{again}"
+    );
+}
+
+/// A job whose `if` uses a status function decides for itself what its needs' results mean:
+/// the planner leaves its `if` alone, and doesn't run the jobs it needs for it.
+#[test]
+fn a_job_with_its_own_status_function_keeps_it() {
+    let notify = "      notify:\n        image: rust:latest\n        needs: [test]\n        \
+                  inputs: ['src/**']\n        github:\n          if: failure()\n        \
+                  steps:\n          - run: { name: Notify, command: echo notify }\n";
+    let repo = fixture_with_jobs("", "", notify);
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    let generated: serde_yaml::Value = serde_yaml::from_str(&workflow).unwrap();
+    assert_eq!(
+        generated["jobs"]["notify"]["if"].as_str(),
+        Some("failure()")
+    );
+
+    repo.write("tests/test.sh", "echo failing; exit 1\n");
+    let mut sim = simulator(&repo);
+    let failing = run(&mut sim, &push(&repo.commit("initial")));
+    assert_eq!(failing.job("notify").result, Outcome::Success, "{failing}");
+
+    repo.write("tests/test.sh", "echo testing\n");
+    let sha = repo.commit("fix the tests");
+    let fixed = run(&mut sim, &push(&sha));
+    green(&fixed);
+    assert_eq!(fixed.job("notify").result, Outcome::Skipped, "{fixed}");
+
+    // `notify` doesn't make `test` run: everything passed, so nothing runs.
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    assert!(ran(&again).is_empty(), "{again}");
+    assert_eq!(again.job("notify").result, Outcome::Skipped, "{again}");
+}
+
+fn gate_failed(run: &RunReport) {
+    assert_eq!(run.conclusion, Outcome::Cancelled, "{run}");
+    assert_eq!(run.job("cigen_gate").result, Outcome::Failure, "{run}");
+    assert_eq!(run.checks().get("cigen_gate"), Check::Failure);
+}
+
+#[test]
+fn a_cancelled_job_fails_the_gate_and_runs_again() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    sim.cancel_during("test", "Run tests");
+    let cancelled = run(&mut sim, &push(&sha));
+    gate_failed(&cancelled);
+    assert_eq!(
+        cancelled.job("test").result,
+        Outcome::Cancelled,
+        "{cancelled}"
+    );
+    assert!(
+        !cancelled.job("cigen_gate").ran("Record test"),
+        "{cancelled}"
+    );
+
+    // The cancel was for that run only. `docs` passed before the cancel and skips now.
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    assert_eq!(ran(&again), ["build", "test"], "{again}");
+}
+
+/// A cancel while `cigen_plan` runs: GitHub cancels every planned job that hadn't started (their
+/// `!cancelled()` is false), so the gate sees `cancelled`, and nothing is recorded.
+#[test]
+fn a_cancel_during_the_planner_fails_the_gate_and_runs_everything_next_time() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    sim.cancel_during("cigen_plan", "Plan the jobs");
+    let cancelled = run(&mut sim, &push(&sha));
+    gate_failed(&cancelled);
+    for job in PLANNED {
+        let job = cancelled.job(job);
+        assert_eq!(job.result, Outcome::Cancelled, "{cancelled}");
+        assert!(job.steps.is_empty(), "{cancelled}");
+    }
+
+    let next = run(&mut sim, &push(&sha));
+    green(&next);
+    assert_eq!(ran(&next), PLANNED, "{next}");
+}
+
+/// Each planned workflow gets its own required check, so one workflow's gate never stands in
+/// for another's.
+#[test]
+fn several_planned_workflows_each_name_their_gate() {
+    let repo = FixtureRepo::new();
+    let workflow = |name: &str| {
+        format!(
+            "  {name}:\n    skip: planner\n    jobs:\n      {name}_build:\n        \
+             image: rust:latest\n        inputs: ['src/**']\n        \
+             steps:\n          - run: {{ name: Build, command: echo build }}\n"
+        )
+    };
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: github\nworkflows:\n{}{}",
+            workflow("ci"),
+            workflow("nightly")
+        ),
+    )
+    .write("src/lib.rs", "pub fn one() {}\n")
+    .generate();
+    for name in ["ci", "nightly"] {
+        let path = repo.path().join(format!(".github/workflows/{name}.yml"));
+        let generated: serde_yaml::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let jobs = generated["jobs"].as_mapping().unwrap();
+        assert!(jobs.contains_key(format!("cigen_gate_{name}")), "{jobs:?}");
+        assert!(!jobs.contains_key("cigen_gate"), "{jobs:?}");
+    }
+
+    let mut sim = simulator(&repo);
+    let ci = run(&mut sim, &push(&repo.commit("initial")));
+    assert_eq!(ci.job("cigen_gate_ci").result, Outcome::Success, "{ci}");
+}
