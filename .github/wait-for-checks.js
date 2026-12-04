@@ -2,6 +2,21 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const DEFAULT_MAX_ATTEMPTS = 180;
 const DEFAULT_INTERVAL_MS = 10_000;
 const MILLISECONDS_IN_SECOND = 1000;
+// GitHub's API sometimes answers a poll with a 5xx or drops the connection
+// ("fetch failed", reported as status 500). Such a poll counts as one attempt;
+// this many in a row means GitHub is really down, and the gate fails.
+const MAX_CONSECUTIVE_ERRORS = 6;
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_SERVER_ERROR = 500;
+
+function isTransient(error) {
+  const status = error?.status;
+  return (
+    typeof status !== "number" ||
+    status === HTTP_TOO_MANY_REQUESTS ||
+    status >= HTTP_SERVER_ERROR
+  );
+}
 
 module.exports = async function waitForChecks({
   github,
@@ -30,12 +45,29 @@ module.exports = async function waitForChecks({
     `Waiting for checks [${desiredChecks.join(", ")}] on ${owner}/${repo}@${ref}`
   );
 
+  let consecutiveErrors = 0;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const { data } = await github.rest.checks.listForRef({
-      owner,
-      repo,
-      ref,
-    });
+    let data;
+    try {
+      ({ data } = await github.rest.checks.listForRef({
+        owner,
+        repo,
+        ref,
+      }));
+      consecutiveErrors = 0;
+    } catch (error) {
+      consecutiveErrors += 1;
+      if (!isTransient(error) || consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+        throw error;
+      }
+      core.warning(
+        `Attempt ${attempt}/${maxAttempts}: listing checks failed (${error.status ?? "no status"}: ${error.message}). Retrying in ${(
+          intervalMs / MILLISECONDS_IN_SECOND
+        ).toFixed(1)}s...`
+      );
+      await sleep(intervalMs);
+      continue;
+    }
 
     const runs = data.check_runs.filter((run) => checkSet.has(run.name));
 
