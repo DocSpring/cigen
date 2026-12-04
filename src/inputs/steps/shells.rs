@@ -1,7 +1,8 @@
-//! Which shell a step runs in, and reading a working directory as that shell would.
+//! Which shell a step runs in, reading a working directory as that shell would, and showing
+//! what cigen can't place.
 
 use super::{BACKSLASH, Walk};
-use crate::inputs::paths::{Place, Shell, unquote};
+use crate::inputs::paths::{Place, ROOT, Shell, unquote};
 use crate::schema::Job;
 
 impl Walk<'_> {
@@ -10,7 +11,7 @@ impl Walk<'_> {
     /// and as separators can't be placed.
     /// None when it was noted as unplaced here.
     pub(super) fn written_directory(&mut self, text: &str, shell: Option<Shell>) -> Option<Place> {
-        let read = |windows| self.rules.rooted(&unquote(text, windows));
+        let read = |windows| unquote(text, windows).map(|own| self.rules.rooted(&own));
         let own = match shell {
             Some(shell) => read(shell.windows),
             None if read(false) != read(true) => {
@@ -18,6 +19,11 @@ impl Walk<'_> {
                 return None;
             }
             None => read(false),
+        };
+        let Some(own) = own else {
+            self.unplaced
+                .insert("a `working-directory` with a quote that never closes".to_string());
+            return None;
         };
         Some(self.rules.directory("", &own))
     }
@@ -75,5 +81,21 @@ pub(super) fn runner_shell(job: &Job) -> Option<Shell> {
             windows: false,
             errexit: true,
         })
+    }
+}
+
+/// `text` as written, quoted (in backticks, or single quotes when it holds a backtick), with
+/// the workspace shown as `<workspace>`, on one line and cut short past 60 characters.
+pub(super) fn quoted(text: &str) -> String {
+    const LONGEST: usize = 60;
+    let text = text.replace(ROOT, "<workspace>");
+    let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() > LONGEST {
+        text = text.chars().take(LONGEST - 1).collect::<String>() + "…";
+    }
+    if text.contains('`') {
+        format!("'{text}'")
+    } else {
+        format!("`{text}`")
     }
 }

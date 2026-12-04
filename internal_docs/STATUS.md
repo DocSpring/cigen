@@ -574,6 +574,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/working_directory_errexit.rs`: with errexit (the default, `bash`, `sh`, `bash -e {0}`) a failed `cd` stops
   the script; without it (`bash {0}`, `sh {0}`, `set +e`, `set +o errexit`) the script carries on where it was; a
   backslash in a `cd` or a `working-directory` on a runner from an expression makes the job always run.
+  `tests/working_directory_unreadable.rs`: `eval`, `$'cd tools'`, a quote that never closes, a here-doc that never
+  ends or mentions `cd`, any function (a `{ }`, an `if` as its body, `function f`) and more than 16 places make the
+  job always run; a here-doc with an apostrophe is skipped and the script after it followed; a long word is shown on
+  one line.
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
   (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
   (`docs/src/content/blog/`) and the README, and the homepage's config, is run through `cigen generate`; examples of
@@ -656,13 +660,16 @@ What the code does today, checked against the code in December 2026. Where cigen
    CircleCI job's `working_directory` in its spellings as the root (`src/inputs/paths/moves.rs`,
    `src/inputs/paths/shell.rs`). Only those constructs are followed: a job with a directory cigen can't place (a
    variable or expression, alone or after the workspace, a glob, a path that leaves the project, an absolute, home or
-   temporary path, over 64 directory changes in a step, over 16 places) or a change of directory anywhere else (a loop,
-   a function body, a `case` branch, a `{ }` group, a pipeline, the background, a quoted script or substitution, an
-   alias, `CDPATH`, sourcing a project script, `env -C`, `make -C`, `git -C`, `pushd -n`, a `popd` or `cd -` with
-   nowhere to go back to, `Set-Location`, a backslash on a runner cigen can't tell is Windows or not) always runs
-   (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning from `cigen generate`. A `cd` in a
-   script the step runs isn't seen, and a `cd` through a symbolic link is followed by name, not to where the link
-   points. A moving image tag (`rust:latest`)
+   temporary path, over 64 directory changes in a step, over 16 places), a change of directory anywhere else (a loop,
+   a `case` branch, a `{ }` group, a pipeline, the background, a quoted script, `eval` or a substitution, a `cd` in
+   the command word, an alias, a here-doc's body, `CDPATH`, sourcing a project script, `env -C`, `make -C`, `git -C`,
+   `pnpm -C`, `docker run -w`, `pushd -n`, a `popd` or `cd -` with nowhere to go back to, `Set-Location`, a
+   backslash on a runner cigen can't tell is Windows or not), or a script it can't read (any function definition, a
+   quote or substitution that never closes, a here-doc that never ends) always runs
+   (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning from `cigen generate`. Here-doc
+   bodies are skipped as data. A `cd` in a script the step runs isn't seen, nor a command that runs in another
+   directory through its own option (`find -execdir`, `sudo -D`, `Start-Process -WorkingDirectory`), and a `cd`
+   through a symbolic link is followed by name, not to where the link points. A moving image tag (`rust:latest`)
    isn't resolved to a digest. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
    as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into

@@ -96,8 +96,14 @@ pub fn always_runs_warning(repo: &FixtureRepo) -> Option<String> {
 /// Asserts the job always runs: generate warns naming `word`, and the job runs twice on the
 /// same commit.
 pub fn always_runs(repo: &FixtureRepo, word: &str) {
+    always_runs_because(repo, &format!("`{word}`"));
+}
+
+/// Asserts the job always runs: generate's warning holds `text`, and the job runs twice on the
+/// same commit.
+pub fn always_runs_because(repo: &FixtureRepo, text: &str) {
     let warning = always_runs_warning(repo).expect("a warning");
-    assert!(warning.contains(&format!("`{word}`")), "{warning}");
+    assert!(warning.contains(text), "{warning}");
     let mut sim = simulator(repo);
     let sha = repo.commit("initial");
     for _ in 0..2 {

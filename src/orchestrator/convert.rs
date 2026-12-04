@@ -243,9 +243,11 @@ fn skip_flow(config: &schema::CigenConfig, id: &str, provider: &str) -> bool {
     match crate::skip_flow::skip_flow(config, id, provider) {
         Ok(()) => true,
         Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
-            let unplaced = crate::inputs::unplaced_directories(config, id).unwrap_or_default();
             // Each entry is a word in backticks, as written, or a description.
-            let unplaced: Vec<String> = unplaced.into_iter().collect();
+            let unplaced: Vec<String> = match crate::inputs::unplaced_directories(config, id) {
+                Ok(unplaced) => unplaced.into_iter().collect(),
+                Err(error) => vec![format!("a step cigen couldn't read ({error:#})")],
+            };
             let fix = if provider == "github" {
                 "a path in the project, or as `${{ github.workspace }}/<path>`"
             } else {

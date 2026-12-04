@@ -1,7 +1,8 @@
 //! The first pass over a script: following its moves in order, as the shell would.
 
 use super::Walk;
-use crate::inputs::paths::{Move, Place, ROOT};
+use super::shells::quoted;
+use crate::inputs::paths::{Move, Place};
 use std::collections::BTreeSet;
 
 /// More places than this a script may be in, and cigen stops following it: the job always runs.
@@ -216,6 +217,10 @@ impl Walk<'_> {
                     self.unplaced.insert(quoted(written));
                     return reached;
                 }
+                Move::Unreadable(why) => {
+                    self.unplaced.insert(why.clone());
+                    return reached;
+                }
             }
             let all = list.all();
             if all.len() > MAX_PLACES {
@@ -281,16 +286,5 @@ impl Walk<'_> {
         };
         next.previous = Some(std::mem::replace(&mut next.at, to));
         Some(next)
-    }
-}
-
-/// `text` as written, quoted (in backticks, or single quotes when it holds a backtick), with
-/// the workspace shown as `<workspace>`.
-pub(super) fn quoted(text: &str) -> String {
-    let text = text.replace(ROOT, "<workspace>");
-    if text.contains('`') {
-        format!("'{text}'")
-    } else {
-        format!("`{text}`")
     }
 }

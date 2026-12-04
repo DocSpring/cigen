@@ -2,12 +2,12 @@ use super::*;
 
 fn github(base: &str, text: &str) -> Place {
     let rules = Rules::default();
-    rules.directory(base, &rules.rooted(&unquote(text, false)))
+    rules.directory(base, &rules.rooted(&unquote(text, false).unwrap()))
 }
 
 fn circleci(working_directory: &str, text: &str) -> Place {
     let rules = Rules::new(Some(working_directory));
-    rules.directory("", &rules.rooted(&unquote(text, false)))
+    rules.directory("", &rules.rooted(&unquote(text, false).unwrap()))
 }
 
 fn inside(dir: &str) -> Place {
@@ -153,6 +153,6 @@ fn windows_shells_keep_backslashes_as_separators() {
         shell_tokens("cd tools\\sub; & \".\\run.ps1\"", true),
         ["cd", "tools/sub", ";", "&", "./run.ps1"]
     );
-    assert_eq!(unquote("tools\\sub", true), "tools/sub");
-    assert_eq!(unquote("tools\\sub", false), "toolssub");
+    assert_eq!(unquote("tools\\sub", true).unwrap(), "tools/sub");
+    assert_eq!(unquote("tools\\sub", false).unwrap(), "toolssub");
 }

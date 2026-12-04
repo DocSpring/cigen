@@ -7,6 +7,14 @@
 /// pipe, `&` for a list sent to the background, and a subshell's `(` and `)`.
 pub(super) const SEPARATORS: &[&str] = &[";", "&&", "||", "|", "&", "(", ")"];
 
+/// Starts a token that says why the rest of the script can't be read (a quote or substitution
+/// that never closes, a here-doc with no end): what follows it is unknown.
+pub(super) const UNREADABLE: char = '\u{1}';
+
+/// Starts a token that holds a here-doc's body, which the shell feeds to a command rather than
+/// running. It comes after the newline that ends the here-doc's command.
+pub(super) const HERE_DOC: char = '\u{2}';
+
 /// `text` as shell words. Quotes are removed (`"$DIR"/a` is `$DIR/a`; `"a b"` is one word), a
 /// backslash keeps the next character, and `$( )`, `${ }` (and `${{ }}`) and backticks stay
 /// whole, with any quotes inside them. With `windows` (PowerShell or cmd), a backslash is a path
@@ -22,6 +30,11 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
             tokens.push(std::mem::take(word));
             *in_word = false;
         }
+    };
+    // Here-docs started on this line, by delimiter and whether `<<-` strips leading tabs.
+    let mut here_docs: Vec<(String, bool)> = Vec::new();
+    let unreadable = |tokens: &mut Vec<String>, why: &str| {
+        tokens.push(format!("{UNREADABLE}{why}"));
     };
     let separator = |tokens: &mut Vec<String>, separator: &str| {
         // Runs of `;` (blank lines, `;` after a newline) are one.
@@ -40,6 +53,10 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
                     word.push(path_char(chars[index], windows));
                     index += 1;
                 }
+                if index >= chars.len() {
+                    unreadable(&mut tokens, "a quote that never closes");
+                    return tokens;
+                }
             }
             '"' => {
                 in_word = true;
@@ -48,11 +65,19 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
                     if chars[index] == '\\' && !windows && index + 1 < chars.len() {
                         index += 1;
                     } else if chars[index] == '$' || (chars[index] == '`' && !windows) {
-                        index = region(&chars, index, &mut word);
+                        let Some(next) = region(&chars, index, &mut word) else {
+                            unreadable(&mut tokens, "a substitution that never closes");
+                            return tokens;
+                        };
+                        index = next;
                         continue;
                     }
                     word.push(path_char(chars[index], windows));
                     index += 1;
+                }
+                if index >= chars.len() {
+                    unreadable(&mut tokens, "a quote that never closes");
+                    return tokens;
                 }
             }
             '\\' if windows => {
@@ -74,14 +99,31 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
                     index += 1;
                 }
             }
-            '$' => {
+            // `$'…'` and `$"…"` are quotes.
+            '$' if !windows && matches!(next, Some('\'' | '"')) => in_word = true,
+            '$' | '`' if c == '$' || !windows => {
                 in_word = true;
-                index = region(&chars, index, &mut word);
+                let Some(next) = region(&chars, index, &mut word) else {
+                    unreadable(&mut tokens, "a substitution that never closes");
+                    return tokens;
+                };
+                index = next;
                 continue;
             }
-            '`' if !windows => {
-                in_word = true;
-                index = region(&chars, index, &mut word);
+            // A here-doc: `<<WORD` or `<<-WORD`, its body on the lines after this one.
+            '<' if !windows
+                && next == Some('<')
+                && chars.get(index + 2) != Some(&'<')
+                && !word.ends_with('<') =>
+            {
+                finish(&mut word, &mut in_word, &mut tokens);
+                let Some((delimiter, strip_tabs, end)) = here_doc_start(&chars, index + 2) else {
+                    unreadable(&mut tokens, "a here-doc cigen can't read");
+                    return tokens;
+                };
+                tokens.push(format!("<<{delimiter}"));
+                here_docs.push((delimiter, strip_tabs));
+                index = end;
                 continue;
             }
             // A redirection (`2>&1`, `>&2`, `&>log`) is part of a word.
@@ -101,6 +143,18 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
             ';' | '\n' => {
                 finish(&mut word, &mut in_word, &mut tokens);
                 separator(&mut tokens, ";");
+                if c == '\n' {
+                    for (delimiter, strip_tabs) in std::mem::take(&mut here_docs) {
+                        let Some((body, end)) =
+                            here_doc_body(&chars, index + 1, &delimiter, strip_tabs)
+                        else {
+                            unreadable(&mut tokens, "a here-doc that never ends");
+                            return tokens;
+                        };
+                        tokens.push(format!("{HERE_DOC}{body}"));
+                        index = end;
+                    }
+                }
             }
             '(' | ')' => {
                 finish(&mut word, &mut in_word, &mut tokens);
@@ -115,7 +169,66 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
         index += 1;
     }
     finish(&mut word, &mut in_word, &mut tokens);
+    if !here_docs.is_empty() {
+        unreadable(&mut tokens, "a here-doc that never ends");
+    }
     tokens
+}
+
+/// A here-doc's delimiter after `<<` (at `start`), quotes removed, whether it's `<<-`, and the
+/// index after the delimiter. None when there is no delimiter.
+fn here_doc_start(chars: &[char], start: usize) -> Option<(String, bool, usize)> {
+    let mut index = start;
+    let strip_tabs = chars.get(index) == Some(&'-');
+    if strip_tabs {
+        index += 1;
+    }
+    while chars.get(index).is_some_and(|c| *c == ' ' || *c == '\t') {
+        index += 1;
+    }
+    let mut delimiter = String::new();
+    while let Some(&c) = chars.get(index) {
+        if c.is_whitespace() || ";|&()<>".contains(c) {
+            break;
+        }
+        if !matches!(c, '\'' | '"' | '\\') {
+            delimiter.push(c);
+        }
+        index += 1;
+    }
+    (!delimiter.is_empty()).then_some((delimiter, strip_tabs, index))
+}
+
+/// The body of a here-doc whose lines start at `start`, up to the line that is `delimiter`
+/// (after leading tabs, with `<<-`), and the index of the newline ending that line (or the end).
+/// None when no line ends it.
+fn here_doc_body(
+    chars: &[char],
+    start: usize,
+    delimiter: &str,
+    strip_tabs: bool,
+) -> Option<(String, usize)> {
+    let mut body = String::new();
+    let mut index = start;
+    while index < chars.len() {
+        let end = chars[index..]
+            .iter()
+            .position(|c| *c == '\n')
+            .map_or(chars.len(), |at| index + at);
+        let line: String = chars[index..end].iter().collect();
+        let line = if strip_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line.as_str()
+        };
+        if line == delimiter {
+            return Some((body, end));
+        }
+        body.push_str(line);
+        body.push('\n');
+        index = end + 1;
+    }
+    None
 }
 
 fn path_char(c: char, windows: bool) -> char {
@@ -123,15 +236,15 @@ fn path_char(c: char, windows: bool) -> char {
 }
 
 /// Copies a `$( )`, `${ }`, `${{ }}`, backtick region or a plain `$` starting at `start` into
-/// `word`, whole, and returns the index after it.
-fn region(chars: &[char], start: usize, word: &mut String) -> usize {
+/// `word`, whole, and returns the index after it; None when it never closes.
+fn region(chars: &[char], start: usize, word: &mut String) -> Option<usize> {
     let (open, close) = match (chars[start], chars.get(start + 1)) {
         ('`', _) => ('`', '`'),
         ('$', Some('(')) => ('(', ')'),
         ('$', Some('{')) => ('{', '}'),
         _ => {
             word.push(chars[start]);
-            return start + 1;
+            return Some(start + 1);
         }
     };
     let mut index = start;
@@ -141,26 +254,36 @@ fn region(chars: &[char], start: usize, word: &mut String) -> usize {
         word.push(c);
         if open == '`' {
             if c == '`' && index > start {
-                return index + 1;
+                return Some(index + 1);
             }
         } else if c == open {
             depth += 1;
         } else if c == close {
             depth -= 1;
             if depth == 0 {
-                return index + 1;
+                return Some(index + 1);
             }
         }
         index += 1;
     }
-    index
+    None
 }
 
-/// A value such as a `working-directory`, as one word without its quotes.
-pub(in crate::inputs) fn unquote(text: &str, windows: bool) -> String {
-    shell_tokens(text, windows)
-        .into_iter()
-        .filter(|token| !SEPARATORS.contains(&token.as_str()))
-        .collect::<Vec<_>>()
-        .join(" ")
+/// A value such as a `working-directory`, as one word without its quotes; None when cigen
+/// can't read it (a quote that never closes).
+pub(in crate::inputs) fn unquote(text: &str, windows: bool) -> Option<String> {
+    let tokens = shell_tokens(text, windows);
+    if tokens
+        .iter()
+        .any(|token| token.starts_with([UNREADABLE, HERE_DOC]))
+    {
+        return None;
+    }
+    Some(
+        tokens
+            .into_iter()
+            .filter(|token| !SEPARATORS.contains(&token.as_str()))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
 }

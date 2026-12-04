@@ -115,8 +115,6 @@ fn moves_outside_what_cigen_models_are_lost() {
         ("for i in 1 2; do cd ..; done", "cd .."),
         ("while true; do cd ..; done", "cd .."),
         ("until false; do cd ..; done", "cd .."),
-        ("f() { cd ..; }", "cd .."),
-        ("function f { cd ..; }", "cd .."),
         ("case $X in a) cd tools ;; esac", "cd tools"),
         ("{ cd a; }", "cd a"),
         ("alias go='cd tools'", "go=cd tools"),
@@ -126,6 +124,23 @@ fn moves_outside_what_cigen_models_are_lost() {
         ("source tools/enter.sh", "source tools/enter.sh"),
         ("env -C tools sh check.sh", "env -C tools sh check.sh"),
         ("make -C tools", "make -C tools"),
+        ("eval \"cd tools\"; sh check.sh", "eval cd tools"),
+        (
+            "eval 'cd tools && sh check.sh'",
+            "eval cd tools && sh check.sh",
+        ),
+        ("$'cd tools'; sh check.sh", "cd tools"),
+        ("$\"cd tools\"", "cd tools"),
+        ("pnpm -C tools test", "pnpm -C tools test"),
+        ("pnpm --dir=tools test", "pnpm --dir=tools test"),
+        (
+            "docker run -w /src image make",
+            "docker run -w /src image make",
+        ),
+        (
+            "docker compose run --workdir /src app make",
+            "docker compose run --workdir /src app make",
+        ),
         ("make --directory=tools", "make --directory=tools"),
         ("git -C tools status", "git -C tools status"),
         ("pushd", "pushd"),
@@ -154,4 +169,48 @@ fn sourcing_a_home_or_absolute_script_is_fine() {
         ". ~/.cargo/env; source $HOME/.nvm/nvm.sh; source /etc/profile"
     ));
     assert!(only_commands("git commit -C HEAD; make test"));
+}
+
+#[test]
+fn what_cigen_cant_read_is_unreadable() {
+    let unreadable = |why: &str| Move::Unreadable(why.to_string());
+    for (text, why) in [
+        ("f() { cd ..; }; f", "a function (`f()`)"),
+        ("f() if true; then cd ..; fi; f; f", "a function (`f()`)"),
+        ("function f { cd ..; }", "a function (`function f`)"),
+        ("echo 'it never ends; cd tools", "a quote that never closes"),
+        ("echo \"never; cd tools", "a quote that never closes"),
+        ("x=$(cd tools; cd tools", "a substitution that never closes"),
+        (
+            "cat <<EOF > a\nno end; cd tools",
+            "a here-doc that never ends",
+        ),
+        (
+            "cat <<EOF\ncd tools\nEOF\nsh x.sh",
+            "a here-doc that mentions `cd`",
+        ),
+    ] {
+        assert_eq!(moves(text).last(), Some(&unreadable(why)), "{text}");
+    }
+}
+
+/// A here-doc's body is data: quotes in it don't open, and the script goes on after its end.
+#[test]
+fn a_here_doc_body_is_skipped() {
+    for text in [
+        "cat <<'EOF' > notes\ndon't stop\nEOF\ncd tools; sh check.sh",
+        "cat <<-END >notes\n\tdon't stop\n\tEND\ncd tools; sh check.sh",
+        "cat <<\"EOF\" | tee notes\n\"half\nEOF\ncd tools; sh check.sh",
+    ] {
+        let found = moves(text);
+        assert!(found.contains(&cd("tools")), "{text}: {found:?}");
+        assert!(
+            !found
+                .iter()
+                .any(|step| matches!(step, Move::Lost(_) | Move::Unreadable(_))),
+            "{text}: {found:?}"
+        );
+    }
+    // A here-string isn't a here-doc.
+    assert!(moves("cat <<< 'x'; cd tools").contains(&cd("tools")));
 }

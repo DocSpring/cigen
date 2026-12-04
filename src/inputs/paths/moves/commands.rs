@@ -1,6 +1,7 @@
 //! What single commands do to where a script is: `cd`, `pushd` and `popd`'s moves, `set -e` and
 //! `set +e`, and the commands that change directory some other way.
 
+use super::super::shell::{HERE_DOC, SEPARATORS, UNREADABLE};
 use super::{Move, REDIRECTION};
 
 /// The move a `cd`, `pushd`, `popd` or `chdir` with `args` makes; None for one cigen doesn't
@@ -82,6 +83,19 @@ pub(super) fn changes_directory_otherwise(name: &str, args: &[String]) -> bool {
             .iter()
             .take_while(|arg| arg.starts_with('-') || arg.contains('='))
             .any(|arg| arg.starts_with("-C")),
+        // `pnpm -C <dir>` or `--dir`, before or after the command.
+        "pnpm" => args
+            .iter()
+            .any(|arg| arg == "-C" || arg.starts_with("--dir") || is_short(arg, 'C')),
+        // `docker run -w <dir>` (and `exec`, `create`, `compose run`) runs in the container's
+        // directory, which may be the project mounted.
+        "docker" | "podman" => {
+            args.iter()
+                .any(|arg| matches!(arg.as_str(), "run" | "exec" | "create"))
+                && args
+                    .iter()
+                    .any(|arg| arg == "-w" || arg.starts_with("--workdir") || is_short(arg, 'w'))
+        }
         "set-location" | "push-location" | "pop-location" | "sl" => true,
         _ => false,
     }
@@ -99,4 +113,31 @@ pub(super) fn is_assignment(token: &str) -> bool {
             && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
             && !name.starts_with(|c: char| c.is_ascii_digit())
     })
+}
+
+/// The index after the last word of the command at `index`.
+pub(super) fn command_end(tokens: &[String], index: usize) -> usize {
+    tokens[index + 1..]
+        .iter()
+        .position(|token| {
+            SEPARATORS.contains(&token.as_str()) || token.starts_with([UNREADABLE, HERE_DOC])
+        })
+        .map_or(tokens.len(), |at| index + 1 + at)
+}
+
+/// The separator before the command at `index`, past any prefix words.
+pub(super) fn separator_before(tokens: &[String], index: usize) -> Option<&str> {
+    tokens[..index]
+        .iter()
+        .rev()
+        .find(|token| SEPARATORS.contains(&token.as_str()))
+        .map(String::as_str)
+}
+
+/// Whether the list holding the command that ends at `end` is sent to the background (`&`).
+pub(super) fn list_in_background(tokens: &[String], end: usize) -> bool {
+    tokens[end..]
+        .iter()
+        .find(|token| matches!(token.as_str(), ";" | "&" | "(" | ")"))
+        .is_some_and(|token| token == "&")
 }

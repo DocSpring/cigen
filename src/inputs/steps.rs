@@ -23,7 +23,7 @@ use std::path::Path;
 const MAX_CDS: usize = 64;
 
 /// Why a job always runs when a path reads differently on Windows and elsewhere.
-const BACKSLASH: &str = "a backslash in a path on a runner cigen can't tell is Windows or not";
+const BACKSLASH: &str = "a path with a backslash, which separates directories only if the runner is Windows (and cigen can't tell)";
 
 /// The shell assumed when cigen can't tell: no backslash paths, and a failing `cd` may not stop
 /// the script.
@@ -34,8 +34,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 
 mod follow;
 mod shells;
-use follow::quoted;
-use shells::{runner_shell, shell_named};
+use shells::{quoted, runner_shell, shell_named};
 
 pub(super) struct Walk<'a> {
     /// The project, where named files are looked up; None to look only for `unplaced`.
@@ -179,8 +178,8 @@ impl<'a> Walk<'a> {
                         }
                         Some(Place::Unknown) => {
                             let shell = starts.shell.unwrap_or(BASH_WITHOUT_ERREXIT);
-                            let own = self.rules.rooted(&unquote(own, shell.windows));
-                            self.unplaced.insert(quoted(&own));
+                            let read = unquote(own, shell.windows).unwrap_or(own.clone());
+                            self.unplaced.insert(quoted(&self.rules.rooted(&read)));
                         }
                     }
                 }

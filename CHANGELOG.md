@@ -77,8 +77,9 @@ Each release's section is its GitHub release notes.
   alone or after the workspace, a glob, a path that leaves the project, an absolute, home or temporary path, or more
   than 64 directory changes in a step), or a change of directory anywhere but a plain sequence, a `&&` or `||` list,
   an `if`, a subshell, `pushd` or `popd` (a `cd` in a loop, a function, a `case` branch, a pipeline, the background,
-  `bash -c '…'` or `$( )`, an alias, `CDPATH`, a sourced project script, `env -C`, `make -C`, `git -C`, or a
-  backslash on a runner that may or may not be Windows), now always runs, and `cigen generate` warns about it.
+  `bash -c '…'`, `eval` or `$( )`, an alias, a here-doc's body, `CDPATH`, a sourced project script, `env -C`,
+  `make -C`, `git -C`, `pnpm -C`, `docker run -w`, or a backslash on a runner that may or may not be Windows), or a
+  script it can't read (a function, a quote that never closes), now always runs, and `cigen generate` warns about it.
 - With GitHub's `defaults.run.working-directory` on a job or workflow, cigen's own steps (installing cigen, hashing,
   the skip check, recording) start in the workspace root (`working-directory: ${{ github.workspace }}`). They started
   in the default directory, where they couldn't find the config, and the job failed.

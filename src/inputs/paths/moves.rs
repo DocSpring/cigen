@@ -5,7 +5,7 @@
 //! project script, `CDPATH`, `env -C`, `make -C`, `git -C`), is [`Move::Lost`]: what follows it
 //! can't be placed, so the job always runs.
 
-use super::shell::SEPARATORS;
+use super::shell::{HERE_DOC, SEPARATORS, UNREADABLE};
 use once_cell::sync::Lazy;
 use regex::Regex;
 
@@ -50,6 +50,9 @@ pub(in crate::inputs) enum Move {
     Close,
     /// A change of directory cigen doesn't follow, as written: what follows it can't be placed
     Lost(String),
+    /// What cigen can't read, described (a quote that never closes, a function): what follows it
+    /// can't be placed
+    Unreadable(String),
 }
 
 impl Move {
@@ -80,7 +83,7 @@ enum Block {
 }
 
 /// Words that come before a command without ending its command position.
-const PREFIXES: &[&str] = &["!", "time", "builtin", "command", "eval", "exec"];
+const PREFIXES: &[&str] = &["!", "time", "builtin", "command", "exec"];
 
 /// A word that holds a command changing directory: a `cd` inside a quoted script (`bash -c
 /// 'cd a && …'`), a substitution (`$(cd a && pwd)`) or an alias (`alias go='cd tools'`), which
@@ -101,7 +104,10 @@ static REDIRECTION: Lazy<Regex> =
 pub(in crate::inputs) fn cd_moves(tokens: &[String], windows: bool) -> Vec<Move> {
     let mut moves = read_moves(tokens, windows);
     // Nothing after a move cigen can't follow matters: where the script is is unknown.
-    if let Some(at) = moves.iter().position(|step| matches!(step, Move::Lost(_))) {
+    if let Some(at) = moves
+        .iter()
+        .position(|step| matches!(step, Move::Lost(_) | Move::Unreadable(_)))
+    {
         moves.truncate(at + 1);
     } else if moves.last().is_some_and(|step| *step != Move::End) {
         moves.push(Move::End);
@@ -113,19 +119,28 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
     let mut moves = Vec::new();
     let mut blocks: Vec<Block> = Vec::new();
     let mut command_position = true;
-    // The next `{` or `(` opens a function's body.
-    let mut function = false;
     let mut index = 0;
     while index < tokens.len() {
         let token = tokens[index].as_str();
+        if let Some(why) = token.strip_prefix(UNREADABLE) {
+            moves.push(Move::Unreadable(why.to_string()));
+            return moves;
+        }
+        // A here-doc's body is data for a command, unless it may change directory.
+        if let Some(body) = token.strip_prefix(HERE_DOC) {
+            if CHANGES_DIRECTORY.is_match(body) {
+                moves.push(Move::Unreadable(
+                    "a here-doc that mentions `cd`".to_string(),
+                ));
+                return moves;
+            }
+            index += 1;
+            continue;
+        }
         let in_case = blocks.last() == Some(&Block::Case);
         if SEPARATORS.contains(&token) {
             match token {
                 "(" | ")" if in_case => {}
-                "(" if function => {
-                    blocks.push(Block::Other);
-                    function = false;
-                }
                 "(" => {
                     blocks.push(Block::Subshell);
                     moves.push(Move::Open);
@@ -156,13 +171,20 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
             index += 1;
             continue;
         }
-        // A function definition: `name() …` or `function name …`.
+        // A function definition: `name() …` or `function name …`. Its body may be any compound
+        // command, run any number of times.
         if tokens.get(index + 1).map(String::as_str) == Some("(")
             && tokens.get(index + 2).map(String::as_str) == Some(")")
         {
-            function = true;
-            index += 3;
-            continue;
+            moves.push(Move::Unreadable(format!("a function (`{token}()`)")));
+            return moves;
+        }
+        if name == "function" {
+            let defined = tokens.get(index + 1).map_or("", String::as_str);
+            moves.push(Move::Unreadable(format!(
+                "a function (`function {defined}`)"
+            )));
+            return moves;
         }
         let in_if = blocks.last() == Some(&Block::If);
         match name.as_str() {
@@ -180,10 +202,7 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
             }
             "for" | "while" | "until" | "select" => blocks.push(Block::Other),
             "case" => blocks.push(Block::Case),
-            "{" => {
-                blocks.push(Block::Other);
-                function = false;
-            }
+            "{" => blocks.push(Block::Other),
             "done" | "esac" | "}" if matches!(blocks.last(), Some(Block::Other | Block::Case)) => {
                 blocks.pop();
                 moves.push(Move::Command);
@@ -194,10 +213,6 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
                 return moves;
             }
             "do" | "in" => {}
-            "function" => {
-                function = true;
-                index += 1;
-            }
             "exit" | "return" => {
                 moves.push(Move::Exit);
                 index = command_end(tokens, index);
@@ -217,6 +232,12 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
                     || (windows && name == "chdir");
                 if let Some(errexit) = sets_errexit(&name, args) {
                     moves.push(Move::Errexit(errexit));
+                } else if (name == "eval" && !args.is_empty())
+                    || (!is_move && CHANGES_DIRECTORY.is_match(token))
+                {
+                    // `eval` runs its arguments as a script; a command word holding a `cd`
+                    // (`$'cd tools'`) is one cigen doesn't read.
+                    moves.push(Move::Lost(written()));
                 } else if changes_directory_otherwise(&name, args) {
                     moves.push(Move::Lost(written()));
                 } else if is_move {
@@ -251,33 +272,11 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
     moves
 }
 
-/// The index after the last word of the command at `index`.
-fn command_end(tokens: &[String], index: usize) -> usize {
-    tokens[index + 1..]
-        .iter()
-        .position(|token| SEPARATORS.contains(&token.as_str()))
-        .map_or(tokens.len(), |at| index + 1 + at)
-}
-
-/// The separator before the command at `index`, past any prefix words.
-fn separator_before(tokens: &[String], index: usize) -> Option<&str> {
-    tokens[..index]
-        .iter()
-        .rev()
-        .find(|token| SEPARATORS.contains(&token.as_str()))
-        .map(String::as_str)
-}
-
-/// Whether the list holding the command that ends at `end` is sent to the background (`&`).
-fn list_in_background(tokens: &[String], end: usize) -> bool {
-    tokens[end..]
-        .iter()
-        .find(|token| matches!(token.as_str(), ";" | "&" | "(" | ")"))
-        .is_some_and(|token| token == "&")
-}
-
 mod commands;
-use commands::{changes_directory_otherwise, directory_move, is_assignment, sets_errexit};
+use commands::{
+    changes_directory_otherwise, command_end, directory_move, is_assignment, list_in_background,
+    separator_before, sets_errexit,
+};
 
 #[cfg(test)]
 mod tests;

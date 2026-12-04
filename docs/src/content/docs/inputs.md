@@ -138,14 +138,19 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
   (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but the checkout's), and more than 64 directory changes in
   one step, or more than 16 places the script may be in. So does a change of directory anywhere cigen doesn't model
   exactly: it follows only plain sequences, `&&` and `||` lists, `if`, subshells, `pushd` and `popd`. A `cd` in a
-  loop, a function body (called or not), a `case` branch or a `{ }` group, in a pipeline or a list sent to the
-  background (`cd a && make &`), inside a quoted script or a substitution (`bash -c 'cd a && make'`,
-  `x=$(cd a && pwd)`), or in an alias makes the job always run, as do `CDPATH`, sourcing a project script
-  (`. ./tools/enter.sh`), `env -C`, `make -C`, `git -C`, `pushd -n`, a `popd` or `cd -` with nowhere to go back to,
+  loop, a `case` branch or a `{ }` group, in a pipeline or a list sent to the background (`cd a && make &`), inside a
+  quoted script, `eval` or a substitution (`bash -c 'cd a && make'`, `eval "cd a"`, `x=$(cd a && pwd)`), in an alias,
+  or in a here-doc's body makes the job always run, as do any function definition, a quote or substitution that never
+  closes, a here-doc that never ends, `CDPATH`, sourcing a project script (`. ./tools/enter.sh`), `env -C`,
+  `make -C`, `git -C`, `pnpm -C`, `docker run -w`, `pushd -n`, a `popd` or `cd -` with nowhere to go back to,
   PowerShell's `Set-Location`, and, on a runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a
   backslash in a path. Write the directory as a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let
-  the job skip.
+  the job skip. This errs towards running: the word `cd` anywhere in a command's arguments
+  (`git commit -m "cd fix"`), in a here-doc, or after cmd's `&` makes the job always run too.
 - A `cd` in a script the step runs isn't seen.
+- A command that runs something in another directory through its own option (`find -execdir`, `sudo -D`,
+  PowerShell's `Start-Process -WorkingDirectory`; only `env -C`, `make -C`, `git -C`, `pnpm -C` and `docker run -w`
+  are handled) isn't seen. Declare the files it uses in `inputs`.
 - A `cd` through a symbolic link is followed by name, so `cd link && sh ../check.sh` is looked up beside the link, not
   beside the directory it points to.
 - A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
