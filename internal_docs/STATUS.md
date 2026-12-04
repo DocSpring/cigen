@@ -421,13 +421,16 @@ What the code does today, checked against the code in December 2026. Where cigen
 26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
     `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
     The docs said the block was merged; the job's top-level `env:` works.
-27. On CircleCI, anyone who can push can write a pass that `main` will trust. Pass keys name the branch, and a pipeline
+
+<!-- 27 is PR #75's (the GitHub skip flow records a pass under any trigger). -->
+
+28. On CircleCI, anyone who can push can write a pass that `main` will trust. Pass keys name the branch, and a pipeline
     looks up its own branch's and then `main`'s, so a pass recorded by an ordinary branch build never counts on `main`
     (until #73 the key had no branch, and a pass on any branch was reused on `main`). But CircleCI's cache is shared
     by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
     `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
     is always `main`.
-28. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
+29. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
     cache, and one container passing doesn't mean the job did. The gate still checks every container.
 
 ## Next

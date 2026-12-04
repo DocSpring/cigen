@@ -178,14 +178,53 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Compute job hash
+        name: Install cigen 0.2.0
         command: |
-          set -euo pipefail
-          mkdir -p /tmp/cigen /tmp/cigen_job_exists
-          JOB_HASH=$(cigen hash --job mysql --modules-digest 84b82811f4653f66 | tr -d '\r')
-          printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
-          echo "export JOB_HASH=$JOB_HASH" >> $BASH_ENV
-          echo "Computed job hash: $JOB_HASH"
+          set -eu
+          version=0.2.0
+          base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+          case "$(uname -s)" in
+            Linux) os=unknown-linux-musl ;;
+            Darwin) os=apple-darwin ;;
+            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+          esac
+          case "$(uname -m)" in
+            x86_64 | amd64) arch=x86_64 ;;
+            aarch64 | arm64) arch=aarch64 ;;
+            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+          esac
+          asset="cigen-$arch-$os.tar.gz"
+          dir="${TMPDIR:-/tmp}/cigen-install"
+          mkdir -p "$dir/bin"
+          fetch() {
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 3 "$1" -o "$2"
+            else
+              wget -q "$1" -O "$2"
+            fi
+          }
+          fetch "$base/v$version/$asset" "$dir/$asset"
+          fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+          expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+          else
+            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+          fi
+          if [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+            exit 1
+          fi
+          tar -xzf "$dir/$asset" -C "$dir/bin"
+          echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
+    - run:
+        name: Hash inputs
+        command: |
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
+          hash=$(cigen hash --job mysql --modules-digest 84b82811f4653f66)
+          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/mysql"
+          echo "Hash: $hash"
     - run:
         name: Wait for the job's services
         command: |
@@ -208,23 +247,31 @@ jobs:
     - run:
         command: mysql -e 'select 1'
     - run:
-        name: Record job completion
+        name: Mark job passed for cigen_gate
         command: |
-          set -euo pipefail
-          mkdir -p /tmp/cigen_job_exists
-          if [ -z "${JOB_HASH:-}" ]; then
-            JOB_HASH=$(cigen hash --job mysql --modules-digest 84b82811f4653f66 | tr -d '\r')
-          fi
-          printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
-          touch "/tmp/cigen_job_exists/done_${JOB_HASH}"
-          echo "Recorded job completion for $JOB_HASH"
-        when: on_success
-    - save_cache:
-        name: Persist job status
-        key: linux-{{ checksum "/etc/os-release" }}-job_status-exists-v1-mysql-{{ checksum "/tmp/cigen/job_hash" }}
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/mysql"
+          touch "${TMPDIR:-/tmp}/cigen/gate/mysql/${CIRCLE_NODE_INDEX:-0}"
+    - persist_to_workspace:
+        root: /tmp/cigen/gate
         paths:
-        - /tmp/cigen_job_exists
-        when: on_success
+        - mysql
+    - run:
+        name: Mark pass
+        command: |
+          set -eu
+          if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
+            echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
+          cp "${TMPDIR:-/tmp}/cigen/hashes/mysql" "${TMPDIR:-/tmp}/cigen/passed/mysql"
+    - save_cache:
+        name: Record pass
+        key: 'cigen-pass-v2-mysql-{{ checksum "/tmp/cigen/hashes/mysql" }}-branch:{{ .Branch }}:'
+        paths:
+        - /tmp/cigen/passed/mysql
   test:
     docker:
     - image: cimg/base:current
@@ -235,14 +282,53 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Compute job hash
+        name: Install cigen 0.2.0
         command: |
-          set -euo pipefail
-          mkdir -p /tmp/cigen /tmp/cigen_job_exists
-          JOB_HASH=$(cigen hash --job test --modules-digest ff08fac187375dd1 | tr -d '\r')
-          printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
-          echo "export JOB_HASH=$JOB_HASH" >> $BASH_ENV
-          echo "Computed job hash: $JOB_HASH"
+          set -eu
+          version=0.2.0
+          base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+          case "$(uname -s)" in
+            Linux) os=unknown-linux-musl ;;
+            Darwin) os=apple-darwin ;;
+            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+          esac
+          case "$(uname -m)" in
+            x86_64 | amd64) arch=x86_64 ;;
+            aarch64 | arm64) arch=aarch64 ;;
+            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+          esac
+          asset="cigen-$arch-$os.tar.gz"
+          dir="${TMPDIR:-/tmp}/cigen-install"
+          mkdir -p "$dir/bin"
+          fetch() {
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 3 "$1" -o "$2"
+            else
+              wget -q "$1" -O "$2"
+            fi
+          }
+          fetch "$base/v$version/$asset" "$dir/$asset"
+          fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+          expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+          else
+            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+          fi
+          if [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+            exit 1
+          fi
+          tar -xzf "$dir/$asset" -C "$dir/bin"
+          echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
+    - run:
+        name: Hash inputs
+        command: |
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
+          hash=$(cigen hash --job test --modules-digest ff08fac187375dd1)
+          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
+          echo "Hash: $hash"
     - run:
         name: Wait for the job's services
         command: |
@@ -270,25 +356,64 @@ jobs:
     - run:
         command: psql -c 'select 1' && redis-cli -u "$REDIS_URL" ping
     - run:
-        name: Record job completion
+        name: Mark job passed for cigen_gate
         command: |
-          set -euo pipefail
-          mkdir -p /tmp/cigen_job_exists
-          if [ -z "${JOB_HASH:-}" ]; then
-            JOB_HASH=$(cigen hash --job test --modules-digest ff08fac187375dd1 | tr -d '\r')
-          fi
-          printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
-          touch "/tmp/cigen_job_exists/done_${JOB_HASH}"
-          echo "Recorded job completion for $JOB_HASH"
-        when: on_success
-    - save_cache:
-        name: Persist job status
-        key: linux-{{ checksum "/etc/os-release" }}-job_status-exists-v1-test-{{ checksum "/tmp/cigen/job_hash" }}
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/test"
+          touch "${TMPDIR:-/tmp}/cigen/gate/test/${CIRCLE_NODE_INDEX:-0}"
+    - persist_to_workspace:
+        root: /tmp/cigen/gate
         paths:
-        - /tmp/cigen_job_exists
-        when: on_success
+        - test
+    - run:
+        name: Mark pass
+        command: |
+          set -eu
+          if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
+            echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
+          cp "${TMPDIR:-/tmp}/cigen/hashes/test" "${TMPDIR:-/tmp}/cigen/passed/test"
+    - save_cache:
+        name: Record pass
+        key: 'cigen-pass-v2-test-{{ checksum "/tmp/cigen/hashes/test" }}-branch:{{ .Branch }}:'
+        paths:
+        - /tmp/cigen/passed/test
+  cigen_gate:
+    docker:
+    - image: cimg/base:2026.11
+    environment:
+      CIGEN_GATE_JOBS: mysql test
+    steps:
+    - attach_workspace:
+        at: /tmp/cigen/gate
+    - run:
+        name: Check every job passed
+        command: |
+          set -eu
+          dir="${TMPDIR:-/tmp}/cigen/gate"
+          missing=""
+          for entry in $CIGEN_GATE_JOBS; do
+            job="${entry%%:*}"
+            want=1
+            case "$entry" in *:*) want="${entry#*:}" ;; esac
+            have=0
+            if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -type f | wc -l | tr -d ' '); fi
+            if [ "$have" -lt "$want" ]; then missing="$missing $job"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "These jobs didn't pass:$missing"
+            exit 1
+          fi
+          echo "Every job passed or was skipped because it already passed."
 workflows:
   ci:
     jobs:
     - mysql
     - test
+    - cigen_gate:
+        requires:
+        - mysql: terminal
+        - test: terminal
