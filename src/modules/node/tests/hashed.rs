@@ -35,7 +35,7 @@ fn a_loose_version_installs_the_release_the_hash_step_wrote() {
         ("package.json", r#"{"packageManager": "pnpm@9.15.0"}"#),
         ("pnpm-lock.yaml", ""),
     ]);
-    let output = node_release_output("22");
+    let output = node_release_output(".");
     let with = setup_node(hashed_node("{ version: '22' }", &dir).as_ref());
     assert_eq!(
         with["node-version"],
@@ -56,7 +56,7 @@ fn a_loose_version_installs_the_release_the_hash_step_wrote() {
 #[test]
 fn a_version_file_is_setup_nodes_fallback() {
     let dir = project(PNPM);
-    let output = node_release_output("22");
+    let output = node_release_output(".");
     let with = setup_node(hashed_node("{}", &dir).as_ref());
     assert_eq!(with["node-version-file"], ".nvmrc");
     assert_eq!(
@@ -66,23 +66,28 @@ fn a_version_file_is_setup_nodes_fallback() {
 }
 
 #[test]
-fn an_exact_version_or_no_hash_step_is_given_as_written() {
+fn an_exact_version_reads_the_output_too_and_no_hash_step_gives_it_as_written() {
     let dir = project(&[
         ("package.json", r#"{"packageManager": "pnpm@9.15.0"}"#),
         ("pnpm-lock.yaml", ""),
     ]);
+    let output = node_release_output(".");
     let with = setup_node(hashed_node("{ version: '22.11.0' }", &dir).as_ref());
-    assert_eq!(with["node-version"], "22.11.0");
+    assert_eq!(
+        with["node-version"],
+        format!("${{{{ steps.compute_hash.outputs.{output} || '22.11.0' }}}}")
+    );
     assert!(with.get("check-latest").is_none());
     let unhashed = node("{ version: '22' }", &dir).unwrap();
     assert_eq!(setup_node(unhashed.as_ref())["node-version"], "22");
 }
 
 #[test]
-fn each_version_has_its_own_output() {
-    assert_ne!(node_release_output("22"), node_release_output("20"));
+fn each_module_path_has_its_own_output() {
+    assert_ne!(node_release_output("."), node_release_output("web"));
+    assert_eq!(node_release_output("web"), node_release_output("web"));
     assert!(
-        node_release_output(">=20 <23")
+        node_release_output("apps/web site")
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_')
     );

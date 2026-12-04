@@ -222,3 +222,34 @@ fn a_planned_job_installs_the_release_its_plan_hashed() {
         "{run}"
     );
 }
+
+/// The version changed without regenerating: the hash step names its output by the module's
+/// path, not the version, so setup-node still installs the release the new hash names, and the
+/// pass it records is for that release.
+#[test]
+fn a_version_file_bumped_without_regenerating_installs_the_new_release() {
+    let repo = fixture("github", "ubuntu-latest");
+    let mut sim = github_simulator(&repo);
+    let dist = tempfile::tempdir().unwrap();
+    publish(dist.path(), &["v22.12.0", "v20.18.1"]);
+    index_at(&mut sim, dist.path());
+    let sha = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
+
+    // Loose to loose, then loose to exact: neither is in the generated workflow.
+    for (version, release) in [("20", "20.18.1"), ("22.12.0", "22.12.0")] {
+        repo.write(".nvmrc", &format!("{version}\n"));
+        let bumped = repo.commit(&format!("Node {version}, not regenerated"));
+        let run = sim.run(WORKFLOW, &push(&bumped)).unwrap();
+        assert!(tests_ran(&run), "{version}\n{run}");
+        assert_eq!(
+            setup_node_input(&run, "node-version").as_deref(),
+            Some(release),
+            "{version}\n{run}"
+        );
+    }
+    // Back to `22`: the first run's inputs and release, so its pass matches.
+    repo.write(".nvmrc", "22\n");
+    let back = repo.commit("Node 22 again");
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&back)).unwrap()));
+}

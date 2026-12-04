@@ -21,6 +21,9 @@ jobs:
       hash_toolchains-beta: ${{ steps.hashes.outputs.hash_toolchains-beta }}
       plan_toolchains-stable: ${{ steps.decide.outputs.plan_toolchains-stable }}
       hash_toolchains-stable: ${{ steps.hashes.outputs.hash_toolchains-stable }}
+      plan_web: ${{ steps.decide.outputs.plan_web }}
+      hash_web: ${{ steps.hashes.outputs.hash_web }}
+      node_releases_web: ${{ steps.hashes.outputs.node_releases_web }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -74,7 +77,8 @@ jobs:
           --github-job toolchains-beta:toolchains \
           --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
           --github-job toolchains-stable:toolchains \
-          --github-matrix 'toolchains-stable={"toolchain":"stable"}'
+          --github-matrix 'toolchains-stable={"toolchain":"stable"}' \
+          --github-job web:web=dc71b3272432d488
       shell: bash
     - name: Look up build
       id: lookup_build
@@ -112,6 +116,15 @@ jobs:
         path: .cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ steps.hashes.outputs.hash_toolchains-stable }}
         lookup-only: true
+    - name: Look up web
+      id: lookup_web
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: .cigen/skip-cache/web
+        key: cigen/1/0/web/${{ steps.hashes.outputs.hash_web }}
+        lookup-only: true
     - name: Plan the jobs
       id: decide
       env:
@@ -132,6 +145,8 @@ jobs:
           --hit "toolchains-beta=${{ steps.lookup_toolchains-beta.outputs.cache-hit }}" \
           --github-job toolchains-stable \
           --hit "toolchains-stable=${{ steps.lookup_toolchains-stable.outputs.cache-hit }}" \
+          --github-job web \
+          --hit "web=${{ steps.lookup_web.outputs.cache-hit }}" \
           --always 'lint=`skip: in_job`' \
           --always 'notify=it has no inputs to check' \
           --always 'platforms=it runs GitHub'\''s own matrix, so each entry checks its own pass' \
@@ -649,6 +664,97 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+  web:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Install cigen 0.2.0
+      run: |
+        set -eu
+        version=0.2.0
+        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+        case "$(uname -s)" in
+          Linux) os=unknown-linux-musl ;;
+          Darwin) os=apple-darwin ;;
+          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+        esac
+        case "$(uname -m)" in
+          x86_64 | amd64) arch=x86_64 ;;
+          aarch64 | arm64) arch=aarch64 ;;
+          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+        esac
+        asset="cigen-$arch-$os.tar.gz"
+        dir="${RUNNER_TEMP:-/tmp}/cigen"
+        mkdir -p "$dir/bin"
+        fetch() {
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 "$1" -o "$2"
+          else
+            wget -q "$1" -O "$2"
+          fi
+        }
+        fetch "$base/v$version/$asset" "$dir/$asset"
+        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+        else
+          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          exit 1
+        fi
+        tar -xzf "$dir/$asset" -C "$dir/bin"
+        echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
+    - name: Compute source hash
+      id: compute_hash
+      run: |
+        set -euo pipefail
+        mkdir -p .cigen/skip-cache
+        mkdir -p .cigen/cache
+        cigen hash \
+          --job web \
+          --base-dir . \
+          --modules-digest dc71b3272432d488 \
+          --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
+          --output job_hash \
+          --cache .cigen/cache/file-hashes.json
+      env:
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_web }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_web }}
+      shell: bash
+    - name: Prepare Node runtime for actions
+      if: ${{ env.ACT == 'true' }}
+      run: |
+        set -e
+        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
+          apt-get update
+          apt-get install -y nodejs npm protobuf-compiler
+        fi
+      shell: bash
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        check-latest: true
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '22' }}
+        package-manager-cache: false
+    - run: node --version
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+      shell: bash
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_web != 'skip' }}
+    needs:
+    - cigen_plan
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   cigen_gate:
     needs:
     - build
@@ -658,6 +764,7 @@ jobs:
     - test
     - toolchains-beta
     - toolchains-stable
+    - web
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -725,6 +832,22 @@ jobs:
       with:
         path: .cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ needs.toolchains-stable.outputs.cigen_hash }}
+    - name: Record web
+      if: needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.web.outputs.cigen_hash }}
+      run: |
+        set -e
+        mkdir -p .cigen/skip-cache/web
+        date > ".cigen/skip-cache/web/$JOB_HASH"
+      shell: bash
+    - name: Save web
+      if: env.ACT != 'true' && needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: .cigen/skip-cache/web
+        key: cigen/1/0/web/${{ needs.web.outputs.cigen_hash }}
     - name: Fail if any job failed or was cancelled
       if: ${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
       run: |
@@ -735,5 +858,6 @@ jobs:
         echo 'test: ${{ needs.test.result }}'
         echo 'toolchains-beta: ${{ needs.toolchains-beta.result }}'
         echo 'toolchains-stable: ${{ needs.toolchains-stable.result }}'
+        echo 'web: ${{ needs.web.result }}'
         exit 1
       shell: bash

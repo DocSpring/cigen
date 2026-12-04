@@ -35,9 +35,13 @@ pub(super) const INDEX_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct FloatingPin {
     /// The toolchain family (`rust`, `node`).
     pub toolchain: String,
-    /// What to resolve: a Rust channel (`stable`, `1.80`) or a loose Node version (`22`,
-    /// `lts/*`, `>=20 <23`).
+    /// What to resolve: a Rust channel (`stable`, `1.80`) or a Node version (`22`, `lts/*`,
+    /// `>=20 <23`, or an exact `22.11.0`, which resolves to itself).
     pub channel: String,
+    /// The hash step's output that gets the release it resolved to, which the job installs
+    /// (Node's: `node_release_<digest of the module's path>`). Not hashed.
+    #[serde(skip)]
+    pub output: Option<String>,
 }
 
 impl FloatingPin {
@@ -45,14 +49,16 @@ impl FloatingPin {
         Self {
             toolchain: "rust".to_string(),
             channel,
+            output: None,
         }
     }
 
-    /// A loose Node version, already checked with `node_spec`.
-    pub fn node(spec: String) -> Self {
+    /// The Node version of the `node` module in `path`, already checked with `node_spec`.
+    pub fn node(spec: String, path: &str) -> Self {
         Self {
             toolchain: "node".to_string(),
             channel: spec,
+            output: Some(node_release_output(path)),
         }
     }
 }
@@ -153,12 +159,13 @@ pub fn with_planned_node_releases<T>(
     result
 }
 
-/// The hash step's output that holds the release a loose Node version resolved to
-/// (`node_release_<digest of the version>`): a job can have two `node` modules with different
-/// versions, and a version (`>=20 <23`) isn't an output name.
-pub fn node_release_output(spec: &str) -> String {
+/// The hash step's output that holds the release the Node version of the `node` module in
+/// `path` resolved to (`node_release_<digest of the path>`). It's named by the module's path,
+/// not its version, so a version changed without regenerating (`.nvmrc`, `engines.node`) still
+/// reaches the generated setup-node; a job's `node` modules each have their own path.
+pub fn node_release_output(path: &str) -> String {
     use sha2::{Digest, Sha256};
-    let digest = hex::encode(Sha256::digest(spec.as_bytes()));
+    let digest = hex::encode(Sha256::digest(path.as_bytes()));
     format!("node_release_{}", &digest[..12])
 }
 
@@ -180,7 +187,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     if let Source::AsOf { channels, .. } | Source::Fixed { channels } = &source {
         channels.meet(pin);
     }
-    let FloatingPin { toolchain, channel } = pin;
+    let FloatingPin {
+        toolchain, channel, ..
+    } = pin;
     if toolchain == "node" {
         return node::resolve(channel, &source);
     }

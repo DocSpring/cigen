@@ -39,18 +39,20 @@ impl Node {
             )),
         }
         let mut with = BTreeMap::new();
-        // A loose version is hashed as the release it resolves to, which the hash step writes
-        // as an output: setup-node installs that exact release, so the job runs on the Node its
-        // hash names. The output is empty when the version couldn't be resolved (that hash is
-        // used once, so the job runs), and setup-node falls back to the version as written.
+        // The hash step writes the release the version resolved to (a loose one's newest
+        // match, an exact one itself) as an output named by the module's path: setup-node
+        // installs that exact release, so the job runs on the Node its hash names, even after
+        // the version changed without regenerating. The output is empty when the version
+        // couldn't be resolved (that hash is used once, so the job runs), and setup-node falls
+        // back to the version file, or the version as written.
         let loose = self
             .version
             .spec()
             .filter(|spec| matches!(crate::hashing::floating::node_spec(spec), Ok(Some(_))));
-        let hashed = loose.filter(|_| self.hashed).map(|spec| {
+        let hashed = (self.hashed && self.version.spec().is_some()).then(|| {
             format!(
                 "steps.compute_hash.outputs.{}",
-                crate::hashing::floating::node_release_output(spec)
+                crate::hashing::floating::node_release_output(&self.path)
             )
         });
         match &self.version {
@@ -66,9 +68,10 @@ impl Node {
             }
             Version::Given(version) | Version::Engines { range: version, .. } => {
                 let value = match &hashed {
-                    Some(output) => {
-                        format!("${{{{ {output} || '{}' }}}}", version.replace('\'', "''"))
-                    }
+                    Some(output) => format!(
+                        "${{{{ {output} || '{}' }}}}",
+                        version.replace('\'', "''")
+                    ),
                     None => version.clone(),
                 };
                 with.insert("node-version".to_string(), Value::from(value));

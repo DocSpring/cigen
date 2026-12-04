@@ -18,6 +18,8 @@ Each release's section is its GitHub release notes.
 - In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
   on: the run steps modules add on GitHub now say `shell: bash` (except in a container job), and a job's hash covers
   its modules' steps for every provider the config names.
+- A job that uses the `node` module gets a new hash once, on CircleCI too: its generated `setup-node` now reads the
+  release the hash step resolved, and a job's hash covers its modules' steps for every provider the config names.
 
 ### Skipping
 

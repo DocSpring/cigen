@@ -64,27 +64,28 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
         let pipeline = args.pipeline.parse()?;
         let planned = planned_node_releases(args.node_releases.as_deref());
-        let job_hash = cigen::hashing::floating::with_planned_node_releases(planned, || {
-            job_hash(
-                &args.base_dir,
-                args.config.as_deref(),
-                args.cache_path.as_deref(),
-                job_id,
-                args.modules_digest.as_deref(),
-                args.matrix.as_deref(),
-                &pipeline,
-            )
-        })?;
+        let job_hash =
+            cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
+                job_hash(
+                    &args.base_dir,
+                    args.config.as_deref(),
+                    args.cache_path.as_deref(),
+                    job_id,
+                    args.modules_digest.as_deref(),
+                    args.matrix.as_deref(),
+                    &pipeline,
+                )
+            })?;
+        for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
+            println!("{warning}");
+        }
         if let Some(warning) = expect_warning(job_id, args.expect.as_deref(), &job_hash.hash) {
             println!("{warning}");
         }
         // Before the hash, which a step reads last: the release the job's `setup-node` installs.
         if args.output_name.is_some() {
-            for (spec, release) in &job_hash.node_releases {
-                write_github_output(
-                    &cigen::hashing::floating::node_release_output(spec),
-                    release,
-                )?;
+            for (output, release) in &job_hash.release_outputs {
+                write_github_output(output, release)?;
             }
         }
         emit(&args, &job_hash.hash)
@@ -167,6 +168,26 @@ fn planned_node_releases(json: Option<&str>) -> BTreeMap<String, String> {
         );
         BTreeMap::new()
     })
+}
+
+/// A warning for each planned release the job didn't hash: a version the job doesn't have, or a
+/// tag its version doesn't take in (the job resolved that version itself).
+fn planned_release_warnings(
+    planned: &BTreeMap<String, String>,
+    hashed: &BTreeMap<String, String>,
+) -> Vec<String> {
+    planned
+        .iter()
+        .filter_map(|(spec, tag)| match hashed.get(spec) {
+            None => Some(format!(
+                "::warning title=cigen hash::the planner's Node release for `{spec}` ({tag}) matches no loose Node version of this job"
+            )),
+            Some(release) if tag.trim_start_matches('v') != release => Some(format!(
+                "::warning title=cigen hash::the planner's Node release for `{spec}` ({tag}) isn't a release `{spec}` takes in, so this job resolved it to v{release} itself"
+            )),
+            Some(_) => None,
+        })
+        .collect()
 }
 
 /// The `::warning::` annotation for a job whose hash differs from the planner's, if it does.
@@ -276,7 +297,32 @@ pub fn job_hashes(
 
 #[cfg(test)]
 mod tests {
-    use super::expect_warning;
+    use super::{expect_warning, planned_release_warnings};
+
+    #[test]
+    fn a_planned_release_the_job_didnt_hash_warns() {
+        let planned = [
+            ("22".to_string(), "v21.0.0".to_string()),
+            ("23".to_string(), "v23.1.0".to_string()),
+            ("20".to_string(), "v20.18.1".to_string()),
+        ]
+        .into();
+        let hashed = [
+            ("22".to_string(), "22.12.0".to_string()),
+            ("20".to_string(), "20.18.1".to_string()),
+        ]
+        .into();
+        let warnings = planned_release_warnings(&planned, &hashed);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].contains("`22` (v21.0.0) isn't a release `22` takes in"),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings[1].contains("`23` (v23.1.0) matches no loose Node version"),
+            "{warnings:?}"
+        );
+    }
 
     #[test]
     fn only_a_different_planned_hash_warns() {

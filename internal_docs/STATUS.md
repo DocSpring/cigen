@@ -141,11 +141,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   The `node` module's loose version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as
   `engines.node`'s `>=20 <23`; `node.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL` (default
   `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out, that the
-  version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. The hash step
-  writes the resolved release as `node_release_<digest>`, and setup-node's `node-version` reads it (the version as
-  written, with `check-latest: true`, when it's empty or the job has no hash step). The planner writes each planned
-  job's releases as `node_releases_<job>`, and the job's hash step takes them (`cigen hash --node-releases`), so a
-  planned job hashes and installs the release its plan hashed. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
+  version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. On GitHub an
+  exact version is a pin too, resolving to itself, and the hash step writes each module's release as
+  `node_release_<digest of the module's path>`. setup-node's `node-version` reads it (the version as written, with
+  `check-latest: true` for a loose one, when it's empty or the job has no hash step), so a version changed without
+  regenerating still installs the release the hash names. The planner writes each planned job's releases as
+  `node_releases_<job>`, and the job's hash step takes them (`cigen hash --node-releases`), so a planned job hashes and
+  installs the release its plan hashed. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
   failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.

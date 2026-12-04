@@ -164,9 +164,11 @@ impl Module for Node {
         inputs
     }
 
-    /// A loose version, when the config targets GitHub, where setup-node installs it. On
-    /// CircleCI the job's image decides, and its exact tag is in the hash already; a CircleCI job
-    /// of a config that targets both providers resolves too, which can only cost a rerun.
+    /// The version, when the config targets GitHub, where setup-node installs it: a loose one
+    /// resolves to a release, an exact one to itself, and the hash step writes either for
+    /// setup-node. On CircleCI the job's image decides, and its exact tag is in the hash already;
+    /// a CircleCI job of a config that targets both providers resolves too, which can only cost a
+    /// rerun.
     fn floating(
         &self,
         _root: &Path,
@@ -178,10 +180,11 @@ impl Module for Node {
         if !providers.iter().any(|provider| provider == "github") {
             return Ok(Vec::new());
         }
-        Ok(crate::hashing::floating::node_spec(spec)?
-            .map(|_| crate::hashing::floating::FloatingPin::node(spec.to_string()))
-            .into_iter()
-            .collect())
+        crate::hashing::floating::node_spec(spec)?;
+        Ok(vec![crate::hashing::floating::FloatingPin::node(
+            spec.to_string(),
+            &self.path,
+        )])
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {

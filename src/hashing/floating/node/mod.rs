@@ -147,7 +147,7 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
             return Resolution {
                 value: spec.to_string(),
                 described: format!("{name}, an exact release"),
-                release: None,
+                release: Some(spec.trim().trim_start_matches('v').to_string()),
             };
         }
         Err(error) => return unresolved(&name, &format!("{error:#}")),
