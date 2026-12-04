@@ -226,7 +226,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`), and continues with the config from
-    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
+    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter), passing the pipeline's
+    parameters on as JSON that `jq` writes from one environment variable per value (`build_continuation_steps`). A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job
@@ -303,6 +304,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
+- `tests/circleci_continuation_parameters.rs`: pipeline parameters reach the continued pipeline unchanged: strings
+  holding a double quote, a newline, a backslash or JSON, an empty string, a boolean, an integer and an enum.
 - `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
   `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a

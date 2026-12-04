@@ -41,7 +41,7 @@ pub(crate) fn build_setup_job(
         steps.extend(planned.iter().map(|job| lookup_step(job)));
     }
     steps.push(plan_step());
-    steps.push(build_continuation_step(&context.raw_config));
+    steps.extend(build_continuation_steps(&context.raw_config));
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
@@ -139,7 +139,17 @@ pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
     Value::Mapping(wrapper)
 }
 
-pub(crate) fn build_continuation_step(raw_config: &Value) -> Value {
+/// Where the setup job writes the pipeline's parameters for the continuation orb, which reads a
+/// `parameters` value that names a file as that file's JSON.
+const PARAMETERS_PATH: &str = ".circleci/parameters.json";
+
+/// The steps that continue the pipeline with `planned.yml`: when the config declares pipeline
+/// parameters, one that writes their values as JSON first, so the continued pipeline gets the
+/// same values. CircleCI can't escape a value for JSON, so each reaches `jq` through an
+/// environment variable, never inside a JSON or shell string: a quote, a newline or a backslash
+/// arrives unchanged.
+pub(crate) fn build_continuation_steps(raw_config: &Value) -> Vec<Value> {
+    let mut steps = Vec::new();
     let mut params = Mapping::new();
     params.insert(
         Value::String("configuration_path".into()),
@@ -148,17 +158,34 @@ pub(crate) fn build_continuation_step(raw_config: &Value) -> Value {
 
     let parameters = extract_parameters(raw_config);
     if !parameters.is_empty() {
-        let mut json_parts = Vec::new();
-        for (name, type_) in parameters {
-            let val = if type_ == "string" || type_ == "enum" {
-                format!("\"<< pipeline.parameters.{name} >>\"")
+        let mut environment = Mapping::new();
+        let mut command = String::from("jq -n");
+        for (index, (name, type_)) in parameters.iter().enumerate() {
+            let variable = format!("CIGEN_PARAMETER_{index}");
+            environment.insert(
+                Value::String(variable.clone()),
+                Value::String(format!("<< pipeline.parameters.{name} >>")),
+            );
+            // Booleans and integers are JSON as CircleCI writes them; anything else is a string.
+            let flag = if type_ == "boolean" || type_ == "integer" {
+                "--argjson"
             } else {
-                format!("<< pipeline.parameters.{name} >>")
+                "--arg"
             };
-            json_parts.push(format!("\"{}\": {}", name, val));
+            command.push_str(&format!(" {flag} '{name}' \"${variable}\""));
         }
-        let json_str = format!("{{ {} }}", json_parts.join(", "));
-        params.insert(Value::String("parameters".into()), Value::String(json_str));
+        command.push_str(&format!(" '$ARGS.named' > {PARAMETERS_PATH}"));
+        let mut run = Mapping::new();
+        run.insert("name".into(), "Write pipeline parameters".into());
+        run.insert("environment".into(), Value::Mapping(environment));
+        run.insert("command".into(), command.into());
+        let mut step = Mapping::new();
+        step.insert("run".into(), Value::Mapping(run));
+        steps.push(Value::Mapping(step));
+        params.insert(
+            Value::String("parameters".into()),
+            Value::String(PARAMETERS_PATH.into()),
+        );
     }
 
     let mut wrapper = Mapping::new();
@@ -166,7 +193,8 @@ pub(crate) fn build_continuation_step(raw_config: &Value) -> Value {
         Value::String("continuation/continue".into()),
         Value::Mapping(params),
     );
-    Value::Mapping(wrapper)
+    steps.push(Value::Mapping(wrapper));
+    steps
 }
 
 pub(crate) fn extract_parameters(raw: &Value) -> Vec<(String, String)> {

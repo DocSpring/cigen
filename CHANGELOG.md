@@ -79,6 +79,9 @@ Each release's section is its GitHub release notes.
   `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
 - A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.2.0 wrote `ubuntu-latest`, a GitHub
   runner label, as its Docker image.
+- The setup job passes pipeline parameters on to the continued pipeline unchanged. It used to build their JSON by
+  putting each value in quotes, so a string holding a `"` or a newline stopped the pipeline from continuing, and a
+  backslash could arrive changed (`a\tb` as a tab). It now writes the JSON with `jq`.
 
 ## 0.2.0
 
