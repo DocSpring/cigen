@@ -135,13 +135,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen hash` and `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from
   `CIGEN_RUST_DIST_URL` (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it.
   The `node` module's loose version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as
-  `engines.node`'s `>=20 <23`; `src/hashing/floating/node/mod.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL` (default
-  `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out, that the
-  version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. Setup-node gets
-  `check-latest: true` for a loose version. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
-  failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
-  `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
-  resolved there.
+  `engines.node`'s `>=20 <23`; `src/hashing/floating/node/mod.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL`
+  (default `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out,
+  that the version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does.
+  Setup-node gets `check-latest: true` for a loose version. A version cigen can't read (`lts/-1`, `stable`) fails
+  generation and the hash. A failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`,
+  `nightly-2026-12-01`, `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed
+  already, so Node isn't resolved there.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
@@ -572,8 +572,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    moving image tag (`rust:latest`) isn't resolved to a digest. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
    as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into
-   every job, so a
-   `yarn.lock` change reruns Rust jobs.
+   every job, so a `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
    still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix always
    runs under the planner (each entry checks its own pass in the job), and the planner costs a runner on the critical

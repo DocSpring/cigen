@@ -258,3 +258,34 @@ fn the_project_root_is_inside_the_project() {
         "{found:?}"
     );
 }
+
+/// A package the install links is read as strictly as the manifest that links it: read
+/// leniently, a file it names that git doesn't track would be skipped silently, and the job
+/// would skip after that file changed.
+#[test]
+fn a_followed_package_is_read_strictly() {
+    let linked = r#"{ "dependencies": { "lib": "link:../lib" } }"#;
+    let dir = project(&[
+        ("web/package.json", linked),
+        (
+            "lib/package.json",
+            r#"{ "dependencies": { "d": "file:./d.tgz" } }"#,
+        ),
+    ]);
+    let found = manifest_inputs(dir.path(), "web").unwrap();
+    assert!(
+        found.problems.iter().any(|problem| problem
+            .starts_with("`lib/d.tgz`, which `dependencies.d` in `lib/package.json` names")),
+        "{:?}",
+        found.problems
+    );
+    let dir = project(&[
+        ("web/package.json", linked),
+        ("lib/package.json", "{ not json"),
+    ]);
+    let error = format!("{:#}", manifest_inputs(dir.path(), "web").unwrap_err());
+    assert!(
+        error.contains("`lib/package.json` isn't valid JSON"),
+        "{error}"
+    );
+}

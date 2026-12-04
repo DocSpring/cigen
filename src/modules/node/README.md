@@ -88,8 +88,9 @@ every tracked `package.json`, `.npmrc`, `.yarnrc`, `.yarnrc.yml` and `patches/**
 package manager inside a nested package), the version file it found (`engines.node` lives in `package.json`, already
 among them), and the files the config names at paths of its own: a pnpmfile that `pnpmfile` names in
 `pnpm-workspace.yaml` or `.npmrc`, and Yarn's `yarnPath`, `plugins` paths, `cacheFolder` and `patchFolder` in
-`.yarnrc.yml` (in those folders and in every tracked `.yarnrc.yml` under `path`), each relative to the config's
-folder. One of those outside the project is an error. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
+`.yarnrc.yml` (in those folders and in every tracked `.yarnrc.yml` under `path`), each relative to the config's folder.
+One of those outside the project is an error. Its parameters and the steps it adds go into the hash too, so a job reruns
+when either changes.
 
 It also adds the files the manifests point the install at, wherever they are in the project. Each path is relative to
 the folder of the file that names it.
@@ -100,9 +101,9 @@ the folder of the file that names it.
   they're decoded; a patched `file:` source, or a patch of a patch, is followed. Yarn's `~/` means the Yarn project's
   root, which may be any folder above the manifest, so the patch is looked for in each. Yarn's built-in patches
   (`builtin<compat/...>`) come with Yarn.
-- **Local tarballs and directories:** a `file:` tarball, or every tracked file in a `file:` directory (npm's bare `./lib`
-  and `../lib` are `file:` too). pnpm and Yarn copy a `file:` directory in and npm links it; either way the job uses
-  every file in it.
+- **Local tarballs and directories:** a `file:` tarball, or every tracked file in a `file:` directory (npm's bare
+  `./lib` and `../lib` are `file:` too). pnpm and Yarn copy a `file:` directory in and npm links it; either way the job
+  uses every file in it.
 - **Linked packages:** a `link:` or `portal:` package's `package.json`. Its source is the job's `inputs`, as a workspace
   package's is, and its own lockfile and `patches/` aren't hashed, since the install that links it doesn't read them.
 - **Yarn's `exec:` scripts**, which build a package.

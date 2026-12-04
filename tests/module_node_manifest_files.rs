@@ -212,3 +212,26 @@ fn an_untracked_referenced_file_runs_the_job_every_time() {
         assert!(tests_ran(&run), "run {attempt} must run\n{run}");
     }
 }
+
+#[test]
+fn a_planned_job_with_an_untracked_reference_runs_without_a_bug_warning() {
+    let repo = fixture(r#", "dependencies": {"x": "file:../vendor/x.tgz"}"#);
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n",
+    )
+    .write(".gitignore", "vendor/\n")
+    .write("vendor/x.tgz", "tarball\n")
+    .generate();
+    let mut sim = node_simulator(&repo);
+    let sha = repo.commit("initial");
+    for attempt in 0..2 {
+        let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
+        let job = run.job("test");
+        assert!(job.ran("Run tests"), "run {attempt} must run\n{run}");
+        // The plan's hash and the job's are each used once, so they differ, and that's
+        // expected rather than a cigen bug.
+        let log = &job.step("Compute source hash").log;
+        assert!(!log.contains("cigen bug"), "run {attempt}\n{run}");
+    }
+}

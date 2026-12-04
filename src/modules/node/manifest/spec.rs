@@ -27,6 +27,8 @@ pub(super) fn locals(spec: &str) -> Result<Vec<Local>, String> {
             .to_string()
     };
     let local = if let Some(rest) = spec.strip_prefix("file:") {
+        // Yarn's resolved form repeats the path after a `#` (`file:./x.tgz#./x.tgz`).
+        let rest = rest.split_once('#').map_or(rest, |(path, _)| path);
         Local::Copied(path(rest))
     } else if let Some(rest) = spec
         .strip_prefix("link:")
@@ -156,6 +158,13 @@ mod tests {
         assert_eq!(
             found("patch:x@npm%3A1.0.0#./p/a%3Ab.patch"),
             [file("./p/a:b.patch")]
+        );
+        // A resolved `file:` source, `<path>#<path>`: its tarball once.
+        assert_eq!(
+            found(
+                "patch:x@file%3A./vendor/x.tgz%23./vendor/x.tgz%3A%3Alocator=app%2540workspace%253A.#./p/x.patch"
+            ),
+            [file("./p/x.patch"), copied("./vendor/x.tgz")]
         );
         // A bound `file:` source: its tarball, without the locator.
         assert_eq!(

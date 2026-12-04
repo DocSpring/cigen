@@ -147,16 +147,17 @@ workflows:
 | `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                         |
 
 On GitHub Actions it uses `pnpm/action-setup` for pnpm, Corepack for Yarn, and `actions/setup-node` (pinned to commits)
-with its cache. On CircleCI, Node comes from the job's image: a `cimg/node` or `node` image tagged with an exact version the
-pin takes in (`cimg/node:22.12.0`), or any image with `version: preinstalled`; pnpm and Yarn come through Corepack, and the cache through
-`restore_cache` and `save_cache`. It adds every tracked `package.json` under `path`, and in `path` and each folder above
-it the lockfiles, workspace and package manager config, the pnpmfile, Yarn's plugins, releases and cache, patches and
-the version files, to the job's inputs, along with files the config names elsewhere (a `pnpmfile`, Yarn's `yarnPath`,
-plugins, `cacheFolder` and `patchFolder`), and the files `package.json` and `pnpm-workspace.yaml` point the install at:
-patches (pnpm's `patchedDependencies`, Yarn's `patch:`), local `file:` tarballs and directories, a `link:` or `portal:`
-package's `package.json`, and Yarn's `exec:` scripts. One of those that git doesn't track makes the job run every time.
-On GitHub a loose version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest Node release it takes in, so a
-new release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)). Its full reference is
+with its cache. On CircleCI, Node comes from the job's image: a `cimg/node` or `node` image tagged with an exact version
+the pin takes in (`cimg/node:22.12.0`), or any image with `version: preinstalled`; pnpm and Yarn come through Corepack,
+and the cache through `restore_cache` and `save_cache`. It adds every tracked `package.json` under `path`, and in `path`
+and each folder above it the lockfiles, workspace and package manager config, the pnpmfile, Yarn's plugins, releases and
+cache, patches and the version files, to the job's inputs, along with files the config names elsewhere (a `pnpmfile`,
+Yarn's `yarnPath`, plugins, `cacheFolder` and `patchFolder`), and the files `package.json` and `pnpm-workspace.yaml`
+point the install at: patches (pnpm's `patchedDependencies`, Yarn's `patch:`), local `file:` tarballs and directories, a
+`link:` or `portal:` package's `package.json`, and Yarn's `exec:` scripts. One of those that git doesn't track makes the
+job run every time. On GitHub a loose version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest Node
+release it takes in, so a new release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)).
+Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
 ## The `playwright` module

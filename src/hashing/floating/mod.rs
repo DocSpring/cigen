@@ -161,7 +161,10 @@ pub fn with_source<T>(source: Source, f: impl FnOnce() -> T) -> T {
 pub fn resolve(pin: &FloatingPin) -> Resolution {
     let source = SOURCE.with(|current| current.borrow().clone());
     if pin.toolchain == UNHASHABLE {
-        let resolution = unresolved(&pin.channel, "cigen can't hash it");
+        let resolution = Resolution {
+            described: format!("{}; this hash is used once and the job runs", pin.channel),
+            ..unresolved(&pin.channel, "")
+        };
         if matches!(source, Source::Live) {
             eprintln!("warning: {}", resolution.described);
         }
@@ -191,8 +194,19 @@ pub(super) fn fixed(name: &str) -> Resolution {
     }
 }
 
+thread_local! {
+    static USED_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether anything hashed on this thread so far, a needed job's pins included, got a value
+/// used once: a hash that holds one matches no other, the planner's included.
+pub fn hashed_a_value_used_once() -> bool {
+    USED_ONCE.with(std::cell::Cell::get)
+}
+
 /// A value no other run hashes, so no pass matches it and the job runs.
 pub(super) fn unresolved(name: &str, error: &str) -> Resolution {
+    USED_ONCE.with(|used| used.set(true));
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
@@ -231,3 +245,6 @@ pub(super) fn fetch(
         .read_to_string()
         .with_context(|| format!("reading {url}"))
 }
+
+#[cfg(test)]
+mod tests;
