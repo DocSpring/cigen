@@ -22,7 +22,7 @@ ripgrep is a command-line search tool written in Rust: a workspace of nine libra
 toolchains and cross-compilation targets. We converted that workflow to a cigen config without changing ripgrep, then
 replayed its last 100 commits to estimate what cigen would have skipped.
 
-**The estimate: 265 of 2,300 job runs skipped (11.5%).** It's an estimate from git history, not a measurement of real
+**The estimate: 262 of 2,300 job runs skipped (11.4%).** It's an estimate from git history, not a measurement of real
 CI, and the method and its limits are below. It's much lower than [Bootstrap's 35%](/case-studies/bootstrap/), and the
 reason is the useful part: most of ripgrep's commits change code that every job builds.
 
@@ -322,7 +322,8 @@ How to read it:
   and `.cargo/config.toml` becomes an input with no parameters, so the workspace needed no listing. It also caches
   the build with `Swatinem/rust-cache`, which ripgrep doesn't do today. `components: [rustfmt]` and
   `targets: [wasm32-wasip1]` replace ripgrep's own install steps, and `path: fuzz` points one job at the fuzz
-  workspace.
+  workspace. That job also hashes the root `Cargo.toml`, `Cargo.lock` and `.cargo/config.toml` above the fuzz
+  workspace, so a dependency bump at the root reruns it.
 - **The `test` job doesn't use the module.** Each matrix entry picks its own toolchain, and the module can't take one
   per entry yet ([#47](https://github.com/DocSpring/cigen/issues/47)). It installs Rust as ripgrep does and lists the
   Cargo files itself.
@@ -340,13 +341,13 @@ config above, and counts a job as skipped when that hash already ran on an earli
 
 | Job                       | Ran   | Skipped | Skip rate |
 | ------------------------- | ----- | ------- | --------- |
-| Compile Fuzz Test Targets | 84    | 16      | 16%       |
 | rustfmt                   | 85    | 15      | 15%       |
 | wasm                      | 87    | 13      | 13%       |
 | docs                      | 87    | 13      | 13%       |
 | Test benchmarks           | 87    | 13      | 13%       |
+| Compile Fuzz Test Targets | 87    | 13      | 13%       |
 | test (18 entries a push)  | 1,605 | 195     | 10.8%     |
-| **All six jobs**          | 2,035 | 265     | **11.5%** |
+| **All six jobs**          | 2,038 | 262     | **11.4%** |
 
 The ceiling is low because most commits change code. Of the 100 commits, 78 touched `crates/`, 17 `tests/` and 10
 `Cargo.lock`, and every job builds the whole workspace. Only 14 changed nothing a build reads: docs, `.github/`,
@@ -367,7 +368,7 @@ can't skip yet (see below), so they always run. Several of the entries that skip
 - **Pushes only.** Replay reads the workflow's `on`: `ci` runs on every push to `master`, so it counts. No job has an
   `if:` of its own, so none is left out (its `if:` conditions are on steps). Its nightly schedule isn't replayed. See the next section for why skipping it would be wrong anyway.
 - **A pass expires after 7 days unused**, as GitHub's cache evicts it, measured by commit dates. This matters for
-  ripgrep: with expiry turned off (`--no-expiry`), 290 runs skip (12.6%). In the summer months a commit came every week
+  ripgrep: with expiry turned off (`--no-expiry`), 287 runs skip (12.5%). In the summer months a commit came every week
   or two, so passes expired between commits.
 - **No minutes.** Without each job's average duration there's no figure for time saved.
 
