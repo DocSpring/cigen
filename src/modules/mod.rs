@@ -10,6 +10,7 @@ pub mod catalogue;
 mod expand;
 pub mod node;
 mod paths;
+pub mod playwright;
 mod problem;
 pub mod rust;
 mod shell;
@@ -26,7 +27,7 @@ use serde_yaml::{Mapping, Value};
 use std::path::Path;
 
 /// Every module, in the order the catalogue lists them.
-pub const REGISTRY: &[ModuleSpec] = &[node::SPEC, rust::SPEC];
+pub const REGISTRY: &[ModuleSpec] = &[node::SPEC, playwright::SPEC, rust::SPEC];
 
 /// What the catalogue knows about a module.
 pub struct ModuleSpec {
@@ -35,6 +36,8 @@ pub struct ModuleSpec {
     /// The toolchain family whose pins and lockfiles the module contributes.
     pub family: &'static str,
     pub providers: &'static [&'static str],
+    /// Modules the job must list before this one, because its steps use what they set up.
+    pub requires: &'static [&'static str],
     pub parameters: &'static [Parameter],
     pub readme: &'static str,
     pub skill: &'static str,
@@ -201,7 +204,10 @@ mod tests {
         let error = spec("rsut").err().unwrap().to_string();
         assert!(error.contains("did you mean `rust`?"), "{error}");
         let error = spec("elixir").err().unwrap().to_string();
-        assert!(error.contains("the modules are `node`, `rust`"), "{error}");
+        assert!(
+            error.contains("the modules are `node`, `playwright`, `rust`"),
+            "{error}"
+        );
     }
 
     #[test]

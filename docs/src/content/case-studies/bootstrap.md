@@ -378,4 +378,4 @@ And gaps, filed as issues:
 
 A `node` module would replace the `setup_node` command and the npm cache, and a `playwright` module the browser
 installs in the CSS and JS jobs, with the browsers cached by Playwright's version. Each job would come down to its
-inputs and two or three `npm run` steps. Both modules are in progress.
+inputs and two or three `npm run` steps. Both modules are built; this case study's config doesn't use them yet.

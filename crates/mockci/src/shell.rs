@@ -64,6 +64,14 @@ pub fn run(
             command.env(name, value);
         }
     }
+    // The job gets its own `HOME`, so point the host's Rust toolchain at where it lives, as a
+    // runner image sets `CARGO_HOME` and `RUSTUP_HOME` for the tools it ships.
+    if let Ok(home) = std::env::var("HOME") {
+        for (name, dir) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+            let value = std::env::var(name).unwrap_or_else(|_| format!("{home}/{dir}"));
+            command.env(name, value);
+        }
+    }
     command
         .envs(env)
         .env("PATH", path)

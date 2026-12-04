@@ -12,6 +12,8 @@
 //!   whether it does).
 //! - The version is derived from the cached paths, so a save and a restore of different
 //!   paths never see each other.
+//! - A path is relative to the workspace, or to the job's home directory when it starts
+//!   with `~/`.
 
 use crate::db::{CacheEntry, CacheEvent, Db};
 use anyhow::{Context, Result, bail};
@@ -25,6 +27,8 @@ pub struct Cache<'a> {
     pub blobs: &'a Path,
     pub job_row: i64,
     pub now: i64,
+    pub workspace: &'a Path,
+    pub home: &'a Path,
 }
 
 /// The result of a restore, as the action reports it.
@@ -46,8 +50,8 @@ pub fn parse_paths(input: &str) -> Result<Vec<String>> {
         bail!("actions/cache needs a `path`");
     }
     for path in &paths {
-        if path.starts_with('/') || path.starts_with('~') || path.contains("..") {
-            bail!("mockci only caches paths inside the workspace, got `{path}`");
+        if !plain_relative(path.strip_prefix("~/").unwrap_or(path)) {
+            bail!("mockci only caches paths inside the workspace or under `~/`, got `{path}`");
         }
         if path.contains(['*', '?', '[', '!']) {
             bail!("mockci doesn't support glob patterns in cache paths yet, got `{path}`");
@@ -56,15 +60,24 @@ pub fn parse_paths(input: &str) -> Result<Vec<String>> {
     Ok(paths)
 }
 
+/// A non-empty relative path made only of plain names: no root, `~`, `.` or `..` parts, and no
+/// empty part (`a//b`), so it can't reach outside the directory it's joined to.
+fn plain_relative(path: &str) -> bool {
+    let path = path.strip_suffix('/').unwrap_or(path);
+    !path.is_empty()
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != ".." && !part.starts_with('~'))
+}
+
 pub fn version(paths: &[String]) -> String {
     hex::encode(Sha256::digest(paths.join("\n").as_bytes()))
 }
 
 impl Cache<'_> {
-    /// Looks the key up and, unless `lookup_only`, copies the entry's files into `workspace`.
+    /// Looks the key up and, unless `lookup_only`, copies the entry's files to their paths.
     pub fn restore(
         &self,
-        workspace: &Path,
         key: &str,
         restore_keys: &[String],
         paths: &[String],
@@ -87,7 +100,7 @@ impl Cache<'_> {
         for (index, path) in paths.iter().enumerate() {
             let stored = self.blob_path(entry.id, index);
             if !lookup_only && stored.exists() {
-                copy_tree(&stored, &workspace.join(path), workspace)?;
+                copy_tree(&stored, &self.resolve(path), self.root(path))?;
             }
         }
         let exact = entry.key == key;
@@ -120,7 +133,7 @@ impl Cache<'_> {
     }
 
     /// Saves `paths` under `key` in `scope`, unless the key already exists there.
-    pub fn save(&self, workspace: &Path, key: &str, paths: &[String], scope: &str) -> Result<()> {
+    pub fn save(&self, key: &str, paths: &[String], scope: &str) -> Result<()> {
         let version = version(paths);
         if self
             .db
@@ -129,17 +142,34 @@ impl Cache<'_> {
         {
             return self.record("save", key, None, Some(scope), "exists");
         }
-        if !paths.iter().any(|path| workspace.join(path).exists()) {
+        if !paths.iter().any(|path| self.resolve(path).exists()) {
             return self.record("save", key, None, Some(scope), "no-files");
         }
         let id = self.db.insert_cache_entry(key, &version, scope, self.now)?;
         for (index, path) in paths.iter().enumerate() {
-            let source = workspace.join(path);
+            let source = self.resolve(path);
             if source.exists() {
                 copy_tree(&source, &self.blob_path(id, index), self.blobs)?;
             }
         }
         self.record("save", key, None, Some(scope), "saved")
+    }
+
+    /// Where a cached path is on the runner.
+    fn resolve(&self, path: &str) -> PathBuf {
+        match path.strip_prefix("~/") {
+            Some(rest) => self.home.join(rest),
+            None => self.workspace.join(path),
+        }
+    }
+
+    /// The directory a restore of `path` must stay inside: the job's home or its workspace.
+    fn root(&self, path: &str) -> &Path {
+        if path.starts_with("~/") {
+            self.home
+        } else {
+            self.workspace
+        }
     }
 
     fn blob_path(&self, id: i64, index: usize) -> PathBuf {
