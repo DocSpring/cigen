@@ -1,26 +1,32 @@
 //! Pass records: how a job that passed is skipped next time on CircleCI.
 //!
 //! - The setup job runs `cigen plan --hash-dir` to write each planned job's hash to
-//!   `/tmp/cigen/hashes/<job>`, then looks up `cigen-pass-v1-<job>-{{ checksum <hash file> }}`
-//!   with `restore_cache`, which restores `/tmp/cigen/passed/<job>` if the job passed with that
-//!   hash. `cigen plan --circleci-continue` leaves those jobs out of the config it continues with.
+//!   `/tmp/cigen/hashes/<job>`, then looks up
+//!   `cigen-pass-v2-<job>-{{ checksum <hash file> }}-branch:<branch>:` with `restore_cache`, for
+//!   its own branch and then `main`, which restores `/tmp/cigen/passed/<job>` if the job passed
+//!   with that hash there. `cigen plan --circleci-continue` leaves those jobs out of the config it continues with.
 //! - A planned job hashes its inputs before its own steps, and after they all succeed copies
 //!   its hash to `/tmp/cigen/passed/<job>` and saves it under the same key. `cigen plan` counts
 //!   a pass only if that file holds the hash the setup job computed. A fork build stops first, so it
 //!   never records.
 //!
-//! restore_cache matches keys as prefixes. The key ends with the checksum, 44 base64 characters
-//! with no `-`, so one job's key is never a prefix of another's. Paths are under `/tmp`, because
+//! restore_cache matches keys as prefixes. The checksum is 44 base64 characters with no `-`, so
+//! one job's key never starts another's, and `branch:<name>:` ends it exactly. Paths are under `/tmp`, because
 //! a cache restores to the absolute path it was saved from and every image has `/tmp`; steps
 //! write through `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI.
+use crate::context::CircleciContext;
 use crate::yaml::{run_step, single};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
-/// Whether `job` takes part: it has inputs to hash, and it runs in one container. A job with
-/// `parallelism` never records, since one container could pass while another fails.
-pub(crate) fn is_planned(job: &JobDefinition) -> bool {
-    !job.source_files.is_empty() && parallelism(job) <= 1
+/// Whether `job` takes part: it has inputs to hash, it runs in one container, and it uses no
+/// pipeline values. A job with `parallelism` never records, since one container could pass
+/// while another fails; one that uses pipeline values could run differently with the same hash
+/// (`pipeline_values.rs`).
+pub(crate) fn is_planned(job: &JobDefinition, context: &CircleciContext) -> bool {
+    !job.source_files.is_empty()
+        && parallelism(job) <= 1
+        && !context.uses_pipeline_values.contains(&job.id)
 }
 
 pub(crate) fn parallelism(job: &JobDefinition) -> u64 {
@@ -30,8 +36,15 @@ pub(crate) fn parallelism(job: &JobDefinition) -> u64 {
         .unwrap_or(1)
 }
 
-fn pass_key(job: &str) -> String {
-    format!("cigen-pass-v1-{job}-{{{{ checksum \"/tmp/cigen/hashes/{job}\" }}}}")
+/// The branch whose passes every branch may reuse, as on GitHub, where a branch's cache can
+/// read the default branch's.
+pub(crate) const DEFAULT_BRANCH: &str = "main";
+
+/// The key a pass of `job` on `branch` is saved under (`branch` is a template such as
+/// `{{ .Branch }}`, or a name). Git branch names can't contain `:`, so `branch:<name>:` ends the
+/// key exactly: no other branch's key starts with it.
+fn pass_key(job: &str, branch: &str) -> String {
+    format!("cigen-pass-v2-{job}-{{{{ checksum \"/tmp/cigen/hashes/{job}\" }}}}-branch:{branch}:")
 }
 
 /// `cigen hash --job <id>` as the job runs it, with its modules digest.
@@ -71,7 +84,7 @@ pub(crate) fn record_steps(job: &JobDefinition) -> Vec<Value> {
     );
     let mut save = Mapping::new();
     save.insert("name".into(), "Record pass".into());
-    save.insert("key".into(), pass_key(&job.id).into());
+    save.insert("key".into(), pass_key(&job.id, "{{ .Branch }}").into());
     save.insert(
         "paths".into(),
         Value::Sequence(vec![format!("/tmp/cigen/passed/{}", job.id).into()]),
@@ -82,13 +95,19 @@ pub(crate) fn record_steps(job: &JobDefinition) -> Vec<Value> {
     ]
 }
 
-/// In the setup job: restores the job's pass marker if it passed with this hash.
+/// In the setup job: restores the job's pass marker if it passed with this hash on this
+/// branch or on the default branch. A pass on another branch never counts: a job can behave
+/// differently there (`$CIRCLE_BRANCH`, `<< pipeline.git.branch >>`, a context only `main` may
+/// use), so its pass says nothing about this branch.
 pub(crate) fn lookup_step(job: &JobDefinition) -> Value {
     let mut restore = Mapping::new();
     restore.insert("name".into(), format!("Look up pass: {}", job.id).into());
     restore.insert(
         "keys".into(),
-        Value::Sequence(vec![pass_key(&job.id).into()]),
+        Value::Sequence(vec![
+            pass_key(&job.id, "{{ .Branch }}").into(),
+            pass_key(&job.id, DEFAULT_BRANCH).into(),
+        ]),
     );
     single("restore_cache", Value::Mapping(restore))
 }

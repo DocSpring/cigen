@@ -232,15 +232,18 @@ jobs:
     - restore_cache:
         name: 'Look up pass: app'
         keys:
-        - cigen-pass-v1-app-{{ checksum "/tmp/cigen/hashes/app" }}
+        - 'cigen-pass-v2-app-{{ checksum "/tmp/cigen/hashes/app" }}-branch:{{ .Branch }}:'
+        - 'cigen-pass-v2-app-{{ checksum "/tmp/cigen/hashes/app" }}-branch:main:'
     - restore_cache:
         name: 'Look up pass: clippy'
         keys:
-        - cigen-pass-v1-clippy-{{ checksum "/tmp/cigen/hashes/clippy" }}
+        - 'cigen-pass-v2-clippy-{{ checksum "/tmp/cigen/hashes/clippy" }}-branch:{{ .Branch }}:'
+        - 'cigen-pass-v2-clippy-{{ checksum "/tmp/cigen/hashes/clippy" }}-branch:main:'
     - restore_cache:
         name: 'Look up pass: fmt'
         keys:
-        - cigen-pass-v1-fmt-{{ checksum "/tmp/cigen/hashes/fmt" }}
+        - 'cigen-pass-v2-fmt-{{ checksum "/tmp/cigen/hashes/fmt" }}-branch:{{ .Branch }}:'
+        - 'cigen-pass-v2-fmt-{{ checksum "/tmp/cigen/hashes/fmt" }}-branch:main:'
     - run:
         name: Plan jobs
         command: |

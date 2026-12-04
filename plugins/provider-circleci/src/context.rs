@@ -31,6 +31,8 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) config_flag: String,
     /// The cigen release jobs install: the version that is generating.
     pub(crate) version: String,
+    /// Jobs that use pipeline values, which their hash can't cover, so they're never planned.
+    pub(crate) uses_pipeline_values: std::collections::BTreeSet<String>,
 }
 
 /// `core_version` is the version of the cigen that is generating, from the handshake.
@@ -50,7 +52,7 @@ pub(crate) fn build_circleci_fragments(
     let raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
         .context("Failed to parse raw configuration from schema")?;
 
-    let context = CircleciContext {
+    let mut context = CircleciContext {
         schema,
         setup_options: extract_setup_options(&raw_config)?,
         checkout: extract_checkout_config(&raw_config),
@@ -59,7 +61,9 @@ pub(crate) fn build_circleci_fragments(
         raw_config,
         config_flag: config_flag(&schema.config_file)?,
         version: core_version.to_string(),
+        uses_pipeline_values: Default::default(),
     };
+    context.uses_pipeline_values = crate::pipeline_values::jobs_using_pipeline_values(&context)?;
 
     let mut fragments = Vec::new();
 

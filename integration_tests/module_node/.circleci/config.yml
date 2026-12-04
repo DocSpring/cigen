@@ -231,11 +231,13 @@ jobs:
     - restore_cache:
         name: 'Look up pass: docs'
         keys:
-        - cigen-pass-v1-docs-{{ checksum "/tmp/cigen/hashes/docs" }}
+        - 'cigen-pass-v2-docs-{{ checksum "/tmp/cigen/hashes/docs" }}-branch:{{ .Branch }}:'
+        - 'cigen-pass-v2-docs-{{ checksum "/tmp/cigen/hashes/docs" }}-branch:main:'
     - restore_cache:
         name: 'Look up pass: lint'
         keys:
-        - cigen-pass-v1-lint-{{ checksum "/tmp/cigen/hashes/lint" }}
+        - 'cigen-pass-v2-lint-{{ checksum "/tmp/cigen/hashes/lint" }}-branch:{{ .Branch }}:'
+        - 'cigen-pass-v2-lint-{{ checksum "/tmp/cigen/hashes/lint" }}-branch:main:'
     - run:
         name: Plan jobs
         command: |

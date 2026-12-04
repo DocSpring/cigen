@@ -135,11 +135,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
-    (`cigen-pass-v1-<job>-{{ checksum <hash file> }}`, `passes.rs`), and continues with the config from
+    (`passes.rs`), and continues with the config from
     `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
-    marker only if it holds the current hash. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
+    marker only if it holds the current hash. Pass keys name the branch
+    (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
+    `main`'s. A job that uses pipeline values (`<< pipeline.* >>`, in its steps, environment or commands;
+    `pipeline_values.rs`) isn't planned. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
     `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
     a marker in the workspace.
     `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
@@ -180,6 +183,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
+- `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
+  `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
+  a job that uses a pipeline parameter, directly or through a command, runs with every value.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
@@ -318,10 +324,12 @@ What the code does today, checked against the code in December 2026. Where cigen
 26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
     `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
     The docs said the block was merged; the job's top-level `env:` works.
-27. On CircleCI, anyone who can push to the repository can write a pass marker: the cache is shared by every branch,
-    so a branch can save `cigen-pass-v1-<job>-<checksum>` for any hash, and `main` then skips that job. Fork builds
-    never record, but a collaborator's branch is trusted as much as `main`. A store that keeps passes per branch, or
-    that only CI on `main` can write, would close this (see "The planner and pass-record stores" in DIRECTION.md).
+27. On CircleCI, anyone who can push can write a pass that `main` will trust. Pass keys name the branch, and a pipeline
+    looks up its own branch's and then `main`'s, so a pass recorded by an ordinary branch build never counts on `main`
+    (until #73 the key had no branch, and a pass on any branch was reused on `main`). But CircleCI's cache is shared
+    by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
+    `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
+    is always `main`.
 28. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
     cache, and one container passing doesn't mean the job did. The gate still checks every container.
 

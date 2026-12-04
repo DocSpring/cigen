@@ -264,7 +264,7 @@ jobs:
           cp "${TMPDIR:-/tmp}/cigen/hashes/app" "${TMPDIR:-/tmp}/cigen/passed/app"
     - save_cache:
         name: Record pass
-        key: cigen-pass-v1-app-{{ checksum "/tmp/cigen/hashes/app" }}
+        key: 'cigen-pass-v2-app-{{ checksum "/tmp/cigen/hashes/app" }}-branch:{{ .Branch }}:'
         paths:
         - /tmp/cigen/passed/app
   clippy:
@@ -362,7 +362,7 @@ jobs:
           cp "${TMPDIR:-/tmp}/cigen/hashes/clippy" "${TMPDIR:-/tmp}/cigen/passed/clippy"
     - save_cache:
         name: Record pass
-        key: cigen-pass-v1-clippy-{{ checksum "/tmp/cigen/hashes/clippy" }}
+        key: 'cigen-pass-v2-clippy-{{ checksum "/tmp/cigen/hashes/clippy" }}-branch:{{ .Branch }}:'
         paths:
         - /tmp/cigen/passed/clippy
   fmt:
@@ -448,7 +448,7 @@ jobs:
           cp "${TMPDIR:-/tmp}/cigen/hashes/fmt" "${TMPDIR:-/tmp}/cigen/passed/fmt"
     - save_cache:
         name: Record pass
-        key: cigen-pass-v1-fmt-{{ checksum "/tmp/cigen/hashes/fmt" }}
+        key: 'cigen-pass-v2-fmt-{{ checksum "/tmp/cigen/hashes/fmt" }}-branch:{{ .Branch }}:'
         paths:
         - /tmp/cigen/passed/fmt
   cigen_gate:

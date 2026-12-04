@@ -97,7 +97,7 @@ pub(crate) fn convert_job(
     }
 
     let mut steps = vec![build_checkout_invocation(&context.checkout)];
-    let planned = is_planned(job);
+    let planned = is_planned(job, context);
     if planned {
         steps.push(install_step(&context.version));
         steps.push(hash_step(job, &context.config_flag));

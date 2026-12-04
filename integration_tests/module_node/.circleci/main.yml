@@ -249,7 +249,7 @@ jobs:
           cp "${TMPDIR:-/tmp}/cigen/hashes/docs" "${TMPDIR:-/tmp}/cigen/passed/docs"
     - save_cache:
         name: Record pass
-        key: cigen-pass-v1-docs-{{ checksum "/tmp/cigen/hashes/docs" }}
+        key: 'cigen-pass-v2-docs-{{ checksum "/tmp/cigen/hashes/docs" }}-branch:{{ .Branch }}:'
         paths:
         - /tmp/cigen/passed/docs
   lint:
@@ -353,7 +353,7 @@ jobs:
           cp "${TMPDIR:-/tmp}/cigen/hashes/lint" "${TMPDIR:-/tmp}/cigen/passed/lint"
     - save_cache:
         name: Record pass
-        key: cigen-pass-v1-lint-{{ checksum "/tmp/cigen/hashes/lint" }}
+        key: 'cigen-pass-v2-lint-{{ checksum "/tmp/cigen/hashes/lint" }}-branch:{{ .Branch }}:'
         paths:
         - /tmp/cigen/passed/lint
   cigen_gate:

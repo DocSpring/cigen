@@ -145,7 +145,8 @@ CircleCI can't skip a job from inside it, so the decision is made before the job
 
 1. The setup job (on `cimg/base`) installs the cigen release that generated the config, then hashes every job with
    `inputs` using `cigen plan --hash-dir`.
-2. For each job it looks up a pass marker with `restore_cache`, keyed `cigen-pass-v1-<job>-{{ checksum <hash file> }}`.
+2. For each job it looks up a pass marker with `restore_cache`, keyed
+   `cigen-pass-v2-<job>-{{ checksum <hash file> }}-branch:<branch>:`, first for its own branch and then for `main`.
 3. `cigen plan --circleci-continue` writes `.circleci/main.yml` without the jobs that already passed, and the
    `circleci/continuation` orb continues the pipeline with it. A marker counts only if it holds the job's current hash.
    A passed job stays when a job that needs it runs.
@@ -172,11 +173,22 @@ workflows:
 What to know:
 
 - **Forcing a rerun:** trigger a pipeline with the `skip_cache` parameter set to `true`.
-- **Fork builds** run every job and record nothing.
-- **Anyone who can push** can record a pass that `main` will trust, since CircleCI's cache is shared by every branch.
+- **Which passes count:** a pipeline reuses passes recorded on its own branch and on `main`, as GitHub's cache scopes
+  allow, and never another branch's. A job can behave differently on another branch (`$CIRCLE_BRANCH`,
+  `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. The default
+  branch is always `main`; in a repository whose default branch has another name, a branch reuses only its own passes.
+- **Fork builds** reuse `main`'s passes and never record their own.
+- **Anyone who can push** can still write a pass that `main` will trust: CircleCI's cache is shared by every branch, so a
+  branch whose config saves a cache under `main`'s key isn't stopped.
 - **A job with `parallelism`** always runs, because one container passing doesn't mean the job did.
+- **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`), in its steps or
+  through a command, always runs: CircleCI fills them in when it compiles the config, so its hash can't tell one
+  pipeline's values from another's.
 - **Markers expire** 15 days after they're saved, like every CircleCI cache.
-- **If anything goes wrong** while planning (a config that doesn't load, a job it can't hash), every job runs.
+- **If planning goes wrong** (a config that doesn't load, a job it can't hash), every job runs. Installing cigen is
+  different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing
+  continues, and the gate never reports, so the required check waits until you rerun the pipeline. Every job installs
+  the same release to hash itself, so continuing without it would only fail later.
 
 ## Where it's going
 

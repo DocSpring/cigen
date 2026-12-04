@@ -36,7 +36,7 @@ pub(crate) fn build_setup_job(
     let planned: Vec<_> = job_variants
         .iter()
         .map(|variant| variant.job)
-        .filter(|job| is_planned(job))
+        .filter(|job| is_planned(job, context))
         .collect();
     let mut steps = vec![build_checkout_invocation(&context.checkout)];
     steps.push(install_step(&context.version));

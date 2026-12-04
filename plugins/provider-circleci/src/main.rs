@@ -17,6 +17,7 @@ mod job;
 mod main_config;
 mod options;
 mod passes;
+mod pipeline_values;
 mod setup_config;
 mod setup_job;
 mod steps;
