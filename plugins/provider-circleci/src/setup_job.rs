@@ -143,9 +143,11 @@ pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
 /// `parameters` value that names a file as that file's JSON.
 const PARAMETERS_PATH: &str = ".circleci/parameters.json";
 
-/// Ends the heredoc each parameter's value is read from. A value holding this line would end it
-/// early, so it's long and arbitrary; a default holding it is refused.
-const VALUE_END: &str = "CIGEN_PARAMETER_VALUE_END_5f0c2a9e";
+/// Ends the heredoc each parameter's value is read from. A value holding this line would end the
+/// heredoc early, and the rest of the value would run as shell in the setup job, so the line
+/// ends with the pipeline's id, made when the pipeline is triggered: whoever sets a value can't
+/// know it.
+const VALUE_END: &str = "CIGEN_PARAMETER_VALUE_END_<< pipeline.id >>";
 
 /// The steps that continue the pipeline with `planned.yml`: when the config declares pipeline
 /// parameters, one that writes their values as JSON first, so the continued pipeline gets the
@@ -176,9 +178,6 @@ pub(crate) fn build_continuation_steps(raw_config: &Value) -> Result<Vec<Value>>
                     "pipeline parameter `{name}`: CircleCI parameter names hold only letters, digits, `_` and `-`"
                 );
             }
-            if default_text(raw_config, name).is_some_and(|text| text.contains(VALUE_END)) {
-                bail!("pipeline parameter `{name}`: its default can't contain `{VALUE_END}`");
-            }
             let variable = format!("v{index}");
             command.push_str(&format!(
                 "{variable}=$(cat \\<<'{VALUE_END}'\n<< pipeline.parameters.{name} >>\n{VALUE_END}\nprintf .)\n{variable}=${{{variable}%.}}\n{variable}=${{{variable}%?}}\n"
@@ -206,15 +205,6 @@ pub(crate) fn build_continuation_steps(raw_config: &Value) -> Result<Vec<Value>>
     );
     steps.push(Value::Mapping(wrapper));
     Ok(steps)
-}
-
-/// The text of parameter `name`'s default, if it has one.
-fn default_text(raw: &Value, name: &str) -> Option<String> {
-    let default = raw.get("parameters")?.get(name)?.get("default")?;
-    match default {
-        Value::String(text) => Some(text.clone()),
-        other => serde_yaml::to_string(other).ok(),
-    }
 }
 
 pub(crate) fn extract_parameters(raw: &Value) -> Vec<(String, String)> {
