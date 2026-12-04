@@ -4,7 +4,7 @@
 use super::files::FileHasher;
 use super::hasher::JobHasher;
 use crate::config::{ConfigError, suggest};
-use crate::inputs::{LOCKFILES, TOOLCHAIN_PINS};
+use crate::inputs::{LOCKFILES, PACKAGE_FILES, TOOLCHAIN_PINS};
 use crate::schema::CigenConfig;
 use anyhow::Result;
 use serde::Serialize;
@@ -48,8 +48,32 @@ pub struct DerivedInputs {
     /// `package.json:packageManager`
     pub config: Vec<String>,
     pub files: Vec<DerivedFile>,
-    /// Patterns of the files the job's modules contribute, with the files they match
-    pub modules: Vec<PatternFiles>,
+    /// Patterns of tracked files: those the job's modules contribute, and every `package.json`
+    pub patterns: Vec<DerivedPattern>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DerivedPattern {
+    pub pattern: String,
+    /// Why it's an input: `from a module` or `every package.json`
+    pub reason: &'static str,
+    /// Files relative to the project root, sorted
+    pub files: Vec<String>,
+}
+
+impl DerivedPattern {
+    pub(super) fn new(found: PatternFiles) -> Self {
+        let reason = if PACKAGE_FILES.contains(&found.pattern.as_str()) {
+            "every package.json"
+        } else {
+            "from a module"
+        };
+        Self {
+            pattern: found.pattern,
+            reason,
+            files: found.files,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]

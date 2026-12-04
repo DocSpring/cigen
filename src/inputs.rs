@@ -20,7 +20,8 @@ mod packages;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result};
-use packages::{PACKAGE_FILES, package_manager};
+pub use packages::PACKAGE_FILES;
+use packages::package_manager;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;

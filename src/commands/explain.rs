@@ -62,7 +62,7 @@ fn render(job: &JobHash) -> String {
 
     out.push_str("\nDerived inputs:\n");
     let derived = &job.derived;
-    if derived.config.is_empty() && derived.files.is_empty() && derived.modules.is_empty() {
+    if derived.config.is_empty() && derived.files.is_empty() && derived.patterns.is_empty() {
         out.push_str("  (none)\n");
     }
     for label in &job.derived.config {
@@ -71,8 +71,12 @@ fn render(job: &JobHash) -> String {
     for file in &job.derived.files {
         out.push_str(&format!("  {} ({})\n", file.path, file.reason));
     }
-    for pattern in &job.derived.modules {
-        push_pattern(&mut out, "  ", pattern, "from a module, ");
+    for derived in &job.derived.patterns {
+        let pattern = PatternFiles {
+            pattern: derived.pattern.clone(),
+            files: derived.files.clone(),
+        };
+        push_pattern(&mut out, "  ", &pattern, &format!("{}, ", derived.reason));
     }
 
     if !job.needs.is_empty() {

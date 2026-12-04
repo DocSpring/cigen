@@ -113,6 +113,7 @@ Derived inputs:
   Cargo.lock (lockfile)
   rust-toolchain.toml (toolchain pin)
   scripts/check.sh (named in a step)
+  **/package.json (every package.json, no files)
 
 Also hashed:
   cigen ";
@@ -148,11 +149,12 @@ fn module_inputs_are_listed_and_move_the_hash() {
     repo.commit("initial");
 
     let explained = explain_json(&repo);
-    let modules = explained["derived"]["modules"].as_array().unwrap();
+    let modules = explained["derived"]["patterns"].as_array().unwrap();
     let nested = modules
         .iter()
         .find(|input| input["pattern"] == "**/Cargo.toml")
         .unwrap_or_else(|| panic!("no **/Cargo.toml in {modules:?}"));
+    assert_eq!(nested["reason"], "from a module");
     assert_eq!(
         nested["files"],
         json!(["Cargo.toml", "crates/a/Cargo.toml"])

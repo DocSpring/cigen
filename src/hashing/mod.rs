@@ -8,5 +8,6 @@ mod needs;
 
 pub use files::{FileHasher, HashCache};
 pub use job::{
-    DeclaredInput, DerivedFile, DerivedInputs, JobHash, NeededJob, PatternFiles, hash_job,
+    DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob, PatternFiles,
+    hash_job,
 };

@@ -13,9 +13,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   the same way (`src/commands/report.rs`).
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json]` shows what the job's hash covers:
   its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts by label,
-  files with their reason: toolchain pin, lockfile or named in a step, and the patterns the job's modules contribute
-  with their files), the jobs it `needs` with their hashes, what else is hashed, and the hash. Job hashing lives in
-  `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the two always agree.
+  files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module or every
+  `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and the hash.
+  Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the two always
+  agree. Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local hash equals
+  the CI step's for a config that hasn't changed since it was generated.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -146,8 +148,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`docs/src/content/case-studies/`, drafts included) and the README, and the homepage's config, is run through
   `cigen generate`; examples of errors must fail with the error they show.
 - `tests/module_scenarios.rs`: a job using the `rust` module installs nothing when it skips, and reruns in mockci when
-  a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash; unknown
-  modules and parameters fail generation with a fix.
+  a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash, and a
+  local `hash --job` without it gives the CI step's hash; unknown modules and parameters fail generation with a fix.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry

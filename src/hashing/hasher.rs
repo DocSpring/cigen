@@ -4,7 +4,9 @@
 //! change to one of them must make it run too.
 
 use super::files::FileHasher;
-use super::job::{DeclaredInput, DerivedFile, DerivedInputs, JobHash, NeededJob, PatternFiles};
+use super::job::{
+    DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob, PatternFiles,
+};
 use super::needs;
 use crate::inputs;
 use crate::pathspec::list_files;
@@ -106,14 +108,14 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             hasher.update([0u8]);
             hasher.update(&digest);
         }
-        let mut module_inputs = Vec::new();
+        let mut derived_patterns = Vec::new();
         for pattern in &derived.patterns {
             let (digest, found) = self.patterns.hash(pattern, base_dir, self.files)?;
             hasher.update(b"\0module-input\0");
             hasher.update(pattern.as_bytes());
             hasher.update([0u8]);
             hasher.update(&digest);
-            module_inputs.push(found);
+            derived_patterns.push(DerivedPattern::new(found));
         }
 
         let mut also_hashed = vec![
@@ -157,7 +159,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             derived: DerivedInputs {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
                 files: derived.files.into_iter().map(DerivedFile::new).collect(),
-                modules: module_inputs,
+                patterns: derived_patterns,
             },
             needs,
             also_hashed,

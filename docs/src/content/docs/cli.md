@@ -159,25 +159,26 @@ Derived inputs:
   Cargo.lock (lockfile)
   rust-toolchain (toolchain pin)
   scripts/test.sh (named in a step)
+  **/package.json (every package.json, no files)
 
 Also hashed:
   cigen 0.1.0
   the job's definition (workflows.ci.jobs.test)
   the settings of workflow `ci`
 
-Hash: dec443e28689907db942cae54a59bf3fc5fa66b844566d78ca428ae749c7af77
+Hash: 843bac1cb1ef04feb36b3f4f95fa1d00cf1fbacab3372cbead8d85ad403c4d19
 ```
 
-A pattern that matches no files shows `(no files)`, which usually means a typo. Derived inputs are the files cigen adds
-on its own (see [derived inputs](/docs/inputs/#derived-inputs)); commands and services the job uses are listed by their
-config path, and the patterns a job's modules contribute are marked `from a module`. A job that `needs` others lists
-them under `Needs` with their own hashes, which are part of its hash, so a change upstream makes it run too. The hash is
-the one `cigen hash --job test` prints, and the one the generated workflow looks up while it's up to date with the
-config.
+A declared pattern that matches no files shows `(no files)`, which usually means a typo. Derived inputs are the files
+cigen adds on its own (see [derived inputs](/docs/inputs/#derived-inputs)); commands and services the job uses are
+listed by their config path, and patterns cigen adds (every `package.json`, and the files a job's modules contribute)
+say which. A job that `needs` others lists them under `Needs` with their own hashes, which are part of its hash, so a
+change upstream makes it run too. The hash is the one `cigen hash --job test` prints, and the one the generated workflow
+looks up while it's up to date with the config.
 
 With `--format json`, it prints one object with `job`, `workflow`, `inputs` (each `entry` with its `patterns` and their
-`files`), `derived` (`config` paths, `files` with a `reason`, and `modules`, each pattern with its `files`), `needs`
-(each `job` with its `hash`), `also_hashed` and `hash`. An unknown job is an error that suggests the closest id.
+`files`), `derived` (`config` paths, and `files` and `patterns`, each with a `reason`), `needs` (each `job` with its
+`hash`), `also_hashed` and `hash`. An unknown job is an error that suggests the closest id.
 
 ## Environment
 
