@@ -168,3 +168,47 @@ fn a_linked_packages_source_is_left_to_inputs() {
     let changed = repo.commit("change linked source");
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
 }
+
+#[test]
+fn a_workspace_members_references_rerun_the_job() {
+    reruns_when_changed(
+        "",
+        &[
+            ("web/pnpm-workspace.yaml", "packages: ['packages/*']\n"),
+            (
+                "web/packages/ui/package.json",
+                "{\"dependencies\": {\"v\": \"file:../../../vendor/v.tgz\"}}\n",
+            ),
+            ("vendor/v.tgz", "tarball\n"),
+        ],
+        "vendor/v.tgz",
+    );
+}
+
+/// Yarn percent-encodes a patch's source: a bound `file:` source's tarball is followed.
+#[test]
+fn a_patched_tarball_reruns_the_job() {
+    reruns_when_changed(
+        r#", "resolutions": {"x": "patch:x@file%3A../vendor/x.tgz%3A%3Alocator=app%2540workspace%253A.#./fixes/x.patch"}"#,
+        &[
+            ("vendor/x.tgz", "tarball\n"),
+            ("web/fixes/x.patch", "--- a\n+++ b\n"),
+        ],
+        "vendor/x.tgz",
+    );
+}
+
+/// A file the install reads that git doesn't track can't be hashed, so the job runs every time.
+#[test]
+fn an_untracked_referenced_file_runs_the_job_every_time() {
+    let repo = fixture(r#", "dependencies": {"x": "file:../vendor/x.tgz"}"#);
+    repo.write(".gitignore", "vendor/\n")
+        .write("vendor/x.tgz", "tarball\n")
+        .generate();
+    let mut sim = node_simulator(&repo);
+    let sha = repo.commit("initial");
+    for attempt in 0..3 {
+        let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
+        assert!(tests_ran(&run), "run {attempt} must run\n{run}");
+    }
+}

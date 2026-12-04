@@ -150,8 +150,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `file:` tarball or every tracked file in a `file:` directory (or npm's bare `./` path), a `link:` or `portal:`
     package's `package.json`, and Yarn's `exec:` scripts, read from the `package.json` files in and above `path` and
     under it and from `pnpm-workspace.yaml` in and above it, and followed into each local package's own `package.json`.
-    A linked package's source is left to `inputs`; remote specs are pinned by the lockfile; a path outside the project
-    fails generation.
+    Yarn's percent-encoded `patch:` sources and paths are decoded. Manifests the install reads (in and above `path`,
+    workspace members, followed local packages) are strict: a path outside the project or invalid JSON fails
+    generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a
+    form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
+    package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
   - `playwright` (GitHub only): reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
     the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
@@ -456,7 +459,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/module_node_manifest_files.rs`: it reruns when a file a manifest points the install at changes: a pnpm patch
   (from `package.json` or `pnpm-workspace.yaml`), a Yarn `patch:` (relative or `~/`), a `file:` tarball, a file in a
   `file:` directory or npm's bare path, a `link:` or `portal:` package's `package.json`, a tarball a linked package
-  names, or an `exec:` script; and not when a linked package's source changes outside `inputs`.
+  names, a workspace member's tarball, a patched `file:` tarball (Yarn's percent-encoded source), or an `exec:`
+  script; not when a linked package's source changes outside `inputs`; and every time when a referenced file is
+  gitignored.
 - `tests/module_kache.rs`: a job using the `kache` module sets kache up only when it runs, reruns in mockci when a
   `.kache.toml` or the version changes, and compiles without kache when the action fails after exporting
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
@@ -504,7 +509,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    moving image tag (`rust:latest`) isn't resolved to a digest, and neither is a loose Node version in the `node`
    module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
-   as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into every job, so a
+   as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into
+   every job, so a
    `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
    The planner job in DIRECTION.md replaces it.

@@ -83,26 +83,35 @@ among them), and the files the config names at paths of its own: a pnpmfile that
 `.yarnrc.yml` (in those folders and in every tracked `.yarnrc.yml` under `path`), each relative to the config's
 folder. One of those outside the project is an error. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
 
-It also adds the files the manifests point the install at, wherever they are in the project. It reads `package.json` in
-`path` and each folder above it, every tracked `package.json` under `path`, and `pnpm-workspace.yaml` in `path` and each
-folder above it, and each path is relative to the folder of the file that names it:
+It also adds the files the manifests point the install at, wherever they are in the project. Each path is relative to
+the folder of the file that names it.
 
 - **Patches:** pnpm's `patchedDependencies` (in `package.json`'s `pnpm` field or `pnpm-workspace.yaml`) and Yarn's
   `patch:` protocol (`patch:left-pad@npm%3A1.3.0#./fixes/left-pad.patch`), in dependencies, `resolutions`, npm's
-  `overrides`, pnpm's `overrides` and catalogs. Yarn's `~/` means the Yarn project's root, which may be any folder
-  above the manifest, so the patch is looked for in each. Yarn's built-in patches (`builtin<compat/...>`) come with Yarn.
-- **What the install copies:** a `file:` tarball, or every tracked file in a `file:` directory (npm's bare `./lib` and
-  `../lib` are `file:` too).
-- **What the install links:** a `link:` or `portal:` package's `package.json`. Its source is the job's `inputs`, as a
-  workspace package's is, and its own lockfile and `patches/` aren't hashed, since the install that links it doesn't
-  read them.
+  `overrides`, pnpm's `overrides` and catalogs. Yarn percent-encodes a patch's source and paths (`%3A` for `:`), and
+  they're decoded; a patched `file:` source, or a patch of a patch, is followed. Yarn's `~/` means the Yarn project's
+  root, which may be any folder above the manifest, so the patch is looked for in each. Yarn's built-in patches
+  (`builtin<compat/...>`) come with Yarn.
+- **Local tarballs and directories:** a `file:` tarball, or every tracked file in a `file:` directory (npm's bare `./lib`
+  and `../lib` are `file:` too). pnpm and Yarn copy a `file:` directory in and npm links it; either way the job uses
+  every file in it.
+- **Linked packages:** a `link:` or `portal:` package's `package.json`. Its source is the job's `inputs`, as a workspace
+  package's is, and its own lockfile and `patches/` aren't hashed, since the install that links it doesn't read them.
 - **Yarn's `exec:` scripts**, which build a package.
 - **What a local package points at:** a `file:`, `link:` or `portal:` package's own `package.json` is read the same way,
   so a patch or tarball it names is added too.
 
-Remote specs (versions and tags, `npm:` aliases, git and tarball URLs, `workspace:`, `catalog:`) are pinned by the
-lockfile, which is hashed already, so they add nothing. A path outside the project (`/opt/lib`, `~/lib`, `../..` above
-the root, `$VAR`) is an error that says to move it in, and so is a `package.json` that isn't valid JSON.
+The manifests the install reads are read strictly: `package.json` in `path` and each folder above it, the workspace's
+members under `path` (from `package.json`'s `workspaces` and `pnpm-workspace.yaml`'s `packages`), `pnpm-workspace.yaml`
+in `path` and each folder above it, and the local packages they point at. In those, a path outside the project
+(`/opt/lib`, `~/lib`, `../..` above the root, `$VAR`) is an error that says to move it in, and so is a `package.json`
+that isn't valid JSON. Every other tracked `package.json` under `path` (a test fixture, an example) is read leniently:
+what it points at in the project is added, and nothing in it is an error.
+
+A file a strict manifest points at that git doesn't track (gitignored, or missing), or a reference cigen can't read,
+can't be hashed, so the job runs every time, and the hash step says why in a warning. Commit the file to let the job
+skip. Remote specs (versions and tags, `npm:` aliases, git and tarball URLs including `git+file:`, `workspace:`,
+`catalog:`) are pinned by the lockfile, which is hashed already, so they add nothing.
 
 ## Pinned actions
 

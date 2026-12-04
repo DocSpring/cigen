@@ -38,11 +38,24 @@ pub struct FloatingPin {
     pub channel: String,
 }
 
+/// The `toolchain` of a pin that stands for something the job depends on that cigen can't hash.
+const UNHASHABLE: &str = "unhashable";
+
 impl FloatingPin {
     pub fn rust(channel: String) -> Self {
         Self {
             toolchain: "rust".to_string(),
             channel,
+        }
+    }
+
+    /// Something the job depends on that cigen can't hash (an untracked file a manifest names,
+    /// a reference it can't read), said in `reason`. It resolves to a value used once, so the
+    /// job runs every time, with a warning, in CI and in replay alike.
+    pub fn unhashable(reason: String) -> Self {
+        Self {
+            toolchain: UNHASHABLE.to_string(),
+            channel: reason,
         }
     }
 }
@@ -117,6 +130,13 @@ pub fn with_source<T>(source: Source, f: impl FnOnce() -> T) -> T {
 /// What `pin` resolves to now, from the thread's source.
 pub fn resolve(pin: &FloatingPin) -> Resolution {
     let source = SOURCE.with(|current| current.borrow().clone());
+    if pin.toolchain == UNHASHABLE {
+        let resolution = unresolved(&pin.channel, "cigen can't hash it");
+        if matches!(source, Source::Live) {
+            eprintln!("warning: {}", resolution.described);
+        }
+        return resolution;
+    }
     if let Source::AsOf { channels, .. } | Source::Fixed { channels } = &source {
         channels.meet(pin);
     }

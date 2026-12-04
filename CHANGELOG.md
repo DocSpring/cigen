@@ -25,7 +25,8 @@ Each release's section is its GitHub release notes.
 - The `node` module hashes the files `package.json` and `pnpm-workspace.yaml` point the install at, wherever they are
   in the project: pnpm's `patchedDependencies`, Yarn's `patch:` paths, `file:` tarballs and directories, a `link:` or
   `portal:` package's `package.json`, and Yarn's `exec:` scripts, followed into each local package's own manifest.
-  Before, a patch outside `patches/` or a vendored tarball changed without rerunning the job.
+  Before, a patch outside `patches/` or a vendored tarball changed without rerunning the job. A referenced file git
+  doesn't track (gitignored or missing), or a reference cigen can't read, makes the job run every time, with a warning.
 - A floating Rust channel is resolved when a job is hashed: `cigen hash` fetches the channel's current manifest checksum
   from `static.rust-lang.org`, so a new release reruns the jobs that use it instead of letting them skip. If the fetch
   fails, the job runs. `cigen explain` shows what each channel resolved to.

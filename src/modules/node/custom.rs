@@ -140,8 +140,9 @@ pub(super) fn resolve(dir: &str, file: &str, key: &str, config: &str) -> Result<
             part => parts.push(part),
         }
     }
+    // The project's root itself.
     if parts.is_empty() {
-        return Err(outside());
+        return Ok(".".to_string());
     }
     Ok(parts.join("/"))
 }

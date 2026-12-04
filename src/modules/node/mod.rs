@@ -109,6 +109,8 @@ struct Node {
     /// Files at paths the package manager's config names (a pnpmfile, Yarn's `yarnPath`,
     /// plugins, cache and patch folders), relative to the project root.
     custom_inputs: Vec<String>,
+    /// What a manifest points the install at that cigen can't hash: the job always runs.
+    unhashable: Vec<String>,
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
@@ -160,11 +162,13 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     }
     let circleci_image_error = expand::circleci_image_error(context.image, &version);
     let mut custom_inputs = custom::custom_inputs(root, &path)?;
-    custom_inputs.extend(manifest::manifest_inputs(root, &path)?);
+    let manifest = manifest::manifest_inputs(root, &path)?;
+    custom_inputs.extend(manifest.patterns);
     custom_inputs.sort();
     custom_inputs.dedup();
     Ok(Box::new(Node {
         custom_inputs,
+        unhashable: manifest.problems,
         path,
         version,
         manager,
@@ -234,6 +238,16 @@ impl Module for Node {
             "lockfile": self.lockfile,
             "custom_inputs": self.custom_inputs,
         })
+    }
+
+    /// Each file a manifest points the install at that cigen can't hash makes the job run
+    /// every time.
+    fn floating(&self, _root: &Path) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        Ok(self
+            .unhashable
+            .iter()
+            .map(|problem| crate::hashing::floating::FloatingPin::unhashable(problem.clone()))
+            .collect())
     }
 
     fn inputs(&self) -> Vec<String> {

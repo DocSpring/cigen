@@ -1,25 +1,34 @@
 //! Files the manifests point the install at: pnpm's `patchedDependencies`, Yarn's `patch:`
 //! protocol, local dependencies (`file:`, `link:`, `portal:`, npm's bare `./` paths) and Yarn's
-//! `exec:` scripts. They're read from every manifest the install uses: `package.json` in `path`
-//! and each folder above it, every tracked `package.json` under `path`, and `pnpm-workspace.yaml`
-//! in `path` and each folder above it. A local dependency's own `package.json` is read too, so
-//! what it points at is followed.
+//! `exec:` scripts.
 //!
-//! What the install copies is hashed whole: a `file:` tarball, or every tracked file in a `file:`
-//! directory. What it links (`link:`, `portal:`) is source, like a workspace package: its
+//! The manifests the install reads are read strictly: `package.json` in `path` and each folder
+//! above it, the workspace's members under `path` (`members.rs`), `pnpm-workspace.yaml` in `path`
+//! and each folder above it, and each local package they point at. One that isn't valid, or that
+//! points outside the project, fails generation. Every other tracked `package.json` under `path`
+//! (a fixture, an example) is read leniently: what it points at in the project is hashed, and
+//! nothing in it is an error.
+//!
+//! A `file:` tarball or directory is hashed whole: pnpm and Yarn copy it in, and npm links it.
+//! What the install links (`link:`, `portal:`) is source, like a workspace package: its
 //! `package.json` is hashed and followed, and the rest is the job's `inputs`. Remote specs
-//! (versions, tags, `npm:` aliases, git and tarball URLs, `workspace:`, `catalog:`) are pinned
-//! by the lockfile, which is an input already.
+//! (versions, tags, `npm:` aliases, git and tarball URLs, `git+file:`, `workspace:`, `catalog:`)
+//! are pinned by the lockfile, which is an input already.
+//!
+//! What a strict manifest points at that cigen can't hash (a file git doesn't track, a form it
+//! can't read) is a problem: the module makes the job run every time, with a warning.
 use super::custom::resolve;
 use crate::modules::in_path;
 use crate::modules::paths::{anchored, dirs_up};
 use anyhow::{Context, Result};
+use members::Members;
 use serde_json::Value as Json;
 use serde_yaml::Value as Yaml;
 use spec::{Local, locals};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod members;
 mod spec;
 
 /// Sections of a `package.json` whose values are dependency specs.
@@ -34,86 +43,165 @@ const SPEC_SECTIONS: &[&str] = &[
     "overrides",
 ];
 
-/// Input patterns for every file the manifests point at, relative to the project root.
-pub fn manifest_inputs(root: &Path, path: &str) -> Result<Vec<String>> {
-    let mut manifests: Vec<String> = dirs_up(path)
+/// What the manifests point at.
+#[derive(Debug, Default, PartialEq)]
+pub struct Found {
+    /// Input patterns, relative to the project root.
+    pub patterns: Vec<String>,
+    /// What the job depends on that cigen can't hash, each said in a sentence.
+    pub problems: Vec<String>,
+}
+
+/// A manifest to read, and whether the install reads it (strict) or not (lenient).
+type Queued = (String, bool);
+
+pub fn manifest_inputs(root: &Path, path: &str) -> Result<Found> {
+    let members = Members::find(root, path);
+    let mut strict: Vec<Queued> = dirs_up(path)
         .iter()
-        .map(|dir| in_path(dir, "package.json"))
+        .map(|dir| (in_path(dir, "package.json"), true))
         .collect();
+    let mut lenient: Vec<Queued> = Vec::new();
     for file in crate::pathspec::list_files(root, &in_path(path, "**/package.json"))? {
-        manifests.push(file.to_string_lossy().replace('\\', "/"));
-    }
-    let mut found = BTreeSet::new();
-    let mut read = BTreeSet::new();
-    while let Some(manifest) = manifests.pop() {
-        if !read.insert(manifest.clone()) {
-            continue;
+        let file = file.to_string_lossy().replace('\\', "/");
+        if members.contains(folder(&file)) {
+            strict.push((file, true));
+        } else {
+            lenient.push((file, false));
         }
-        package_json(root, &manifest, &mut found, &mut manifests)?;
     }
+    let mut state = State {
+        root,
+        patterns: BTreeSet::new(),
+        problems: BTreeSet::new(),
+        queue: Vec::new(),
+        read: BTreeSet::new(),
+    };
+    // Strict manifests first, so one also found as a fixture is read strictly.
+    state.queue.extend(lenient.into_iter().rev());
+    state.queue.extend(strict.into_iter().rev());
     for dir in dirs_up(path) {
-        pnpm_workspace(root, &dir, &mut found, &mut manifests)?;
+        pnpm_workspace(&mut state, &dir)?;
     }
-    // A local dependency a workspace file names has a manifest of its own.
-    while let Some(manifest) = manifests.pop() {
-        if read.insert(manifest.clone()) {
-            package_json(root, &manifest, &mut found, &mut manifests)?;
+    while let Some((manifest, strict)) = state.queue.pop() {
+        if state.read.insert(manifest.clone()) {
+            package_json(&mut state, &manifest, strict)?;
         }
     }
-    Ok(found.into_iter().collect())
+    Ok(Found {
+        patterns: state.patterns.into_iter().collect(),
+        problems: state.problems.into_iter().collect(),
+    })
 }
 
-/// Where a manifest's references are found, and the manifests to read next.
-struct Refs<'a> {
+struct State<'a> {
     root: &'a Path,
-    /// The folder of the manifest; its paths are relative to it.
-    dir: &'a str,
-    manifest: &'a str,
-    found: &'a mut BTreeSet<String>,
-    next: &'a mut Vec<String>,
+    patterns: BTreeSet<String>,
+    problems: BTreeSet<String>,
+    /// Manifests still to read; the last is next.
+    queue: Vec<Queued>,
+    read: BTreeSet<String>,
 }
 
-impl Refs<'_> {
+/// One manifest's references: its folder (its paths are relative to it), and whether it's
+/// strict.
+struct Refs<'a, 'b> {
+    state: &'b mut State<'a>,
+    dir: &'b str,
+    manifest: &'b str,
+    strict: bool,
+}
+
+impl Refs<'_, '_> {
     fn spec(&mut self, key: &str, spec: &str) -> Result<()> {
-        for local in locals(spec) {
-            self.local(key, local)?;
+        match locals(spec) {
+            Ok(found) => {
+                for local in found {
+                    self.local(key, local)?;
+                }
+            }
+            Err(why) => self.problem(format!(
+                "`{key}: {spec}` in `{}`, which cigen can't read ({why})",
+                self.manifest
+            )),
         }
         Ok(())
+    }
+
+    fn problem(&mut self, problem: String) {
+        if self.strict {
+            self.state.problems.insert(problem);
+        }
+    }
+
+    /// `path` resolved from the manifest's folder, or `None` for a lenient manifest's path
+    /// outside the project.
+    fn resolve(&self, path: &str, key: &str) -> Result<Option<String>> {
+        self.resolve_from(self.dir, path, key)
+    }
+
+    fn resolve_from(&self, base: &str, path: &str, key: &str) -> Result<Option<String>> {
+        match resolve(base, path, key, self.manifest) {
+            Ok(path) => Ok(Some(path)),
+            Err(error) if self.strict => Err(error),
+            Err(_) => Ok(None),
+        }
     }
 
     fn local(&mut self, key: &str, local: Local) -> Result<()> {
-        match local {
-            Local::Copied(path) => {
-                let path = resolve(self.dir, path, key, self.manifest)?;
-                self.follow(&path);
-                self.found.insert(anchored(".", &path));
+        let candidates = match &local {
+            Local::Copied(path) | Local::File(path) => {
+                self.resolve(path, key)?.into_iter().collect()
             }
-            Local::Linked(path) => {
-                let path = resolve(self.dir, path, key, self.manifest)?;
-                self.follow(&path);
-                self.found
-                    .insert(anchored(".", &in_path(&path, "package.json")));
-            }
-            Local::File(path) => {
-                let path = resolve(self.dir, path, key, self.manifest)?;
-                self.found.insert(anchored(".", &path));
-            }
-            // The project's root is where Yarn finds its lockfile, which may be any folder
-            // above the manifest: each is hashed, erring towards running.
-            Local::FromProjectRoot(path) => {
-                for dir in dirs_up(self.dir) {
-                    let path = resolve(&dir, path, key, self.manifest)?;
-                    self.found.insert(anchored(".", &path));
+            Local::Linked(path) => match self.resolve(path, key)? {
+                Some(dir) => {
+                    self.follow(&dir);
+                    vec![in_path(&dir, "package.json")]
                 }
+                None => Vec::new(),
+            },
+            // The project's root is where Yarn finds its lockfile, which may be any folder above
+            // the manifest: each is hashed, erring towards running.
+            Local::FromProjectRoot(path) => {
+                let mut candidates = Vec::new();
+                for dir in dirs_up(self.dir) {
+                    candidates.extend(self.resolve_from(&dir, path, key)?);
+                }
+                candidates
             }
+        };
+        if let Local::Copied(_) = local
+            && let Some(path) = candidates.first()
+        {
+            let path = path.clone();
+            self.follow(&path);
+        }
+        let mut tracked = false;
+        for path in &candidates {
+            // The project root itself: everything in it.
+            let pattern = if path == "." {
+                "**".to_string()
+            } else {
+                anchored(".", path)
+            };
+            tracked |= !crate::pathspec::list_files(self.state.root, &pattern)?.is_empty();
+            self.state.patterns.insert(pattern);
+        }
+        if !tracked && let Some(path) = candidates.first() {
+            self.problem(format!(
+                "`{path}`, which `{key}` in `{}` names, isn't a file git tracks, so cigen can't hash it",
+                self.manifest
+            ));
         }
         Ok(())
     }
 
-    /// A local package's own manifest, so what it points at is hashed too.
+    /// A local package's own manifest, read as strictly as the one that points at it.
     fn follow(&mut self, path: &str) {
-        if self.root.join(path).is_dir() {
-            self.next.push(in_path(path, "package.json"));
+        if self.state.root.join(path).is_dir() {
+            self.state
+                .queue
+                .push((in_path(path, "package.json"), self.strict));
         }
     }
 
@@ -152,7 +240,7 @@ impl Refs<'_> {
         entries: impl Iterator<Item = (String, String)>,
     ) -> Result<()> {
         for (name, path) in entries {
-            self.local(&format!("{key}.{name}"), Local::File(&path))?;
+            self.local(&format!("{key}.{name}"), Local::File(path))?;
         }
         Ok(())
     }
@@ -162,23 +250,23 @@ fn folder(file: &str) -> &str {
     file.rsplit_once('/').map_or(".", |(dir, _)| dir)
 }
 
-fn package_json(
-    root: &Path,
-    manifest: &str,
-    found: &mut BTreeSet<String>,
-    next: &mut Vec<String>,
-) -> Result<()> {
-    let Ok(text) = std::fs::read_to_string(root.join(manifest)) else {
+fn package_json(state: &mut State, manifest: &str, strict: bool) -> Result<()> {
+    let Ok(text) = std::fs::read_to_string(state.root.join(manifest)) else {
         return Ok(());
     };
-    let json: Json =
-        serde_json::from_str(&text).with_context(|| format!("`{manifest}` isn't valid JSON"))?;
+    let json: Json = match serde_json::from_str(&text) {
+        Ok(json) => json,
+        Err(error) if strict => {
+            return Err(error).with_context(|| format!("`{manifest}` isn't valid JSON"));
+        }
+        // The install doesn't read it, and it's hashed as a `package.json` already.
+        Err(_) => return Ok(()),
+    };
     let mut refs = Refs {
-        root,
+        state,
         dir: folder(manifest),
         manifest,
-        found,
-        next,
+        strict,
     };
     for section in SPEC_SECTIONS {
         if let Some(value) = json.get(section) {
@@ -199,24 +287,18 @@ fn package_json(
     Ok(())
 }
 
-fn pnpm_workspace(
-    root: &Path,
-    dir: &str,
-    found: &mut BTreeSet<String>,
-    next: &mut Vec<String>,
-) -> Result<()> {
+fn pnpm_workspace(state: &mut State, dir: &str) -> Result<()> {
     let config = in_path(dir, "pnpm-workspace.yaml");
-    let Ok(text) = std::fs::read_to_string(root.join(&config)) else {
+    let Ok(text) = std::fs::read_to_string(state.root.join(&config)) else {
         return Ok(());
     };
     let yaml: Yaml = serde_yaml::from_str(&text)
         .map_err(|error| anyhow::anyhow!("`{config}` isn't valid YAML: {error}"))?;
     let mut refs = Refs {
-        root,
+        state,
         dir,
         manifest: &config,
-        found,
-        next,
+        strict: true,
     };
     for key in ["overrides", "catalog", "catalogs"] {
         if let Some(value) = yaml.get(key) {
