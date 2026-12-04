@@ -13,8 +13,10 @@ pnpm --dir docs build    # writes docs/dist
   fails if a page is missing there or listed but missing.
 - **Case studies** are Markdown in `src/content/case-studies/`, one per converted project, served at
   `/case-studies/<name>/`. A study with `draft: true` is built by the dev server only, so `pnpm --dir docs build` never
-  publishes it. `bootstrap.md` is the first, and the template for the rest: what the project's CI runs, the whole
-  config, the replay estimate with its method and assumptions, what the conversion found, and what modules would change.
+  publishes it. The `/case-studies/` index is built only once a study is published, and each study gets an article card
+  and JSON-LD like the other pages. `bootstrap.md` is the first, and the template for the rest: what the project's CI
+  runs, the whole config, the replay estimate with its method and assumptions, what the conversion found, and what
+  modules would change.
 - **Every page is also served as Markdown** at `/docs/<page>.md`, and `/llms.txt`, `/llms-full.txt` and `/install.md`
   are generated from the same files (`src/pages/`).
 - **`/install.sh`** is the repository's root `install.sh`, copied at build time (`src/lib/install-script.mjs`). Never add
