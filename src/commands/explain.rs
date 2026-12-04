@@ -1,0 +1,123 @@
+//! `cigen explain <job>`: what a job's hash covers, and the hash itself.
+
+use super::hash::job_hash;
+use super::report::{OutputFormat, print_json};
+use anyhow::Result;
+use cigen::hashing::{JobHash, PatternFiles};
+use clap::Args;
+use std::path::PathBuf;
+
+#[derive(Debug, Args)]
+pub struct ExplainArgs {
+    /// The job's id
+    pub job: String,
+
+    /// The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+    #[arg(short, long)]
+    pub config: Option<PathBuf>,
+
+    /// The project root, where input patterns and step paths are looked up
+    #[arg(long = "base-dir", default_value = ".")]
+    pub base_dir: PathBuf,
+
+    /// Output format
+    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+    pub format: OutputFormat,
+
+    /// A matrix entry as JSON, for a job that runs GitHub's own matrix: the hash is that entry's,
+    /// as its CI hash step computes it
+    #[arg(long)]
+    pub matrix: Option<String>,
+}
+
+pub fn explain_command(args: ExplainArgs) -> Result<()> {
+    let explained = job_hash(
+        &args.base_dir,
+        args.config.as_deref(),
+        None,
+        &args.job,
+        None,
+        args.matrix.as_deref(),
+    )?;
+    match args.format {
+        OutputFormat::Json => print_json(&explained),
+        OutputFormat::Text => {
+            print!("{}", render(&explained));
+            Ok(())
+        }
+    }
+}
+
+fn render(job: &JobHash) -> String {
+    let mut out = format!("Job `{}` in workflow `{}`\n", job.job, job.workflow);
+
+    out.push_str("\nDeclared inputs:\n");
+    if job.inputs.is_empty() {
+        out.push_str("  (none: the job has no `inputs`, so it never skips)\n");
+    }
+    for input in &job.inputs {
+        let grouped = input.entry.starts_with('@');
+        if grouped {
+            out.push_str(&format!("  {}\n", input.entry));
+        }
+        let indent = if grouped { "    " } else { "  " };
+        for pattern in &input.patterns {
+            push_pattern(&mut out, indent, pattern, "");
+        }
+    }
+
+    out.push_str("\nDerived inputs:\n");
+    let derived = &job.derived;
+    if derived.config.is_empty() && derived.files.is_empty() && derived.patterns.is_empty() {
+        out.push_str("  (none)\n");
+    }
+    for label in &job.derived.config {
+        out.push_str(&format!("  {label}\n"));
+    }
+    for file in &job.derived.files {
+        out.push_str(&format!("  {} ({})\n", file.path, file.reason));
+    }
+    for derived in &job.derived.patterns {
+        let pattern = PatternFiles {
+            pattern: derived.pattern.clone(),
+            files: derived.files.clone(),
+        };
+        push_pattern(&mut out, "  ", &pattern, &format!("{}, ", derived.reason));
+    }
+
+    if !job.needs.is_empty() {
+        out.push_str("\nNeeds (each job's own hash):\n");
+        for need in &job.needs {
+            out.push_str(&format!("  {} {}\n", need.job, need.hash));
+        }
+    }
+
+    out.push_str("\nAlso hashed:\n");
+    for item in &job.also_hashed {
+        out.push_str(&format!("  {item}\n"));
+    }
+    if let Some(entry) = &job.matrix_entry {
+        out.push_str(&format!("  the matrix entry {entry}\n"));
+    }
+    out.push_str(&format!("\nHash: {}\n", job.hash));
+    if job.runs_matrix && job.matrix_entry.is_none() {
+        out.push_str(
+            "\nThe job runs GitHub's matrix, and each entry is hashed in, so each entry's hash differs \
+             from this one.\nPass --matrix '<entry as JSON>' to see an entry's hash.\n",
+        );
+    }
+    out
+}
+
+/// A pattern with how many files it matches, then the files.
+fn push_pattern(out: &mut String, indent: &str, pattern: &PatternFiles, note: &str) {
+    let count = match pattern.files.len() {
+        0 => "no files".to_string(),
+        1 => "1 file".to_string(),
+        n => format!("{n} files"),
+    };
+    out.push_str(&format!("{indent}{} ({note}{count})\n", pattern.pattern));
+    for file in &pattern.files {
+        out.push_str(&format!("{indent}  {file}\n"));
+    }
+}

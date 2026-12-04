@@ -26,6 +26,7 @@ what to write instead.
 - `cigen validate`, which lists every problem in a config, as text or JSON.
 - `cigen generate` for GitHub Actions and CircleCI.
 - `cigen hash`, which computes a job's hash from its inputs and the inputs cigen derives.
+- `cigen explain`, which shows what a job's hash covers: each input, the files it matches, and the derived inputs.
 - Skipping on GitHub Actions, using markers in the GitHub Actions cache.
 - Deterministic output: generating twice gives the same bytes.
 

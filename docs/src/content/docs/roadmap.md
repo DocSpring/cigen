@@ -15,9 +15,9 @@ right. This page lists what's planned. Nothing on it exists yet; what exists is 
    already passed never start a runner, and a final job counts "skipped" as passed for required checks.
 3. **Pluggable pass-record stores.** The GitHub Actions cache by default, self-hosted stores such as Redis and S3, and an
    open protocol. If a store can't be reached, everything runs.
-4. **Agent tools.** `cigen plan`, `cigen explain <job>` (why a job will run or skip) and `cigen expand <job>`. (The
-   [JSON schemas](/docs/configuration/#json-schemas) and [`cigen validate`](/docs/cli/#cigen-validate), with errors as
-   JSON, are already built.)
+4. **Agent tools.** `cigen plan` (which jobs will run or skip, and why) and `cigen expand <job>`. (The
+   [JSON schemas](/docs/configuration/#json-schemas), [`cigen validate`](/docs/cli/#cigen-validate) with errors as JSON,
+   and [`cigen explain`](/docs/cli/#cigen-explain), which shows what a job's hash covers, are already built.)
 5. **Prebuilt binaries** and Docker images with cigen installed. Generated workflows already install the release that
    generated them; v0.2.0 will be the first release with the archives they download.
 6. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
