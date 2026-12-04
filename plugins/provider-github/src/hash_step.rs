@@ -10,13 +10,19 @@ use serde_yaml::{Mapping, Value};
 /// computes it. `matrix` says which matrix entry, if any, the step passes to `cigen hash --matrix`
 /// (GitHub's own entry, `toJSON(matrix)`, or a cigen `matrix:` instance's), so each entry gets its
 /// own hash. `expect` is a GitHub expression for
-/// the hash the planner computed, which `cigen hash --expect` compares with its own.
+/// the hash the planner computed, which `cigen hash --expect` compares with its own, and
+/// `node_releases` one for the Node releases the planner resolved (`cigen hash --node-releases`),
+/// so the job hashes and installs those.
+///
+/// The step writes `job_hash`, and the release each loose Node version resolved to, which the
+/// `node` module's `setup-node` installs (`node_release_<digest>`).
 pub(crate) fn compute_hash_step(
     config_id: &str,
     config_flag: &str,
     modules_digest: &str,
     matrix: &Matrix,
     expect: Option<&str>,
+    node_releases: Option<&str>,
 ) -> Mapping {
     let digest_arg = if modules_digest.is_empty() {
         String::new()
@@ -33,6 +39,11 @@ pub(crate) fn compute_hash_step(
     } else {
         ""
     };
+    let releases_arg = if node_releases.is_some() {
+        "  --node-releases \"$CIGEN_NODE_RELEASES\" \\\n"
+    } else {
+        ""
+    };
     let script = format!(
         concat!(
             "set -euo pipefail\n",
@@ -44,6 +55,7 @@ pub(crate) fn compute_hash_step(
             "{digest_arg}",
             "{matrix_arg}",
             "{expect_arg}",
+            "{releases_arg}",
             "  --output job_hash \\\n",
             "  --cache .cigen/cache/file-hashes.json\n"
         ),
@@ -52,6 +64,7 @@ pub(crate) fn compute_hash_step(
         digest_arg = digest_arg,
         matrix_arg = matrix_arg,
         expect_arg = expect_arg,
+        releases_arg = releases_arg,
     );
 
     let mut step = Mapping::new();
@@ -71,6 +84,9 @@ pub(crate) fn compute_hash_step(
     }
     if let Some(expect) = expect {
         env.insert("CIGEN_EXPECT".into(), expect.into());
+    }
+    if let Some(releases) = node_releases {
+        env.insert("CIGEN_NODE_RELEASES".into(), releases.into());
     }
     if !env.is_empty() {
         step.insert("env".into(), Value::Mapping(env));

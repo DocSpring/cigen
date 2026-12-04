@@ -108,7 +108,7 @@ what GitHub would do with it.
   the store remembers (not signed JWTs), and end with their job. A client has 2 seconds to send its request and 16 KiB
   of headers. `set_mode` switches `/v1/` to `Down` (closes the connection unanswered), `Slow(duration)`, `Garbage` (a
   200 that isn't JSON), `WrongKey` (a lookup's 200 names a key nobody asked about), `Error` (a 500 whose body is a hit for every key asked about),
-  `OverQuota` (records get 429) or `NotRecorded` (records get `{"recorded": false}`); the token endpoint keeps working.
+  `OverQuota` (records get 429), `NotRecorded` (records get `{"recorded": false}`) or `AcceptAll` (every record gets 201 unchecked, so only the client can refuse one); the token endpoint keeps working, except in `OidcDown` (it answers 500). `token_requests` and `record_requests` count what clients sent.
   A lookup without a token, as a fork's job sends, names its `repository_id` in the body: once `set_public` lists that
   repository, it gets the repository's trusted passes and nothing else; otherwise, and for any tokenless record, a 401.
   A malformed `Authorization` header is refused, never read as no token.

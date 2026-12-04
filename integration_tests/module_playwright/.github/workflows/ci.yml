@@ -81,7 +81,7 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest 1e7048e0b628d6d6 \
+          --modules-digest 9e6aebc2626f8947 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -114,6 +114,7 @@ jobs:
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
         check-latest: true
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
         node-version-file: .nvmrc
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
@@ -237,7 +238,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest e4d38a3136643291 \
+          --modules-digest dc37f072ebba7e1a \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -270,6 +271,7 @@ jobs:
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
         check-latest: true
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
         node-version-file: .nvmrc
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
