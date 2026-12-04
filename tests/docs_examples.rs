@@ -134,3 +134,44 @@ fn a_repeated_path_starts_a_new_split_project() {
     let found = examples_in("page.md", page);
     assert_eq!(found.examples.len(), 2);
 }
+
+/// The patterns of a job's inputs, with `@group` references expanded.
+fn expanded_inputs(config: &cigen::schema::CigenConfig, entries: &[String], out: &mut Vec<String>) {
+    for entry in entries {
+        match entry.strip_prefix('@') {
+            Some(group) => expanded_inputs(config, &config.input_groups[group], out),
+            None => out.push(entry.clone()),
+        }
+    }
+}
+
+#[test]
+fn every_file_this_test_reads_is_an_input_of_cigens_test_job() {
+    // cigen's own CI skips its `test` job when its inputs haven't changed. A page this test
+    // reads that isn't an input would let a broken example skip: a false skip.
+    let root = support::repo_root();
+    let config = cigen::config::load(&root.join(".cigen")).expect("cigen's own config loads");
+    let mut patterns = Vec::new();
+    expanded_inputs(&config, &config.jobs["test"].inputs, &mut patterns);
+    let mut inputs = std::collections::BTreeSet::new();
+    for pattern in &patterns {
+        inputs.extend(cigen::pathspec::list_files(&root, pattern).expect("pattern matches"));
+    }
+    let read = pages()
+        .into_iter()
+        .map(|(name, _)| std::path::PathBuf::from(name))
+        .chain(site_examples().into_iter().map(|path| {
+            path.strip_prefix(&root)
+                .expect("examples are in the repository")
+                .to_path_buf()
+        }));
+    let missing: Vec<String> = read
+        .filter(|path| !inputs.contains(path))
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "add these to the test job's inputs in .cigen/config.yml: {}",
+        missing.join(", ")
+    );
+}
