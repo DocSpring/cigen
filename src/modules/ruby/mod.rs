@@ -1,0 +1,209 @@
+//! The `ruby` module: Ruby, Bundler, a frozen `bundle install` and the gem cache.
+use super::{
+    Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params, paths,
+    shell,
+};
+use anyhow::{Result, bail};
+use serde::Deserialize;
+use serde_yaml::Mapping;
+
+mod expand;
+mod lockfile;
+mod version;
+
+use version::Version;
+
+pub const SPEC: ModuleSpec = ModuleSpec {
+    name: "ruby",
+    summary: "Installs Ruby, runs a frozen `bundle install` and caches the installed gems.",
+    family: "ruby",
+    providers: &["circleci", "github"],
+    requires: &[],
+    parameters: &[
+        Parameter {
+            name: "version",
+            default: "what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error",
+            meaning: "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has",
+        },
+        Parameter {
+            name: "install",
+            default: "`true`",
+            meaning: "run `bundle install` with the lockfile frozen",
+        },
+        Parameter {
+            name: "cache",
+            default: "`true`",
+            meaning: "cache the installed gems",
+        },
+        Parameter {
+            name: "without",
+            default: "`[]`",
+            meaning: "Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`",
+        },
+        Parameter {
+            name: "path",
+            default: "`.`",
+            meaning: "the directory holding the `Gemfile`",
+        },
+        Parameter {
+            name: "save_branch",
+            default: "`main`",
+            meaning: "on CircleCI, the only branch whose saved gems other branches restore",
+        },
+    ],
+    readme: include_str!("README.md"),
+    skill: include_str!("SKILL.md"),
+    load,
+};
+
+/// Files in `path` and each folder above it that Bundler reads when it installs.
+const CONFIG_FILES: &[&str] = &[
+    "Gemfile",
+    "Gemfile.lock",
+    "gems.rb",
+    "gems.locked",
+    "*.gemspec",
+    ".bundle/config",
+    ".ruby-version",
+    ".tool-versions",
+];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Params {
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default = "yes")]
+    install: bool,
+    #[serde(default = "yes")]
+    cache: bool,
+    #[serde(default)]
+    without: Vec<String>,
+    #[serde(default = "dot")]
+    path: String,
+    #[serde(default = "main")]
+    save_branch: String,
+}
+
+fn main() -> String {
+    "main".to_string()
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn dot() -> String {
+    ".".to_string()
+}
+
+struct Ruby {
+    path: String,
+    version: Version,
+    install: bool,
+    cache: bool,
+    without: Vec<String>,
+    /// The Gemfile and its lockfile, relative to the project root.
+    gemfile: String,
+    lockfile: String,
+    /// Input patterns for the gemspecs of the lockfile's path gems, which Bundler reads.
+    path_gems: Vec<String>,
+    /// The only branch other branches restore gems from on CircleCI.
+    save_branch: String,
+    /// The CircleCI image's problem with the version, found when loading and reported only
+    /// when expanding for CircleCI, so a GitHub-only config never sees it.
+    circleci_image_error: Option<String>,
+}
+
+fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
+    let root = context.root;
+    let params: Params = parse_params(params)?;
+    let path = module_path(&params.path, root)?;
+    let (gemfile, lockfile) = gemfile(root, &path)?;
+    let version = version::detect(root, &path, params.version.as_deref())?;
+    if (params.install || params.cache) && !root.join(&lockfile).is_file() {
+        bail!(
+            "there's no `{lockfile}`, which a frozen install and the cache need; commit it, or set `install: false` and `cache: false`"
+        );
+    }
+    if params.cache && !params.install {
+        bail!(
+            "`cache: true` caches what `bundle install` installs; set `install: true`, or `cache: false`"
+        );
+    }
+    for group in &params.without {
+        shell::check_token("without", group, "")?;
+    }
+    shell::check_token("save_branch", &params.save_branch, "/")?;
+    let path_gems = match std::fs::read_to_string(root.join(&lockfile)) {
+        Ok(text) => lockfile::gemspec_inputs(&text, &lockfile, &path)?,
+        Err(_) => Vec::new(),
+    };
+    let circleci_image_error = expand::circleci_image_error(context.image, &version);
+    Ok(Box::new(Ruby {
+        path,
+        version,
+        install: params.install,
+        cache: params.cache,
+        without: params.without,
+        gemfile,
+        lockfile,
+        path_gems,
+        save_branch: params.save_branch,
+        circleci_image_error,
+    }))
+}
+
+/// The Gemfile in `path` (`Gemfile`, or `gems.rb`) and its lockfile.
+fn gemfile(root: &std::path::Path, path: &str) -> Result<(String, String)> {
+    let found: Vec<(String, String)> = [("Gemfile", "Gemfile.lock"), ("gems.rb", "gems.locked")]
+        .iter()
+        .map(|(file, lock)| (in_path(path, file), in_path(path, lock)))
+        .filter(|(file, _)| root.join(file).is_file())
+        .collect();
+    match found.as_slice() {
+        [] => bail!("there's no `Gemfile` in `{path}`; set `path:` to the directory that has it"),
+        [one] => Ok(one.clone()),
+        _ => bail!(
+            "`{}` and `{}` are both in `{path}`, and Bundler refuses that; keep one",
+            found[0].0,
+            found[1].0
+        ),
+    }
+}
+
+impl Module for Ruby {
+    fn resolved(&self) -> serde_json::Value {
+        serde_json::json!({
+            "path": self.path,
+            "version": self.version.resolved(),
+            "install": self.install,
+            "cache": self.cache,
+            "without": self.without,
+            "gemfile": self.gemfile,
+            "lockfile": self.lockfile,
+            "path_gems": self.path_gems,
+            "save_branch": self.save_branch,
+        })
+    }
+
+    fn inputs(&self) -> Vec<String> {
+        // The version file is in `path` or the root, so this covers it.
+        let mut inputs = paths::in_dirs_up(&self.path, CONFIG_FILES);
+        inputs.extend(self.path_gems.iter().cloned());
+        inputs.sort();
+        inputs.dedup();
+        inputs
+    }
+
+    fn expand(&self, provider: &str) -> Result<Expansion> {
+        match provider {
+            "github" => self.github(),
+            "circleci" => self.circleci(),
+            other => bail!("the ruby module doesn't support provider `{other}`"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

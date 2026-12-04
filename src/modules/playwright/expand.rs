@@ -7,15 +7,10 @@
 //! it follows the mirror; other branches read it and never write it.
 use super::Playwright;
 use crate::modules::Expansion;
-use crate::modules::steps::{run, uses};
+use crate::modules::steps::{
+    CACHE, CACHE_RESTORE, CACHE_SAVE, cache_with, run, step_id, uses, with_condition, with_id,
+};
 use crate::schema::Step;
-use serde_yaml::Value;
-use std::collections::BTreeMap;
-
-/// `actions/cache` v6.1.0, and its `restore` and `save` halves.
-const CACHE: &str = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
-const CACHE_RESTORE: &str = "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
-const CACHE_SAVE: &str = "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 
 /// Where Playwright keeps its browsers on Linux, and where apt keeps the `.deb` files.
 const BROWSERS_DIR: &str = "~/.cache/ms-playwright";
@@ -77,22 +72,7 @@ impl Playwright {
 
     /// A step id, suffixed with `path` so two playwright modules in one job don't share one.
     fn id(&self, base: &str) -> String {
-        if self.path == "." {
-            return base.to_string();
-        }
-        // Each character outside `[A-Za-z0-9-]` gets its own escape, so two paths never map to
-        // the same id.
-        let mut id = format!("{base}_");
-        for c in self.path.chars() {
-            match c {
-                '_' => id.push_str("__"),
-                '/' => id.push_str("_s"),
-                '.' => id.push_str("_d"),
-                '+' => id.push_str("_p"),
-                c => id.push(c),
-            }
-        }
-        id
+        step_id(base, &self.path)
     }
 
     /// Writes the installed Playwright's version, and a checksum of the runner's OS release,
@@ -210,32 +190,3 @@ for deb in "$debs"/*.deb; do
 done
 echo "count=$count" >> "$GITHUB_OUTPUT"
 "#;
-
-fn cache_with(path: &str, key: String, restore_prefix: Option<String>) -> BTreeMap<String, Value> {
-    let mut with = BTreeMap::new();
-    with.insert("path".to_string(), Value::from(path));
-    with.insert("key".to_string(), Value::from(key));
-    if let Some(prefix) = restore_prefix {
-        with.insert("restore-keys".to_string(), Value::from(prefix));
-    }
-    with
-}
-
-fn with_id(mut step: Step, id: &str) -> Step {
-    let extra = match &mut step {
-        Step::Run(run) => &mut run.extra,
-        Step::Uses(uses) => &mut uses.extra,
-        _ => unreachable!("the module only builds run and uses steps"),
-    };
-    extra.insert("id".to_string(), id.into());
-    step
-}
-
-fn with_condition(mut step: Step, condition: &str) -> Step {
-    match &mut step {
-        Step::Run(run) => run.condition = Some(condition.to_string()),
-        Step::Uses(uses) => uses.condition = Some(condition.to_string()),
-        _ => unreachable!("the module only builds run and uses steps"),
-    }
-    step
-}
