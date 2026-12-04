@@ -50,8 +50,10 @@ A module's steps go after the checkout and the skip check, before the job's own 
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
 Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
-project the module can't use (no `Cargo.toml` in its `path`) or a module listed twice, with the job's file and the
-fix. An unknown name suggests the closest one:
+project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
+the job's file and the fix. It expands each module for every provider the config names, as `generate` does, so a module
+that fails for one provider (`services` on CircleCI with no job `image`) or two jobs whose modules add different services
+of the same name fail `validate` too. An unknown name suggests the closest one:
 
 ```yaml
 # cigen.yml

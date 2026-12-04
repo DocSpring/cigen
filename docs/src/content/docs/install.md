@@ -77,7 +77,8 @@ Then follow the [quick start](/docs/quick-start/).
 
 ## For agents
 
-To set cigen up in a repository:
+[Set up cigen in a repository](/docs/setup/) (also at [`/setup.md`](/setup.md)) is the full guide for converting a
+repository's CI. In short:
 
 1. Install it with `curl -fsSL https://cigen.dev/install.sh | sh`, and run `cigen --version` to check.
 2. Write a `cigen.yml` at the repository root. Start from the example in the [quick start](/docs/quick-start/). The
