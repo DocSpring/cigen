@@ -461,6 +461,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/cigen_store_plan.rs`: the same through the `cigen` binary with a job's environment: `main`'s recorded pass
   skips on `main` and pull requests, a pull request's never on `main`, untrusted events and tokenless runs record
   nothing, every failure mode plans the job to run within the deadline, and every failed record still exits 0.
+- `tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs`: the generated `pass_store`
+  workflow in mockci against the reference store: `main`'s passes skip `main` and pull requests until an input changes,
+  a pull request's never skip `main`, every store failure (down, slow, garbage, wrong key, 500, OIDC down) runs every
+  job with the gate green, a full store records nothing, a failed job fails the gate and isn't recorded, a job without
+  its `cigen_passed` or hash isn't recorded, and a fork reads a public repository's trusted passes tokenlessly, runs
+  everything for a private one, and never asks for a token or records.
 - `tests/github_pass_store.rs`: `pass_store:` changes no job's hash or definition; without it the planner uses the
   Actions cache and nothing names a store; with it the planner looks up with `--store-url`, `--generation` and every
   job's `--hash`, and no cache step, and the gate records with `cigen record` (`continue-on-error`) before the check
