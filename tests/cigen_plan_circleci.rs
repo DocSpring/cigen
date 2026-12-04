@@ -187,3 +187,38 @@ fn unquoted_values_yaml_1_1_reads_differently_leave_the_config_unchanged() {
     let (text, log) = plan(&quoted, &[("build", "")], None);
     assert_eq!(entries(&text, "ci"), ["test"], "{log}\n{text}");
 }
+
+/// `build` with a recorder, `cigen_record_build`, that requires it; `test` too.
+fn with_recorder(env: &str) -> String {
+    format!(
+        "version: 2.1\n{JOBS}  cigen_record_build: {{ docker: [{{ image: cimg/base:current }}], environment: {{ {env} }}, steps: [{{ run: record }}] }}\nworkflows:\n  ci:\n    jobs:\n      - build\n      - cigen_record_build: {{ requires: [build] }}\n      - test\n"
+    )
+}
+
+#[test]
+fn a_recorder_leaves_with_its_job_and_never_keeps_it() {
+    let main = with_recorder("CIGEN_RECORDS: build");
+    let (text, log) = plan(&main, &[("build", "")], None);
+    assert_eq!(entries(&text, "ci"), ["test"], "{log}\n{text}");
+    assert!(log.contains("skipping build"), "{log}");
+
+    let (text, log) = plan(&main, &[("test", "")], None);
+    assert_eq!(
+        entries(&text, "ci"),
+        ["build", "cigen_record_build"],
+        "a job that runs keeps its recorder: {log}\n{text}"
+    );
+}
+
+#[test]
+fn a_job_named_like_a_recorder_keeps_the_jobs_it_requires() {
+    // No CIGEN_RECORDS (or one naming another job): it's the user's job, and it needs build.
+    for env in ["OTHER: x", "CIGEN_RECORDS: test"] {
+        let (text, log) = plan(&with_recorder(env), &[("build", "")], None);
+        assert_eq!(
+            entries(&text, "ci"),
+            ["build", "cigen_record_build", "test"],
+            "{log}\n{text}"
+        );
+    }
+}

@@ -158,3 +158,29 @@ fn a_job_without_an_image_runs_on_the_setup_jobs_image() {
     let main = main_yml(&repo);
     assert_eq!(main["jobs"]["build"]["docker"][0]["image"], setup_image);
 }
+
+/// cigen needs a job's container count to record its pass (through its recorder) and to check
+/// every container in `cigen_gate`. A value it can't read as a whole number would pass as one
+/// container: each container would record its own pass, and the gate would count one marker.
+#[test]
+fn parallelism_must_be_a_whole_number() {
+    for value in [
+        "<< parameters.n >>",
+        "<< pipeline.parameters.n >>",
+        "'2'",
+        "0",
+        "2.5",
+    ] {
+        let block = format!("        circleci:\n          parallelism: {value}\n");
+        let (_repo, output) = generate(&format!("{JOB}{block}"));
+        assert!(!output.status.success(), "{value}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("`parallelism`"), "{value}: {stderr}");
+        assert!(stderr.contains("`build`"), "{value}: {stderr}");
+    }
+    let (repo, output) = generate(&format!(
+        "{JOB}        circleci:\n          parallelism: 3\n"
+    ));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(main_yml(&repo)["jobs"]["build"]["parallelism"], 3);
+}

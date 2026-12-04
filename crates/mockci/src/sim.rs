@@ -44,12 +44,13 @@ pub struct Simulator {
 }
 
 impl Simulator {
-    /// A simulator for the git repository at `repo`. Its state lives in a temporary directory;
-    /// set `MOCKCI_KEEP=1` to keep it and print where it is.
+    /// A simulator for the git repository at `repo`. Its state lives in a temporary directory,
+    /// deleted when the simulator drops, or by the next simulator if this process is killed
+    /// first; set `MOCKCI_KEEP=1` to keep it and print where it is.
     pub fn new(repo: impl Into<PathBuf>) -> Result<Self> {
-        let mut state = tempfile::Builder::new().prefix("mockci-").tempdir()?;
-        if std::env::var_os("MOCKCI_KEEP").is_some() {
-            state.disable_cleanup(true);
+        let keep = std::env::var_os("MOCKCI_KEEP").is_some();
+        let state = crate::state::create(keep)?;
+        if keep {
             eprintln!("mockci state: {}", state.path().display());
         }
         let db = Db::open(&state.path().join("mockci.sqlite"))?;
