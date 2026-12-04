@@ -164,30 +164,42 @@ Key: `cigen/<scheme>/<generation>/<job id>/<hash>`.
 - `generation` comes from the config (`skip.generation`, default 0). Bumping it purges every pass.
 - The job's hash covers its runner (`image`, `runs-on`), so the key needs no OS part.
 
-Over HTTP, JSON both ways:
+Over HTTP, JSON both ways. The client is configured with a base URL and no host is hard-coded: paths are relative to
+it (VisualCI will serve something like `https://api.visualci.com/cigen/`).
 
 ```text
-POST /v1/lookup  {"keys": ["cigen/1/0/test/9f2c…", …]}         (at most 256 keys)
-  → 200 {"passed": [{"key", "sha", "ref", "run_url", "recorded_at", "cigen_version"}]}
-POST /v1/record  {"key", "job", "sha", "ref", "run_url", "run_attempt", "cigen_version"}
+POST <base>/v1/lookup  {"keys": ["cigen/1/0/test/9f2c…", …]}   (at most 256 keys)
+  → 200 {"passed": [{"key", "scope", "sha", "ref", "run_url", "recorded_at", "cigen_version"}]}
+POST <base>/v1/record  {"key", "job", "sha", "ref", "run_url", "run_attempt", "cigen_version"}
   → 201 (or 200 if this scope already has the key; a record is never changed)
 ```
 
+`scope` is `"trusted"` or `"ref"`, so "why did this skip?" can say where the pass came from.
+
 **Auth and scope: the server decides, never the request.** On GitHub Actions the client sends a GitHub OIDC token
-(audience `cigen`). Elsewhere it sends an API token. The server reads the token's claims, `repository`, `ref`,
-`event_name` and `job_workflow_ref`, and assigns a scope:
+(audience `cigen`). Elsewhere it sends an API token. The server reads the token's claims, `repository_id`,
+`repository_owner_id`, `ref`, `event_name` and `job_workflow_ref`, and assigns a scope:
 
 - **trusted:** a push to the default branch or to a ref the account lists as trusted (release branches);
 - **ref:** every other ref, each in its own scope (`refs/pull/123/merge`).
 
+The repository and its owner are identified by `repository_id` and `repository_owner_id`, never by name, so a renamed
+or transferred repository keeps its passes, and a new repository with an old one's name can't read them.
+
+The token doesn't carry the default branch. The server learns it from its GitHub App installation, or from the public
+repository API (public repositories only). A private repository without the App needs its trusted refs listed on the
+account page; until then every run gets a ref scope, which never skips on `main` but is safe.
+
 A lookup reads the run's own scope and then trusted. A record goes to the writer's own scope only. So a pull request
 reads `main`'s passes, but `main` never reads a pull request's, and pull requests can't read each other's.
 
-- Lookup and record send the repository from the token, never from the body. One repository can't read or write
-  another's passes.
+- Whenever there's a token, the repository comes from it, never from the body. One repository can't read or write
+  another's passes. The one exception is the tokenless fork read below.
 - A record holds hashes, job names and who wrote it (ref, commit, run link), never code.
 - **Errors fail open.** A timeout (2 seconds per call, no retries), any non-2xx response or a malformed body counts as
   no passes, and the run still goes green.
+- **Quotas.** The hosted store has per-owner quotas and rate limits. A record over quota comes back as a 429, or as a
+  2xx with `"recorded": false`. The client treats both as "not recorded", and the job still succeeds.
 - **Expiry and purging.** A pass expires 30 days after its last hit. The store keeps history ("why did this run?")
   separately from the live keys, and purges by account, job or key prefix.
 
@@ -199,8 +211,9 @@ pull request's to use. Scoping has to be enforced by the store:
 - **GitHub Actions cache:** GitHub enforces it. Caches written on a pull request's ref are visible only to that pull
   request, while the default branch's caches are visible to all. Forks get the same rule.
 - **HTTP protocol (VisualCI):** OIDC claims, checked by the server as above. Fork pull requests get no OIDC token. For
-  public repositories they may read trusted passes without a token, which exposes job names and hashes (fine for
-  public code); otherwise they run everything.
+  public repositories they may read trusted passes without a token: the lookup then carries a `repository_id`, used only
+  when there's no token. The server checks that the repository is public and returns trusted passes only, which
+  exposes job names and hashes (fine for public code). Private repositories' forks run everything.
 - **S3/R2 and Redis:** static credentials can't tell one pull request from another. The credentials that write trusted
   passes live in a GitHub environment (`cigen-pass-write`) whose deployment branches are the trusted refs. Pull requests
   get read-only credentials, and their own passes go to the GitHub Actions cache, which scopes them.
@@ -210,9 +223,10 @@ pull request's to use. Scoping has to be enforced by the store:
   every job to run. "Re-run failed jobs" doesn't rerun the planner, which succeeded, so its outputs carry over, and only
   the failed jobs (which have no pass) run again. A `workflow_dispatch` input `cigen_force` plans every job to run.
   Nobody deletes caches by hand.
-- Open question, for VisualCI only: promoting a merged pull request's passes to trusted, so `main` doesn't rerun the
-  tree it just tested. The trust boundary would be "code that merged was reviewed". The store would need the GitHub
-  App's view of the merge to check that the merged tree is the tree that was hashed.
+- **Promotion on merge (VisualCI, installed repositories only).** On the GitHub App's merged event, if the merge
+  commit's tree equals the tree of the tested `refs/pull/N/merge` commit (the records' `sha`), the store copies those
+  passes into trusted, so `main` doesn't rerun the tree it just tested. If the trees differ because `main` moved,
+  nothing is promoted.
 
 ### Why it can't skip falsely
 
