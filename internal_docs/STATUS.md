@@ -245,7 +245,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).
 12. Resolved (PR #15): the GitHub provider dropped steps that use a command and ignored `services` and the top-level
     `github:` block.
-13. Resolved (PR #N): CircleCI skipping couldn't run end to end. The setup job ran `cigen generate main`, which the
+13. Resolved (PR #73): CircleCI skipping couldn't run end to end. The setup job ran `cigen generate main`, which the
     CLI rejects, and passed the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing read, on an image without `cigen`.
 14. Resolved (PR #21): generated hash steps ran `cigen hash --config .cigen`, which failed in a `cigen.yml` project.
 15. Resolved (PR #21): the generated GitHub workflow header named `.cigen/workflows/` and a `cargo run` command
