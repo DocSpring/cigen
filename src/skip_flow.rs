@@ -34,7 +34,7 @@ impl fmt::Display for AlwaysRuns {
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
             Self::UnplacedDirectory => {
-                "a step uses a directory cigen can't place (a variable, an expression, a glob or a path outside the project)"
+                "a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow)"
             }
         })
     }

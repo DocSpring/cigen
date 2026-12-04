@@ -7,15 +7,10 @@ mod support;
 
 use std::time::{Duration, Instant};
 use support::fixture_repo::FixtureRepo;
-use support::skip::{WORKFLOW, push, simulator};
 use support::working_directory::{
-    SCRIPT, editing_reruns, editing_the_script_reruns, fixture, job_hash,
+    SCRIPT, always_runs, always_runs_warning, editing_reruns, editing_the_script_reruns, fixture,
+    job_hash, step,
 };
-
-/// A `run:` step with `command`, as block YAML so quotes need no escaping.
-fn step(command: &str) -> String {
-    format!("          - run:\n              name: Run tests\n              command: {command}\n")
-}
 
 /// The workspace in quotes beside the rest of the path is still the root.
 #[test]
@@ -28,33 +23,6 @@ fn a_quoted_workspace_beside_its_path() {
     ] {
         let command = format!("'{command}'");
         editing_the_script_reruns(&fixture("", "", &step(&command)));
-    }
-}
-
-/// `generate`'s warning for the job, or None.
-fn always_runs_warning(repo: &FixtureRepo) -> Option<String> {
-    let output = support::cigen()
-        .current_dir(repo.path())
-        .args(["generate", "--config", ".cigen"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8_lossy(&output.stderr)
-        .lines()
-        .find(|line| line.contains("always runs"))
-        .map(str::to_string)
-}
-
-/// Asserts the job always runs: generate warns naming `word`, and the job runs twice on the
-/// same commit.
-fn always_runs(repo: &FixtureRepo, word: &str) {
-    let warning = always_runs_warning(repo).expect("a warning");
-    assert!(warning.contains(&format!("`{word}`")), "{warning}");
-    let mut sim = simulator(repo);
-    let sha = repo.commit("initial");
-    for _ in 0..2 {
-        let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
-        assert!(run.job("test").ran("Run tests"), "{run}");
     }
 }
 
@@ -106,7 +74,10 @@ fn too_many_cds_always_run() {
         &step(&format!("'{}; sh check.sh'", blocks.join("; "))),
     );
     let warning = always_runs_warning(&repo).expect("a warning");
-    assert!(warning.contains("70 `cd`s in one step"), "{warning}");
+    assert!(
+        warning.contains("use 70 directory changes in one step (cigen follows up to 64),"),
+        "{warning}"
+    );
 }
 
 const CIRCLECI_SCRIPT: &str = "tools/check.sh";

@@ -1,6 +1,7 @@
 //! Turning the words of a step into project files: which directories a step's paths may start
 //! from, and how a path resolves from one of them.
 
+mod moves;
 mod shell;
 
 use once_cell::sync::Lazy;
@@ -8,7 +9,8 @@ use regex::Regex;
 use serde_yaml::Mapping;
 use std::path::{Component, Path};
 
-pub(super) use shell::{cd_targets, shell_tokens, unquote};
+pub(super) use moves::{Move, cd_moves};
+pub(super) use shell::{shell_tokens, unquote};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
 /// or a variable becomes this, so the path resolves from the root wherever the step is.
@@ -19,11 +21,9 @@ pub(super) const ROOT: &str = "/:workspace:";
 pub(super) enum Place {
     /// A directory in the project (`""` for the root).
     Inside(String),
-    /// Outside the project: a runner's temporary directory, or (on GitHub) an absolute path or
-    /// the home directory. Project files aren't reached from there.
-    Outside,
-    /// Somewhere cigen can't tell: an expression, a variable, a glob, a command's output, a
-    /// path that leaves the project, or (on CircleCI) a home or absolute path.
+    /// Somewhere cigen can't tell, or outside the project, from where a later path could lead
+    /// back in: an expression, a variable, a glob, a command's output, an absolute or home path,
+    /// a runner's temporary directory, a drive letter, or a path that leaves the project.
     Unknown,
 }
 
@@ -34,9 +34,6 @@ static GITHUB_WORKSPACE: Lazy<Regex> = Lazy::new(|| {
     )
     .expect("a valid regex")
 });
-
-/// Variables that name a directory outside the project.
-const OUTSIDE_VARIABLES: &[&str] = &["RUNNER_TEMP", "RUNNER_TOOL_CACHE", "TMPDIR"];
 
 /// How a provider names the project root and the paths around it.
 #[derive(Debug, Clone, Default)]
@@ -70,10 +67,6 @@ impl Rules {
         Self { circleci }
     }
 
-    pub(super) fn is_circleci(&self) -> bool {
-        self.circleci.is_some()
-    }
-
     /// `word` (quotes already removed) with the workspace, however it's written, as [`ROOT`].
     pub(super) fn rooted(&self, word: &str) -> String {
         let mut word = GITHUB_WORKSPACE.replace_all(word, ROOT).into_owned();
@@ -84,33 +77,15 @@ impl Rules {
     }
 
     /// A directory a step names (a `working-directory`, a `cd` target), already
-    /// [`Rules::rooted`], starting from `base`.
+    /// [`Rules::rooted`], starting from `base`. Only a plain path is placed: one from the root
+    /// ([`ROOT`]) or relative, with nothing to expand and staying in the project.
     pub(super) fn directory(&self, base: &str, text: &str) -> Place {
         let text = text.trim();
-        if text.starts_with(ROOT) {
-            return join(base, text).map_or(Place::Unknown, Place::Inside);
-        }
-        if text.is_empty() {
-            return Place::Outside;
-        }
-        let leading = variable(text);
-        if let Some((name, rest)) = leading
-            && OUTSIDE_VARIABLES.contains(&name)
-            && (rest.is_empty() || rest.starts_with('/'))
-        {
-            return Place::Outside;
-        }
-        let home = leading.is_some_and(|(name, rest)| {
-            name == "HOME" && (rest.is_empty() || rest.starts_with('/'))
-        });
-        if home || text == "~" || text.starts_with("~/") || text.starts_with('/') {
-            return if self.is_circleci() {
-                Place::Unknown
-            } else {
-                Place::Outside
-            };
-        }
-        if text.contains(['$', '`', '~', '*', '?', '[', '{']) {
+        let rest = text.strip_prefix(ROOT).unwrap_or(text);
+        // An absolute path (not from the root) doesn't join: `join` gives None.
+        let unplaceable =
+            rest.contains(['$', '`', '~', '*', '?', '[', '{', ':']) || text.is_empty();
+        if unplaceable {
             return Place::Unknown;
         }
         join(base, text).map_or(Place::Unknown, Place::Inside)
@@ -135,18 +110,6 @@ fn replace_prefix(word: &str, prefix: &str) -> String {
     }
     out.push_str(rest);
     out
-}
-
-/// A leading `$NAME` or `${NAME}`, as the name and what follows it.
-fn variable(text: &str) -> Option<(&str, &str)> {
-    if let Some(rest) = text.strip_prefix("${") {
-        return rest.split_once('}');
-    }
-    let rest = text.strip_prefix('$')?;
-    let end = rest
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .unwrap_or(rest.len());
-    (end > 0).then(|| rest.split_at(end))
 }
 
 /// The words of a step's text: split on whitespace, quotes and shell punctuation, so
@@ -191,13 +154,17 @@ fn join(dir: &str, path: &str) -> Option<String> {
 }
 
 /// GitHub's `defaults.run.working-directory` in a `github:` block.
-pub(super) fn default_working_directory(block: Option<&Mapping>, rules: &Rules) -> Option<Place> {
+pub(super) fn default_working_directory(
+    block: Option<&Mapping>,
+    rules: &Rules,
+    windows: bool,
+) -> Option<Place> {
     let value = block?
         .get("defaults")?
         .get("run")?
         .get("working-directory")?;
     Some(match value.as_str() {
-        Some(text) => rules.directory("", &rules.rooted(&unquote(text))),
+        Some(text) => rules.directory("", &rules.rooted(&unquote(text, windows))),
         None => Place::Unknown,
     })
 }

@@ -64,3 +64,35 @@ pub fn job_hash(files: &[(&str, &str)]) -> String {
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()
 }
+
+/// A `run:` step with `command`, as block YAML so quotes need no escaping.
+pub fn step(command: &str) -> String {
+    format!("          - run:\n              name: Run tests\n              command: {command}\n")
+}
+
+/// `generate`'s warning for the job, or None.
+pub fn always_runs_warning(repo: &FixtureRepo) -> Option<String> {
+    let output = super::cigen()
+        .current_dir(repo.path())
+        .args(["generate", "--config", ".cigen"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .find(|line| line.contains("always runs"))
+        .map(str::to_string)
+}
+
+/// Asserts the job always runs: generate warns naming `word`, and the job runs twice on the
+/// same commit.
+pub fn always_runs(repo: &FixtureRepo, word: &str) {
+    let warning = always_runs_warning(repo).expect("a warning");
+    assert!(warning.contains(&format!("`{word}`")), "{warning}");
+    let mut sim = simulator(repo);
+    let sha = repo.commit("initial");
+    for _ in 0..2 {
+        let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
+        assert!(run.job("test").ran("Run tests"), "{run}");
+    }
+}

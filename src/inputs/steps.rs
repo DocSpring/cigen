@@ -1,15 +1,16 @@
 //! Walking a job's steps for the files they name, from every directory each step may start in
 //! or move to, and for the directories cigen can't place.
 //!
-//! Two passes over each script. The first follows its `cd`s in order from where the step
-//! starts, as the shell would: a target it can't place (`$DIR`, a glob, a path that leaves the
-//! project) makes the job unplaced, so it always runs. It reads only the config, so
-//! `crate::skip_flow` gets the same answer as the hash. The second looks files up from every
-//! directory the script could be in, over-including on purpose: each `cd` from every directory
-//! reached so far, keeping only directories that exist, so it stays small.
+//! Two passes over each script. The first follows its moves in order from where the step
+//! starts, as the shell would, subshells, `pushd`, `popd` and `cd -` included: a target it can't
+//! place (`$DIR`, a glob, a path that leaves the project) or a move it doesn't model makes the
+//! job unplaced, so it always runs. It reads only the config, so `crate::skip_flow` gets the
+//! same answer as the hash. Files are looked up from every directory that pass reaches, existing
+//! or not (a script may create it), and, over-including on purpose, from each `cd` target from
+//! every directory reached so far, keeping only directories that exist, so it stays small.
 
 use super::paths::{
-    Place, ROOT, Rules, cd_targets, default_working_directory, project_path, resolve, shell_tokens,
+    Move, Place, Rules, cd_moves, default_working_directory, project_path, resolve, shell_tokens,
     unquote, words,
 };
 use crate::schema::{CigenConfig, Job};
@@ -21,22 +22,27 @@ use std::path::Path;
 /// More `cd`s than this in one step and cigen stops following them: the job always runs.
 const MAX_CDS: usize = 64;
 
+mod follow;
+use follow::{is_windows_shell, quoted, runs_on_windows};
+
 pub(super) struct Walk<'a> {
     /// The project, where named files are looked up; None to look only for `unplaced`.
     root: Option<&'a Path>,
     rules: Rules,
     /// Project files the steps name.
     pub files: BTreeSet<String>,
-    /// What the steps name that cigen can't place, as written.
+    /// What the steps name that cigen can't place: each word quoted in backticks as written,
+    /// or a description.
     pub unplaced: BTreeSet<String>,
 }
 
-/// Where a step's script may be: `start`, where it starts (None outside the project), and
-/// `dirs`, every directory it might start in.
+/// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
+/// start in, and `windows`, whether its shell is PowerShell or cmd.
 #[derive(Clone)]
 struct Starts {
-    start: Option<String>,
+    start: String,
     dirs: BTreeSet<String>,
+    windows: bool,
 }
 
 impl<'a> Walk<'a> {
@@ -73,17 +79,32 @@ impl<'a> Walk<'a> {
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
         }
-        let mut starts = Starts {
-            start: Some(String::new()),
-            dirs: BTreeSet::from([String::new()]),
-        };
-        let mut most_specific = None;
-        for block in [
+        let blocks = [
             job.github.as_ref(),
             workflow.and_then(|workflow| workflow.github.as_ref()),
             config.github.as_ref(),
-        ] {
-            let Some(place) = default_working_directory(block, &self.rules) else {
+        ];
+        // The most specific `defaults.run.shell` decides, else the runner: a Windows runner's
+        // default shell is PowerShell.
+        let windows = blocks
+            .iter()
+            .find_map(|block| {
+                (*block)?
+                    .get("defaults")?
+                    .get("run")?
+                    .get("shell")?
+                    .as_str()
+                    .map(is_windows_shell)
+            })
+            .unwrap_or_else(|| runs_on_windows(job));
+        let mut starts = Starts {
+            start: String::new(),
+            dirs: BTreeSet::from([String::new()]),
+            windows,
+        };
+        let mut most_specific = None;
+        for block in blocks {
+            let Some(place) = default_working_directory(block, &self.rules, windows) else {
                 continue;
             };
             if let Place::Inside(dir) = &place {
@@ -91,14 +112,12 @@ impl<'a> Walk<'a> {
             }
             if place == Place::Unknown {
                 self.unplaced
-                    .insert("defaults.run.working-directory".to_string());
+                    .insert("`defaults.run.working-directory`".to_string());
             }
             most_specific.get_or_insert(place);
         }
-        match most_specific {
-            Some(Place::Inside(dir)) => starts.start = Some(dir),
-            Some(Place::Outside) => starts.start = None,
-            Some(Place::Unknown) | None => {}
+        if let Some(Place::Inside(dir)) = most_specific {
+            starts.start = dir;
         }
         self.value(&serde_json::to_value(&job.steps)?, &starts)?;
         for name in commands {
@@ -124,19 +143,21 @@ impl<'a> Walk<'a> {
                 // A step's own working directory is relative to the workspace (on CircleCI, to
                 // the job's working directory), so it starts from the root.
                 let mut starts = starts.clone();
+                if let Some(Value::String(shell)) = map.get("shell") {
+                    starts.windows = is_windows_shell(shell);
+                }
                 for key in ["working-directory", "working_directory"] {
                     let Some(Value::String(own)) = map.get(key) else {
                         continue;
                     };
-                    let own = self.rules.rooted(&unquote(own));
+                    let own = self.rules.rooted(&unquote(own, starts.windows));
                     match self.rules.directory("", &own) {
                         Place::Inside(dir) => {
                             starts.dirs.insert(dir.clone());
-                            starts.start = Some(dir);
+                            starts.start = dir;
                         }
-                        Place::Outside => starts.start = None,
                         Place::Unknown => {
-                            self.unplaced.insert(own.replace(ROOT, "<workspace>"));
+                            self.unplaced.insert(quoted(&own));
                         }
                     }
                 }
@@ -150,26 +171,35 @@ impl<'a> Walk<'a> {
     }
 
     fn text(&mut self, text: &str, starts: &Starts) {
-        let tokens: Vec<String> = shell_tokens(text)
+        let tokens: Vec<String> = shell_tokens(text, starts.windows)
             .iter()
             .map(|token| self.rules.rooted(token))
             .collect();
-        let targets = cd_targets(&tokens);
+        let moves = cd_moves(&tokens, starts.windows);
+        let targets: Vec<&String> = moves
+            .iter()
+            .filter_map(|step| match step {
+                Move::Cd(target) | Move::Push(target) => Some(target),
+                _ => None,
+            })
+            .collect();
         if targets.len() > MAX_CDS {
-            self.unplaced
-                .insert(format!("{} `cd`s in one step", targets.len()));
+            self.unplaced.insert(format!(
+                "{} directory changes in one step (cigen follows up to {MAX_CDS})",
+                targets.len()
+            ));
             return;
         }
-        self.follow(&targets, starts.start.clone());
+        let followed = self.follow(&moves, &starts.start);
         let Some(root) = self.root else {
             return;
         };
-        // Every directory the script might be in, existing ones only.
+        // Every directory the script might be in: those the first pass reached, existing or
+        // not, then each `cd` from any of them, existing ones only.
         let mut dirs = starts.dirs.clone();
-        if let Some(start) = &starts.start {
-            dirs.insert(start.clone());
-        }
-        for target in &targets {
+        dirs.insert(starts.start.clone());
+        dirs.extend(followed);
+        for target in targets {
             let reached: Vec<String> = dirs
                 .iter()
                 .filter_map(|from| match self.rules.directory(from, target) {
@@ -190,30 +220,6 @@ impl<'a> Walk<'a> {
                     && root.join(&relative).is_file()
                 {
                     self.files.insert(relative);
-                }
-            }
-        }
-    }
-
-    /// Follows `targets` in order from `start`, as the shell would, noting each one cigen can't
-    /// place.
-    fn follow(&mut self, targets: &[String], start: Option<String>) {
-        let mut at = start;
-        for target in targets {
-            let place = match &at {
-                Some(dir) => self.rules.directory(dir, target),
-                // Outside the project, only a path from the workspace comes back in.
-                None if target.starts_with(ROOT) => self.rules.directory("", target),
-                None => match self.rules.directory("", target) {
-                    Place::Unknown if !is_relative(target) => Place::Unknown,
-                    _ => Place::Outside,
-                },
-            };
-            match place {
-                Place::Inside(dir) => at = Some(dir),
-                Place::Outside => at = None,
-                Place::Unknown => {
-                    self.unplaced.insert(target.replace(ROOT, "<workspace>"));
                 }
             }
         }
@@ -243,9 +249,4 @@ impl<'a> Walk<'a> {
         }
         Ok(())
     }
-}
-
-/// A plain relative path, with nothing cigen would need to expand.
-fn is_relative(target: &str) -> bool {
-    !target.contains(['$', '`', '~', '*', '?', '[', '{']) && !target.starts_with('/')
 }

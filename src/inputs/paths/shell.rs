@@ -1,14 +1,18 @@
 //! Splitting a step's script into shell words the way the shell would, closely enough to find
 //! where `cd` goes: quotes removed and joined to what's beside them, `$( )`, backticks and
-//! `${ }` kept whole.
+//! `${ }` kept whole, and the operators that decide whether a `cd` lasts kept as words of their
+//! own.
 
-use super::ROOT;
+/// Separator words [`shell_tokens`] gives: `;` for `;`, `&&` and a newline, `||`, `|` for a pipe
+/// or a command sent to the background (`&`), whose `cd` doesn't last, and a subshell's `(` and
+/// `)`.
+pub(super) const SEPARATORS: &[&str] = &[";", "||", "|", "(", ")"];
 
-/// `text` as shell words, with `;`, `|`, `&` and newlines outside quotes as a `;` word of their
-/// own. Quotes are removed (`"$DIR"/a` is `$DIR/a`; `"a b"` is one word), a backslash keeps the
-/// next character, and `$( )`, `${ }` (and `${{ }}`) and backticks stay whole, with any quotes
-/// inside them. A subshell's parentheses are dropped.
-pub(in crate::inputs) fn shell_tokens(text: &str) -> Vec<String> {
+/// `text` as shell words. Quotes are removed (`"$DIR"/a` is `$DIR/a`; `"a b"` is one word), a
+/// backslash keeps the next character, and `$( )`, `${ }` (and `${{ }}`) and backticks stay
+/// whole, with any quotes inside them. With `windows` (PowerShell or cmd), a backslash is a path
+/// separator, written `/`, and a backtick is an ordinary character.
+pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut tokens = Vec::new();
     let mut word = String::new();
@@ -20,14 +24,21 @@ pub(in crate::inputs) fn shell_tokens(text: &str) -> Vec<String> {
             *in_word = false;
         }
     };
+    let separator = |tokens: &mut Vec<String>, separator: &str| {
+        // Runs of `;` (blank lines, `;` after a newline) are one.
+        if separator != ";" || tokens.last().is_some_and(|last| last != ";") {
+            tokens.push(separator.to_string());
+        }
+    };
     while index < chars.len() {
         let c = chars[index];
+        let next = chars.get(index + 1).copied();
         match c {
             '\'' => {
                 in_word = true;
                 index += 1;
                 while index < chars.len() && chars[index] != '\'' {
-                    word.push(chars[index]);
+                    word.push(path_char(chars[index], windows));
                     index += 1;
                 }
             }
@@ -35,37 +46,61 @@ pub(in crate::inputs) fn shell_tokens(text: &str) -> Vec<String> {
                 in_word = true;
                 index += 1;
                 while index < chars.len() && chars[index] != '"' {
-                    if chars[index] == '\\' && index + 1 < chars.len() {
+                    if chars[index] == '\\' && !windows && index + 1 < chars.len() {
                         index += 1;
-                    } else if chars[index] == '$' || chars[index] == '`' {
+                    } else if chars[index] == '$' || (chars[index] == '`' && !windows) {
                         index = region(&chars, index, &mut word);
                         continue;
                     }
-                    word.push(chars[index]);
+                    word.push(path_char(chars[index], windows));
                     index += 1;
                 }
             }
+            '\\' if windows => {
+                in_word = true;
+                word.push('/');
+            }
             '\\' => {
                 in_word = true;
-                if let Some(next) = chars.get(index + 1) {
-                    if *next != '\n' {
-                        word.push(*next);
+                if let Some(next) = next {
+                    if next != '\n' {
+                        word.push(next);
                     }
                     index += 1;
                 }
             }
-            '$' | '`' => {
+            '$' => {
                 in_word = true;
                 index = region(&chars, index, &mut word);
                 continue;
             }
-            ';' | '|' | '&' | '\n' => {
-                finish(&mut word, &mut in_word, &mut tokens);
-                if tokens.last().is_none_or(|last| last != ";") {
-                    tokens.push(";".to_string());
-                }
+            '`' if !windows => {
+                in_word = true;
+                index = region(&chars, index, &mut word);
+                continue;
             }
-            '(' | ')' => finish(&mut word, &mut in_word, &mut tokens),
+            // A redirection (`2>&1`, `>&2`, `&>log`) is part of a word.
+            '&' if word.ends_with(['>', '<']) || next == Some('>') => {
+                in_word = true;
+                word.push(c);
+            }
+            '&' | '|' if next == Some(c) => {
+                finish(&mut word, &mut in_word, &mut tokens);
+                separator(&mut tokens, if c == '&' { ";" } else { "||" });
+                index += 1;
+            }
+            '&' | '|' => {
+                finish(&mut word, &mut in_word, &mut tokens);
+                separator(&mut tokens, "|");
+            }
+            ';' | '\n' => {
+                finish(&mut word, &mut in_word, &mut tokens);
+                separator(&mut tokens, ";");
+            }
+            '(' | ')' => {
+                finish(&mut word, &mut in_word, &mut tokens);
+                tokens.push(c.to_string());
+            }
             c if c.is_whitespace() => finish(&mut word, &mut in_word, &mut tokens),
             c => {
                 in_word = true;
@@ -76,6 +111,10 @@ pub(in crate::inputs) fn shell_tokens(text: &str) -> Vec<String> {
     }
     finish(&mut word, &mut in_word, &mut tokens);
     tokens
+}
+
+fn path_char(c: char, windows: bool) -> char {
+    if windows && c == '\\' { '/' } else { c }
 }
 
 /// Copies a `$( )`, `${ }`, `${{ }}`, backtick region or a plain `$` starting at `start` into
@@ -113,28 +152,10 @@ fn region(chars: &[char], start: usize, word: &mut String) -> usize {
 }
 
 /// A value such as a `working-directory`, as one word without its quotes.
-pub(in crate::inputs) fn unquote(text: &str) -> String {
-    shell_tokens(text).join(" ")
-}
-
-/// What each `cd` and `pushd` in `tokens` moves to, in order. Flags (`cd -P`) are skipped; a bare
-/// `cd` moves home (`~`); `cd -` moves back to a directory already counted, so it adds nothing;
-/// `cd "$(git rev-parse --show-toplevel)"` moves to the root.
-pub(in crate::inputs) fn cd_targets(tokens: &[String]) -> Vec<String> {
-    let mut targets = Vec::new();
-    for (index, token) in tokens.iter().enumerate() {
-        if !matches!(token.as_str(), "cd" | "pushd") {
-            continue;
-        }
-        let target = tokens[index + 1..]
-            .iter()
-            .find(|token| !(token.starts_with('-') && token.as_str() != "-"));
-        match target.map(String::as_str) {
-            None | Some(";") => targets.push("~".to_string()),
-            Some("-") => {}
-            Some("$(git rev-parse --show-toplevel)") => targets.push(ROOT.to_string()),
-            Some(target) => targets.push(target.to_string()),
-        }
-    }
-    targets
+pub(in crate::inputs) fn unquote(text: &str, windows: bool) -> String {
+    shell_tokens(text, windows)
+        .into_iter()
+        .filter(|token| !SEPARATORS.contains(&token.as_str()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
