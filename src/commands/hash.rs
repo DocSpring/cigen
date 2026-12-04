@@ -1,15 +1,11 @@
-use super::matrix_entry::with_matrix_entry;
-use super::needs_hash;
 use anyhow::{Context, Result, bail};
-use cigen::schema::CigenConfig;
+use cigen::hashing::{FileHasher, HashCache, JobHash, hash_job};
 use clap::Args;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{BufReader, Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 /// Arguments for the `cigen hash` subcommand.
 #[derive(Debug, Args)]
@@ -42,16 +38,18 @@ pub struct HashArgs {
     /// into the hash, so the hash covers the steps that config runs.
     #[arg(long = "modules-digest", requires = "job")]
     pub modules_digest: Option<String>,
-
-    /// The job's matrix entry as JSON (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own
-    /// matrix. It goes into the hash, so each entry has its own hash and pass marker.
-    #[arg(long = "matrix", requires = "job")]
-    pub matrix: Option<String>,
 }
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
-        hash_job(&args, job_id)
+        let job_hash = job_hash(
+            &args.base_dir,
+            args.config.as_deref(),
+            args.cache_path.as_deref(),
+            job_id,
+            args.modules_digest.as_deref(),
+        )?;
+        emit(&args, &job_hash.hash)
     } else {
         if args.patterns.is_empty() {
             bail!(
@@ -66,23 +64,11 @@ fn hash_patterns(args: &HashArgs) -> Result<()> {
     let base_dir = canonicalize_path(&args.base_dir)?;
 
     let files = collect_files(&base_dir, &args.patterns)?;
-
-    let cache_path = args
-        .cache_path
-        .as_ref()
-        .map(|path| resolve_path(&base_dir, path));
-    let mut persistent_cache = if let Some(path) = cache_path.as_ref() {
-        Some(HashCache::load(path)?)
-    } else {
-        None
-    };
-
-    let mut file_hasher = FileHasher::new(persistent_cache.as_mut());
+    let mut file_hasher = file_hasher(&base_dir, args.cache_path.as_deref())?;
     let mut aggregate = Sha256::new();
 
     for rel in &files {
-        let absolute = base_dir.join(rel);
-        let file_hash = file_hasher.hash_file(&absolute, rel)?;
+        let file_hash = file_hasher.hash_file(&base_dir.join(rel), rel)?;
         aggregate.update(rel.to_string_lossy().as_bytes());
         aggregate.update([0u8]);
         aggregate.update(&file_hash);
@@ -93,263 +79,46 @@ fn hash_patterns(args: &HashArgs) -> Result<()> {
     } else {
         hex::encode(aggregate.finalize())
     };
-
-    if let Some(name) = &args.output_name {
-        write_github_output(name, &digest)?;
-    }
-
-    println!("{digest}");
-
-    if let Some(cache) = persistent_cache {
-        cache.save()?;
-    }
-
-    Ok(())
+    file_hasher.save()?;
+    emit(args, &digest)
 }
 
-fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
-    let base_dir = canonicalize_path(&args.base_dir)?;
-    let config_path = match &args.config {
-        Some(path) => resolve_path(&base_dir, path),
-        // As given, so errors name files the way the user wrote the directory.
-        None => cigen::config::find(&args.base_dir)?,
-    };
-
-    let config = cigen::config::load(&config_path)?;
-    config.jobs.get(job_id).with_context(|| {
-        format!(
-            "Job '{job_id}' not found in config at {}",
-            config_path.display()
-        )
-    })?;
-
-    let cache_path = args
-        .cache_path
-        .as_ref()
-        .map(|path| resolve_path(&base_dir, path));
-    let mut persistent_cache = if let Some(path) = cache_path.as_ref() {
-        Some(HashCache::load(path)?)
-    } else {
-        None
-    };
-
-    let mut file_hasher = FileHasher::new(persistent_cache.as_mut());
-    let mut pattern_cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-
-    let mut digest = job_digest(
-        &config,
-        &base_dir,
-        job_id,
-        args.modules_digest.as_deref(),
-        &mut file_hasher,
-        &mut pattern_cache,
-        &mut Vec::new(),
-    )?;
-    if let Some(entry) = &args.matrix {
-        digest = with_matrix_entry(&digest, entry)?;
-    }
-    let digest = hex::encode(digest);
-
-    if let Some(name) = &args.output_name {
-        write_github_output(name, &digest)?;
-    }
-
-    println!("{digest}");
-
-    if let Some(cache) = persistent_cache {
-        cache.save()?;
-    }
-
-    Ok(())
-}
-
-/// The digest of `job_id`. `generated_modules` is `--modules-digest`, given for the job being
-/// hashed; `chain` holds the jobs whose hashes are being computed, to catch a cycle in `needs`.
-fn job_digest(
-    config: &CigenConfig,
+/// Loads the config and hashes `job_id`, as `cigen hash --job` and `cigen explain` do.
+/// `base_dir` is the project root; the config is found there unless `config` names it.
+pub fn job_hash(
     base_dir: &Path,
+    config: Option<&Path>,
+    cache: Option<&Path>,
     job_id: &str,
-    generated_modules: Option<&str>,
-    file_hasher: &mut FileHasher<'_>,
-    pattern_cache: &mut BTreeMap<String, Vec<u8>>,
-    chain: &mut Vec<String>,
-) -> Result<Vec<u8>> {
-    let job = config
-        .jobs
-        .get(job_id)
-        .with_context(|| format!("job `{job_id}` isn't defined"))?;
-    let workflow_name = job.workflow.clone().unwrap_or_else(|| "ci".to_string());
-
-    let mut entries: Vec<SourceEntry> = Vec::new();
-
-    for entry in &job.inputs {
-        if let Some(group) = entry.strip_prefix('@') {
-            entries.push(SourceEntry::Group(group.to_string()));
-        } else {
-            entries.push(SourceEntry::Pattern(entry.to_string()));
-        }
-    }
-
-    let mut final_hasher = Sha256::new();
-    final_hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
-    final_hasher.update(job_id.as_bytes());
-    final_hasher.update([0u8]);
-    final_hasher.update(workflow_name.as_bytes());
-
-    let canonical_job = cigen::inputs::canonical_json(job)?;
-    final_hasher.update([0u8]);
-    final_hasher.update(canonical_job.as_bytes());
-
-    // The workflow's settings (environment, provider blocks) can change what the job does.
-    let workflow_settings = config
-        .workflows
-        .get(&workflow_name)
-        .map(cigen::inputs::canonical_json)
-        .transpose()?
-        .unwrap_or_default();
-    final_hasher.update(b"\0workflow\0");
-    final_hasher.update(workflow_settings.as_bytes());
-
-    // What the job depends on beyond its declared inputs: commands, services, provider blocks,
-    // files its steps name and toolchain pins (see `cigen::inputs`).
-    let derived = cigen::inputs::derive(config, job_id, base_dir)?;
-    for (label, json) in &derived.config {
-        final_hasher.update(b"\0derived\0");
-        final_hasher.update(label.as_bytes());
-        final_hasher.update([0u8]);
-        final_hasher.update(json.as_bytes());
-    }
-    for rel in &derived.files {
-        let digest = file_hasher.hash_file(&base_dir.join(rel), Path::new(rel))?;
-        final_hasher.update(b"\0file\0");
-        final_hasher.update(rel.as_bytes());
-        final_hasher.update([0u8]);
-        final_hasher.update(&digest);
-    }
-
-    for pattern in &derived.patterns {
-        let digest = hash_pattern(pattern, base_dir, file_hasher, pattern_cache)?;
-        final_hasher.update(b"\0module-input\0");
-        final_hasher.update(pattern.as_bytes());
-        final_hasher.update([0u8]);
-        final_hasher.update(&digest);
-    }
-    if let Some(generated) = generated_modules {
-        if generated != derived.modules_digest {
-            eprintln!(
-                "warning: job `{job_id}`'s CI config was generated with modules digest {generated}, \
-                 but this cigen expands its modules to {}. Regenerate the CI config with the cigen \
-                 version CI runs. The job's hash covers both, so it won't reuse a pass meanwhile.",
-                if derived.modules_digest.is_empty() {
-                    "nothing"
-                } else {
-                    &derived.modules_digest
-                }
-            );
-        }
-        final_hasher.update(b"\0modules-digest\0");
-        final_hasher.update(generated.as_bytes());
-    }
-
-    for entry in entries {
-        match entry {
-            SourceEntry::Pattern(pattern) => {
-                let digest = hash_pattern(&pattern, base_dir, file_hasher, pattern_cache)?;
-                final_hasher.update(b"pattern\0");
-                final_hasher.update(pattern.as_bytes());
-                final_hasher.update([0u8]);
-                final_hasher.update(&digest);
-            }
-            SourceEntry::Group(name) => {
-                let patterns = config
-                    .input_group_patterns(&name)
-                    .with_context(|| format!("Job '{job_id}' uses `@{name}`"))?;
-                let digest = hash_group(&name, &patterns, base_dir, file_hasher, pattern_cache)?;
-                final_hasher.update(b"group\0");
-                final_hasher.update(name.as_bytes());
-                final_hasher.update([0u8]);
-                final_hasher.update(&digest);
-            }
-        }
-    }
-
-    // The jobs it needs, each by its whole hash (see `needs_hash`).
-    needs_hash::check_chain(chain, job_id)?;
-    chain.push(job_id.to_string());
-    needs_hash::hash_needs(job_id, &job.needs, &mut final_hasher, &mut |need| {
-        job_digest(
-            config,
-            base_dir,
-            need,
-            None,
-            file_hasher,
-            pattern_cache,
-            chain,
-        )
-    })?;
-    chain.pop();
-
-    Ok(final_hasher.finalize().to_vec())
+    modules_digest: Option<&str>,
+) -> Result<JobHash> {
+    let root = canonicalize_path(base_dir)?;
+    let config_path = match config {
+        Some(path) => resolve_path(&root, path),
+        // As given, so errors name files the way the user wrote the directory.
+        None => cigen::config::find(base_dir)?,
+    };
+    let config = cigen::config::load(&config_path)?;
+    let mut file_hasher = file_hasher(&root, cache)?;
+    let job_hash = hash_job(&config, job_id, &root, &mut file_hasher, modules_digest)?;
+    file_hasher.save()?;
+    Ok(job_hash)
 }
 
-fn hash_group(
-    name: &str,
-    patterns: &[String],
-    base_dir: &Path,
-    file_hasher: &mut FileHasher,
-    pattern_cache: &mut BTreeMap<String, Vec<u8>>,
-) -> Result<Vec<u8>> {
-    let mut hasher = Sha256::new();
-    hasher.update(name.as_bytes());
-    hasher.update([0u8]);
-
-    if patterns.is_empty() {
-        hasher.update(b"empty-group");
-        return Ok(hasher.finalize().to_vec());
-    }
-
-    let mut sorted: Vec<&String> = patterns.iter().collect();
-    sorted.sort();
-
-    for pattern in sorted {
-        let digest = hash_pattern(pattern, base_dir, file_hasher, pattern_cache)?;
-        hasher.update(pattern.as_bytes());
-        hasher.update([0u8]);
-        hasher.update(&digest);
-    }
-
-    Ok(hasher.finalize().to_vec())
+fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
+    let cache = cache
+        .map(|path| HashCache::load(&resolve_path(base_dir, path)))
+        .transpose()?;
+    Ok(FileHasher::new(cache))
 }
 
-fn hash_pattern(
-    pattern: &str,
-    base_dir: &Path,
-    file_hasher: &mut FileHasher,
-    pattern_cache: &mut BTreeMap<String, Vec<u8>>,
-) -> Result<Vec<u8>> {
-    if let Some(existing) = pattern_cache.get(pattern) {
-        return Ok(existing.clone());
+/// Prints the digest, and writes it to `$GITHUB_OUTPUT` under `--output`'s name.
+fn emit(args: &HashArgs, digest: &str) -> Result<()> {
+    if let Some(name) = &args.output_name {
+        write_github_output(name, digest)?;
     }
-
-    let files = cigen::pathspec::list_files(base_dir, pattern)?;
-
-    let mut aggregate = Sha256::new();
-
-    if files.is_empty() {
-        aggregate.update(b"empty");
-    } else {
-        for rel in files {
-            let absolute = base_dir.join(&rel);
-            let digest = file_hasher.hash_file(&absolute, &rel)?;
-            aggregate.update(rel.to_string_lossy().as_bytes());
-            aggregate.update([0u8]);
-            aggregate.update(&digest);
-        }
-    }
-
-    let digest = aggregate.finalize().to_vec();
-    pattern_cache.insert(pattern.to_string(), digest.clone());
-    Ok(digest)
+    println!("{digest}");
+    Ok(())
 }
 
 fn canonicalize_path(path: &Path) -> Result<PathBuf> {
@@ -384,163 +153,4 @@ fn write_github_output(name: &str, value: &str) -> Result<()> {
         println!("{name}={value}");
     }
     Ok(())
-}
-
-#[derive(Debug)]
-enum SourceEntry {
-    Pattern(String),
-    Group(String),
-}
-
-struct FileHasher<'a> {
-    cache: BTreeMap<PathBuf, Vec<u8>>,
-    persistent: Option<&'a mut HashCache>,
-}
-
-impl<'a> FileHasher<'a> {
-    fn new(persistent: Option<&'a mut HashCache>) -> Self {
-        Self {
-            cache: BTreeMap::new(),
-            persistent,
-        }
-    }
-
-    fn hash_file(&mut self, absolute: &Path, relative: &Path) -> Result<Vec<u8>> {
-        if let Some(bytes) = self.cache.get(relative) {
-            return Ok(bytes.clone());
-        }
-
-        let metadata = fs::metadata(absolute)
-            .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?;
-
-        if let Some(cache) = &mut self.persistent
-            && let Some(bytes) = cache.lookup(relative, &metadata)?
-        {
-            self.cache.insert(relative.to_path_buf(), bytes.clone());
-            return Ok(bytes);
-        }
-
-        let file = File::open(absolute)
-            .with_context(|| format!("Failed to open file for hashing: {}", absolute.display()))?;
-        let mut reader = BufReader::new(file);
-        let mut hasher = Sha256::new();
-        let mut buffer = [0u8; 1024 * 64];
-
-        loop {
-            let read = reader
-                .read(&mut buffer)
-                .with_context(|| format!("Failed to read {}", absolute.display()))?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-        }
-
-        let digest = hasher.finalize().to_vec();
-        if let Some(cache) = &mut self.persistent {
-            cache.store(relative, &metadata, &digest)?;
-        }
-        self.cache.insert(relative.to_path_buf(), digest.clone());
-        Ok(digest)
-    }
-}
-
-#[derive(Default, Serialize, Deserialize)]
-struct HashCache {
-    #[serde(skip)]
-    path: Option<PathBuf>,
-    entries: BTreeMap<String, CacheEntry>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct CacheEntry {
-    modified: u64,
-    size: u64,
-    hash: String,
-}
-
-impl HashCache {
-    fn load(path: &Path) -> Result<Self> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("Failed to create cache directory {}", parent.display())
-            })?;
-        }
-
-        let entries = if path.exists() {
-            let file = File::open(path)
-                .with_context(|| format!("Failed to open cache file {}", path.display()))?;
-            serde_json::from_reader(BufReader::new(file))
-                .with_context(|| format!("Failed to parse cache file {}", path.display()))?
-        } else {
-            BTreeMap::new()
-        };
-
-        Ok(Self {
-            path: Some(path.to_path_buf()),
-            entries,
-        })
-    }
-
-    fn lookup(&self, relative: &Path, metadata: &fs::Metadata) -> Result<Option<Vec<u8>>> {
-        let signature = file_signature(metadata)?;
-        let key = relative.to_string_lossy();
-        if let Some(entry) = self.entries.get(key.as_ref())
-            && entry.modified == signature.modified
-            && entry.size == signature.size
-        {
-            return Ok(Some(hex::decode(&entry.hash)?));
-        }
-        Ok(None)
-    }
-
-    fn store(&mut self, relative: &Path, metadata: &fs::Metadata, hash: &[u8]) -> Result<()> {
-        let signature = file_signature(metadata)?;
-        let key = relative.to_string_lossy().to_string();
-        self.entries.insert(
-            key,
-            CacheEntry {
-                modified: signature.modified,
-                size: signature.size,
-                hash: hex::encode(hash),
-            },
-        );
-        Ok(())
-    }
-
-    fn save(self) -> Result<()> {
-        let Some(path) = self.path else {
-            return Ok(());
-        };
-
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("Failed to create cache directory {}", parent.display())
-            })?;
-        }
-
-        let mut file = File::create(&path)
-            .with_context(|| format!("Failed to create cache file {}", path.display()))?;
-        serde_json::to_writer_pretty(&mut file, &self.entries)
-            .with_context(|| format!("Failed to write cache file {}", path.display()))?;
-        Ok(())
-    }
-}
-
-struct FileSignature {
-    modified: u64,
-    size: u64,
-}
-
-fn file_signature(metadata: &fs::Metadata) -> Result<FileSignature> {
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
-    Ok(FileSignature {
-        modified,
-        size: metadata.len(),
-    })
 }
