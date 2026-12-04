@@ -38,7 +38,7 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 - `.circleci/main.yml`: the jobs and workflows, with a shallow-checkout command, your commands, and each job's services
   as extra Docker images. From 0.2.1, each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are
   several), the one job to make a required check. Each job with `parallelism` and `inputs` gets a `cigen_record_<job>`
-  job that records its pass once every container has passed, unless it uses pipeline values (then it always runs).
+  job that records its pass once every container has passed.
 
 A job's `circleci:` block goes into the generated job: `working_directory`, `shell`, `resource_class`, `parallelism` and
 any other CircleCI job key, unchanged. Its `environment` merges with the job's `env:`, and a variable set in both is an

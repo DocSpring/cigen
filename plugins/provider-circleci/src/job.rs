@@ -29,7 +29,7 @@ pub(crate) fn convert_job(
     let planned = records_itself(job, context)?;
     if planned {
         steps.push(install_step(&context.version));
-        steps.push(hash_step(job, &context.config_flag));
+        steps.push(hash_step(job, context));
     }
     steps.extend(convert_steps_list(&job.steps)?);
     steps.extend(marker_steps(job));

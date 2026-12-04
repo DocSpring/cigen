@@ -109,7 +109,8 @@ A CircleCI pipeline value (`<< pipeline.parameters.suite >>`) is filled in when 
 that uses one runs differently with each value while its files stay the same. `--pipeline-value` and
 `--uses-pipeline-value` put the value into the hash of each job that uses it: the same value gives the same hash, and an
 empty value is a value, unlike none at all. A use naming a job the config doesn't have is an error: name a job by its config id. The
-generated CircleCI config doesn't pass these flags yet, so a job that uses a pipeline value still always runs.
+generated CircleCI config passes them in each hash step and in the setup job's `cigen plan`
+([Skipping](/docs/skipping/)).
 
 A job that uses a floating Rust channel (`stable`, `nightly`, `1.80`) fetches what the channel points to now from
 `static.rust-lang.org` and hashes that, so a new release changes the hash. If the fetch fails, it warns and the hash is

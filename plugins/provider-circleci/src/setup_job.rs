@@ -1,10 +1,11 @@
 //! The setup job: installs cigen, hashes the planned jobs, looks up their passes and continues
 //! with the main config minus the jobs that passed (`cigen plan`, `passes.rs`).
 use crate::context::{CircleciContext, JobVariant};
+use crate::heredoc::read_value;
 use crate::install::install_step;
 use crate::job::build_checkout_invocation;
 use crate::options::SelfCheckOptions;
-use crate::passes::{is_planned, lookup_step, plan_job_arg};
+use crate::passes::{is_planned, lookup_step, pipeline_value_args, plan_job_arg};
 use crate::yaml::run_step;
 use anyhow::{Result, bail};
 use serde_yaml::{Mapping, Value};
@@ -37,7 +38,7 @@ pub(crate) fn build_setup_job(
         steps.push(build_self_check_step(self_check));
     }
     if !planned.is_empty() {
-        steps.push(hash_jobs_step(&planned, &context.config_flag));
+        steps.push(hash_jobs_step(&planned, context));
         steps.extend(planned.iter().map(|job| lookup_step(job)));
     }
     steps.push(plan_step());
@@ -69,13 +70,19 @@ pub(crate) fn setup_executor(context: &CircleciContext) -> Mapping {
 
 /// Writes each planned job's hash for the lookups. If `cigen plan` fails, every job gets a
 /// value no pass is recorded under, so each lookup misses and the jobs run.
-fn hash_jobs_step(planned: &[&cigen::plugin::protocol::JobDefinition], config_flag: &str) -> Value {
+fn hash_jobs_step(
+    planned: &[&cigen::plugin::protocol::JobDefinition],
+    context: &CircleciContext,
+) -> Value {
+    let config_flag = &context.config_flag;
     let args: Vec<String> = planned.iter().map(|job| plan_job_arg(job)).collect();
+    let config_ids: Vec<&str> = planned.iter().map(|job| job.config_id.as_str()).collect();
+    let (read, values) = pipeline_value_args(context, &config_ids);
     let mut command = format!(
         "set -eu
-dir=\"${{TMPDIR:-/tmp}}/cigen/hashes\"
+{read}dir=\"${{TMPDIR:-/tmp}}/cigen/hashes\"
 mkdir -p \"$dir\"
-cigen plan --hash-dir \"$dir\" {}{config_flag} || echo \"cigen plan failed, so every job runs\"
+cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan failed, so every job runs\"
 ",
         args.join(" ")
     );
@@ -143,12 +150,6 @@ pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
 /// `parameters` value that names a file as that file's JSON.
 const PARAMETERS_PATH: &str = ".circleci/parameters.json";
 
-/// Ends the heredoc each parameter's value is read from. A value holding this line would end the
-/// heredoc early, and the rest of the value would run as shell in the setup job, so the line
-/// ends with the pipeline's id, made when the pipeline is triggered: whoever sets a value can't
-/// know it.
-const VALUE_END: &str = "CIGEN_PARAMETER_VALUE_END_<< pipeline.id >>";
-
 /// The steps that continue the pipeline with `planned.yml`: when the config declares pipeline
 /// parameters, one that writes their values as JSON first, so the continued pipeline gets the
 /// same values. CircleCI can't escape a value for JSON or a shell, and sets an empty value under
@@ -179,8 +180,9 @@ pub(crate) fn build_continuation_steps(raw_config: &Value) -> Result<Vec<Value>>
                 );
             }
             let variable = format!("v{index}");
-            command.push_str(&format!(
-                "{variable}=$(cat \\<<'{VALUE_END}'\n<< pipeline.parameters.{name} >>\n{VALUE_END}\nprintf .)\n{variable}=${{{variable}%.}}\n{variable}=${{{variable}%?}}\n"
+            command.push_str(&read_value(
+                &variable,
+                &format!("pipeline.parameters.{name}"),
             ));
             // Booleans and integers are JSON as CircleCI writes them; anything else is a string.
             let flag = if type_ == "boolean" || type_ == "integer" {

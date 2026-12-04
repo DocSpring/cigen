@@ -218,11 +218,15 @@ pub(crate) fn extract_pinned_orbs(raw_config: &Value) -> Result<PinnedOrbs> {
         return Ok(pinned);
     };
     let Value::Sequence(listed) = listed else {
-        bail!("`circleci: {{ orbs_without_pipeline_values: ... }}` must be a list of orb names from `orbs:`");
+        bail!(
+            "`circleci: {{ orbs_without_pipeline_values: ... }}` must be a list of orb names from `orbs:`"
+        );
     };
     for orb in listed {
         let Some(orb) = orb.as_str() else {
-            bail!("`circleci: {{ orbs_without_pipeline_values: ... }}` must be a list of orb names from `orbs:`");
+            bail!(
+                "`circleci: {{ orbs_without_pipeline_values: ... }}` must be a list of orb names from `orbs:`"
+            );
         };
         let reference = raw_config
             .get("orbs")

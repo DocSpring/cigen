@@ -2,9 +2,8 @@
 use crate::conditions::WorkflowRunCondition;
 use crate::main_config::generate_main_config;
 use crate::options::{
-    PinnedOrbs,
-    CheckoutConfig, ServiceDefinition, SetupOptions, extract_checkout_config, extract_services,
-    extract_pinned_orbs, extract_setup_options,
+    CheckoutConfig, PinnedOrbs, ServiceDefinition, SetupOptions, extract_checkout_config,
+    extract_pinned_orbs, extract_services, extract_setup_options,
 };
 use crate::setup_config::generate_setup_config;
 use anyhow::{Context, Result, bail};
