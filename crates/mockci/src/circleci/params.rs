@@ -102,7 +102,14 @@ pub struct Expanded {
     pub body: Yaml,
 }
 
-const BUILT_IN: &[&str] = &["checkout", "run", "restore_cache", "save_cache"];
+const BUILT_IN: &[&str] = &[
+    "checkout",
+    "run",
+    "restore_cache",
+    "save_cache",
+    "persist_to_workspace",
+    "attach_workspace",
+];
 const MAX_DEPTH: usize = 16;
 
 /// Expands `steps` (already substituted) into built-in steps, following commands.

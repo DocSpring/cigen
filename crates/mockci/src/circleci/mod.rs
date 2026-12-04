@@ -5,6 +5,7 @@
 mod cache;
 mod config;
 mod continuation;
+mod env;
 mod job;
 mod order;
 mod params;
@@ -14,5 +15,6 @@ mod report;
 mod steps;
 mod template;
 mod workflow_config;
+mod workspace;
 
 pub use report::PipelineReport;
