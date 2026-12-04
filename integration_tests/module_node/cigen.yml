@@ -1,0 +1,21 @@
+provider: [github, circleci]
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+    jobs:
+      lint:
+        image: cimg/node:22.11.0
+        modules: [node]
+        inputs: ["src/**"]
+        steps:
+          - run: pnpm lint
+      docs:
+        image: cimg/node:22.11.0
+        modules:
+          - node: { path: docs, version: preinstalled, cache: false }
+        inputs: ["docs/src/**"]
+        steps:
+          - run: cd docs && npm run build

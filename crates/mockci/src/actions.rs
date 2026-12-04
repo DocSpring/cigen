@@ -1,6 +1,7 @@
 //! Simulated versions of the actions cigen's generated workflows use. Any other action
 //! fails the run unless the test stubs it.
 
+use crate::artifacts;
 use crate::cache::{self, Cache, copy_tree};
 use crate::job::JobContext;
 use anyhow::{Context, Result, bail};
@@ -21,7 +22,7 @@ pub enum PostStep {
 }
 
 impl ActionResult {
-    fn ok(log: impl Into<String>) -> Self {
+    pub(crate) fn ok(log: impl Into<String>) -> Self {
         Self {
             success: true,
             log: log.into(),
@@ -30,7 +31,7 @@ impl ActionResult {
         }
     }
 
-    fn failed(log: impl Into<String>) -> Self {
+    pub(crate) fn failed(log: impl Into<String>) -> Self {
         Self {
             success: false,
             log: log.into(),
@@ -97,11 +98,11 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         }
         "actions/upload-artifact" => {
             check_inputs(name, with, UPLOAD_INPUTS)?;
-            upload(with, ctx)
+            artifacts::upload(with, ctx)
         }
         "actions/download-artifact" => {
             check_inputs(name, with, DOWNLOAD_INPUTS)?;
-            download(with, ctx)
+            artifacts::download(with, ctx)
         }
         other => bail!("mockci doesn't simulate `{other}`; stub it with Simulator::stub_action"),
     }
@@ -119,7 +120,17 @@ fn check_inputs(name: &str, with: &BTreeMap<String, String>, allowed: &[&str]) -
     Ok(())
 }
 
-fn required<'a>(with: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str> {
+/// A boolean input, as the actions toolkit reads it: `true` or `false` (any case), default false.
+fn boolean_input(with: &BTreeMap<String, String>, key: &str) -> Result<bool> {
+    match with.get(key).map(|value| value.trim().to_ascii_lowercase()) {
+        None => Ok(false),
+        Some(value) if value == "true" => Ok(true),
+        Some(value) if value == "false" || value.is_empty() => Ok(false),
+        Some(value) => bail!("input `{key}` must be true or false, got `{value}`"),
+    }
+}
+
+pub(crate) fn required<'a>(with: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str> {
     with.get(key)
         .map(String::as_str)
         .with_context(|| format!("missing required input `{key}`"))
@@ -154,14 +165,20 @@ fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
                 .collect()
         })
         .unwrap_or_default();
+    // `lookup-only` reports whether the entry exists, with the same outputs, and downloads nothing.
+    let lookup_only = boolean_input(with, "lookup-only")?;
     let restored = ctx.cache().restore(
         &ctx.workspace,
         key,
         &restore_keys,
         &paths,
         &ctx.event.cache_scopes(&ctx.sim.default_branch),
+        lookup_only,
     )?;
     let mut result = ActionResult::ok(match &restored.matched_key {
+        Some(matched) if lookup_only => {
+            format!("Cache found and can be restored from key: {matched}")
+        }
         Some(matched) => format!("Cache restored from key: {matched}"),
         None => format!("Cache not found for input keys: {key}"),
     });
@@ -182,101 +199,6 @@ fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         });
     }
     Ok(result)
-}
-
-/// Uploads a file (as itself) or a directory (its contents). Hidden files under a directory
-/// are left out unless `include-hidden-files` is true, as in upload-artifact v4.4 and later.
-fn upload(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionResult> {
-    let name = with.get("name").map_or("artifact", String::as_str);
-    let source = ctx.workspace.join(required(with, "path")?);
-    if ctx.sim.db.artifact_exists(ctx.run_id, name)? {
-        return Ok(ActionResult::failed(format!(
-            "an artifact named `{name}` already exists in this run"
-        )));
-    }
-    if !source.exists() {
-        let mode = with.get("if-no-files-found").map_or("warn", String::as_str);
-        let message = format!(
-            "No files were found with the provided path: {}",
-            source.display()
-        );
-        return Ok(if mode == "error" {
-            ActionResult::failed(message)
-        } else {
-            ActionResult::ok(message)
-        });
-    }
-    let destination = ctx.artifact_dir(name);
-    if source.is_file() {
-        let name = source
-            .file_name()
-            .context("artifact path has no file name")?;
-        copy_followed(&source, &destination.join(name))?;
-    } else {
-        let include_hidden = with
-            .get("include-hidden-files")
-            .is_some_and(|v| v == "true");
-        // upload-artifact globs with `followSymbolicLinks: true` and `omitBrokenSymbolicLinks:
-        // true`: a link uploads what it points to, and a broken one is left out.
-        let walk = walkdir::WalkDir::new(&source)
-            .follow_links(true)
-            .into_iter()
-            .filter_entry(|entry| {
-                include_hidden
-                    || entry.depth() == 0
-                    || !entry.file_name().to_string_lossy().starts_with('.')
-            });
-        for entry in walk {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) if error.path().is_some_and(is_broken_link) => continue,
-                Err(error) => return Err(error.into()),
-            };
-            if entry.file_type().is_file() {
-                copy_followed(
-                    entry.path(),
-                    &destination.join(entry.path().strip_prefix(&source)?),
-                )?;
-            }
-        }
-    }
-    ctx.sim.db.insert_artifact(ctx.run_id, name)?;
-    Ok(ActionResult::ok(format!("uploaded artifact {name}")))
-}
-
-fn download(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionResult> {
-    let Some(name) = with.get("name") else {
-        bail!("mockci needs `name` on actions/download-artifact");
-    };
-    let target = ctx
-        .workspace
-        .join(with.get("path").map_or(".", String::as_str));
-    if !ctx.sim.db.artifact_exists(ctx.run_id, name)? {
-        return Ok(ActionResult::failed(format!(
-            "Unable to download artifact(s): Artifact not found for name: {name}"
-        )));
-    }
-    let source = ctx.artifact_dir(name);
-    if source.exists() {
-        copy_tree(&source, &target, &ctx.workspace)?;
-    }
-    Ok(ActionResult::ok(format!("downloaded artifact {name}")))
-}
-
-/// Copies a file's contents, following a symlink to it, as an artifact upload stores it.
-fn copy_followed(source: &Path, destination: &Path) -> Result<()> {
-    if let Some(parent) = destination.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::copy(source, destination)
-        .with_context(|| format!("copying {} to {}", source.display(), destination.display()))?;
-    Ok(())
-}
-
-fn is_broken_link(path: &Path) -> bool {
-    path.symlink_metadata()
-        .is_ok_and(|m| m.file_type().is_symlink())
-        && !path.exists()
 }
 
 fn make_executable(path: &Path) -> Result<()> {

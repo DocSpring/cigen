@@ -79,7 +79,7 @@ impl Event {
         scopes
     }
 
-    pub fn github_context(&self, workspace: &str, run_id: i64) -> Value {
+    pub fn github_context(&self, workspace: &str, run_id: i64, attempt: u32) -> Value {
         let ref_name = self.ref_name();
         let (head_ref, base_ref) = match self {
             Event::Push { .. } | Event::MergeGroup { .. } => (String::new(), String::new()),
@@ -96,7 +96,7 @@ impl Event {
             ("workspace", Value::string(workspace)),
             ("run_id", Value::string(run_id.to_string())),
             ("run_number", Value::string(run_id.to_string())),
-            ("run_attempt", Value::string("1")),
+            ("run_attempt", Value::string(attempt.to_string())),
             ("event", Value::object::<&str>([])),
         ])
     }

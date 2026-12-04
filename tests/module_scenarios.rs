@@ -77,6 +77,14 @@ fn changing_a_file_the_module_contributes_reruns_the_job() {
         ),
         ("crates/extra/Cargo.toml", "[package]\nname = \"extra\"\n"),
         (".cargo/config.toml", "[build]\njobs = 2\n"),
+        // A nested workspace a step can `cd` into (a fuzz crate) reads its own lockfile,
+        // config and toolchain file.
+        ("fuzz/Cargo.lock", "version = 4\n# fuzz\n"),
+        ("fuzz/.cargo/config.toml", "[build]\njobs = 3\n"),
+        (
+            "fuzz/rust-toolchain.toml",
+            "[toolchain]\nchannel = \"nightly\"\n",
+        ),
     ] {
         repo.write(path, contents);
         let changed = repo.commit(&format!("change {path}"));
@@ -85,6 +93,43 @@ fn changing_a_file_the_module_contributes_reruns_the_job() {
             "changing {path} must rerun the job"
         );
         assert!(!tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
+    }
+}
+
+/// A crate in a workspace: cargo reads the workspace's `Cargo.toml` and `Cargo.lock` and every
+/// `.cargo/config.toml` from the crate up to the root, and rustup the nearest toolchain file.
+#[test]
+fn a_crate_below_the_root_reruns_when_files_above_it_change() {
+    for (path, contents) in [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/core\"]\n[profile.dev]\nopt-level = 1\n",
+        ),
+        ("Cargo.lock", "version = 4\n# changed\n"),
+        (".cargo/config.toml", "[build]\njobs = 2\n"),
+        ("crates/.cargo/config.toml", "[build]\njobs = 2\n"),
+        ("rust-toolchain.toml", "[toolchain]\nchannel = \"beta\"\n"),
+    ] {
+        let repo = FixtureRepo::new();
+        repo.write(".cigen/config.yml", "provider: github\n")
+            .write(
+                ".cigen/workflows/ci/jobs/test.yml",
+                "modules:\n  - rust: { path: crates/core }\ninputs: \"crates/core/src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: cd crates/core && cargo test\n",
+            )
+            .write("Cargo.toml", "[workspace]\nmembers = [\"crates/core\"]\n")
+            .write("Cargo.lock", "version = 4\n")
+            .write("crates/core/Cargo.toml", "[package]\nname = \"core\"\n")
+            .write("crates/core/src/lib.rs", "pub fn one() {}\n")
+            .generate();
+        let mut sim = rust_simulator(&repo);
+        let first = repo.commit("initial");
+        assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+        assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+        repo.write(path, contents);
+        let changed = repo.commit(&format!("change {path}"));
+        let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+        assert!(tests_ran(&run), "changing {path} must rerun the job\n{run}");
     }
 }
 
