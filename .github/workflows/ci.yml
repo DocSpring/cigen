@@ -23,6 +23,7 @@ jobs:
       hash_prettier: ${{ steps.hashes.outputs.hash_prettier }}
       plan_test: ${{ steps.decide.outputs.plan_test }}
       hash_test: ${{ steps.hashes.outputs.hash_test }}
+      node_releases_prettier: ${{ steps.hashes.outputs.node_releases_prettier }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -44,7 +45,7 @@ jobs:
         cigen plan --github-hashes \
           --github-job clippy:clippy \
           --github-job fmt:fmt \
-          --github-job prettier:prettier=966a3b762ba8f454 \
+          --github-job prettier:prettier=05ebf72e7edfcf19 \
           --github-job test:test
       shell: bash
     - name: Look up clippy
@@ -292,12 +293,14 @@ jobs:
         cigen hash \
           --job prettier \
           --base-dir . \
-          --modules-digest 966a3b762ba8f454 \
+          --modules-digest 05ebf72e7edfcf19 \
           --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_prettier }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_prettier }}
       shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
@@ -316,7 +319,7 @@ jobs:
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
         check-latest: true
-        node-version: '26'
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '26' }}
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
       shell: bash
