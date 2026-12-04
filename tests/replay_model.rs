@@ -105,18 +105,23 @@ fn the_default_trigger_only_runs_on_main() {
     assert!(reason.contains("default trigger"), "{reason}");
 }
 
-/// CI's hash step fails on a file it can't read, such as a dangling symlink in the job's
-/// inputs, and a failed run records no pass.
-#[cfg(unix)]
+/// CI's hash step fails on a path it can't hash, such as a file whose name isn't UTF-8 in the
+/// job's inputs, and a failed run records no pass. Linux only: macOS refuses such names.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_job_that_cant_be_hashed_at_one_commit_counts_as_ran_there() {
+    use std::os::unix::ffi::OsStrExt;
     let repo = FixtureRepo::new();
     repo.write("cigen.yml", &config("github", "", &job("test", "")))
         .write("src/lib.rs", "v1");
     repo.commit_at("c1", START);
-    std::os::unix::fs::symlink("missing.rs", repo.path().join("src/link.rs")).unwrap();
-    repo.commit_at("c2: a dangling symlink", START + DAY);
-    std::fs::remove_file(repo.path().join("src/link.rs")).unwrap();
+    let path = repo
+        .path()
+        .join("src")
+        .join(std::ffi::OsStr::from_bytes(b"bad-\xff.rs"));
+    std::fs::write(&path, "x").unwrap();
+    repo.commit_at("c2: a file whose name isn't UTF-8", START + DAY);
+    std::fs::remove_file(&path).unwrap();
     repo.commit_at("c3: removed", START + 2 * DAY);
     let report = report(repo.path(), &["--last", "3"], &[]);
     // c2 can't be hashed, so it ran; c3 has c1's hash, so it skips.
