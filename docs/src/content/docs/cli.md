@@ -329,11 +329,13 @@ behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event
 | `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                          |
 | `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                  |
 
-With `--store-url`, the planner asks the store itself, in batches of 256 keys under one 10-second deadline (2 seconds a
-call, no retries), signed in with the job's GitHub OIDC token (audience `cigen`; the job needs `id-token: write`). A job
-skips only on a pass the store found for its exact key. Everything else runs every job, with a warning: no token, a
-store that's down, slow or answers with anything but the protocol's 2xx JSON for the keys asked about. No generated
-workflow uses it yet.
+With `--store-url`, the planner asks the store itself, in batches of 256 keys, signed in with the job's GitHub OIDC token
+(audience `cigen`; the job needs `id-token: write`). One 10-second deadline covers the token request and every batch (2
+seconds a call, no retries). Without a token request (a fork's pull request), it asks without one, naming the repository
+by `GITHUB_REPOSITORY_ID`, and the store answers with the repository's trusted passes only if it's public. A job skips
+only on a pass the store found for its exact key. Everything else runs every job, with a warning: no token and no
+repository id, a failed token request, a store that's down, slow or answers with anything but the protocol's 2xx JSON
+for the keys asked about. Naming a job twice in `--hash` or `--hit` is an error. No generated workflow uses it yet.
 
 ## `cigen record`
 
@@ -346,7 +348,8 @@ cigen record --store-url https://store.example/cigen --job build=9f2c... --job t
 It records only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` runs; under any other
 event it records nothing. A pass is never needed for a run to be correct, so a record that fails (no token, refused,
 over quota, the store down) prints a warning and the command still succeeds. The store decides each pass's scope from
-the token: a push to the default branch writes passes every run reads, and any other ref passes only it reads.
+the token: a push to the default branch writes passes every run reads, and any other ref passes only it reads. A job
+given an empty hash (one that didn't pass) is skipped. No generated workflow uses it yet.
 
 | Option                | What it does                                           |
 | --------------------- | ------------------------------------------------------ |

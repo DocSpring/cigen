@@ -4,8 +4,9 @@
 //! down, slow, wrong or refusing) prints a warning and every job is a miss, so every job runs.
 
 use super::super::store_env::{key, run_identity, store};
-use cigen::store::{PassKey, PassStore as _};
+use cigen::store::{CALL_TIMEOUT, LOOKUP_DEADLINE, PassKey, PassStore as _};
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 /// `cache-hit`-style results for each `(name, hash)`: `true` for a pass the run may trust,
 /// `false` for none, and empty when the lookup failed or the hash can't have a pass.
@@ -16,7 +17,11 @@ pub(super) fn store_hits(
 ) -> BTreeMap<String, String> {
     let keys: BTreeMap<String, PassKey> = hashes
         .iter()
-        .filter_map(|(name, hash)| key(generation, name, hash).map(|key| (name.clone(), key)))
+        .filter_map(|(name, hash)| {
+            key(generation, name, hash)
+                .ok()
+                .map(|key| (name.clone(), key))
+        })
         .collect();
     let misses = || {
         hashes
@@ -24,6 +29,8 @@ pub(super) fn store_hits(
             .map(|name| (name.clone(), String::new()))
             .collect()
     };
+    // One deadline for the token request and the lookup together.
+    let start = Instant::now();
     let store = match store(url) {
         Ok(Some(store)) => store,
         Ok(None) => {
@@ -38,6 +45,10 @@ pub(super) fn store_hits(
         }
     };
     let asked: Vec<PassKey> = keys.values().cloned().collect();
+    let store = store.with_timeouts(
+        CALL_TIMEOUT,
+        LOOKUP_DEADLINE.saturating_sub(start.elapsed()),
+    );
     let found = match store.lookup(&run_identity(), &asked) {
         Ok(found) => found,
         Err(error) => {
