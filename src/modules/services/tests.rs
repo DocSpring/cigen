@@ -4,7 +4,14 @@ use crate::schema::Step;
 fn services(params: &str, image: &str) -> Result<Box<dyn Module>> {
     let params: Mapping = serde_yaml::from_str(params).unwrap();
     let root = std::env::temp_dir();
-    load(&params, &Context { root: &root, image })
+    load(
+        &params,
+        &Context {
+            root: &root,
+            image,
+            job: "test",
+        },
+    )
 }
 
 fn error(params: &str) -> String {

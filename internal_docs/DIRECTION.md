@@ -532,6 +532,20 @@ modules' toolchains plus what it visibly runs; where that isn't true, set `narro
 other module, or add the files to `inputs`. `cigen explain <job>` shows, for each family, whether the job got its files
 and why (the default, a module, a command word and where it is, something opaque, or narrowed away).
 
+### Floating toolchains (#46)
+
+Floating Rust channels are resolved at hash time, and scheduled runs never skip: built in PR #83 and described in
+STATUS.md and the skipping docs. What's left:
+
+- **Node version ranges** (`lts/*`, `22`, `engines.node`) resolve the same way, from `https://nodejs.org/dist/index.json`,
+  as their own PR.
+- **Outside the hash, and documented:** the runner image (`ubuntu-latest`), floating container tags (`rust:latest`),
+  and tools a step installs without a version (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe.
+
+A time bucket in the hash was rejected: a release inside the bucket false-skips until it ends. Refusing to skip any job
+with a floating pin can't false-skip either, but the rust module's default is `stable`, so most Rust jobs would never
+skip.
+
 ### The catalogue
 
 The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.rs` checks that every module:
@@ -613,6 +627,27 @@ small mockci addition.
 - CircleCI: Ruby from the image, checked against the pin as for Node (`cimg/ruby`, `ruby`); `restore_cache` keyed by
   `{{ arch }}`, the Ruby version file and `Gemfile.lock`; `bundle config set --local path vendor/bundle`, `frozen true`
   and `without`, then `bundle install`; `save_cache` of `vendor/bundle`.
+
+**`kache`**: the [kache](https://github.com/kunobi-ninja/kache) build cache for a job's Rust compiles. Built (PR #89):
+STATUS ("What works") and `src/modules/kache/README.md` describe it. The rules it keeps, for any cache module that
+follows:
+
+- **The skip decision never reads the cache.** `cigen hash` runs before kache is installed, and the store is never an
+  input. What decides a skip is the job's inputs, its definition and its modules' expansions, kache's pinned version
+  among them, so an upgrade is a hash change rather than a silent change of what runs.
+- **A miss or a broken setup only costs time.** A miss compiles; a setup that fails at any point leaves `RUSTC_WRAPPER`
+  unset (GitHub: a fallback step clears it; CircleCI: it's set only after the install checks out). A wrapper that
+  installed but then fails a compile fails the job: a red run, never a false green.
+- **Only trusted runs write what `main` reads.** On GitHub, `save_branch` saves only under a trigger in
+  `cigen::github_events`, the same list as pass records. On CircleCI every branch saves under a key of its own and every
+  branch but `save_branch` empties the store first; restores read only `save_branch`'s keys. A branch that edits its own
+  config can still write under those keys (STATUS known problem 28), which a store only `main`'s CI can write would
+  close.
+- **One store per job**, because a cache key is written once.
+- **Downloads are checked against pinned checksums** for the default version.
+
+Not yet: S3-compatible and other remotes (the next module work in STATUS), Windows runners (cigen's skip steps can't run
+there yet), C/C++ caching.
 
 ### Building it
 

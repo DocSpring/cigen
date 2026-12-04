@@ -26,6 +26,7 @@ fn node_on(params: &str, dir: &TempDir, image: &str) -> Result<Box<dyn Module>> 
         &Context {
             root: dir.path(),
             image,
+            job: "test",
         },
     )
 }

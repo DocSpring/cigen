@@ -164,6 +164,18 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             ));
         }
 
+        // What each floating pin resolves to now: a new release changes the hash.
+        for pin in &derived.floating {
+            let resolution = super::floating::resolve(pin);
+            hasher.update(b"\0floating\0");
+            hasher.update(pin.toolchain.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(pin.channel.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(resolution.value.as_bytes());
+            also_hashed.push(resolution.described);
+        }
+
         let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
 
         // The jobs it needs, each by its whole hash (see `needs`).

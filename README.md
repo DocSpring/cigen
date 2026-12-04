@@ -45,7 +45,7 @@ steps, it hashes the job's inputs and looks that hash up in GitHub's cache:
     key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
   if: ${{ env.ACT != 'true' }}
 - run: cargo test --locked
-  if: steps.job_skip_cache.outputs.cache-hit != 'true'
+  if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
 ```
 
 The first push runs `cargo test` and records a pass under that hash. Push a commit that only changes the README, and
@@ -61,7 +61,8 @@ You list the files a job reads under `inputs`, as globs or named groups. cigen a
 - the commands and services the job uses;
 - scripts and local actions its steps name (`sh scripts/check.sh`, `uses: ./.github/actions/setup`);
 - every tracked `package.json`, since its scripts are what `npm run` runs;
-- lockfiles and toolchain pins (`rust-toolchain.toml`, `.nvmrc`).
+- lockfiles and toolchain pins (`rust-toolchain.toml`, `.nvmrc`);
+- what a floating Rust channel (`stable`, `nightly`) points to today, so a new release reruns the jobs that use it.
 
 A job that skips when its inputs changed would turn a real failure into a green check, so every rule errs towards
 including too much. In a git repository only tracked files count, so build output never changes a hash.
@@ -123,7 +124,8 @@ workflows:
 The `rust` module installs the toolchain your project pins, caches cargo's downloads and build output, and adds
 `Cargo.toml`, `Cargo.lock` and the toolchain file to the job's hash. The `node` module does the same for
 Node with npm, pnpm or Yarn, and the `playwright` module installs Playwright's browsers and system packages with
-both cached. A `services` module for Postgres, Redis and MySQL is on `main` and comes in 0.2.1.
+both cached. The `services` module (Postgres, Redis, MySQL) and the `kache` module, which caches Rust
+compiles with [kache](https://github.com/kunobi-ninja/kache), are on `main` and come in 0.2.1.
 
 ## Install
 

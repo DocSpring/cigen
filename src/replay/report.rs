@@ -38,6 +38,11 @@ pub struct Model {
     /// `per-commit` (each commit's own config) or the path of the config applied to every commit
     pub config: String,
     pub notes: Vec<String>,
+    /// Floating toolchains resolve as of each commit's date; `false` with `--no-resolve`.
+    pub resolve_channels: bool,
+    /// The floating toolchains met, as `<toolchain> <channel>` (`rust stable`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub floating_channels: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

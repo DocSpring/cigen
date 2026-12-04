@@ -27,7 +27,8 @@ cigen replay --last 100 --format json   # the same, as data
 5. Hashes every other job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
    everything cigen [derives](/docs/inputs/#derived-inputs): lockfiles, toolchain pins, files the steps name, the files
    its modules contribute, the job's definition, and the hashes of the jobs it `needs`. So a job reruns when a job it
-   needs would have run, as in CI.
+   needs would have run, as in CI. A [floating Rust channel](/docs/skipping/#floating-toolchains) is resolved as of the
+   commit's date rather than today (see [the model](#the-model)).
 6. Counts the job as **skipped** if a run of the same job with the same hash already passed on an earlier commit of the
    replay and its marker hasn't expired; otherwise as **ran**.
 
@@ -135,6 +136,11 @@ Everything the estimate assumes, and which way each assumption moves the number:
   (`windows-latest`, or `[self-hosted, windows]`).
 - **A job cigen can't hash at a commit counts as ran there**, as CI's hash step would fail and record no pass. The
   output lists each one with its commit (`hash_errors` in JSON).
+- **A floating Rust channel resolves as of each commit's date** (UTC): `stable` at a commit of 3 March is the latest
+  stable released by then, read from the dist server's list of every release
+  (`static.rust-lang.org/manifests.txt`, fetched once per replay). So a job that uses one reruns after each release, as
+  it would in CI. Replay can't fetch the list offline: it stops and says so, and `--no-resolve` treats every channel as
+  never changing, which **overstates** the skips. The channels met are listed (`floating_channels` in JSON).
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
 
@@ -169,6 +175,7 @@ whose config has no GitHub provider is listed with `no_github` and left out.
 | `--repo <dir>`        | The repository to replay. Default: the current directory.                                  |
 | `--workflow <name>`   | Replay only this workflow, whatever its triggers. Repeat it for several.                   |
 | `--no-expiry`         | Never expire a pass.                                                                       |
+| `--no-resolve`        | Don't resolve floating Rust channels: treat `stable` as never changing (overstates skips). |
 | `--durations <file>`  | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved. |
 | `--commits`           | List every commit with the jobs it ran and skipped (text output).                          |
 | `--format text\|json` | Text (the default) or JSON.                                                                |
@@ -191,6 +198,8 @@ assumptions:
     "expiry_days": 7,
     "workflows": null,
     "config": "per-commit",
+    "resolve_channels": true,
+    "floating_channels": ["rust stable"],
     "notes": [
       "every commit counts as a push of its own; CI runs only on the last commit of each push, so a branch pushed several commits at a time skips less than this says.",
       "…"
@@ -228,7 +237,8 @@ assumptions:
 
 `expiry_days` is `null` with `--no-expiry`, `workflows` is `null` when every workflow that runs on each push is
 replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given with
-`--config`. A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
+`--config`. `resolve_channels` is `false` with `--no-resolve`, and `floating_channels` lists the floating channels the
+replay met, as `<toolchain> <channel>` (left out when there are none). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
 `no_github: true` or `hash_errors` (each with its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons, and a matrix job has `entries`, its runs per
 push. `left_out`, when present, maps each
 workflow left out to why.

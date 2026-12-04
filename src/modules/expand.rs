@@ -18,6 +18,9 @@ pub struct JobModules {
     /// A short digest of `entries`, which generated configs pass to `cigen hash`. Empty when
     /// the job uses no modules.
     pub digest: String,
+    /// Pins the hash resolves (`toolchain: stable`), sorted. Not in `digest`: a generated
+    /// config doesn't change when a channel releases, only the hash does.
+    pub floating: Vec<crate::hashing::floating::FloatingPin>,
 }
 
 /// The hash entries, inputs and digest of `job_id`'s modules. Each entry holds the module's
@@ -47,7 +50,14 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
             .entries
             .push((format!("module:{position}:{name}"), canonical_json(&entry)?));
         inputs.extend(module.inputs());
+        result.floating.extend(
+            module
+                .floating(project_root)
+                .with_context(|| context(job_id, name))?,
+        );
     }
+    result.floating.sort();
+    result.floating.dedup();
     result.inputs = inputs.into_iter().collect();
     result.digest = digest(&result.entries);
     Ok(result)
@@ -107,6 +117,7 @@ fn load_all(job_id: &str, job: &Job, root: &Path) -> Result<Vec<(String, Box<dyn
         let job_context = Context {
             root,
             image: &job.image,
+            job: job_id,
         };
         let configured =
             load(module, &job_context).with_context(|| context(job_id, &module.name))?;

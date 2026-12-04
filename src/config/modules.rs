@@ -112,6 +112,7 @@ fn check_instance(
         let context = Context {
             root: project_root,
             image: &job.image,
+            job: &instance.name,
         };
         let loaded = match crate::modules::check(module, &context) {
             Ok(loaded) => loaded,
