@@ -51,7 +51,8 @@ saves the job's pass, so a job whose containers didn't all pass records nothing.
 A job's `circleci:` block now reaches the generated job (`working_directory`, `shell`, `machine` and the rest), and a
 job with no `image` runs in `cimg/base`, where 0.2.0 wrote a GitHub runner label as its image. The shallow checkout
 (`checkout: { shallow: true }`) fails when it can't check out the pipeline's commit, where it used to check out the
-branch's tip, which can be a newer commit.
+branch's tip, which can be a newer commit. Pipeline parameters reach the continued pipeline unchanged: a string with a
+`"` or a newline used to stop the pipeline from continuing, and a backslash could arrive changed.
 
 ## A new Rust release reruns the jobs that use it
 
