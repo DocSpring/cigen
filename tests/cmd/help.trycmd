@@ -11,7 +11,7 @@ Commands:
   hash      Compute hashes for file patterns or jobs
   explain   Show what a job's hash covers: its inputs, the files they match, and the hash
   expand    Print the whole config as one cigen.yml document, the way the loader sees it
-  plan      Plan a setup job: hash jobs, then write the config to continue with, without the jobs that already passed
+  plan      Show what the GitHub planner would do with each job, or run a CI planner's steps
   replay    Estimate how many job runs cigen would have skipped over the project's git history
   validate  Check the config and list every problem in it
   help      Print this message or the help of the given subcommand(s)
@@ -148,7 +148,7 @@ Options:
 
 ```console
 $ cigen plan --help
-Plan a setup job: hash jobs, then write the config to continue with, without the jobs that already passed
+Show what the GitHub planner would do with each job, or run a CI planner's steps
 
 Usage: cigen plan [OPTIONS]
 
@@ -195,6 +195,10 @@ Options:
           `true` runs every job (the `cigen_force` input); anything else doesn't [default: ]
       --event <EVENT>
           `github.event_name`: a `schedule` run runs every job [default: ]
+      --workflow <NAME>
+          Run locally (none of the flags above): plan only this workflow
+      --format <FORMAT>
+          Run locally: the plan's format [default: text] [possible values: text, json]
   -h, --help
           Print help
 

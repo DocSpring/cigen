@@ -1,0 +1,272 @@
+//! `cigen plan` run locally: what the GitHub planner would do with each job, read-only and
+//! without the store. The Actions cache can't be read from a laptop, so a planned job's verdict
+//! is "looks up" its pass key, never "skips": it skips only if a pass is recorded under that key
+//! and every job that needs it skips too.
+//!
+//! The jobs and the planned set come from the same code the GitHub provider generates from
+//! (`expand_instances`, the modules, `config_to_proto`, [`super::unplanned_reason`]), and the
+//! hashes from `cigen hash --job`'s, so the local plan names the keys CI looks up.
+
+use super::{SELF_DECIDED, install_job, unplanned_reason};
+use crate::plugin::protocol::JobDefinition;
+use crate::schema::CigenConfig;
+use anyhow::Result;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+mod render;
+pub use render::render;
+
+/// The GitHub provider's jobs, one per matrix instance with its modules expanded, by workflow
+/// (`ci` when a job names none), each workflow's jobs sorted by name: what the provider renders.
+pub fn github_workflows(
+    config: &CigenConfig,
+    config_file: &str,
+    project_root: &Path,
+) -> Result<BTreeMap<String, Vec<JobDefinition>>> {
+    let mut config = config.clone();
+    crate::orchestrator::expand_instances(&mut config)?;
+    crate::modules::expand_jobs(&mut config, "github", project_root)?;
+    let schema = crate::orchestrator::config_to_proto(&config, "github", config_file);
+    let mut workflows: BTreeMap<String, Vec<JobDefinition>> = BTreeMap::new();
+    for job in schema.jobs {
+        let workflow = if job.workflow.is_empty() {
+            "ci".to_string()
+        } else {
+            job.workflow.clone()
+        };
+        workflows.entry(workflow).or_default().push(job);
+    }
+    for jobs in workflows.values_mut() {
+        jobs.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+    Ok(workflows)
+}
+
+/// What a job does in the plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    /// It gets a runner whatever the store holds.
+    Runs,
+    /// The planner looks its pass up under `key`: it runs unless one is there, and runs anyway
+    /// if a job in `runs_if` runs.
+    LooksUp,
+    /// Its own `if` calls `failure()`, `always()` or `cancelled()`, so it decides when it runs.
+    DecidesItself,
+}
+
+impl Verdict {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Runs => "runs",
+            Self::LooksUp => "looks up",
+            Self::DecidesItself => "decides itself",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct JobPlan {
+    /// The name the job is generated as
+    pub id: String,
+    /// The job in the config (an instance of a cigen `matrix:` job shares its config id)
+    pub config_id: String,
+    /// Whether `cigen_plan` plans it (its decide step's `--github-job`s)
+    pub planned: bool,
+    /// The matrix entry of an instance of a cigen `matrix:` job
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matrix: Option<serde_json::Value>,
+    /// The hash `cigen hash --job` gives it; None when it has no inputs to hash
+    pub hash: Option<String>,
+    /// The key its pass is looked up under, when it's looked up
+    pub key: Option<String>,
+    pub verdict: Verdict,
+    /// The jobs that need it and might run: if one does, it runs too
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub runs_if: Vec<String>,
+    pub reason: String,
+    pub needs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkflowPlan {
+    pub name: String,
+    /// Whether the workflow gets a planner (`cigen_plan` and its gate)
+    pub planner: bool,
+    /// Its jobs, each after the jobs it needs
+    pub jobs: Vec<JobPlan>,
+}
+
+/// A job's hash: what `cigen hash --job` gives, or why it can't hash.
+pub type Hashed = std::result::Result<String, String>;
+
+/// The plan for one workflow's jobs (as [`github_workflows`] gives them), with each job's hash
+/// by name (only jobs with a skip flow need one). `install` is the config id `cigen_install`
+/// names, or None when jobs install a release.
+pub fn plan_workflow(
+    name: &str,
+    jobs: &[JobDefinition],
+    install: Option<&str>,
+    hashes: &BTreeMap<String, Hashed>,
+) -> Result<WorkflowPlan> {
+    let install_job = install_job(jobs, install)?;
+    // Every job a job waits for: its own `needs`, then the install job, as the planner reads it.
+    let needs: BTreeMap<&str, Vec<&str>> = jobs
+        .iter()
+        .map(|job| {
+            let mut needs: Vec<&str> = job.needs.iter().map(String::as_str).collect();
+            if let Some(install) = install_job
+                && job.id != install
+                && !needs.contains(&install)
+            {
+                needs.push(install);
+            }
+            (job.id.as_str(), needs)
+        })
+        .collect();
+    let mut reasons: BTreeMap<&str, Option<&'static str>> = BTreeMap::new();
+    for job in jobs {
+        reasons.insert(job.id.as_str(), unplanned_reason(job, install_job)?);
+    }
+    let planned: BTreeSet<&str> = reasons
+        .iter()
+        .filter(|(_, reason)| reason.is_none())
+        .map(|(id, _)| *id)
+        .collect();
+    let hash = |id: &str| hashes.get(id).cloned();
+
+    // As `--github-decide` reads them: the jobs it doesn't plan, but for those whose own `if`
+    // decides, always run, as does a planned job that can't hash (its key is never recorded).
+    let mut running: BTreeMap<&str, String> = BTreeMap::new();
+    for (id, reason) in &reasons {
+        match reason {
+            Some(reason) if *reason != SELF_DECIDED => {
+                running.insert(id, (*reason).to_string());
+            }
+            Some(_) => {}
+            None => {
+                if let Some(Err(error)) = hash(id) {
+                    running.insert(id, format!("cigen can't hash it, so it runs: {error}"));
+                }
+            }
+        }
+    }
+    // A planned job runs if a job that needs it runs. Repeat until nothing changes.
+    loop {
+        let mut changed = Vec::new();
+        for id in planned.iter().filter(|id| !running.contains_key(*id)) {
+            let dependent = needs
+                .iter()
+                .find(|(dependent, needs)| needs.contains(id) && running.contains_key(*dependent));
+            if let Some((dependent, _)) = dependent {
+                changed.push((*id, format!("`{dependent}` needs it and runs")));
+            }
+        }
+        if changed.is_empty() {
+            break;
+        }
+        running.extend(changed);
+    }
+
+    let mut plans = Vec::new();
+    for id in topological(jobs, &needs) {
+        let job = jobs
+            .iter()
+            .find(|job| job.id == id)
+            .expect("ordered jobs are the workflow's");
+        let hash_value = hash(id).and_then(|hashed| hashed.ok());
+        let (verdict, key, runs_if, reason) = if let Some(reason) = running.get(id) {
+            // A `skip: in_job` job checks its own pass once it has a runner, under a key that
+            // holds the runner's OS.
+            let in_job = reasons[id] == Some("`skip: in_job`");
+            let key = hash_value
+                .as_ref()
+                .filter(|_| in_job && job.skip_flow)
+                .map(|hash| format!("job-skip-<runner.os>-{id}-{hash}"));
+            let reason = if key.is_some() {
+                format!(
+                    "{reason}: it starts, then skips its steps if a pass is recorded under its key"
+                )
+            } else if in_job && !job.skip_flow {
+                "it has no inputs to check".to_string()
+            } else {
+                reason.clone()
+            };
+            (Verdict::Runs, key, Vec::new(), reason)
+        } else if reasons[id] == Some(SELF_DECIDED) {
+            (
+                Verdict::DecidesItself,
+                None,
+                Vec::new(),
+                SELF_DECIDED.into(),
+            )
+        } else {
+            let runs_if: Vec<String> = needs
+                .iter()
+                .filter(|(_, needs)| needs.contains(&id))
+                .filter(|(dependent, _)| planned.contains(*dependent))
+                .map(|(dependent, _)| dependent.to_string())
+                .collect();
+            let mut reason = "runs unless a pass is recorded under its key".to_string();
+            if !runs_if.is_empty() {
+                let names: Vec<String> = runs_if.iter().map(|name| format!("`{name}`")).collect();
+                reason.push_str(&format!(
+                    ", and runs anyway if {} runs (it needs this job)",
+                    names.join(" or ")
+                ));
+            }
+            let key = hash_value
+                .as_ref()
+                .map(|hash| format!("cigen/1/0/{id}/{hash}"));
+            (Verdict::LooksUp, key, runs_if, reason)
+        };
+        plans.push(JobPlan {
+            id: id.to_string(),
+            config_id: job.config_id.clone(),
+            planned: planned.contains(id),
+            matrix: (!job.matrix_entry.is_empty())
+                .then(|| serde_json::from_str(&job.matrix_entry).ok())
+                .flatten(),
+            hash: hash_value,
+            key,
+            verdict,
+            runs_if,
+            reason,
+            needs: needs[id].iter().map(|need| need.to_string()).collect(),
+        });
+    }
+    Ok(WorkflowPlan {
+        name: name.to_string(),
+        planner: !planned.is_empty(),
+        jobs: plans,
+    })
+}
+
+/// The workflow's job ids, each after every job it needs that's in the workflow, ties by name.
+/// A cycle (which the config loader rejects) ends with the jobs left, by name.
+fn topological<'a>(jobs: &'a [JobDefinition], needs: &BTreeMap<&str, Vec<&str>>) -> Vec<&'a str> {
+    let mut left: BTreeSet<&str> = jobs.iter().map(|job| job.id.as_str()).collect();
+    let mut order = Vec::new();
+    while !left.is_empty() {
+        let ready: Vec<&str> = left
+            .iter()
+            .copied()
+            .filter(|id| needs[id].iter().all(|need| !left.contains(need)))
+            .collect();
+        let ready = if ready.is_empty() {
+            left.iter().copied().collect()
+        } else {
+            ready
+        };
+        for id in ready {
+            left.remove(id);
+            order.push(id);
+        }
+    }
+    order
+}
+
+#[cfg(test)]
+mod tests;
