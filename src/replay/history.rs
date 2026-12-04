@@ -1,9 +1,7 @@
-//! The commits to replay, and a temporary worktree to check each one out in. The user's own
-//! working tree is never touched.
+//! The commits to replay, and the git command every replay step runs.
 
 use anyhow::{Context, Result, bail};
-use std::path::{Path, PathBuf};
-use tempfile::TempDir;
+use std::path::Path;
 
 /// Which commits to replay.
 #[derive(Debug, Clone)]
@@ -48,6 +46,50 @@ pub fn commits(repo: &Path, range: &Range) -> Result<Vec<Commit>> {
         .collect()
 }
 
+/// The branch the range replays, when git can name it: HEAD's for `--last`, the end of
+/// `<from>..<to>` when that's a local or remote branch.
+pub fn branch(repo: &Path, range: &Range) -> Option<String> {
+    let head = || {
+        git(
+            repo,
+            &[
+                "symbolic-ref".into(),
+                "--quiet".into(),
+                "--short".into(),
+                "HEAD".into(),
+            ],
+        )
+        .ok()
+        .map(|name| name.trim().to_string())
+    };
+    let to = match range {
+        Range::Last(_) => return head(),
+        Range::Between(spec) => spec.rsplit("..").next().unwrap_or_default(),
+    };
+    if to.is_empty() || to == "HEAD" {
+        return head();
+    }
+    let exists = |reference: String| {
+        git(
+            repo,
+            &[
+                "show-ref".into(),
+                "--verify".into(),
+                "--quiet".into(),
+                reference,
+            ],
+        )
+        .is_ok()
+    };
+    if exists(format!("refs/heads/{to}")) {
+        Some(to.to_string())
+    } else if exists(format!("refs/remotes/{to}")) {
+        to.split_once('/').map(|(_, name)| name.to_string())
+    } else {
+        None
+    }
+}
+
 fn parse_commit(line: &str) -> Result<Commit> {
     let mut parts = line.splitn(4, '\0');
     let (Some(sha), Some(time), Some(date), Some(subject)) =
@@ -65,77 +107,20 @@ fn parse_commit(line: &str) -> Result<Commit> {
     })
 }
 
-/// A detached worktree of `repo` in a temporary directory, removed when dropped.
-pub struct Worktree {
-    repo: PathBuf,
-    path: PathBuf,
-    _dir: TempDir,
-}
-
-impl Worktree {
-    pub fn new(repo: &Path, sha: &str) -> Result<Self> {
-        let dir = tempfile::Builder::new()
-            .prefix("cigen-replay-")
-            .tempdir()
-            .context("creating a temporary directory for the replay worktree")?;
-        let path = dir.path().join("tree");
-        git(
-            repo,
-            &[
-                "worktree".into(),
-                "add".into(),
-                "--quiet".into(),
-                "--detach".into(),
-                path.display().to_string(),
-                sha.into(),
-            ],
-        )?;
-        Ok(Self {
-            repo: repo.to_path_buf(),
-            path,
-            _dir: dir,
-        })
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    pub fn checkout(&self, sha: &str) -> Result<()> {
-        git(
-            &self.path,
-            &[
-                "checkout".into(),
-                "--quiet".into(),
-                "--force".into(),
-                "--detach".into(),
-                sha.into(),
-            ],
-        )?;
-        Ok(())
-    }
-}
-
-impl Drop for Worktree {
-    fn drop(&mut self) {
-        let path = self.path.display().to_string();
-        // Best effort: if this fails, `git worktree prune` cleans up once the directory is gone.
-        let _ = git(
-            &self.repo,
-            &["worktree".into(), "remove".into(), "--force".into(), path],
-        );
-    }
-}
-
-/// Runs git in `cwd` (through `crate::git::command`, so a checkout owned by another user works),
-/// ignoring any `GIT_*` variables inherited from a git hook.
-fn git(cwd: &Path, args: &[String]) -> Result<String> {
+/// Runs git in `cwd` through `crate::git::command` (so a checkout owned by another user works),
+/// with every inherited `GIT_*` variable cleared, the repository's hooks turned off, and Git LFS
+/// leaving pointer files as they are: replay checks out every commit, and only needs the files'
+/// bytes as committed.
+pub(super) fn git(cwd: &Path, args: &[String]) -> Result<String> {
     let mut command = crate::git::command(cwd);
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_") {
             command.env_remove(name);
         }
     }
+    command
+        .env("GIT_LFS_SKIP_SMUDGE", "1")
+        .args(["-c", "core.hooksPath=/dev/null"]);
     let output = command.args(args).output().context("running git")?;
     if !output.status.success() {
         bail!(

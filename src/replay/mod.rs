@@ -1,25 +1,32 @@
 //! `cigen replay`: estimates how many job runs cigen would have skipped over a project's git
 //! history, with no CI involved. Each commit is checked out in a temporary worktree and every
-//! job is hashed exactly as `cigen hash --job` hashes it in CI (`crate::hashing`); the skip
-//! model is in `model`.
+//! job is hashed exactly as `cigen hash --job` hashes it in CI (`crate::hashing`). Only what
+//! generated CI could skip counts: GitHub workflows that run on every push to the branch
+//! (`triggers`), and jobs with a skip flow (`crate::skip_flow`). The skip model is in `model`.
 
+mod commit;
+mod configs;
 mod history;
 mod model;
 mod report;
+mod text;
+mod triggers;
+mod worktree;
 
 pub use history::Range;
 pub use model::GITHUB_EXPIRY_DAYS;
 pub use report::Report;
 
-use crate::config::{self, ConfigErrors};
-use crate::hashing::{FileHasher, hash_job};
-use crate::schema::CigenConfig;
+use crate::skip_flow::AlwaysRuns;
 use anyhow::{Result, bail};
-use history::{Commit, Worktree};
-use model::{Outcome, PassStore};
+use commit::State;
+use configs::CommitConfig;
+use model::PassStore;
 use report::{CommitResult, JobTotals, Model, RangeInfo, Totals, rate};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use worktree::Worktree;
 
 pub struct Options {
     /// The repository to replay
@@ -29,40 +36,62 @@ pub struct Options {
     pub config: Option<PathBuf>,
     /// Days a pass survives unused; `None` never expires
     pub expiry_days: Option<u64>,
-    /// The workflows to replay; empty means all of them
+    /// The workflows to replay; empty means every one that runs on each push
     pub workflows: Vec<String>,
     /// Average minutes per run, by job id
     pub durations: Option<BTreeMap<String, f64>>,
 }
 
+/// What every replay assumes, and which way each assumption moves the estimate.
 const NOTES: &[&str] = &[
-    "workflow triggers (`on:`) aren't modelled: every replayed workflow runs on every commit.",
-    "a matrix job counts once per commit, as one job id.",
-    "pull requests aren't modelled: in CI they can also reuse the branch's passes.",
+    "every commit counts as a push of its own; CI runs only on the last commit of each push, so \
+     a branch pushed several commits at a time skips less than this says.",
+    "every run is assumed to pass; a failed run records no pass, so real CI skips less.",
+    "GitHub's cache has a size limit per repository (10 GB by default) and evicts the oldest \
+     entries past it, so pass markers can go before 7 days and real CI skips less.",
+    "pull requests aren't modelled; in CI they can also reuse the branch's passes, so real CI \
+     skips more there.",
+    "a GitHub `strategy.matrix` job counts once per commit, as one job id. In CI each entry has \
+     its own hash and skips on its own, but every entry hashes the same inputs, so with every run \
+     passing they skip or run together: multiply by the entry count for entry runs.",
 ];
+
+/// Set by Ctrl-C or SIGTERM; the replay stops before the next commit.
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 pub fn replay(options: &Options) -> Result<Report> {
     let commits = history::commits(&options.repo, &options.range)?;
     let Some(first) = commits.first() else {
         bail!("no commits to replay in that range");
     };
-    let fixed = match &options.config {
-        Some(path) => Some(load(path)?),
-        None => None,
-    };
+    let fixed = options.config.as_deref().map(configs::fixed).transpose()?;
+    let branch = history::branch(&options.repo, &options.range);
+    // Another handler (a second replay in one process) is already in place: keep it.
+    let _ = ctrlc::set_handler(|| INTERRUPTED.store(true, Ordering::SeqCst));
 
     let worktree = Worktree::new(&options.repo, &first.sha)?;
-    let mut store = PassStore::new(options.expiry_days);
-    let mut jobs: BTreeMap<String, JobTotals> = BTreeMap::new();
+    let mut state = State {
+        store: PassStore::new(options.expiry_days),
+        jobs: BTreeMap::new(),
+        seen_workflows: BTreeSet::new(),
+        left_out: BTreeMap::new(),
+        always_runs: BTreeSet::new(),
+        other_providers: false,
+    };
     let mut results = Vec::with_capacity(commits.len());
-    let mut seen_workflows = BTreeSet::new();
 
-    for commit in &commits {
+    for (done, commit) in commits.iter().enumerate() {
+        if INTERRUPTED.load(Ordering::SeqCst) {
+            bail!(
+                "interrupted after {done} of {} commits; the replay worktree is removed",
+                commits.len()
+            );
+        }
         worktree.checkout(&commit.sha)?;
         let own;
         let config = match &fixed {
             Some(config) => config,
-            None => match own_config(worktree.path())? {
+            None => match configs::own(worktree.path())? {
                 CommitConfig::Loaded(config) => {
                     own = *config;
                     &own
@@ -70,58 +99,43 @@ pub fn replay(options: &Options) -> Result<Report> {
                 CommitConfig::Missing => {
                     results.push(CommitResult {
                         no_config: true,
-                        ..result(commit, Vec::new(), Vec::new())
+                        ..CommitResult::new(commit)
                     });
                     continue;
                 }
                 CommitConfig::Broken(error) => {
                     results.push(CommitResult {
                         config_error: Some(error),
-                        ..result(commit, Vec::new(), Vec::new())
+                        ..CommitResult::new(commit)
                     });
                     continue;
                 }
             },
         };
-
-        // File digests are cached by path, so each commit starts a fresh cache.
-        let mut files = FileHasher::new(None);
-        let (mut ran, mut skipped) = (Vec::new(), Vec::new());
-        for (id, job) in &config.jobs {
-            let workflow = job.workflow.as_deref().unwrap_or("ci");
-            seen_workflows.insert(workflow.to_string());
-            if !options.workflows.is_empty() && !options.workflows.iter().any(|w| w == workflow) {
-                continue;
-            }
-            let totals = jobs.entry(id.clone()).or_default();
-            totals.always_runs = job.inputs.is_empty();
-            let outcome = if totals.always_runs {
-                Outcome::Ran
-            } else {
-                let hash = hash_job(config, id, worktree.path(), &mut files, None, None)?.hash;
-                store.run(id, &hash, commit.time)
-            };
-            match outcome {
-                Outcome::Ran => {
-                    totals.ran += 1;
-                    ran.push(id.clone());
-                }
-                Outcome::Skipped => {
-                    totals.skipped += 1;
-                    skipped.push(id.clone());
-                }
-            }
+        if !config.providers.iter().any(|provider| provider == "github") {
+            results.push(CommitResult {
+                no_github: true,
+                ..CommitResult::new(commit)
+            });
+            continue;
         }
-        results.push(result(commit, ran, skipped));
+        results.push(commit::replay_commit(
+            config,
+            worktree.path(),
+            commit,
+            &options.workflows,
+            branch.as_deref(),
+            &mut state,
+        ));
     }
     drop(worktree);
 
     if let Some(missing) = options
         .workflows
         .iter()
-        .find(|w| !seen_workflows.contains(*w))
+        .find(|w| !state.seen_workflows.contains(*w))
     {
-        let known: Vec<&str> = seen_workflows.iter().map(String::as_str).collect();
+        let known: Vec<&str> = state.seen_workflows.iter().map(String::as_str).collect();
         bail!(
             "no commit in that range has a workflow named `{missing}` (workflows found: {})",
             if known.is_empty() {
@@ -132,19 +146,20 @@ pub fn replay(options: &Options) -> Result<Report> {
         );
     }
 
-    let totals = totals(&mut jobs, options.durations.as_ref());
+    let totals = totals(&mut state.jobs, options.durations.as_ref());
     Ok(Report {
         estimate: true,
         model: Model {
             assume_pass: true,
             branch: "first-parent",
+            replayed_branch: branch,
             expiry_days: options.expiry_days,
             workflows: (!options.workflows.is_empty()).then(|| options.workflows.clone()),
             config: options.config.as_ref().map_or_else(
                 || "per-commit".to_string(),
                 |path| path.display().to_string(),
             ),
-            notes: NOTES.to_vec(),
+            notes: notes(&state),
         },
         range: RangeInfo {
             from: commits.first().map(|c| c.sha.clone()),
@@ -152,53 +167,29 @@ pub fn replay(options: &Options) -> Result<Report> {
             commits: commits.len(),
         },
         commits: results,
-        jobs,
+        jobs: state.jobs,
+        left_out: state.left_out,
         totals,
     })
 }
 
-fn load(path: &Path) -> Result<CigenConfig> {
-    config::load(path).map_err(|errors| config_error(path, errors))
-}
-
-enum CommitConfig {
-    Loaded(Box<CigenConfig>),
-    Missing,
-    /// A config this version of cigen can't load, such as one written for an older version
-    Broken(String),
-}
-
-/// The commit's own config. Errors name files relative to the repository, not the worktree.
-fn own_config(root: &Path) -> Result<CommitConfig> {
-    let relative = |text: String| text.replace(&format!("{}/", root.display()), "");
-    let path = match config::find(root) {
-        Ok(path) => path,
-        // Both layouts at once is a broken config, not a missing one.
-        Err(error) if root.join("cigen.yml").is_file() && root.join(".cigen").is_dir() => {
-            return Ok(CommitConfig::Broken(relative(error.to_string())));
-        }
-        Err(_) => return Ok(CommitConfig::Missing),
-    };
-    Ok(match config::load(&path) {
-        Ok(config) => CommitConfig::Loaded(Box::new(config)),
-        Err(errors) => CommitConfig::Broken(relative(errors.to_string())),
-    })
-}
-
-fn config_error(origin: &Path, errors: ConfigErrors) -> anyhow::Error {
-    anyhow::anyhow!("the config at {} doesn't load:\n{errors}", origin.display())
-}
-
-fn result(commit: &Commit, ran: Vec<String>, skipped: Vec<String>) -> CommitResult {
-    CommitResult {
-        sha: commit.sha.clone(),
-        date: commit.date.clone(),
-        subject: commit.subject.clone(),
-        ran,
-        skipped,
-        no_config: false,
-        config_error: None,
+fn notes(state: &State) -> Vec<String> {
+    let mut notes: Vec<String> = NOTES.iter().map(|note| note.to_string()).collect();
+    if state.other_providers {
+        notes.push(
+            "only the GitHub workflows are modelled: CircleCI's skipping can't run end to end yet \
+             (STATUS known problem 13)."
+                .to_string(),
+        );
     }
+    if state.always_runs.contains(&AlwaysRuns::CigenMatrix) {
+        notes.push(
+            "cigen `matrix:` jobs always run: their generated hash step can't run yet (STATUS \
+             known problem 16)."
+                .to_string(),
+        );
+    }
+    notes
 }
 
 fn totals(
@@ -210,6 +201,7 @@ fn totals(
     for (id, job) in jobs.iter_mut() {
         let runs = job.ran + job.skipped;
         job.skip_rate = rate(job.skipped, runs);
+        job.always_runs = runs > 0 && job.always_ran == runs;
         totals.ran += job.ran;
         totals.skipped += job.skipped;
         if let Some(durations) = durations {

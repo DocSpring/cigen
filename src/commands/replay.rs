@@ -26,8 +26,8 @@ pub struct ReplayArgs {
     #[arg(long, default_value = ".")]
     pub repo: PathBuf,
 
-    /// Replay only this workflow (repeatable). Triggers aren't modelled, so pick the workflows
-    /// that run on every push
+    /// Replay only this workflow (repeatable), whatever its triggers. By default replay counts the
+    /// workflows whose `on` runs them on every push to the replayed branch
     #[arg(long = "workflow", value_name = "NAME")]
     pub workflows: Vec<String>,
 

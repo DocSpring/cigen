@@ -20,11 +20,15 @@ cigen replay --last 100 --format json   # the same, as data
 
 1. Checks the commit out in the temporary worktree.
 2. Loads the config: the commit's own, or the one given with `--config`.
-3. Hashes every job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
+3. Picks the workflows that run on every push to the replayed branch, reading each workflow's `on` (see
+   [triggers](#triggers)).
+4. Counts a job that can't skip in generated CI as **ran**: one with no `inputs`, the `cigen_install` job, and a cigen
+   `matrix:` job (its hash step can't run yet).
+5. Hashes every other job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
    everything cigen [derives](/docs/inputs/#derived-inputs): lockfiles, toolchain pins, files the steps name, the files
    its modules contribute, the job's definition, and the hashes of the jobs it `needs`. So a job reruns when a job it
    needs would have run, as in CI.
-4. Counts the job as **skipped** if a run of the same job with the same hash already passed on an earlier commit of the
+6. Counts the job as **skipped** if a run of the same job with the same hash already passed on an earlier commit of the
    replay and its marker hasn't expired; otherwise as **ran**.
 
 For this config, over five commits:
@@ -55,21 +59,24 @@ workflows:
 $ cigen replay --last 5 --commits --durations durations.json
 cigen replay: an estimate from git history, not a measurement.
 Model: every run passed; a job skips when its hash already ran on an earlier commit of this replay; first-parent history of one branch; a pass expires after 7 days unused (by commit date).
-Note: workflow triggers (`on:`) aren't modelled: every replayed workflow runs on every commit.
-Note: a matrix job counts once per commit, as one job id.
-Note: pull requests aren't modelled: in CI they can also reuse the branch's passes.
+Note: every commit counts as a push of its own; CI runs only on the last commit of each push, so a branch pushed several commits at a time skips less than this says.
+Note: every run is assumed to pass; a failed run records no pass, so real CI skips less.
+Note: GitHub's cache has a size limit per repository (10 GB by default) and evicts the oldest entries past it, so pass markers can go before 7 days and real CI skips less.
+Note: pull requests aren't modelled; in CI they can also reuse the branch's passes, so real CI skips more there.
+Note: a GitHub `strategy.matrix` job counts once per commit, as one job id. In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so with every run passing they skip or run together: multiply by the entry count for entry runs.
 Config: each commit's own
-Workflows: all (use --workflow to choose)
+Workflows: every one that runs on each push to the branch (use --workflow to choose)
+Branch: main
 Commits: 5
 
-615812012b 2026-01-01 Add the parser: ran audit, docs, test; skipped nothing
-76fca80472 2026-01-02 Fix a typo in the README: ran audit; skipped docs, test
-b7c0e0c390 2026-01-03 Handle empty input: ran audit, test; skipped docs
-df2ea18bc3 2026-01-04 Update serde: ran audit, docs, test; skipped nothing
-408a909d43 2026-01-05 Document the parser: ran audit, docs; skipped test
+fea7ca1639 2026-01-01 Add the parser: ran audit, docs, test; skipped nothing
+0c3a1e0df1 2026-01-02 Fix a typo in the README: ran audit; skipped docs, test
+1a86801b7f 2026-01-03 Handle empty input: ran audit, test; skipped docs
+cd706ae58b 2026-01-04 Update serde: ran audit, docs, test; skipped nothing
+969a3f3374 2026-01-05 Document the parser: ran audit, docs; skipped test
 
 job       ran  skipped  skip rate
-audit       5        0         0%  (no inputs: always runs)
+audit       5        0         0%  (always runs: it has no `inputs`)
 docs        3        2        40%
 test        3        2        40%
 
@@ -80,22 +87,50 @@ Estimated CI minutes saved: 30 of 85.
 "Update serde" changed only `Cargo.lock`, which no job lists in its `inputs`, and both jobs still ran: the lockfile is a
 derived input. `audit` has no `inputs`, so CI never skips it, and neither does the replay.
 
+## Triggers
+
+Replay models pushes to one branch: the branch HEAD is on with `--last`, or the branch a `<from>..<to>` range ends at. A
+workflow counts only if it runs on every push to that branch. Its `on` comes from the workflow's `github:` block, then the
+top-level `github:` block, then cigen's default (pushes to `main` and pull requests). A workflow is left out when its
+`push` trigger:
+
+- is missing (the workflow runs only on pull requests, a schedule or by hand);
+- has `paths` or `paths-ignore`;
+- has only `tags`;
+- names branches that don't include the replayed branch, or ignores it.
+
+Counting such a workflow would credit cigen with runs GitHub's own filter saved. The output lists each workflow it left
+out and why (`left_out` in JSON). Name a workflow with `--workflow` to count it anyway.
+
 ## The model
 
-Everything the estimate assumes:
+Everything the estimate assumes, and which way each assumption moves the number:
 
-- **Every run passed.** Replay reads no CI history, so it can't know which runs failed. A failed run records no pass in
-  real CI, so a project with failures skips less than the estimate says.
-- **One branch, first-parent history.** It models pushes to one branch, such as `main`, one commit at a time. Commits
-  that came in on a merged branch aren't replayed. Pull requests aren't modelled; in CI they can also reuse the branch's
-  passes.
+- **Every commit is a push of its own.** CI runs only on the last commit of each push, so a branch where several commits
+  arrive at once has fewer runs and fewer skips. Replay **overstates** the skips there. A branch that receives one
+  squash-merged pull request at a time is close to one commit per push.
+- **Every run passed.** Replay reads no CI history, so it can't know which runs failed. A failed run records no pass,
+  so the next commit runs the job again. Replay **overstates** the skips of a project with failures.
 - **Passes expire after 7 days unused**, measured by commit date, as GitHub's cache evicts entries nobody has read for 7
-  days. A hit refreshes the marker. `--no-expiry` turns this off.
-- **Triggers aren't modelled.** Every replayed workflow counts on every commit, including workflows that only run on
-  tags or on some paths. Use `--workflow` to pick the workflows that run on every push.
-- **A matrix job counts once** per commit, as one job id, not once per combination.
+  days. A hit refreshes the marker. `--no-expiry` turns this off. GitHub also limits a repository's cache (10 GB by
+  default) and evicts the oldest entries past it, which can take a marker sooner. Replay doesn't model the limit, so it
+  **overstates** the skips of a repository that fills its cache.
+- **One branch, first-parent history.** Commits that came in on a merged branch aren't replayed. Pull requests aren't
+  modelled, and in CI they can also reuse the branch's passes, so replay **understates** the skips on pull requests.
+- **Only GitHub workflows count.** A config with no GitHub provider is refused (`--config`) or left out (each commit's
+  own), because CircleCI's skipping can't run end to end yet. With several providers, only the GitHub workflows are
+  modelled.
+- **A GitHub `strategy.matrix` job counts once** per commit, as one job id. In CI each entry has its own hash and skips
+  on its own, but every entry hashes the same inputs, so with every run passing they skip or run together. Multiply a
+  job's counts by its entry count for entry runs.
+- **A job cigen can't hash at a commit counts as ran there**, as CI's hash step would fail and record no pass. The
+  output lists each one with its commit (`hash_errors` in JSON).
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
+
+Ctrl-C or SIGTERM stops a replay between commits and removes its worktree. A worktree left by a replay that was killed
+outright is removed at the start of the next one. Replay turns off the repository's git hooks and Git LFS downloads
+while it checks commits out.
 
 ## Trying cigen on a project that doesn't use it yet
 
@@ -109,7 +144,8 @@ cigen replay --last 200 --config ../my-cigen.yml --workflow ci --durations ../du
 
 Without `--config`, replay uses each commit's own config. A commit with no config is listed with `no_config` and left out
 of the counts. A commit whose config this version of cigen can't load (often one written for an older version, before
-the schema became strict) is listed with `config_error` and left out too; the text output shows the first error.
+the schema became strict) is listed with `config_error` and left out too; the text output shows the first error. A commit
+whose config has no GitHub provider is listed with `no_github` and left out.
 
 ## Options
 
@@ -119,7 +155,7 @@ the schema became strict) is listed with `config_error` and left out too; the te
 | `--last <N>`          | The last N first-parent commits of HEAD, in place of a range.                              |
 | `-c`, `--config`      | A `cigen.yml` or `.cigen/` to apply to every commit, in place of each commit's own.        |
 | `--repo <dir>`        | The repository to replay. Default: the current directory.                                  |
-| `--workflow <name>`   | Replay only this workflow. Repeat it for several.                                          |
+| `--workflow <name>`   | Replay only this workflow, whatever its triggers. Repeat it for several.                   |
 | `--no-expiry`         | Never expire a pass.                                                                       |
 | `--durations <file>`  | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved. |
 | `--commits`           | List every commit with the jobs it ran and skipped (text output).                          |
@@ -139,17 +175,19 @@ assumptions:
   "model": {
     "assume_pass": true,
     "branch": "first-parent",
+    "replayed_branch": "main",
     "expiry_days": 7,
     "workflows": null,
     "config": "per-commit",
     "notes": [
-      "workflow triggers (`on:`) aren't modelled: every replayed workflow runs on every commit."
+      "every commit counts as a push of its own; CI runs only on the last commit of each push, so a branch pushed several commits at a time skips less than this says.",
+      "…"
     ]
   },
-  "range": { "from": "615812012b…", "to": "408a909d43…", "commits": 5 },
+  "range": { "from": "fea7ca1639…", "to": "969a3f3374…", "commits": 5 },
   "commits": [
     {
-      "sha": "df2ea18bc3…",
+      "sha": "cd706ae58b…",
       "date": "2026-01-04T00:00:00Z",
       "subject": "Update serde",
       "ran": ["audit", "docs", "test"],
@@ -176,5 +214,8 @@ assumptions:
 }
 ```
 
-`expiry_days` is `null` with `--no-expiry`, `workflows` is `null` when every workflow is replayed, and `config` is
-`per-commit` or the path given with `--config`. A commit can also carry `no_config: true` or a `config_error`.
+`expiry_days` is `null` with `--no-expiry`, `workflows` is `null` when every workflow that runs on each push is
+replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given with
+`--config`. A commit can also carry `no_config: true`, a `config_error`, `no_github: true` or `hash_errors` (each with
+its `job` and `error`). A job that can't skip has `always_runs_because`, the reasons. `left_out`, when present, maps each
+workflow left out to why.

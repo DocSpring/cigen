@@ -134,6 +134,7 @@ message JobDefinition {
   repeated MatrixRow matrix_rows = 16; // Explicit matrix rows (alternative to dimensions)
   string stage = 17;                   // Stage this job belongs to
   string modules_digest = 18;          // Digest of the job's module expansions, passed to `cigen hash`
+  bool skip_flow = 19;                 // Whether the job gets a skip flow (`cigen::skip_flow`)
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

@@ -12,6 +12,7 @@ Commands:
   explain   Show what a job's hash covers: its inputs, the files they match, and the hash
   expand    Print the whole config as one cigen.yml document, the way the loader sees it
   plan      Plan a setup job: hash jobs, then write the config to continue with, without the jobs that already passed
+  replay    Estimate how many job runs cigen would have skipped over the project's git history
   validate  Check the config and list every problem in it
   help      Print this message or the help of the given subcommand(s)
 
@@ -66,6 +67,29 @@ Options:
       --format <FORMAT>  Output format. YAML output is a cigen.yml that loads to the same config (comments aren't kept) [default: yaml] [possible values: yaml, json]
   -v, --verbose...       Enable verbose output (use -vv for debug output)
   -h, --help             Print help
+
+```
+
+```console
+$ cigen replay --help
+Estimate how many job runs cigen would have skipped over the project's git history
+
+Usage: cigen replay [OPTIONS] [RANGE]
+
+Arguments:
+  [RANGE]  Commits to replay: `<from>..<to>` (first-parent history). Use `--last` instead for the latest commits of HEAD
+
+Options:
+      --last <N>          Replay the last N first-parent commits of HEAD
+  -c, --config <CONFIG>   A cigen.yml or .cigen/ to apply to every commit, in place of each commit's own config. Use it to try cigen on a project whose history has no cigen config
+      --repo <REPO>       The git repository to replay [default: .]
+      --workflow <NAME>   Replay only this workflow (repeatable), whatever its triggers. By default replay counts the workflows whose `on` runs them on every push to the replayed branch
+      --no-expiry         Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
+      --durations <FILE>  A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
+      --commits           List every commit with the jobs it ran and skipped (text output)
+  -v, --verbose...        Enable verbose output (use -vv for debug output)
+      --format <FORMAT>   Output format [default: text] [possible values: text, json]
+  -h, --help              Print help
 
 ```
 
