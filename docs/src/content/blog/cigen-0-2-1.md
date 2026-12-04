@@ -54,8 +54,10 @@ saves the job's pass, so a job whose containers didn't all pass records nothing.
 A job's `circleci:` block now reaches the generated job (`working_directory`, `shell`, `machine` and the rest), and a
 job with no `image` runs in `cimg/base`, where 0.2.0 wrote a GitHub runner label as its image. The shallow checkout
 (`checkout: { shallow: true }`) fails when it can't check out the pipeline's commit, where it used to check out the
-branch's tip, which can be a newer commit. Pipeline parameters reach the continued pipeline unchanged: a string with a
-`"` or a newline used to stop the pipeline from continuing, and a backslash could arrive changed.
+branch's tip, which can be a newer commit. A job that uses pipeline values (`<< pipeline.parameters.suite >>`) skips per
+value: each value it uses goes into its hash, so a pass with one value never skips a run with another. Pipeline
+parameters reach the continued pipeline unchanged: a string with a `"` or a newline used to stop the pipeline from
+continuing, and a backslash could arrive changed.
 
 ## Windows runners skip
 
@@ -75,8 +77,9 @@ channel resolved to, and `cigen replay` resolves channels as of each commit's da
 On GitHub, the `node` module does the same for a loose Node version (`22`, `lts/*`, an `engines.node` range): it hashes
 the newest release the version takes in, read from `nodejs.org/dist/index.json`, so a new matching Node release reruns
 the job. If the index can't be fetched, or no release satisfies the version, the job runs with a warning. Replay
-resolves it as of each commit's date, and the module sets `check-latest: true` on `actions/setup-node` for a loose
-version, so the job installs the newest release rather than an older one in the runner's tool cache.
+resolves it as of each commit's date. The job then installs the release its hash names: `actions/setup-node` gets that
+exact version (from nodejs.org when setup-node's own manifest doesn't list it yet), and a planned job installs the
+release its plan hashed, so a job runs on the Node its hash names.
 
 This covers the `rust` module's toolchain and the `node` module's version. A toolchain or Node version a step installs
 itself and a moving image tag (`rust:latest`) are still hashed as written, so pin those
@@ -156,12 +159,11 @@ and step `env` values may be numbers or booleans. The full list is in the
   jobs it can't plan (no inputs, GitHub's own matrix, `checkout` options, an `if:` with `failure()`, `always()` or
   `cancelled()`) still start one, and every job the first three need runs on every commit. Giving a job inputs, or a
   cigen `matrix:` in place of GitHub's, lets its needs skip.
-- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
-  cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
+- On CircleCI, a job that uses `<< pipeline.id >>` or `<< pipeline.number >>`, picks its executor with a pipeline value,
+  or uses an orb you haven't listed as reading no pipeline values always runs, and so does every job that needs one
+  ([skipping on CircleCI](/docs/skipping/#on-circleci)). CircleCI's cache is shared by every branch, so anyone who can
+  push can still write a pass that `main` will trust.
 - A CircleCI scheduled pipeline still skips jobs that passed: the never-skip-on-schedule rule is GitHub's only.
-- On GitHub, `actions/setup-node` installs the newest release in its own manifest, which can lag nodejs.org by hours. A
-  job that runs in that window passes on the older Node, then skips on the newer one. Pin an exact Node version where
-  that matters.
 - Passes live in each provider's cache: scoped by branch, evicted after 7 days unused on GitHub and 15 days after saving
   on CircleCI.
 

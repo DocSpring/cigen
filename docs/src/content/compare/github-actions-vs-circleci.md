@@ -79,8 +79,8 @@ So on GitHub, a pass recorded on a feature branch doesn't help a sibling branch,
 
 ## What cigen can't do yet
 
-CircleCI skipping isn't released yet (0.2.1). When it is, a job that uses pipeline values always runs, and anyone who
-can push can write a pass that `main` trusts, since CircleCI's cache is shared by every branch
+CircleCI skipping isn't released yet (0.2.1). When it is, a job that uses `<< pipeline.id >>` or an unlisted orb always
+runs, and anyone who can push can write a pass that `main` trusts, since CircleCI's cache is shared by every branch
 ([limits](/docs/skipping/#on-circleci)). Modules and other parity with GitHub Actions come after the GitHub work on the
 [roadmap](/docs/roadmap/). On GitHub Actions a skipped job still takes a runner and a checkout, unless its workflow uses
 the [planner](/docs/skipping/#the-planner) (`skip: planner`, from 0.2.1, unreleased, on `main`).
