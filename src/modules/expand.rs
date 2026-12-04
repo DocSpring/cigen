@@ -1,10 +1,12 @@
 //! Modules applied to jobs: the steps they add when generating, and what they add to a job's
 //! hash.
+mod github;
+
 use super::{Context, Expansion, Module, add_to_job, load};
+use github::expand_for;
 use crate::inputs::canonical_json;
-use crate::schema::{CigenConfig, Job, Step};
+use crate::schema::{CigenConfig, Job};
 use anyhow::{Context as _, Result, bail};
-use serde_yaml::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -39,7 +41,8 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
         let mut expansions = BTreeMap::new();
         for provider in &config.providers {
             let expansion =
-                expand_for(module.as_ref(), provider).with_context(|| context(job_id, name))?;
+                expand_for(module.as_ref(), provider, job)
+                    .with_context(|| context(job_id, name))?;
             expansions.insert(provider.clone(), expansion);
         }
         let entry = serde_json::json!({
@@ -84,7 +87,8 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
                 before: steps_before,
                 after: steps_after,
                 services: added,
-            } = expand_for(module.as_ref(), provider).with_context(|| context(&id, &name))?;
+            } = expand_for(module.as_ref(), provider, job)
+                .with_context(|| context(&id, &name))?;
             before.extend(steps_before);
             after.splice(0..0, steps_after);
             services.push((name, added));
@@ -97,26 +101,6 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
         }
     }
     Ok(())
-}
-
-/// `module`'s expansion for `provider`. On GitHub each run step it adds says `shell: bash`:
-/// a step without one runs with PowerShell on a Windows runner, and module steps are bash.
-fn expand_for(module: &dyn Module, provider: &str) -> Result<Expansion> {
-    let mut expansion = module.expand(provider)?;
-    if provider == "github" {
-        for step in expansion
-            .before
-            .iter_mut()
-            .chain(expansion.after.iter_mut())
-        {
-            if let Step::Run(run) = step {
-                run.extra
-                    .entry("shell".to_string())
-                    .or_insert_with(|| Value::from("bash"));
-            }
-        }
-    }
-    Ok(expansion)
 }
 
 fn load_all(job_id: &str, job: &Job, root: &Path) -> Result<Vec<(String, Box<dyn Module>)>> {

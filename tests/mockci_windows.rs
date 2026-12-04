@@ -10,8 +10,12 @@ use support::fixture_repo::FixtureRepo;
 const WORKFLOW: &str = ".github/workflows/ci.yml";
 
 fn run(job: &str) -> anyhow::Result<cigen_mockci::RunReport> {
+    run_workflow(&format!("on: push\njobs:\n  test:\n{job}"))
+}
+
+fn run_workflow(workflow: &str) -> anyhow::Result<cigen_mockci::RunReport> {
     let repo = FixtureRepo::new();
-    repo.write(WORKFLOW, &format!("on: push\njobs:\n  test:\n{job}"));
+    repo.write(WORKFLOW, workflow);
     let sha = repo.commit("initial");
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.run(
@@ -49,6 +53,15 @@ fn a_step_that_would_get_powershell_is_refused() {
 fn a_default_shell_counts() {
     let report = run(
         "    runs-on: windows-latest\n    defaults:\n      run:\n        shell: bash\n    steps:\n      - name: Plain\n        run: echo hi\n",
+    )
+    .unwrap();
+    assert!(report.job("test").ran("Plain"), "{report}");
+}
+
+#[test]
+fn a_workflow_default_shell_counts() {
+    let report = run_workflow(
+        "on: push\ndefaults:\n  run:\n    shell: bash\njobs:\n  test:\n    runs-on: windows-latest\n    steps:\n      - name: Plain\n        run: echo hi\n",
     )
     .unwrap();
     assert!(report.job("test").ran("Plain"), "{report}");

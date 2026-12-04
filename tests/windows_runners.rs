@@ -56,3 +56,28 @@ fn every_generated_run_step_says_shell_bash() {
         assert_eq!(step["shell"].as_str(), Some("bash"), "{step:?}");
     }
 }
+
+/// With `cigen_install: { job }`, a job gets cigen from the install job's artifact: the step
+/// that puts it on PATH must say `shell: bash` too.
+#[test]
+fn the_install_jobs_steps_say_shell_bash() {
+    let repo = fixture("");
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\ncigen_install:\n  job: build\n",
+    )
+    .write(
+        ".cigen/workflows/ci/jobs/build.yml",
+        "image: ubuntu-latest\nsteps:\n  - uses: actions/upload-artifact@v4\n    with:\n      name: cigen-bin\n      path: out\n",
+    )
+    .generate();
+    let workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
+            .unwrap();
+    let steps = workflow["jobs"]["test"]["steps"].as_sequence().unwrap();
+    let prepare = steps
+        .iter()
+        .find(|step| step["name"].as_str() == Some("Prepare cigen binary"))
+        .unwrap_or_else(|| panic!("{steps:?}"));
+    assert_eq!(prepare["shell"].as_str(), Some("bash"), "{prepare:?}");
+}

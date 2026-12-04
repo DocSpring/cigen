@@ -64,6 +64,14 @@ pub(crate) fn render_job(
         }
     }
 
+    // A container job runs a step with no `shell:` with `sh` in the container, and `shell: bash`
+    // there fails where the image has no bash, so its steps keep GitHub's default.
+    let shell = if job_map.contains_key("container") {
+        None
+    } else {
+        Some("bash")
+    };
+
     if !job.needs.is_empty() {
         job_map.insert(
             Value::String("needs".into()),
@@ -142,19 +150,19 @@ pub(crate) fn render_job(
     // cigen on PATH: from the install job's artifact (for every job, whose steps may run it), or
     // the release that generated the workflow (for jobs that check their inputs).
     if has_download_step {
-        steps.push(Value::Mapping(bash(download_cigen_step())));
-        steps.push(Value::Mapping(bash(prepare_cigen_step())));
+        steps.push(Value::Mapping(with_shell(shell, download_cigen_step())));
+        steps.push(Value::Mapping(with_shell(shell, prepare_cigen_step())));
     } else if skip_flow.is_some()
         && let Install::Release { version } = &context.install
     {
-        steps.push(Value::Mapping(bash(install_release_step(version))));
+        steps.push(Value::Mapping(with_shell(shell, install_release_step(version))));
     }
 
     // PHASE 2: Skip check (before installing any heavy dependencies)
     if let Some(flow) = &skip_flow {
-        steps.push(Value::Mapping(bash(flow.compute_step.clone())));
+        steps.push(Value::Mapping(with_shell(shell, flow.compute_step.clone())));
         steps.push(Value::Mapping(flow.restore_step.clone()));
-        steps.push(Value::Mapping(bash(flow.skip_step.clone())));
+        steps.push(Value::Mapping(with_shell(shell, flow.skip_step.clone())));
     }
 
     // PHASE 3: Dependencies (only if not skipped)
@@ -164,7 +172,7 @@ pub(crate) fn render_job(
         if let Some(condition) = skip_condition {
             apply_condition(&mut node_step, condition);
         }
-        steps.push(Value::Mapping(bash(node_step)));
+        steps.push(Value::Mapping(with_shell(shell, node_step)));
     }
 
     // PHASE 4: User-defined steps (only if not skipped)
@@ -177,7 +185,7 @@ pub(crate) fn render_job(
 
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {
-        steps.push(Value::Mapping(bash(flow.record_step)));
+        steps.push(Value::Mapping(with_shell(shell, flow.record_step)));
         steps.push(Value::Mapping(flow.save_step));
     }
 
@@ -186,12 +194,14 @@ pub(crate) fn render_job(
     Ok(job_map)
 }
 
-/// `step` with `shell: bash` if it's a run step. GitHub runs a step without `shell:` with
-/// PowerShell on Windows runners (Git Bash is `bash` there), and bash already on Linux and
-/// macOS, so every step cigen writes says it, whatever the runner.
-fn bash(mut step: Mapping) -> Mapping {
-    if step.contains_key("run") {
-        step.insert(Value::String("shell".into()), Value::String("bash".into()));
+/// `step` with `shell:` if it's a run step and there is one. GitHub runs a step without
+/// `shell:` with PowerShell on Windows runners (Git Bash is `bash` there), and bash already on
+/// Linux and macOS, so every step cigen writes says `shell: bash`, except in a container job.
+fn with_shell(shell: Option<&str>, mut step: Mapping) -> Mapping {
+    if let Some(shell) = shell
+        && step.contains_key("run")
+    {
+        step.insert(Value::String("shell".into()), Value::String(shell.into()));
     }
     step
 }

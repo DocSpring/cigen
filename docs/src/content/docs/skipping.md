@@ -31,7 +31,8 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
 
 Every run step cigen generates says `shell: bash`, and so do the run steps [modules](/docs/modules/) add: GitHub runs a
 step without one with PowerShell on a Windows runner (bash there is Git Bash), and with bash already on Linux and macOS.
-Steps you write keep their own shell. A Windows runner still can't skip, because there's no Windows release of cigen
+A job with a `container:` is the exception: its steps say no shell, so they run with the container's `sh` and work in
+an image without bash, such as alpine. Steps you write keep their own shell. A Windows runner still can't skip, because there's no Windows release of cigen
 for the install step yet ([#45](https://github.com/DocSpring/cigen/issues/45)).
 
 The generated steps look like this (trimmed):
