@@ -110,6 +110,7 @@ pub(crate) fn render_job(
             &job.id,
             &context.config_flag,
             &job.modules_digest,
+            job.extra.contains_key("strategy"),
         ))
     };
 
