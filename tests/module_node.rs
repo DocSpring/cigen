@@ -75,6 +75,20 @@ fn changing_a_file_the_module_contributes_reruns_the_job() {
         // A version file beside the package wins over the root's.
         ("web/.node-version", "22.12.0\n"),
         ("web/patches/left-pad.patch", "--- a\n+++ b\n"),
+        // pnpm checksums its pnpmfile into the lockfile; Yarn Berry loads plugins to install.
+        ("web/.pnpmfile.cjs", "module.exports = { hooks: {} };\n"),
+        ("web/.pnpmfile.mjs", "export const hooks = {};\n"),
+        ("web/.yarn/plugins/plugin.cjs", "module.exports = {};\n"),
+        ("web/.yarn/cache/left-pad.zip", "zip\n"),
+        // The package manager walks up from `path` for its config and workspace files.
+        (".npmrc", "auto-install-peers=true\n"),
+        (".yarnrc", "registry \"https://registry.example.com\"\n"),
+        (".yarnrc.yml", "nodeLinker: node-modules\n"),
+        ("pnpm-workspace.yaml", "packages: ['web']\n"),
+        (".pnpmfile.cjs", "module.exports = { hooks: {} };\n"),
+        (".yarn/releases/yarn-4.5.0.cjs", "// yarn\n"),
+        (".yarn/plugins/plugin.cjs", "module.exports = {};\n"),
+        ("patches/left-pad.patch", "--- a\n+++ b\n"),
     ] {
         let repo = node_fixture("");
         let mut sim = node_simulator(&repo);
@@ -87,6 +101,38 @@ fn changing_a_file_the_module_contributes_reruns_the_job() {
         let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
         assert!(tests_ran(&run), "changing {path} must rerun the job\n{run}");
         assert!(installed(&run), "{run}");
+    }
+}
+
+#[test]
+fn a_pnpmfile_named_in_the_workspace_file_or_npmrc_reruns_the_job() {
+    for (config, contents) in [
+        ("web/pnpm-workspace.yaml", "pnpmfile: hooks/pnpmfile.cjs\n"),
+        ("web/.npmrc", "pnpmfile=hooks/pnpmfile.cjs\n"),
+        // At the root, the path is relative to the root.
+        (
+            "pnpm-workspace.yaml",
+            "packages: ['web']\npnpmfile: web/hooks/pnpmfile.cjs\n",
+        ),
+    ] {
+        let repo = node_fixture("");
+        repo.write(config, contents)
+            .write("web/hooks/pnpmfile.cjs", "module.exports = {};\n");
+        let mut sim = node_simulator(&repo);
+        let first = repo.commit("initial");
+        assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+        assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+        repo.write(
+            "web/hooks/pnpmfile.cjs",
+            "module.exports = { hooks: {} };\n",
+        );
+        let changed = repo.commit("change the pnpmfile");
+        let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+        assert!(
+            tests_ran(&run),
+            "{config}: changing the pnpmfile must rerun the job\n{run}"
+        );
     }
 }
 

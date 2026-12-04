@@ -85,8 +85,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     package manager `packageManager` pins (npm, pnpm through `pnpm/action-setup`, Yarn through Corepack), runs a frozen
     install and caches downloads (`actions/setup-node`'s cache on GitHub, `restore_cache`/`save_cache` on CircleCI).
     On CircleCI, Node comes from the job's image, and a `node` or `cimg/node` image whose tag doesn't match the pinned
-    version fails generation. It adds `package.json`, every tracked `**/package.json`, the lockfiles, workspace and
-    package manager config, patches and the version file to the job's inputs.
+    version fails generation. It installs the pinned Corepack rather than an image's own. It adds every tracked
+    `package.json` under `path`, and in `path` and each folder above it the lockfiles, workspace and package manager
+    config, the pnpmfile (and one `pnpmfile` names), Yarn's plugins, releases and cache, patches and the version files,
+    to the job's inputs.
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
     `Cargo.toml`, `**/Cargo.toml`, `Cargo.lock`, the toolchain files and `.cargo/config.toml` to the job's inputs.
@@ -181,8 +183,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash, and a
   local `hash --job` without it gives the CI step's hash; unknown modules and parameters fail generation with a fix.
 - `tests/module_node.rs`: a job using the `node` module installs nothing when it skips, and reruns in mockci when its
-  lockfile, `.npmrc`, `pnpm-workspace.yaml`, a workspace package's `package.json`, the Node version file or its
-  parameters change.
+  lockfile, `.npmrc`, `pnpm-workspace.yaml`, a workspace package's `package.json`, `patches/`, a pnpmfile (default or
+  named in `pnpm-workspace.yaml` or `.npmrc`), Yarn's plugins or cache, the root's package manager config, the root
+  `.nvmrc`, a package-level `.node-version`, `engines.node` or its parameters change.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
@@ -195,7 +198,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
    steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
-   moving image tag (`rust:latest`) isn't resolved to a digest. Toolchain pins and lockfiles go into every job, so a
+   moving image tag (`rust:latest`) isn't resolved to a digest, and neither is a loose Node version in the `node`
+   module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. Patches in a folder of the project's own
+   (outside `patches/` and `.yarn/patches/`) aren't added. Toolchain pins and lockfiles go into every job, so a
    `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
    The planner job in DIRECTION.md replaces it.

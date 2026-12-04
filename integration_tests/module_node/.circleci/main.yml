@@ -178,7 +178,7 @@ jobs:
         command: |
           set -euo pipefail
           mkdir -p /tmp/cigen /tmp/cigen_job_exists
-          JOB_HASH=$(cigen hash --job docs --modules-digest da34e492687eef00 | tr -d '\r')
+          JOB_HASH=$(cigen hash --job docs --modules-digest dc362dbabbf9bd14 | tr -d '\r')
           printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
           echo "export JOB_HASH=$JOB_HASH" >> $BASH_ENV
           echo "Computed job hash: $JOB_HASH"
@@ -193,7 +193,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/cigen_job_exists
           if [ -z "${JOB_HASH:-}" ]; then
-            JOB_HASH=$(cigen hash --job docs --modules-digest da34e492687eef00 | tr -d '\r')
+            JOB_HASH=$(cigen hash --job docs --modules-digest dc362dbabbf9bd14 | tr -d '\r')
           fi
           printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
           touch "/tmp/cigen_job_exists/done_${JOB_HASH}"
@@ -215,7 +215,7 @@ jobs:
         command: |
           set -euo pipefail
           mkdir -p /tmp/cigen /tmp/cigen_job_exists
-          JOB_HASH=$(cigen hash --job lint --modules-digest 2b37c6170286a7c7 | tr -d '\r')
+          JOB_HASH=$(cigen hash --job lint --modules-digest 988c9386cf4ef8b6 | tr -d '\r')
           printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
           echo "export JOB_HASH=$JOB_HASH" >> $BASH_ENV
           echo "Computed job hash: $JOB_HASH"
@@ -223,12 +223,12 @@ jobs:
         name: Enable Corepack
         command: |
           export PATH="$HOME/.corepack"/bin:$PATH
-          mkdir -p "$HOME/.corepack"/bin
-          command -v corepack >/dev/null || npm install --global --prefix "$HOME/.corepack" corepack@0.36.0
-          corepack enable --install-directory "$HOME/.corepack"/bin
+          npm install --global --prefix "$HOME/.corepack" corepack@0.36.0
+          "$HOME/.corepack"/bin/corepack enable --install-directory "$HOME/.corepack"/bin
           echo 'export PATH="$HOME/.corepack/bin:$PATH"' >> "$BASH_ENV"
           echo 'export COREPACK_ENABLE_DOWNLOAD_PROMPT=0' >> "$BASH_ENV"
           echo 'export npm_config_store_dir="$HOME/.pnpm-store"' >> "$BASH_ENV"
+          echo 'export pnpm_config_store_dir="$HOME/.pnpm-store"' >> "$BASH_ENV"
     - restore_cache:
         name: Restore pnpm cache
         keys:
@@ -250,7 +250,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/cigen_job_exists
           if [ -z "${JOB_HASH:-}" ]; then
-            JOB_HASH=$(cigen hash --job lint --modules-digest 2b37c6170286a7c7 | tr -d '\r')
+            JOB_HASH=$(cigen hash --job lint --modules-digest 988c9386cf4ef8b6 | tr -d '\r')
           fi
           printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
           touch "/tmp/cigen_job_exists/done_${JOB_HASH}"

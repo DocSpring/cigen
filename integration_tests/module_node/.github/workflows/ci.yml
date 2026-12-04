@@ -63,7 +63,7 @@ jobs:
         cigen hash \
           --job docs \
           --base-dir . \
-          --modules-digest da34e492687eef00 \
+          --modules-digest dc362dbabbf9bd14 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -163,7 +163,7 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --modules-digest 2b37c6170286a7c7 \
+          --modules-digest 988c9386cf4ef8b6 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache

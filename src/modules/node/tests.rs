@@ -101,6 +101,14 @@ fn pnpm_on_circleci_uses_corepack_and_a_fixed_store() {
         "{before:?}"
     );
     assert!(before[0].contains("npm_config_store_dir"), "{before:?}");
+    // pnpm 11 reads only its own prefix.
+    assert!(before[0].contains("pnpm_config_store_dir"), "{before:?}");
+    // The image's own Corepack may be too old to verify current pnpm and Yarn releases.
+    assert!(
+        before[0].contains("npm install --global --prefix \"$HOME/.corepack\" corepack@0.36.0"),
+        "{before:?}"
+    );
+    assert!(!before[0].contains("command -v corepack"), "{before:?}");
     assert_eq!(
         before[1..],
         [
@@ -277,4 +285,27 @@ fn without_a_version_file_engines_pins_node() {
     ]);
     let module = node("{}", &dir).unwrap();
     assert_eq!(module.resolved()["version"]["file"], ".nvmrc");
+}
+
+#[test]
+fn yarn_berry_on_circleci_caches_the_global_and_the_project_cache() {
+    let dir = project(&[
+        ("web/package.json", r#"{"packageManager": "yarn@3.8.0"}"#),
+        ("web/yarn.lock", ""),
+    ]);
+    let expansion = node_on(
+        "{ path: web, version: preinstalled }",
+        &dir,
+        "cimg/base:current",
+    )
+    .unwrap()
+    .expand("circleci")
+    .unwrap();
+    // Yarn 2 and 3 keep the cache in the project unless `enableGlobalCache` is on.
+    assert_eq!(
+        summary(&expansion.after),
+        [
+            "save: node-v1-{{ arch }}-yarn-{{ checksum \"web/yarn.lock\" }} ~/.yarn/berry/cache,web/.yarn/cache"
+        ]
+    );
 }

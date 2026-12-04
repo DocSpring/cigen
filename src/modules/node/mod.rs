@@ -9,6 +9,7 @@ use serde_yaml::Mapping;
 use std::path::Path;
 
 mod expand;
+mod inputs;
 mod manager;
 
 use manager::{Manager, PackageManager};
@@ -102,6 +103,8 @@ struct Node {
     cache: bool,
     /// The lockfile, relative to the project root.
     lockfile: String,
+    /// Pnpmfiles that `pnpm-workspace.yaml` or `.npmrc` name, relative to the project root.
+    pnpmfiles: Vec<String>,
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
@@ -152,7 +155,9 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     let circleci_image_error = expand::circleci_image_error(context.image, &version);
+    let pnpmfiles = inputs::custom_pnpmfiles(root, &path)?;
     Ok(Box::new(Node {
+        pnpmfiles,
         path,
         version,
         manager,
@@ -220,30 +225,12 @@ impl Module for Node {
             "install": self.install,
             "cache": self.cache,
             "lockfile": self.lockfile,
+            "pnpmfiles": self.pnpmfiles,
         })
     }
 
     fn inputs(&self) -> Vec<String> {
-        let mut inputs: Vec<String> = [
-            "package.json",
-            "**/package.json",
-            "package-lock.json",
-            "npm-shrinkwrap.json",
-            "pnpm-lock.yaml",
-            "pnpm-workspace.yaml",
-            "yarn.lock",
-            ".npmrc",
-            ".yarnrc",
-            ".yarnrc.yml",
-            ".yarn/patches/**",
-            ".yarn/releases/**",
-            "patches/**",
-            ".nvmrc",
-            ".node-version",
-        ]
-        .iter()
-        .map(|file| in_path(&self.path, file))
-        .collect();
+        let mut inputs = inputs::patterns(&self.path, &self.pnpmfiles);
         if let Version::File { file, .. } = &self.version {
             inputs.push(file.clone());
         }

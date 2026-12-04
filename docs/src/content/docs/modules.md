@@ -147,8 +147,10 @@ workflows:
 On GitHub Actions it uses `pnpm/action-setup` for pnpm, Corepack for Yarn, and `actions/setup-node` (pinned to commits)
 with its cache. On CircleCI, Node comes from the job's image: a `cimg/node` or `node` image whose tag starts with the
 pinned version, or any image with `version: preinstalled`; pnpm and Yarn come through Corepack, and the cache through
-`restore_cache` and `save_cache`. It adds `package.json`, every tracked `**/package.json`, the lockfiles, workspace and
-package manager config, patches and the version file to the job's inputs. Its full reference is
+`restore_cache` and `save_cache`. It adds every tracked `package.json` under `path`, and in `path` and each folder above
+it the lockfiles, workspace and package manager config, the pnpmfile, Yarn's plugins, releases and cache, patches and
+the version files, to the job's inputs. A loose version (`22`, `lts/*`, an `engines.node` range) resolves when the job
+runs, and only the spec is hashed, so a new Node release doesn't rerun a job that passed. Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
 ## More modules

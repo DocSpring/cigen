@@ -79,10 +79,12 @@ impl Node {
             vec!["echo 'export COREPACK_ENABLE_DOWNLOAD_PROMPT=0' >> \"$BASH_ENV\"".to_string()];
         if self.manager.manager == Manager::Pnpm {
             // A fixed store, so `save_cache` knows where it is.
-            env.push(
-                "echo 'export npm_config_store_dir=\"$HOME/.pnpm-store\"' >> \"$BASH_ENV\""
-                    .to_string(),
-            );
+            // pnpm 11 reads only `pnpm_config_*`; earlier versions read `npm_config_*`.
+            for prefix in ["npm", "pnpm"] {
+                env.push(format!(
+                    "echo 'export {prefix}_config_store_dir=\"$HOME/.pnpm-store\"' >> \"$BASH_ENV\""
+                ));
+            }
         }
         if self.manager.manager != Manager::Npm {
             env.insert(
@@ -135,18 +137,23 @@ impl Node {
             Manager::Yarn if self.manager.is_yarn_classic() => &["~/.cache/yarn"],
             Manager::Yarn => &["~/.yarn/berry/cache"],
         };
-        paths.iter().map(|path| path.to_string()).collect()
+        let mut paths: Vec<String> = paths.iter().map(|path| path.to_string()).collect();
+        // Yarn 2 and 3 keep the cache in the project unless `enableGlobalCache` is on.
+        if self.manager.manager == Manager::Yarn && !self.manager.is_yarn_classic() {
+            paths.push(in_path(&self.path, ".yarn/cache"));
+        }
+        paths
     }
 }
 
-/// Enables Corepack's shims in `<prefix>/bin`, installing Corepack there first when the Node in
-/// use doesn't bundle it, then runs `persist` so later steps find them.
+/// Installs the pinned Corepack in `<prefix>` and enables its shims in `<prefix>/bin`, then runs
+/// `persist` so later steps find them. Always the pinned one: an image's bundled Corepack can be
+/// too old to verify the signatures of current pnpm and Yarn releases.
 fn corepack(prefix: &str, persist: &str) -> String {
     format!(
         "export PATH={prefix}/bin:$PATH\n\
-         mkdir -p {prefix}/bin\n\
-         command -v corepack >/dev/null || npm install --global --prefix {prefix} {COREPACK}\n\
-         corepack enable --install-directory {prefix}/bin\n\
+         npm install --global --prefix {prefix} {COREPACK}\n\
+         {prefix}/bin/corepack enable --install-directory {prefix}/bin\n\
          {persist}\n"
     )
 }
