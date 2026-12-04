@@ -34,8 +34,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `plugins/provider-github`: GitHub Actions workflows. Jobs with `inputs` get a skip flow: `cigen hash`
     computes the job hash, an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success.
-  - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb, which skips whole jobs
-    using job-status markers in the CircleCI cache.
+  - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb, meant to skip whole
+    jobs using job-status markers in the CircleCI cache. The setup job can't run yet (known problem 13).
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate --config .cigen`). Because
   cigen's own CI tests the commit under review, its `build_cigen` job builds cigen and the provider binaries from source first and shares them as an artifact. Other repos use
@@ -91,6 +91,14 @@ What the code does today, checked against the code in December 2026. Where cigen
 11. The GitHub provider drops the `name:` of `uses:` steps (the docs workflow's `Setup Node.js` step has no name).
 12. The GitHub provider silently drops steps it doesn't recognise, including steps that use a command (`- setup_db`),
     and ignores `services` and the top-level `github:` block. The CircleCI provider handles all three.
+13. CircleCI skipping can't run end to end. The generated setup job runs `cigen generate main`, which the CLI rejects
+    (`unexpected argument 'main'`), and passes the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing reads. Its image,
+    `cimg/rust:1.76`, has no `cigen` on it either (`plugins/provider-circleci/src/main.rs`).
+14. Both providers' generated steps run `cigen hash --config .cigen`, so in a project that uses `cigen.yml` the hash
+    step fails.
+15. The header of every generated GitHub workflow says `Source: .cigen/workflows/` and
+    `Regenerate with: cargo run -- --config .cigen generate`, whatever the layout. That command has the flag in the
+    wrong place and assumes a checkout of cigen itself.
 
 ## Next
 
