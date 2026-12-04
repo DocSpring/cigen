@@ -185,7 +185,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest ed5c9a3027240c2c \
+          --modules-digest febc900e7de3296f \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -239,9 +239,9 @@ jobs:
     - name: Restore Playwright's system packages
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-newest
+        key: playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_newest
         path: ~/.cache/playwright-debs
-        restore-keys: playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-
+        restore-keys: playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_
       if: (runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true')
       id: playwright_debs
     - name: Install Playwright's system packages
@@ -273,7 +273,7 @@ jobs:
         done
         echo "count=$count" >> "$GITHUB_OUTPUT"
         names=$(ls "$debs" | sort | cksum | cut -d ' ' -f 1)
-        echo "key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-$names" >> "$GITHUB_OUTPUT"
+        echo "key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_$names" >> "$GITHUB_OUTPUT"
       if: (always() && runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true')
       id: playwright_debs_prune
     - name: Save Playwright's system packages

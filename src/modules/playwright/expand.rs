@@ -110,19 +110,25 @@ impl Playwright {
             place = if self.path == "." {
                 "the project".to_string()
             } else {
-                format!("`{}`", self.path)
+                format!("'{}'", self.path)
             },
         )
     }
 
-    /// Restore the newest `.deb` cache for this architecture and OS release, install the
+    /// Restore the newest `.deb` cache for this architecture, OS release and browsers, install the
     /// system packages through it, prune it to the packages installed, and save it from
     /// `save_branch` under a key named for exactly those packages, when that's new.
     fn deb_steps(&self, browsers: &str) -> Vec<Step> {
         let linux = "runner.os == 'Linux'";
         let (version, debs, prune) = (self.id(VERSION_ID), self.id(DEBS_ID), self.id(PRUNE_ID));
+        // Jobs with other browsers need other packages, so each browser set has its own
+        // caches. Browser names have no `+` or `_`, so one set's prefix never starts another's.
+        let mut set: Vec<&str> = self.browsers.iter().map(String::as_str).collect();
+        set.sort_unstable();
+        set.dedup();
         let prefix = format!(
-            "playwright-debs-v2-${{{{ runner.arch }}}}-${{{{ steps.{version}.outputs.os }}}}-"
+            "playwright-debs-v2-${{{{ runner.arch }}}}-${{{{ steps.{version}.outputs.os }}}}-{}_",
+            set.join("+")
         );
         let install = format!(
             "{SUDO}debs=\"$HOME/.cache/playwright-debs\"\n\

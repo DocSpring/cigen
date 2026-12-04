@@ -130,6 +130,13 @@ fn a_workspace_member_takes_the_package_manager_from_the_workspace_root() {
         command(find(&steps, "Install Playwright's browsers")),
         "cd packages/e2e && pnpm exec playwright install chromium"
     );
+    // Backticks inside the double-quoted message would run the path as a command.
+    let version = command(find(&steps, "Find Playwright's version"));
+    assert!(
+        version.contains("echo \"Playwright isn't installed in 'packages/e2e';"),
+        "{version}"
+    );
+    assert!(!version.contains('`'), "{version}");
     let inputs = module.inputs();
     assert!(inputs.contains(&"pnpm-lock.yaml".to_string()), "{inputs:?}");
     assert!(

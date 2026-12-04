@@ -108,20 +108,20 @@ fn by_default_it_caches_the_browsers_and_the_system_packages() {
     assert_eq!(
         restore.with["key"],
         Value::from(
-            "playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-newest"
+            "playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_newest"
         )
     );
     assert_eq!(
         restore.with["restore-keys"],
         Value::from(
-            "playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-"
+            "playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_"
         )
     );
     // The save key names the packages kept, so it changes when the mirror does.
     let prune = command(find(&steps, "Prune Playwright's system packages"));
     assert!(
         prune.contains(
-            "echo \"key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-$names\""
+            "echo \"key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_$names\""
         ),
         "{prune}"
     );
@@ -238,4 +238,32 @@ fn mistakes_fail_with_a_fix() {
         message.contains("doesn't depend on `@playwright/test`"),
         "{message}"
     );
+}
+
+#[test]
+fn each_browser_set_has_its_own_deb_caches() {
+    // Other browsers need other packages. The set is sorted and ends in `_`, so `chromium_`
+    // never restores a `chromium-headless-shell_` or `chromium+firefox_` cache.
+    let dir = project(PNPM_PROJECT);
+    for (browsers, set) in [
+        ("[chromium]", "chromium_"),
+        ("[webkit, chromium, webkit]", "chromium+webkit_"),
+        ("[chromium-headless-shell]", "chromium-headless-shell_"),
+    ] {
+        let steps = playwright(&format!("{{browsers: {browsers}}}"), &dir)
+            .unwrap()
+            .expand("github")
+            .unwrap()
+            .before;
+        let Step::Uses(restore) = find(&steps, "Restore Playwright's system packages") else {
+            panic!()
+        };
+        assert_eq!(
+            restore.with["restore-keys"],
+            Value::from(format!(
+                "playwright-debs-v2-${{{{ runner.arch }}}}-${{{{ steps.playwright_version.outputs.os }}}}-{set}"
+            )),
+            "{browsers}"
+        );
+    }
 }

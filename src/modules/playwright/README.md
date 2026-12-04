@@ -48,7 +48,8 @@ Without it, generation fails and says so.
 2. `actions/cache` of `~/.cache/ms-playwright`, keyed by the runner's OS and architecture, the OS release (Playwright
    downloads a build per distribution into the same directory), Playwright's version and the browsers.
 3. With `deb_cache` (on Linux):
-   1. `actions/cache/restore` of `~/.cache/playwright-debs`: the newest cache for the architecture and OS release.
+   1. `actions/cache/restore` of `~/.cache/playwright-debs`: the newest cache for the architecture, OS release and set of
+      browsers (jobs with other browsers need other packages, so they keep their own caches).
    2. A step that points apt's download directory at `~/.cache/playwright-debs` and tells it to keep what it
       downloads (in `/etc/apt/apt.conf.d/90cigen-playwright-debs`), then runs `playwright install-deps <browsers>`.
    3. A step that always runs: it removes that apt configuration, gives the directory back to the runner's user, and
