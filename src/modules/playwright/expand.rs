@@ -1,9 +1,10 @@
 //! The steps the playwright module adds on GitHub Actions.
 //!
-//! The browsers are cached by Playwright's version. On Linux, the system packages they need are
-//! installed with apt told to keep the `.deb` files it downloads in a directory the cache
-//! restores, so a run whose packages are cached doesn't wait on a slow mirror. Only
-//! `save_branch` saves that cache: other branches read it and never write it.
+//! The browsers are cached by Playwright's version and the OS release. On Linux, the system
+//! packages they need are installed with apt told to keep the `.deb` files it downloads in a
+//! directory the cache restores, so a run whose packages are cached doesn't wait on a slow
+//! mirror. Only `save_branch` saves that cache, under a key named for the packages it holds, so
+//! it follows the mirror; other branches read it and never write it.
 use super::Playwright;
 use crate::modules::Expansion;
 use crate::modules::steps::{run, uses};
@@ -26,21 +27,27 @@ const VERSION_ID: &str = "playwright_version";
 const DEBS_ID: &str = "playwright_debs";
 const PRUNE_ID: &str = "playwright_debs_prune";
 
+/// Root has no `sudo` in many container images, and needs none.
+const SUDO: &str = "SUDO=$([ \"$(id -u)\" = 0 ] || echo sudo)\n";
+
 impl Playwright {
     pub(super) fn github(&self) -> Expansion {
         let browsers = self.browsers.join(" ");
+        let version = self.id(VERSION_ID);
         let mut before = vec![
             with_id(
                 run("Find Playwright's version", self.version_script()),
-                VERSION_ID,
+                &version,
             ),
+            // Playwright downloads a build per distribution into the same directory, so the
+            // OS release is part of the key.
             uses(
                 "Cache Playwright's browsers",
                 CACHE,
                 cache_with(
                     BROWSERS_DIR,
                     format!(
-                        "playwright-browsers-v1-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ steps.{VERSION_ID}.outputs.version }}}}-{}",
+                        "playwright-browsers-v2-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ steps.{version}.outputs.os }}}}-${{{{ steps.{version}.outputs.version }}}}-{}",
                         self.browsers.join("-")
                     ),
                     None,
@@ -68,9 +75,28 @@ impl Playwright {
         }
     }
 
+    /// A step id, suffixed with `path` so two playwright modules in one job don't share one.
+    fn id(&self, base: &str) -> String {
+        if self.path == "." {
+            return base.to_string();
+        }
+        // Each character outside `[A-Za-z0-9-]` gets its own escape, so two paths never map to
+        // the same id.
+        let mut id = format!("{base}_");
+        for c in self.path.chars() {
+            match c {
+                '_' => id.push_str("__"),
+                '/' => id.push_str("_s"),
+                '.' => id.push_str("_d"),
+                '+' => id.push_str("_p"),
+                c => id.push(c),
+            }
+        }
+        id
+    }
+
     /// Writes the installed Playwright's version, and a checksum of the runner's OS release,
-    /// to the step's outputs. Fails when Playwright isn't installed, rather than letting `npx`
-    /// download whatever version is latest.
+    /// to the step's outputs. Fails when Playwright isn't installed: `exec` never downloads it.
     fn version_script(&self) -> String {
         let find = self.in_path(&format!("{} playwright --version", self.exec));
         format!(
@@ -89,41 +115,44 @@ impl Playwright {
         )
     }
 
-    /// Restore the `.deb` cache, install the system packages through it, prune it to the
-    /// packages installed, and save it from `save_branch` when it changed.
+    /// Restore the newest `.deb` cache for this architecture and OS release, install the
+    /// system packages through it, prune it to the packages installed, and save it from
+    /// `save_branch` under a key named for exactly those packages, when that's new.
     fn deb_steps(&self, browsers: &str) -> Vec<Step> {
         let linux = "runner.os == 'Linux'";
+        let (version, debs, prune) = (self.id(VERSION_ID), self.id(DEBS_ID), self.id(PRUNE_ID));
         let prefix = format!(
-            "playwright-debs-v1-${{{{ runner.arch }}}}-${{{{ steps.{VERSION_ID}.outputs.os }}}}-"
-        );
-        let key = format!(
-            "{prefix}${{{{ steps.{VERSION_ID}.outputs.version }}}}-{}",
-            self.browsers.join("-")
+            "playwright-debs-v2-${{{{ runner.arch }}}}-${{{{ steps.{version}.outputs.os }}}}-"
         );
         let install = format!(
-            "debs=\"$HOME/.cache/playwright-debs\"\n\
+            "{SUDO}debs=\"$HOME/.cache/playwright-debs\"\n\
              mkdir -p \"$debs/partial\"\n\
-             echo \"Dir::Cache::Archives \\\"$debs/\\\"; APT::Keep-Downloaded-Packages \\\"true\\\";\" | sudo tee {APT_CONF} >/dev/null\n\
+             echo \"Dir::Cache::Archives \\\"$debs/\\\"; APT::Keep-Downloaded-Packages \\\"true\\\";\" | $SUDO tee {APT_CONF} >/dev/null\n\
              {}\n",
             self.in_path(&format!("{} playwright install-deps {browsers}", self.exec))
         );
+        let prune_script = format!(
+            "{SUDO}{PRUNE_SCRIPT}names=$(ls \"$debs\" | sort | cksum | cut -d ' ' -f 1)\n\
+             echo \"key={prefix}$names\" >> \"$GITHUB_OUTPUT\"\n"
+        );
         vec![
+            // No cache has this key, so the restore takes the newest under the prefix.
             with_condition(
                 with_id(
                     uses(
                         "Restore Playwright's system packages",
                         CACHE_RESTORE,
-                        cache_with(DEBS_DIR, key.clone(), Some(prefix)),
+                        cache_with(DEBS_DIR, format!("{prefix}newest"), Some(prefix.clone())),
                     ),
-                    DEBS_ID,
+                    &debs,
                 ),
                 linux,
             ),
             with_condition(run("Install Playwright's system packages", install), linux),
             with_condition(
                 with_id(
-                    run("Prune Playwright's system packages", PRUNE_SCRIPT),
-                    PRUNE_ID,
+                    run("Prune Playwright's system packages", prune_script),
+                    &prune,
                 ),
                 &format!("always() && {linux}"),
             ),
@@ -131,10 +160,14 @@ impl Playwright {
                 uses(
                     "Save Playwright's system packages",
                     CACHE_SAVE,
-                    cache_with(DEBS_DIR, key, None),
+                    cache_with(
+                        DEBS_DIR,
+                        format!("${{{{ steps.{prune}.outputs.key }}}}"),
+                        None,
+                    ),
                 ),
                 &format!(
-                    "{linux} && github.ref == 'refs/heads/{}' && steps.{DEBS_ID}.outputs.cache-hit != 'true' && steps.{PRUNE_ID}.outputs.count != '0'",
+                    "{linux} && github.ref == 'refs/heads/{}' && steps.{prune}.outputs.count != '0' && steps.{debs}.outputs.cache-matched-key != steps.{prune}.outputs.key",
                     self.save_branch
                 ),
             ),
@@ -152,10 +185,11 @@ impl Playwright {
 
 /// Removes the apt configuration (always, so a self-hosted runner isn't left with it), then
 /// keeps only the `.deb` files of packages installed at exactly that version, and counts them.
-const PRUNE_SCRIPT: &str = r#"sudo rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+/// Runs after `SUDO` is set.
+const PRUNE_SCRIPT: &str = r#"$SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
 debs="$HOME/.cache/playwright-debs"
 mkdir -p "$debs"
-sudo chown -R "$(id -u):$(id -g)" "$debs"
+$SUDO chown -R "$(id -u):$(id -g)" "$debs"
 rm -rf "$debs/partial" "$debs/lock"
 count=0
 for deb in "$debs"/*.deb; do

@@ -184,7 +184,7 @@ workflows:
           - playwright: { path: e2e, browsers: [chromium, firefox] }
         inputs: ['src/**', 'e2e/tests/**']
         steps:
-          - run: cd e2e && npx playwright test
+          - run: cd e2e && npx --no -- playwright test
 ```
 
 | Parameter     | Default      | Meaning                                                                                                   |
@@ -195,11 +195,13 @@ workflows:
 | `save_branch` | `main`       | the only branch that saves the `.deb` cache; other branches read it                                       |
 | `path`        | `.`          | the directory whose `package.json` depends on Playwright                                                  |
 
-It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it. On Linux, it tells apt to
-keep the `.deb` files it downloads for `playwright install-deps` in a cached directory, prunes that directory to the
-packages installed, and saves it only from `save_branch`, so pull requests and other branches read `main`'s packages
-and never write a cache of their own. It adds `package.json`, the lockfile and `playwright.config.*` to the job's
-inputs. GitHub Actions only, so far. Its full reference is
+It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release. On Linux,
+it tells apt to keep the `.deb` files it downloads for `playwright install-deps` in a cached directory, prunes that
+directory to the packages installed, and saves it only from `save_branch`, under a key named for those packages, so
+pull requests and other branches read `main`'s packages and never write a cache of their own. A workspace member takes
+the package manager from its workspace root. It adds `package.json`, the lockfile and `playwright.config.*` to the
+job's inputs. `chrome` and `msedge` install the vendor's current stable release, and apt's package versions aren't
+pinned, so neither moves the hash. GitHub Actions only, so far. Its full reference is
 [`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
 
 ## More modules

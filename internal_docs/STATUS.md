@@ -94,11 +94,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     config, the pnpmfile, Yarn's plugins, releases and cache, patches and the version files, nested package manager
     config under `path`, and files the config names elsewhere (a `pnpmfile`; Yarn's `yarnPath`, plugin paths,
     `cacheFolder`, `patchFolder`, read from nested `.yarnrc.yml` files too), to the job's inputs.
-  - `playwright` (GitHub only): reads the installed Playwright's
-    version, caches `~/.cache/ms-playwright` under it, and installs the browsers. On Linux it installs their system
-    packages with apt keeping the `.deb` files in a cached directory, which an always-run step prunes to the packages
-    installed and only `save_branch` saves. It adds `package.json`, the lockfile and `playwright.config.*` to the
-    job's inputs.
+  - `playwright` (GitHub only): reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
+    the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
+    files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
+    it, under a key named for those packages, so it follows the mirror. Root runs apt without `sudo`, step ids carry
+    `path`, and a workspace member takes the package manager from the workspace root. It adds `package.json`,
+    `playwright.config.*` and the lockfile to the job's inputs. `chrome` and `msedge` install the vendor's current
+    stable globally, and apt's package versions aren't pinned: neither is in the hash.
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
     every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
@@ -212,9 +214,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/module_playwright.rs`: a job using the `playwright` module installs nothing when it skips, and reruns in
   mockci when `playwright.config.*`, the lockfile, `package.json` or its parameters change; a pull request before
   `main` has a `.deb` cache downloads and saves nothing, `main` saves, later pull requests restore `main`'s and save
-  nothing, an exact hit saves nothing, a new Playwright restores the older cache and saves under its own key, and a
-  `.deb` for a package not installed is pruned before saving.
-- `tests/mockci_home.rs`: each mockci job has its own empty `HOME`, and `actions/cache` caches paths under `~/`.
+  nothing, `main` with the same packages saves nothing, and when the mirror moves `main` saves the new set and reuses
+  it next time; a `.deb` for a package not installed is pruned before saving.
+- `tests/mockci_home.rs`: each mockci job has its own empty `HOME`, `actions/cache` caches paths under `~/`, and a
+  path that would reach outside the workspace or `HOME` (`~//etc/hosts`, `~/../x`) is an error.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry

@@ -1,5 +1,6 @@
 //! The `playwright` module: Playwright's browsers, and on Linux the system packages they need,
 //! with those packages' `.deb` files kept in a cache that only one branch writes.
+use super::node::inputs::dirs_up;
 use super::node::manager::{self, Manager};
 use super::shell::check_token;
 use super::{
@@ -8,6 +9,7 @@ use super::{
 use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_yaml::Mapping;
+use std::path::Path;
 
 mod expand;
 
@@ -96,10 +98,12 @@ struct Playwright {
     system_deps: bool,
     deb_cache: bool,
     save_branch: String,
-    /// How the project runs a package's binary: `npx`, `pnpm exec` or `yarn`.
+    /// How the project runs a package's binary: `npx --no --`, `pnpm exec` or `yarn`. None of
+    /// them downloads Playwright when it isn't installed.
     exec: &'static str,
-    /// The package manager's lockfile name, which pins Playwright.
-    lockfile: &'static str,
+    /// The lockfile that pins Playwright, relative to the project root: in `path`, or in the
+    /// workspace root above it.
+    lockfile: String,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -138,9 +142,10 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     check_token("save_branch", &params.save_branch, "/")?;
-    let manager = manager::detect(root, &path, None)?.manager;
+    let workspace = workspace_root(root, &path);
+    let manager = manager::detect(root, &workspace, None)?.manager;
     let exec = match manager {
-        Manager::Npm => "npx",
+        Manager::Npm => "npx --no --",
         Manager::Pnpm => "pnpm exec",
         Manager::Yarn => "yarn",
     };
@@ -151,8 +156,28 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         deb_cache: params.deb_cache.unwrap_or(true) && params.system_deps,
         save_branch: params.save_branch,
         exec,
-        lockfile: manager.lockfile(),
+        lockfile: in_path(&workspace, manager.lockfile()),
     }))
+}
+
+/// The folder that says which package manager `path` uses: the nearest one, from `path` up,
+/// whose `package.json` has `packageManager` or that has a lockfile. A workspace member has
+/// neither, so it's the workspace root.
+fn workspace_root(root: &Path, path: &str) -> String {
+    let decides = |dir: &str| {
+        let pinned = std::fs::read_to_string(root.join(in_path(dir, "package.json")))
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .is_some_and(|json| json.get("packageManager").is_some());
+        pinned
+            || [Manager::Npm, Manager::Pnpm, Manager::Yarn]
+                .iter()
+                .any(|manager| root.join(in_path(dir, manager.lockfile())).is_file())
+    };
+    dirs_up(path)
+        .into_iter()
+        .find(|dir| decides(dir))
+        .unwrap_or_else(|| path.to_string())
 }
 
 impl Module for Playwright {
@@ -164,16 +189,18 @@ impl Module for Playwright {
             "deb_cache": self.deb_cache,
             "save_branch": self.save_branch,
             "exec": self.exec,
+            "lockfile": self.lockfile,
         })
     }
 
     fn inputs(&self) -> Vec<String> {
         // The lockfile pins Playwright, and so the browsers and system packages it installs;
         // Playwright reads its config when the tests run.
-        let mut inputs: Vec<String> = ["package.json", self.lockfile, "playwright.config.*"]
+        let mut inputs: Vec<String> = ["package.json", "playwright.config.*"]
             .iter()
             .map(|file| in_path(&self.path, file))
             .collect();
+        inputs.push(self.lockfile.clone());
         inputs.sort();
         inputs
     }

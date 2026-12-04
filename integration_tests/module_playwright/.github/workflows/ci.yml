@@ -62,7 +62,7 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest 334692ba954f20f3 \
+          --modules-digest 6ea8fef39961944d \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -110,7 +110,7 @@ jobs:
     - name: Cache Playwright's browsers
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}-firefox-webkit
+        key: playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-firefox-webkit
         path: ~/.cache/ms-playwright
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Install Playwright's browsers
@@ -185,7 +185,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest 49a7679262ccc499 \
+          --modules-digest ed5c9a3027240c2c \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -233,30 +233,32 @@ jobs:
     - name: Cache Playwright's browsers
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}-chromium
+        key: playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-chromium
         path: ~/.cache/ms-playwright
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - name: Restore Playwright's system packages
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: playwright-debs-v1-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-chromium
+        key: playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-newest
         path: ~/.cache/playwright-debs
-        restore-keys: playwright-debs-v1-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-
+        restore-keys: playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-
       if: (runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true')
       id: playwright_debs
     - name: Install Playwright's system packages
       run: |
+        SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
         debs="$HOME/.cache/playwright-debs"
         mkdir -p "$debs/partial"
-        echo "Dir::Cache::Archives \"$debs/\"; APT::Keep-Downloaded-Packages \"true\";" | sudo tee /etc/apt/apt.conf.d/90cigen-playwright-debs >/dev/null
+        echo "Dir::Cache::Archives \"$debs/\"; APT::Keep-Downloaded-Packages \"true\";" | $SUDO tee /etc/apt/apt.conf.d/90cigen-playwright-debs >/dev/null
         pnpm exec playwright install-deps chromium
       if: (runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true')
     - name: Prune Playwright's system packages
       run: |
-        sudo rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+        SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
+        $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
         debs="$HOME/.cache/playwright-debs"
         mkdir -p "$debs"
-        sudo chown -R "$(id -u):$(id -g)" "$debs"
+        $SUDO chown -R "$(id -u):$(id -g)" "$debs"
         rm -rf "$debs/partial" "$debs/lock"
         count=0
         for deb in "$debs"/*.deb; do
@@ -270,14 +272,16 @@ jobs:
           fi
         done
         echo "count=$count" >> "$GITHUB_OUTPUT"
+        names=$(ls "$debs" | sort | cksum | cut -d ' ' -f 1)
+        echo "key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-$names" >> "$GITHUB_OUTPUT"
       if: (always() && runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true')
       id: playwright_debs_prune
     - name: Save Playwright's system packages
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: playwright-debs-v1-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-chromium
+        key: ${{ steps.playwright_debs_prune.outputs.key }}
         path: ~/.cache/playwright-debs
-      if: (runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.playwright_debs.outputs.cache-hit != 'true' && steps.playwright_debs_prune.outputs.count != '0') && (steps.job_skip_cache.outputs.cache-hit != 'true')
+      if: (runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key) && (steps.job_skip_cache.outputs.cache-hit != 'true')
     - name: Install Playwright's browsers
       run: pnpm exec playwright install chromium
       if: steps.job_skip_cache.outputs.cache-hit != 'true'

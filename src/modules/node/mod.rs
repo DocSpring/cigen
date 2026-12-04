@@ -10,7 +10,7 @@ use std::path::Path;
 
 mod custom;
 mod expand;
-mod inputs;
+pub(in crate::modules) mod inputs;
 pub(in crate::modules) mod manager;
 
 use manager::{Manager, PackageManager};

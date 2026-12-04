@@ -69,6 +69,8 @@ fn condition(step: &Step) -> Option<String> {
     }
 }
 
+mod runners;
+
 #[test]
 fn by_default_it_caches_the_browsers_and_the_system_packages() {
     let dir = project(PNPM_PROJECT);
@@ -96,7 +98,7 @@ fn by_default_it_caches_the_browsers_and_the_system_packages() {
     assert_eq!(
         browsers.with["key"],
         Value::from(
-            "playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}-chromium"
+            "playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-chromium"
         )
     );
     assert_eq!(browsers.with["path"], Value::from("~/.cache/ms-playwright"));
@@ -106,14 +108,29 @@ fn by_default_it_caches_the_browsers_and_the_system_packages() {
     assert_eq!(
         restore.with["key"],
         Value::from(
-            "playwright-debs-v1-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-chromium"
+            "playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-newest"
         )
     );
     assert_eq!(
         restore.with["restore-keys"],
         Value::from(
-            "playwright-debs-v1-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-"
+            "playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-"
         )
+    );
+    // The save key names the packages kept, so it changes when the mirror does.
+    let prune = command(find(&steps, "Prune Playwright's system packages"));
+    assert!(
+        prune.contains(
+            "echo \"key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-$names\""
+        ),
+        "{prune}"
+    );
+    let Step::Uses(save) = find(&steps, "Save Playwright's system packages") else {
+        panic!()
+    };
+    assert_eq!(
+        save.with["key"],
+        Value::from("${{ steps.playwright_debs_prune.outputs.key }}")
     );
     let install = command(find(&steps, "Install Playwright's system packages"));
     assert!(install.contains("Dir::Cache::Archives"), "{install}");
@@ -128,7 +145,7 @@ fn by_default_it_caches_the_browsers_and_the_system_packages() {
     assert_eq!(
         condition(find(&steps, "Save Playwright's system packages")).as_deref(),
         Some(
-            "runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.playwright_debs.outputs.cache-hit != 'true' && steps.playwright_debs_prune.outputs.count != '0'"
+            "runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key"
         )
     );
     // The system packages are already installed, so no `--with-deps`.
@@ -171,7 +188,7 @@ fn the_package_manager_decides_how_playwright_runs_and_path_where() {
     let steps = module.expand("github").unwrap().before;
     assert_eq!(
         command(find(&steps, "Install Playwright's browsers")),
-        "cd e2e && npx playwright install chromium"
+        "cd e2e && npx --no -- playwright install chromium"
     );
     assert!(
         condition(find(&steps, "Save Playwright's system packages"))

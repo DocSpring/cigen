@@ -33,36 +33,44 @@ fn playwright_fixture(params: &str) -> FixtureRepo {
             "lockfileVersion: '9.0'\n# @playwright/test@1.49.0\n",
         )
         .write("playwright.config.ts", "export default {};\n")
+        .write("debs.txt", MIRROR)
         .write("src/index.js", "export const one = 1;\n")
         .generate();
     repo
 }
 
+/// The fake mirror: `debs.txt` lists `<package> <version>` lines, the packages `install-deps`
+/// installs.
+const MIRROR: &str = "libnss3 3.98\n";
+
 /// mockci runs steps on the host, so pnpm, sudo and dpkg are fakes. The fake `install-deps`
-/// "downloads" `libnss3` into apt's archive directory, as the module's apt configuration names
-/// it, unless the `.deb` is already there, and records the package as installed.
-fn playwright_simulator(repo: &FixtureRepo) -> Simulator {
-    let mut sim = simulator(repo);
-    sim.stub_action("pnpm/action-setup", [])
-        .stub_action("actions/setup-node", [])
-        .provide_command(
-            "pnpm",
-            r#"case "$*" in
+/// "downloads" each package `debs.txt` lists into apt's archive directory, as the module's apt
+/// configuration names it, unless that `.deb` is already there, and records it as installed.
+const PNPM: &str = r#"case "$*" in
   "exec playwright --version")
     echo "Version $(sed -n 's/.*@playwright\/test@//p' pnpm-lock.yaml)" ;;
   "exec playwright install-deps "*)
     debs=$(sed -n 's/^Dir::Cache::Archives "\([^"]*\)".*/\1/p' "$HOME/etc/90cigen-playwright-debs")
-    if [ -f "$debs/libnss3.deb" ]; then
-      echo "reused libnss3"
-    else
-      printf 'Package: libnss3\nVersion: 3.98\n' > "$debs/libnss3.deb"
-      echo "downloaded libnss3"
-    fi
-    echo "libnss3 3.98" >> "$HOME/installed" ;;
+    while read -r package version; do
+      deb="$debs/${package}_$version.deb"
+      if [ -f "$deb" ]; then
+        echo "reused $package $version"
+      else
+        printf 'Package: %s\nVersion: %s\n' "$package" "$version" > "$deb"
+        echo "downloaded $package $version"
+      fi
+      echo "$package $version" >> "$HOME/installed"
+    done < debs.txt ;;
+  "exec playwright test") ls "$HOME/.cache/playwright-debs" 2>/dev/null || true ;;
   *) echo "pnpm $*" ;;
 esac
-"#,
-        )
+"#;
+
+fn playwright_simulator(repo: &FixtureRepo) -> Simulator {
+    let mut sim = simulator(repo);
+    sim.stub_action("pnpm/action-setup", [])
+        .stub_action("actions/setup-node", [])
+        .provide_command("pnpm", PNPM)
         .unwrap()
         .provide_command(
             "sudo",
@@ -148,7 +156,7 @@ fn only_main_saves_the_deb_cache_and_other_branches_read_it() {
     assert!(!run.job("test").ran(SAVE_STEP), "{run}");
     assert_eq!(deb_cache_events(&run), ["restore:miss"], "{run}");
 
-    // Main downloads and saves, with the apt configuration removed afterwards.
+    // Main downloads and saves.
     repo.switch("main", false);
     let run = sim.run(WORKFLOW, &push(&base)).unwrap();
     assert!(deps_log(&run).contains("downloaded libnss3"), "{run}");
@@ -165,62 +173,52 @@ fn only_main_saves_the_deb_cache_and_other_branches_read_it() {
     let run = sim.run(WORKFLOW, &pr(&later)).unwrap();
     assert!(deps_log(&run).contains("reused libnss3"), "{run}");
     assert!(!run.job("test").ran(SAVE_STEP), "{run}");
-    assert_eq!(deb_cache_events(&run), ["restore:hit"], "{run}");
+    assert_eq!(deb_cache_events(&run), ["restore:partial"], "{run}");
 
-    // Main with the same Playwright hits its own cache exactly and doesn't save it again.
+    // Main with the same packages saves nothing new.
     repo.switch("main", false);
     repo.write("src/index.js", "export const one = 4;\n");
     let next = repo.commit("main change");
     let run = sim.run(WORKFLOW, &push(&next)).unwrap();
     assert!(deps_log(&run).contains("reused libnss3"), "{run}");
-    assert_eq!(deb_cache_events(&run), ["restore:hit"], "{run}");
+    assert!(!run.job("test").ran(SAVE_STEP), "{run}");
+    assert_eq!(deb_cache_events(&run), ["restore:partial"], "{run}");
 
-    // A new Playwright on main falls back to the older cache, then saves under its own key.
-    repo.write(
-        "pnpm-lock.yaml",
-        "lockfileVersion: '9.0'\n# @playwright/test@1.50.0\n",
-    );
-    let bumped = repo.commit("bump Playwright");
-    let run = sim.run(WORKFLOW, &push(&bumped)).unwrap();
-    assert!(deps_log(&run).contains("reused libnss3"), "{run}");
+    // The mirror moves on with Playwright unchanged: main saves the new set, and the next run
+    // on main reuses it instead of downloading again.
+    repo.write("debs.txt", "libnss3 3.99\n");
+    repo.write("src/index.js", "export const one = 5;\n");
+    let moved = repo.commit("the mirror moved");
+    let run = sim.run(WORKFLOW, &push(&moved)).unwrap();
+    assert!(deps_log(&run).contains("downloaded libnss3 3.99"), "{run}");
     assert_eq!(
         deb_cache_events(&run),
         ["restore:partial", "save:saved"],
         "{run}"
     );
+    repo.write("src/index.js", "export const one = 6;\n");
+    let after = repo.commit("main change");
+    let run = sim.run(WORKFLOW, &push(&after)).unwrap();
+    assert!(deps_log(&run).contains("reused libnss3 3.99"), "{run}");
+    assert_eq!(deb_cache_events(&run), ["restore:partial"], "{run}");
 }
 
 #[test]
 fn a_deb_for_a_package_not_installed_is_pruned_before_saving() {
     let repo = playwright_fixture("");
     let mut sim = playwright_simulator(&repo);
-    let sha = repo.commit("initial");
-    // An old version left in the cache by an earlier Playwright, which apt didn't install.
-    sim.provide_command(
-        "pnpm",
-        r#"case "$*" in
-  "exec playwright --version") echo "Version 1.49.0" ;;
-  "exec playwright install-deps "*)
-    debs=$(sed -n 's/^Dir::Cache::Archives "\([^"]*\)".*/\1/p' "$HOME/etc/90cigen-playwright-debs")
-    printf 'Package: libnss3\nVersion: 3.98\n' > "$debs/libnss3.deb"
-    printf 'Package: libold\nVersion: 1.0\n' > "$debs/libold.deb"
-    echo "libnss3 3.98" >> "$HOME/installed" ;;
-  "exec playwright test") ls "$HOME/.cache/playwright-debs" ;;
-  *) echo "pnpm $*" ;;
-esac
-"#,
-    )
-    .unwrap();
-    let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    let base = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&base)).unwrap()));
+
+    // The mirror replaces 3.98 with 3.99: the restored 3.98 isn't installed, so it's pruned.
+    repo.write("debs.txt", "libnss3 3.99\n");
+    repo.write("src/index.js", "export const one = 2;\n");
+    let moved = repo.commit("the mirror moved");
+    let run = sim.run(WORKFLOW, &push(&moved)).unwrap();
     let listed = &run.job("test").step("Run tests").log;
-    assert!(listed.contains("libnss3.deb"), "{run}");
-    assert!(!listed.contains("libold.deb"), "{run}");
+    assert!(listed.contains("libnss3_3.99.deb"), "{run}");
+    assert!(!listed.contains("libnss3_3.98.deb"), "{run}");
     assert!(!listed.contains("partial"), "{run}");
-    assert_eq!(
-        deb_cache_events(&run),
-        ["restore:miss", "save:saved"],
-        "{run}"
-    );
 }
 
 #[test]
