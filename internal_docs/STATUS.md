@@ -113,6 +113,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   staying in one directory, `**/` is zero or more directories, and a glob that matches a directory matches everything
   under it. In git that's `git ls-files -z -- ':(glob)<glob>' ':(glob)<glob>/**'` (tracked files only); outside git
   the same globs are applied to the files on disk with `globset`. Any other git error fails the command.
+- **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
+  (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
+  tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
+  level (the project directory outside git), so a project below the repository root follows links into the rest of
+  it. A link that leaves the repository or doesn't resolve (dangling, or a loop) hashes by its text with a marker for
+  which. The repository's tracked files are listed once per process and each directory's reach is computed once, so
+  hashing is linear in what links reach, and no digest depends on what was hashed before it. Hashing never fails on a
+  link.
 - **Running git** (`src/git.rs`): every git command cigen runs carries `-c safe.directory=<repository root>`, so it
   works in a checkout owned by another user, as in CI container jobs.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
@@ -221,7 +229,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
-    marker only if it holds the current hash. Pass keys name the branch
+    marker only if it holds the current hash. A job with `parallelism` records through a recorder job
+    (`recorder.rs`: `cigen_record_<job>`, `CIGEN_RECORDS: <job>` in its environment) that requires it, so it runs
+    only when every container succeeded; in the setup job's image it checks out, installs cigen, runs the job's hash
+    step and saves the marker (fork builds excepted). `cigen plan` leaves a recorder out with its job and never keeps
+    a job for it, and the gate doesn't check recorders. Pass keys name the branch
     (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
     `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
     as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
@@ -234,7 +246,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
     error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
-    `type` other than `approval` are errors with the fix. A pipeline value in any of them stops planning.
+    `type` other than `approval` are errors with the fix. A pipeline value in any of them stops planning, and a `parallelism`
+    that isn't a whole number from 1 is an error (`passes::parallelism`).
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
@@ -295,9 +308,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
   job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
+- `tests/circleci_skip_parallelism.rs`: a job with `parallelism` whose containers all pass records one pass, saved by
+  its recorder under exactly the key the setup job looks up (also for a job that needs a cigen `matrix:` job), and next
+  time the job and its recorder are left out; a changed input runs both again; one failed container records nothing;
+  a recorder that fails leaves no pass and doesn't fail the gate; a job that uses a pipeline value gets no recorder and
+  always runs; a fork build records nothing. `tests/cigen_plan_circleci.rs`: a recorder leaves with its job and never
+  keeps it, and a job only named like one is the user's.
 - `tests/circleci_job_keys.rs`: a job's `circleci:` block reaches the job (and its `environment` reaches a step in
   mockci), `context` and `serial-group` reach the workflow entry, a pipeline value in either stops planning, a job with
-  no `image` sets its own `machine`, and each clashing key is an error naming the job.
+  no `image` sets its own `machine`, and each clashing key is an error naming the job, as is a `parallelism` that isn't
+  a whole number from 1 (a parameter, a pipeline value, a quoted string).
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
@@ -332,6 +352,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   files, `docs/**/*.md` includes `docs/a.md`, `*.md` matches at any depth, `/*.md` only at the root, `docs/*.md` only
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
   changes a file and checks whether the hash changes.
+- `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
+  points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
+  link and one that leaves the project hash by their text; links to their own directory, to the root and to each other
+  terminate; a project below the repository root follows a link into a sibling directory; re-pointing a chain's middle
+  link at an identical file changes the hash; and twelve packages linking each other (and to the root) hash in well
+  under ten seconds.
 - `tests/matrix_skip.rs`: a job with GitHub's own matrix runs its generated hash step once per entry: two entries get
   different skip keys, and after one entry passes and another fails, the failed one runs again with unchanged inputs.
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
@@ -516,8 +542,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
     `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
     is always `main`.
-29. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
-    cache, and one container passing doesn't mean the job did. The gate still checks every container.
+29. Resolved (PR #99): on CircleCI, a job with `parallelism` never recorded a pass, so it always ran: each container
+    would save its own cache, and one container passing doesn't mean the job did.
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
@@ -529,6 +555,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
+
+32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
+    matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
+    not the link. Outside git, symlinks weren't listed at all. Links now hash by their text and their target (see
+    "Symlinks" above).
 
 ## Next
 
