@@ -39,21 +39,48 @@ impl Node {
             )),
         }
         let mut with = BTreeMap::new();
+        // The hash step writes the release the version resolved to (a loose one's newest
+        // match, an exact one itself) as an output named by the module's path: setup-node
+        // installs that exact release, so the job runs on the Node its hash names, even after
+        // the version changed without regenerating. The output is empty when the version
+        // couldn't be resolved (that hash is used once, so the job runs), and setup-node falls
+        // back to the version file, or the version as written.
+        let loose = self
+            .version
+            .spec()
+            .filter(|spec| matches!(crate::hashing::floating::node_spec(spec), Ok(Some(_))));
+        let hashed = (self.hashed && self.version.spec().is_some()).then(|| {
+            format!(
+                "steps.compute_hash.outputs.{}",
+                crate::hashing::floating::node_release_output(&self.path)
+            )
+        });
         match &self.version {
             Version::File { file, .. } => {
                 with.insert("node-version-file".to_string(), Value::from(file.clone()));
+                // setup-node reads the file when `node-version` is empty.
+                if let Some(output) = &hashed {
+                    with.insert(
+                        "node-version".to_string(),
+                        Value::from(format!("${{{{ {output} }}}}")),
+                    );
+                }
             }
             Version::Given(version) | Version::Engines { range: version, .. } => {
-                with.insert("node-version".to_string(), Value::from(version.clone()));
+                let value = match &hashed {
+                    Some(output) => {
+                        format!("${{{{ {output} || '{}' }}}}", version.replace('\'', "''"))
+                    }
+                    None => version.clone(),
+                };
+                with.insert("node-version".to_string(), Value::from(value));
             }
             Version::Preinstalled => {}
         }
-        // setup-node takes any Node in the runner's tool cache that satisfies a loose version,
-        // and hosted images get new releases days or weeks late: without this the job runs on
-        // an older Node than the release its hash names, then skips on the newer one.
-        if let Some(version) = self.version.spec()
-            && matches!(crate::hashing::floating::node_spec(version), Ok(Some(_)))
-        {
+        // Where setup-node gets the version as written (no hash step, or it couldn't resolve):
+        // it takes any Node in the runner's tool cache that satisfies a loose version, and
+        // hosted images get new releases days or weeks late, so it must look for the newest.
+        if loose.is_some() {
             with.insert("check-latest".to_string(), Value::from(true));
         }
         if self.cache {

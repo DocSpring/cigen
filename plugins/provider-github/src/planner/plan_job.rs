@@ -33,6 +33,17 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
             Value::String(format!("${{{{ steps.hashes.outputs.hash_{name} }}}}")),
         );
     }
+    // The Node releases each planned job with modules hashed, which it installs.
+    for (name, job) in &planning.planned {
+        if !job.modules_digest.is_empty() {
+            outputs.insert(
+                Value::String(format!("node_releases_{name}")),
+                Value::String(format!(
+                    "${{{{ steps.hashes.outputs.node_releases_{name} }}}}"
+                )),
+            );
+        }
+    }
 
     let mut job = Mapping::new();
     job.insert("runs-on".into(), "ubuntu-latest".into());

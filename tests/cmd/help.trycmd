@@ -128,6 +128,8 @@ Options:
           A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
       --expect <EXPECT>
           The hash the planner computed for this job. A different hash is a cigen bug: it prints a warning annotation and carries on with the hash it computed. Empty means no plan
+      --node-releases <NODE_RELEASES>
+          The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
   -h, --help
           Print help
 

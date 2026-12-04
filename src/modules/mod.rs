@@ -67,6 +67,9 @@ pub struct Context<'a> {
     /// The name the job is generated as (a matrix instance's own name), for keys that must
     /// differ from job to job.
     pub job: &'a str,
+    /// Whether the job, generated for GitHub, has a hash step (`steps.compute_hash`, from its
+    /// skip flow or the planner), whose outputs a module's steps can read.
+    pub hashed: bool,
 }
 
 impl<'a> Context<'a> {
@@ -76,6 +79,7 @@ impl<'a> Context<'a> {
             root,
             image: "",
             job: "test",
+            hashed: false,
         }
     }
 }
