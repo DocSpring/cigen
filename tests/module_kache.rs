@@ -1,0 +1,125 @@
+//! The kache module end to end: in mockci, the job sets kache up only when it runs, a change to
+//! kache's version or config reruns it, and a kache setup that fails halfway leaves the job
+//! compiling without kache rather than failing to find it. A cache never decides a skip.
+
+mod support;
+
+use cigen_mockci::{Outcome, RunReport, Simulator};
+use support::fixture_repo::FixtureRepo;
+use support::skip::{WORKFLOW, push, simulator, tests_ran};
+
+const ACTION: &str = "kunobi-ninja/kache-action";
+const SETUP: &str = "Set up kache";
+const FALLBACK: &str = "Compile without kache";
+
+fn job(kache: &str) -> String {
+    format!(
+        "modules:\n  - rust\n  - {kache}\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: cargo test\n"
+    )
+}
+
+fn fixture(provider: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &format!("provider: {provider}\n"))
+        .write(".cigen/workflows/ci/jobs/test.yml", &job("kache"))
+        .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
+        .write("Cargo.lock", "version = 4\n")
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    repo
+}
+
+/// mockci runs steps on the host, so `rustup` is a fake, and `cargo` is one that fails the way
+/// Cargo does when `RUSTC_WRAPPER` names a program that isn't there.
+fn kache_simulator(repo: &FixtureRepo) -> Simulator {
+    let mut sim = simulator(repo);
+    sim.stub_action("Swatinem/rust-cache", [])
+        .provide_command("rustup", "echo \"rustup $*\"\n")
+        .unwrap()
+        .provide_command(
+            "cargo",
+            "if [ -n \"${RUSTC_WRAPPER:-}\" ] && [ ! -x \"$RUSTC_WRAPPER\" ]; then\n  echo \"error: could not execute process \\`$RUSTC_WRAPPER\\`\" >&2\n  exit 101\nfi\necho \"cargo $* KACHE_ADAPTIVE_INCREMENTAL=${KACHE_ADAPTIVE_INCREMENTAL:-unset}\"\n",
+        )
+        .unwrap();
+    sim
+}
+
+fn set_up(run: &RunReport) -> bool {
+    run.job("test").ran(SETUP)
+}
+
+#[test]
+fn kache_is_set_up_only_when_the_job_runs() {
+    let repo = fixture("github");
+    let mut sim = kache_simulator(&repo);
+    sim.stub_action(ACTION, []);
+    let sha = repo.commit("initial");
+
+    let first = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(tests_ran(&first));
+    assert!(set_up(&first), "{first}");
+    assert!(!first.job("test").ran(FALLBACK), "{first}");
+    let log = &first.job("test").step("Run tests").log;
+    assert!(log.contains("KACHE_ADAPTIVE_INCREMENTAL=0"), "{first}");
+
+    let second = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(!tests_ran(&second));
+    assert!(!set_up(&second), "a skipped job sets nothing up\n{second}");
+}
+
+#[test]
+fn a_change_to_kache_reruns_the_job() {
+    let repo = fixture("github");
+    let mut sim = kache_simulator(&repo);
+    sim.stub_action(ACTION, []);
+    assert!(tests_ran(
+        &sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap()
+    ));
+    assert!(!tests_ran(
+        &sim.run(WORKFLOW, &push(&repo.commit("same"))).unwrap()
+    ));
+
+    // kache's config, which isn't in the job's `inputs`.
+    repo.write(".kache.toml", "[cache]\nprefetch_enabled = false\n");
+    assert!(tests_ran(
+        &sim.run(WORKFLOW, &push(&repo.commit("config"))).unwrap()
+    ));
+
+    // Another kache release.
+    repo.write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        &job("kache: { version: '2.4.0' }"),
+    )
+    .generate();
+    assert!(tests_ran(
+        &sim.run(WORKFLOW, &push(&repo.commit("version"))).unwrap()
+    ));
+}
+
+#[test]
+fn a_kache_setup_that_fails_halfway_compiles_without_kache() {
+    let repo = fixture("github");
+    let mut sim = kache_simulator(&repo);
+    // The action exports `RUSTC_WRAPPER` as soon as kache is unpacked, then a later step fails.
+    sim.stub_failing_action(ACTION, [("RUSTC_WRAPPER", "/nonexistent/kache")]);
+    let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    let job = run.job("test");
+    assert_eq!(job.result, Outcome::Success, "{run}");
+    assert_eq!(job.step(SETUP).outcome, Outcome::Failure, "{run}");
+    assert!(job.ran(FALLBACK), "{run}");
+    assert!(job.step("Run tests").log.contains("cargo test"), "{run}");
+}
+
+#[test]
+fn the_circleci_job_tells_branches_apart_in_the_shell_not_with_pipeline_values() {
+    let repo = fixture("circleci");
+    let text = std::fs::read_to_string(repo.path().join(".circleci/main.yml"))
+        .or_else(|_| std::fs::read_to_string(repo.path().join(".circleci/config.yml")))
+        .unwrap();
+    assert!(text.contains("kache-v1-{{ arch }}-"), "{text}");
+    assert!(!text.contains("pipeline."), "{text}");
+    assert!(
+        !text.contains("condition:"),
+        "no conditional `when` step\n{text}"
+    );
+}

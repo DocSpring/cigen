@@ -12,6 +12,9 @@ pub struct ActionResult {
     pub success: bool,
     pub log: String,
     pub outputs: BTreeMap<String, String>,
+    /// Variables the action exported (`core.exportVariable`), which later steps see even when
+    /// it failed.
+    pub env: BTreeMap<String, String>,
     pub post: Option<PostStep>,
 }
 
@@ -27,6 +30,7 @@ impl ActionResult {
             success: true,
             log: log.into(),
             outputs: BTreeMap::new(),
+            env: BTreeMap::new(),
             post: None,
         }
     }
@@ -36,6 +40,7 @@ impl ActionResult {
             success: false,
             log: log.into(),
             outputs: BTreeMap::new(),
+            env: BTreeMap::new(),
             post: None,
         }
     }
@@ -74,6 +79,11 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     let (name, version) = uses
         .split_once('@')
         .with_context(|| format!("`uses: {uses}` needs a version (`@v4`)"))?;
+    if let Some(env) = ctx.sim.failing_stubs.get(name) {
+        let mut result = ActionResult::failed(format!("stubbed {name}@{version}, failing"));
+        result.env = env.clone();
+        return Ok(result);
+    }
     if let Some(outputs) = ctx.sim.stubs.get(name) {
         let mut result = ActionResult::ok(format!("stubbed {name}@{version}"));
         result.outputs = outputs.clone();

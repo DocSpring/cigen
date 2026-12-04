@@ -1,0 +1,29 @@
+---
+name: kache
+description: Cache a cigen job's Rust compiles with the kache build cache, `modules: [rust, kache]`. Use when a cigen job builds Rust and compile time matters, instead of writing kache-action or sccache steps by hand.
+---
+
+# The `kache` module
+
+List `kache` after `rust` in the job's `modules:`:
+
+```yaml
+jobs:
+  test:
+    modules:
+      - rust
+      - kache
+    inputs: ['src/**']
+    steps:
+      - run: cargo test
+```
+
+- It needs the `rust` module before it; listing it alone, or before `rust`, is an error.
+- Only `save_branch` (default `main`) saves the store. Other branches read `main`'s, so a pull request starts warm but
+  never writes what `main` restores.
+- Leave `version` unset unless you need a particular kache release: the module pins one.
+- Don't add kache-action, `RUSTC_WRAPPER` or sccache steps beside it.
+- Don't add `.kache.toml` to `inputs`: the module adds it.
+- A cache never makes a job skip; a cold or broken cache only makes it slower.
+
+Parameters: `version`, `save_branch`. An unknown parameter is an error that names the closest one.

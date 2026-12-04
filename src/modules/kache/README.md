@@ -1,0 +1,63 @@
+# `kache` module
+
+Caches the job's Rust compiles with [kache](https://github.com/kunobi-ninja/kache), a content-addressed build cache
+that wraps `rustc`. List it after the `rust` module, whose toolchain it wraps.
+
+```yaml
+jobs:
+  test:
+    modules:
+      - rust
+      - kache
+    inputs: ['src/**']
+    steps:
+      - run: cargo test
+```
+
+## Parameters
+
+| Parameter     | Default                               | Meaning                                                            |
+| ------------- | ------------------------------------- | ------------------------------------------------------------------ |
+| `version`     | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                   |
+| `save_branch` | `main`                                | the only branch that saves the kache store; other branches read it |
+
+The module installs the release it pins, never "latest", so a job runs the same kache on every commit. A new cigen
+version may pin a newer release, and `version:` picks another one.
+
+## What it adds to a job
+
+Both providers set `KACHE_ADAPTIVE_INCREMENTAL=0` for the job's steps: the rust module caches `target/`, and kache
+neither stores nor uploads crates it compiles incrementally.
+
+- **GitHub Actions**: `kunobi-ninja/kache-action` with `version` set, the store in the Actions cache (`github-cache`),
+  `save-cache` only on `save_branch` and `pr-comment: false` (so the job needs no `pull-requests: write`). The step has
+  `continue-on-error: true`. When it fails, the next step clears `RUSTC_WRAPPER`, which the action exports as soon as
+  kache is unpacked, so the job compiles without kache instead of failing to find it.
+- **CircleCI**: `restore_cache` of `~/.cache/kache` from `save_branch`'s newest save, then a run step that downloads the
+  release archive for the runner (Linux or macOS, x86_64 or arm64) and its `.sha256`, checks it, puts `kache` and
+  `kache-engine` in `~/.local/bin` and only then sets `RUSTC_WRAPPER`. If any of that fails, the step warns and Cargo
+  compiles without kache. After the job's steps, `kache daemon stop`, then `save_cache` under a key with the branch and
+  revision. On every branch but `save_branch` the store is emptied before the save, and only `save_branch`'s keys are
+  restored, so nothing another branch compiled reaches its builds. The branch comes from `$CIRCLE_BRANCH` in the shell,
+  not a pipeline value.
+
+## A cache never decides a skip
+
+`cigen hash` decides whether the job runs before kache is installed, and the store is never an input, so nothing in it
+can make a job skip. A miss, an empty store or a failed setup only costs compile time. A kache that installed but then
+fails a compile fails the job.
+
+## Inputs
+
+kache reads the nearest `.kache.toml`, so every tracked `.kache.toml` is an input. The pinned version and action commit
+are in the steps the module adds, which are in the hash too, so a new version reruns every job that uses the module.
+
+## Not yet
+
+Remote stores (S3-compatible, GCS, OCI), C and C++ compiles, and Windows runners.
+
+## Pinned actions
+
+| Action                      | Release | Commit                                     |
+| --------------------------- | ------- | ------------------------------------------ |
+| `kunobi-ninja/kache-action` | v1      | `061011817fd04b0e460f79d6bb3c115b1fc8f029` |

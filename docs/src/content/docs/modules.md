@@ -250,7 +250,43 @@ resolved, so when it moves to a new release a job that passed can still skip. Pi
 (`postgres: { image: 'postgres:17@sha256:<digest>' }`) to rerun when the image changes. Its full reference is
 [`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
 
+## The `kache` module
+
+Caches the job's Rust compiles with [kache](https://github.com/kunobi-ninja/kache), which wraps `rustc`. List it after
+the `rust` module:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules:
+          - rust
+          - kache
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+```
+
+| Parameter     | Default                               | Meaning                                                            |
+| ------------- | ------------------------------------- | ------------------------------------------------------------------ |
+| `version`     | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                   |
+| `save_branch` | `main`                                | the only branch that saves the kache store; other branches read it |
+
+On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. On
+CircleCI it restores `save_branch`'s store with `restore_cache`, installs the release after checking its checksum, and
+saves the store after the job's steps; other branches save an empty one, so nothing they compiled reaches `save_branch`.
+A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
+
+The store never decides a skip: `cigen hash` runs before kache is installed, and the store isn't an input. Every
+`.kache.toml` is, and so is the version, so a new release reruns the jobs that use it. Remote stores and Windows runners
+aren't supported yet. Its full reference is
+[`src/modules/kache/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/kache/README.md).
+
 ## More modules
 
-An S3-compatible store, a shared compile cache and Ruby with Bundler come next. The
+An S3-compatible store and Ruby with Bundler come next. The
 [module catalogue](https://github.com/DocSpring/cigen/blob/main/src/modules/README.md) lists the ones that exist.
