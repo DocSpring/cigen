@@ -50,9 +50,7 @@ pub fn parse_paths(input: &str) -> Result<Vec<String>> {
         bail!("actions/cache needs a `path`");
     }
     for path in &paths {
-        let home_relative = path.strip_prefix("~/").is_some_and(|rest| !rest.is_empty());
-        if path.starts_with('/') || (path.starts_with('~') && !home_relative) || path.contains("..")
-        {
+        if !plain_relative(path.strip_prefix("~/").unwrap_or(path)) {
             bail!("mockci only caches paths inside the workspace or under `~/`, got `{path}`");
         }
         if path.contains(['*', '?', '[', '!']) {
@@ -60,6 +58,16 @@ pub fn parse_paths(input: &str) -> Result<Vec<String>> {
         }
     }
     Ok(paths)
+}
+
+/// A non-empty relative path made only of plain names: no root, `~`, `.` or `..` parts, and no
+/// empty part (`a//b`), so it can't reach outside the directory it's joined to.
+fn plain_relative(path: &str) -> bool {
+    let path = path.strip_suffix('/').unwrap_or(path);
+    !path.is_empty()
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != ".." && !part.starts_with('~'))
 }
 
 pub fn version(paths: &[String]) -> String {

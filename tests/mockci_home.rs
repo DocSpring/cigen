@@ -38,3 +38,23 @@ fn each_job_has_its_own_home_and_caches_paths_under_it() {
     let log = &second.job("test").step("Use the cache").log;
     assert!(log.contains("restored"), "{second}");
 }
+
+#[test]
+fn a_home_path_cannot_reach_outside_home() {
+    for path in ["~//etc/hosts", "~/../outside", "~/a/../../outside", "~/"] {
+        let repo = FixtureRepo::new();
+        repo.write(
+            WORKFLOW,
+            &format!(
+                "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {CACHE}\n        with:\n          path: {path}\n          key: tool-v1\n"
+            ),
+        );
+        let sha = repo.commit("initial");
+        let mut sim = Simulator::new(repo.path()).unwrap();
+        let error = format!("{:#}", sim.run(WORKFLOW, &push(&sha)).unwrap_err());
+        assert!(
+            error.contains("mockci only caches paths inside the workspace or under `~/`"),
+            "{path}: {error}"
+        );
+    }
+}
