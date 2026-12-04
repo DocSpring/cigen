@@ -3,31 +3,19 @@
 use crate::steps::is_node_action;
 use crate::yaml::parse_yaml_value;
 use cigen::plugin::protocol::JobDefinition;
+use cigen::schema::RunnerOs;
 use serde_yaml::{Mapping, Value};
 
-/// Whether `job` runs on a Windows runner: its `runs-on` (from its `github:` keys, as a label,
-/// a list of labels or a `labels:` group) or else its `image` names one (`windows-latest`,
-/// `windows-11-arm`, a self-hosted `windows` label). A container job runs on Linux, and an
-/// expression (`${{ matrix.os }}`) can't be told, so neither counts.
-pub(crate) fn runs_on_windows(job: &JobDefinition) -> bool {
-    fn names_windows(value: &Value) -> bool {
-        match value {
-            Value::String(label) => label.trim().to_ascii_lowercase().starts_with("windows"),
-            Value::Sequence(labels) => labels.iter().any(names_windows),
-            Value::Mapping(group) => group.get("labels").is_some_and(names_windows),
-            _ => false,
-        }
-    }
-    if job.extra.contains_key("container") {
-        return false;
-    }
-    match job.extra.get("runs-on") {
-        Some(runs_on) => names_windows(&parse_yaml_value(runs_on)),
-        None => {
-            !cigen::schema::is_container_image(&job.image)
-                && names_windows(&Value::String(job.image.clone()))
-        }
-    }
+/// The OS of each run of `job` (`cigen::schema::runner_oses`): one, or one per entry of its
+/// GitHub matrix, from its `runs-on` or else its `image`; `None` where an expression hides it.
+pub(crate) fn runner_oses(job: &JobDefinition) -> Vec<Option<RunnerOs>> {
+    let key = |key: &str| job.extra.get(key).map(|value| parse_yaml_value(value));
+    cigen::schema::runner_oses(
+        key("runs-on").as_ref(),
+        &job.image,
+        job.extra.contains_key("container"),
+        key("strategy").as_ref(),
+    )
 }
 
 /// Check if job needs Node runtime (for GitHub Actions that require it)
@@ -80,7 +68,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_runners_by_image_and_runs_on() {
+    fn a_jobs_runner_os_comes_from_runs_on_strategy_and_container() {
         let job = |image: &str, extra: &[(&str, &str)]| JobDefinition {
             image: image.into(),
             extra: extra
@@ -89,26 +77,27 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        for windows in [
-            job("windows-latest", &[]),
-            job("windows-11-arm", &[]),
-            job("rust:latest", &[("runs-on", "windows-2022")]),
-            job("", &[("runs-on", "[self-hosted, Windows, X64]")]),
-            job("", &[("runs-on", "{group: big, labels: [windows-latest]}")]),
-        ] {
-            assert!(runs_on_windows(&windows), "{windows:?}");
-        }
-        for other in [
-            job("", &[]),
-            job("ubuntu-latest", &[]),
-            job("macos-15", &[]),
-            job("rust:latest", &[]),
-            job("${{ matrix.os }}", &[]),
-            job("windows-latest", &[("container", "rust:latest")]),
-            job("windows-latest", &[("runs-on", "ubuntu-latest")]),
-        ] {
-            assert!(!runs_on_windows(&other), "{other:?}");
-        }
+        use RunnerOs::{Linux, Windows};
+        assert_eq!(runner_oses(&job("windows-latest", &[])), [Some(Windows)]);
+        assert_eq!(
+            runner_oses(&job("rust:latest", &[("runs-on", "windows-2022")])),
+            [Some(Windows)]
+        );
+        assert_eq!(
+            runner_oses(&job("windows-latest", &[("container", "rust:latest")])),
+            [Some(Linux)]
+        );
+        assert_eq!(
+            runner_oses(&job(
+                "${{ matrix.os }}",
+                &[("strategy", "matrix:\n  os: [ubuntu-latest, windows-latest]")]
+            )),
+            [Some(Linux), Some(Windows)]
+        );
+        assert_eq!(
+            runner_oses(&job("", &[("runs-on", "${{ inputs.runner }}")])),
+            [None]
+        );
     }
 
     #[test]

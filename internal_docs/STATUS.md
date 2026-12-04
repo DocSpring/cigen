@@ -355,7 +355,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
   workflow has `skip: planner` (`.cigen/workflows/ci.yml`): `cigen_plan` waits for `build_cigen` and plans `fmt`,
   `clippy` and `test`, and `cigen_gate` should be the branch's one required check. The `windows` job runs on every
-commit without waiting for `build_cigen`, whose Linux build it couldn't run. The docs workflow's `ci_gate` waits
+  commit without waiting for `build_cigen`, whose Linux build it couldn't run. The docs workflow's `ci_gate` waits
   for the `cigen_gate` check, since `test` can now be skipped.
 
 ## Tests

@@ -98,11 +98,7 @@ workflows:
           - run: cargo test
 ```
 
-Every other job in that workflow then needs that job and takes cigen from the `cigen-bin` artifact it uploads, except a
-job on a Windows runner when the install job runs elsewhere (or the other way round). That job can't run the build, so
-it neither waits for the install job nor downloads its artifact, and it can't have `inputs`: `cigen generate` refuses
-them, since its hash step would run cigen. Run such a job on every commit, or leave out `cigen_install` so every job
-installs the release for its own runner. Name it
+Every other job in that workflow then needs that job and takes cigen from the `cigen-bin` artifact it uploads. Name it
 by its id in the config (`tools/build_cigen` for a job in `jobs/tools/build_cigen.yml`). The job must exist, and must be
 in the same workflow as the jobs that skip:
 
@@ -120,6 +116,14 @@ workflows:
         steps:
           - run: cargo test
 ```
+
+The install job's build runs only on its own OS. A job on another one (Windows or macOS, when the install job runs on
+Linux), or one whose runner is an expression cigen can't resolve (`runs-on: ${{ inputs.runner }}`), neither waits for
+the install job nor downloads its artifact, and it can't have `inputs`: `cigen generate` refuses them, since its hash
+step would run that build. A GitHub matrix whose entries pick the runner (`${{ matrix.os }}`) counts each entry. Run
+such a job on every commit, or leave out `cigen_install` so every job installs the release for its own runner. cigen
+reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted runner's
+labels); any other runner, a runner group without `labels:` included, counts as Linux.
 
 ## The planner
 

@@ -911,8 +911,9 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    `D:\...` as a remote host). It installs from Git Bash and from MSYS2's and Cygwin's shells, and a checksum that isn't
    64 characters never matches.
 6. The `windows` job stops waiting for `build_cigen` (it downloaded the Linux binary it never runs, about two minutes).
-   Done: in `cigen_install: job` mode a job on a Windows runner, where the install job isn't on one, takes no cigen from
-   it, and such a job with `inputs` is a generate error. It can skip once it has a Windows cigen to hash with: a
+   Done: in `cigen_install: job` mode a job on another OS than the install job (`cigen::schema::runner_oses`, which
+   replay shares), or on a runner cigen can't resolve, takes no cigen from it, and such a job with `inputs` is a
+   generate error. It can skip once it has a Windows cigen to hash with: a
    Windows build in the install job, or the release install. Still to do: replay stops counting Windows runs as always
    running, and the docs lose their Windows caveats (skipping.md, setup.md, the case studies, STATUS known problems).
 
