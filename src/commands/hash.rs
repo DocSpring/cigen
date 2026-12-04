@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use cigen::hashing::{FileHasher, HashCache, JobHash, hash_job};
 use clap::Args;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -171,14 +171,22 @@ fn write_github_output(name: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+/// A job for `job_hashes`: its config id, the modules digest its generated hash step passes,
+/// and, for one instance of a cigen `matrix:` job, its entry as JSON (`--matrix`).
+pub struct ToHash {
+    pub config_id: String,
+    pub modules_digest: Option<String>,
+    pub matrix_entry: Option<String>,
+}
+
 /// Hashes several jobs with one config load and one file cache, for `cigen plan --hash-dir`.
-/// Each job is `(id, modules digest)`, and gets the hash `cigen hash --job` gives it; a job it
-/// can't hash gets its error, so the others still get theirs.
+/// Each job gets the hash `cigen hash --job` gives it with the same arguments, in order; a job
+/// it can't hash gets its error, so the others still get theirs.
 pub fn job_hashes(
     base_dir: &Path,
     config: Option<&Path>,
-    jobs: &[(String, Option<String>)],
-) -> Result<BTreeMap<String, Result<JobHash>>> {
+    jobs: &[ToHash],
+) -> Result<Vec<Result<JobHash>>> {
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
         Some(path) => resolve_path(&root, path),
@@ -188,16 +196,15 @@ pub fn job_hashes(
     let mut file_hasher = FileHasher::new(None);
     Ok(jobs
         .iter()
-        .map(|(job_id, modules_digest)| {
-            let hash = hash_job(
+        .map(|job| {
+            hash_job(
                 &config,
-                job_id,
+                &job.config_id,
                 &root,
                 &mut file_hasher,
-                modules_digest.as_deref(),
-                None,
-            );
-            (job_id.clone(), hash)
+                job.modules_digest.as_deref(),
+                job.matrix_entry.as_deref(),
+            )
         })
         .collect())
 }

@@ -27,6 +27,13 @@ fn substitute_as(text: &str, values: &Values, environment: bool) -> Result<Strin
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find("<<") {
+        // `\<<` is CircleCI's escape: a literal `<<`, without the backslash.
+        if let Some(before) = rest[..start].strip_suffix('\\') {
+            out.push_str(before);
+            out.push_str("<<");
+            rest = &rest[start + 2..];
+            continue;
+        }
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
         let end = after
@@ -240,6 +247,19 @@ mod tests {
         assert_eq!(
             substitute_env("<< pipeline.parameters.note >>", &values).unwrap(),
             "<nil>"
+        );
+    }
+
+    #[test]
+    fn an_escaped_tag_stays_as_written_without_its_backslash() {
+        let values = Values::from([("pipeline.git.branch".to_string(), "main".to_string())]);
+        assert_eq!(
+            substitute(
+                r"a \<< pipeline.git.branch >> << pipeline.git.branch >> x >> y \<< z",
+                &values
+            )
+            .unwrap(),
+            "a << pipeline.git.branch >> main x >> y << z"
         );
     }
 

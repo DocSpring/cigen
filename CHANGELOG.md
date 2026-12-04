@@ -31,9 +31,11 @@ Each release's section is its GitHub release notes.
   has passed and saves the job's pass; `cigen_gate` doesn't check it, and a recorder that fails leaves no pass.
   `parallelism` must be a whole number: a parameter (`<< parameters.n >>`) or a quoted string is an error, since cigen
   needs the count to check every container.
-- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does, and each instance of a
-  cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can
-  push can still write a pass that `main` will trust.
+- On CircleCI, each instance of a cigen `matrix:` job skips on its own: its hash step and the setup job's `cigen plan`
+  both pass its entry (`--matrix`; `cigen plan --matrix <name>=<entry>`), so changing one entry's value or inputs reruns
+  only that instance. Instances used to run on every commit.
+- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
+  cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
   never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
@@ -59,11 +61,14 @@ Each release's section is its GitHub release notes.
   module parameters, `image`, `env` and the rest), so `rust: { toolchain: '${{ matrix.rust }}' }` installs each entry's
   toolchain. A module checks each value as it checks a literal one. A job can't have both a cigen `matrix:` and a
   GitHub `strategy`.
-- Inside an expression, `matrix.<key>` becomes the instance's value as a string literal: in `${{ }}`, and in an `if:`
+- Inside an expression, `matrix.<key>` becomes the instance's value as a literal: in `${{ }}`, and in an `if:`
   without it (`if: matrix.target != ''`), which GitHub reads as an expression (#106). A command whose steps read the
   matrix gets each instance's values too; one that declares parameters and reads the matrix is an error (#105). Matrix
   values may be booleans and integers, kept as such in expressions (`!matrix.experimental`); a number with a fraction
-  (`3.10` reads as 3.1) or a value with `${{` is an error.
+  (`3.10` reads as 3.1), a plain value YAML reads as something else (`0x10`, `+5`, `True`, `~`), or a value with
+  `${{` is an error, naming its line. In a condition (a step's `if:`, or `github: { if: }`), a `${{ matrix.<key> }}`
+  with other text around it is an error; another key named `if`, such as an action's input, is text. A bare `if:` may
+  name `needs.setup-matrix` or `inputs.run-matrix`.
   Any other read (`toJSON(matrix)`, `matrix['os']`) is an error, so no `matrix.` reference reaches a generated job.
 - A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
   mapping or an empty value is an error that names the key (#48).

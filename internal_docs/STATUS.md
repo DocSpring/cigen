@@ -182,13 +182,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
   blocks; `src/orchestrator/matrix.rs`). Inside an expression (in `${{ }}`, or an `if:` without it, which GitHub
-  reads as one) `matrix.<key>` becomes the value as a string literal (`src/orchestrator/matrix_expr.rs`). A command
+  reads as one) `matrix.<key>` becomes the value as a literal, a string quoted and a boolean or integer bare
+  (`src/orchestrator/matrix_expr.rs`). A condition is a step's `if:` or the job's `github: { if: }`; in one, a
+  `${{ matrix.<key> }}` with other text around it is an error. A command
   whose steps read the matrix is inlined into each instance and given its values; one that declares parameters and
   reads the matrix (steps or defaults) is an error (`src/orchestrator/matrix_commands.rs`). Matrix values keep their
   YAML type (`MatrixScalar`: a boolean or integer goes into an expression bare, a string quoted); a number with a
-  fraction, or a value with `${{` or `}}`, is an error. An unknown key, or a read other than `matrix.<key>`
-  (`toJSON(matrix)`, `matrix['os']`), is an error: no `matrix.` reference reaches a generated job, which has no
-  provider matrix to read.
+  fraction, a plain value YAML reads as something else (`0x10`, `+5`, `True`, `~`, empty, also through an alias;
+  checked in the config's text by `src/config/matrix_values.rs`), or a value with `${{` or `}}`, is an error. An
+  unknown key, or a read other than `matrix.<key>` (`toJSON(matrix)`, `matrix['os']`), is an error: no `matrix.`
+  reference reaches a generated job, which has no provider matrix to read.
   Config loading checks a matrix job's modules once per instance, and a job with both a cigen `matrix:` and a GitHub
   `strategy` is an error.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
@@ -227,7 +230,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`), and continues with the config from
     `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter), passing the pipeline's
-    parameters on as JSON that `jq` writes from one environment variable per value (`build_continuation_steps`). A job with `inputs` and
+    parameters on as JSON that `jq` writes, each value read from a quoted heredoc (`build_continuation_steps`). A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job
@@ -237,7 +240,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     a job for it, and the gate doesn't check recorders. Pass keys name the branch
     (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
     `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
-    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
+    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. Each instance of a
+    cigen `matrix:` job passes its entry (`JobDefinition.matrix_entry`) to its hash step's `--matrix` and to the setup
+    job's `cigen plan --matrix <name>=<entry>`, so each has its own hash, key and pass. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
     definition, steps or commands; `pipeline_values.rs`) isn't planned, and neither is a job that needs one, transitively. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
     `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
     a marker in the workspace.
@@ -311,6 +316,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
   job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
+- `tests/circleci_skip_matrix.rs`: each instance of a cigen `matrix:` job saves exactly the key the setup job looks up
+  (branch-scoped v2), instances with the same inputs still get different keys, an unchanged tree skips every instance,
+  one instance's changed input or matrix value reruns only that instance, a job that needs the matrix job reruns when
+  one instance does and keeps them all, a parallel instance records through its recorder, and typed matrix values
+  (booleans, integers) hash the same in the setup job and the instance, as do values holding a pipeline tag or a
+  bare `<<`, which reach `--matrix` escaped as `\<<`. `tests/cigen_plan_matrix.rs`:
+  `cigen plan --matrix` hashes each instance as `cigen hash --matrix` does, and one naming no `--job` is an error.
 - `tests/circleci_skip_parallelism.rs`: a job with `parallelism` whose containers all pass records one pass, saved by
   its recorder under exactly the key the setup job looks up (also for a job that needs a cigen `matrix:` job), and next
   time the job and its recorder are left out; a changed input runs both again; one failed container records nothing;
@@ -558,11 +570,21 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
-
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
     not the link. Outside git, symlinks weren't listed at all. Links now hash by their text and their target (see
     "Symlinks" above).
+33. Resolved (PR #117): on CircleCI, the instances of a cigen `matrix:` job hashed without their entry, as the matrix
+    job is written (its `${{ matrix.* }}` inputs unexpanded), so two instances got one hash. The setup job's hash
+    didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
+    false skip.
+34. Resolved (PR #125): the setup job built the continuation's parameters JSON by putting each string value inside
+    quotes, so a value holding `"` or a newline made the JSON invalid and the pipeline never continued, and a backslash
+    arrived as a JSON escape (`a\tb` as a tab). Each value is now read from a quoted heredoc and written with `jq`; not
+    through `environment:`, where CircleCI sets an empty value to `<nil>`.
+35. On CircleCI, a job that uses an orb's command (`node/install`) skips like any other, but the orb's commands aren't
+    in the generated config, so whether they use a pipeline value can't be seen: a latent false skip. The design
+    (DIRECTION.md, "Pipeline values on CircleCI") makes such a job always run, with a per-orb opt-in for a pinned orb.
 
 ## Next
 
