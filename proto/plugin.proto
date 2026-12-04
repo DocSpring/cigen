@@ -135,6 +135,7 @@ message JobDefinition {
   string stage = 17;                   // Stage this job belongs to
   string modules_digest = 18;          // Digest of the job's module expansions, passed to `cigen hash`
   bool skip_flow = 19;                 // Whether the job gets a skip flow (`cigen::skip_flow`)
+  string config_id = 20;               // The job's id in the config (`build/test`), which `cigen hash --job` takes; `id` is the name it's generated as (`test`)
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

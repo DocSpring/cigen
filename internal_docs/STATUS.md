@@ -141,7 +141,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
     (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job and
     an instance of a cigen `matrix:` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
-    computes the job hash, an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
+    computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
+    is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. Generated `cigen` commands pass `--config` only
     when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
@@ -172,7 +173,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. Pass keys name the branch
     (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
-    `main`'s. A job that uses pipeline values (`<< pipeline.* >>`, in its steps, environment or commands;
+    `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
+    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. A job that uses pipeline values (`<< pipeline.* >>`, in its steps, environment or commands;
     `pipeline_values.rs`) isn't planned. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
     `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
     a marker in the workspace.
@@ -227,6 +229,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
   `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
   a job that uses a pipeline parameter, directly or through a command, runs with every value.
+  `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
@@ -285,6 +288,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   the project, in `cigen replay` and `cigen hash`; a commit its modules don't fit counts every job as ran.
 - `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs, but not to the
   `cigen_install` job or a cigen `matrix:` job's instances.
+- `tests/skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run in mockci: their hash
+  step names the config id (`build/test`), not the generated name. `tests/install_cigen.rs` covers an install job in a
+  subdirectory, which builds cigen and gets no skip flow.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.

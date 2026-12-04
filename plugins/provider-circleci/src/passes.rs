@@ -46,22 +46,27 @@ fn pass_key(job: &str, branch: &str) -> String {
     format!("cigen-pass-v2-{job}-{{{{ checksum \"/tmp/cigen/hashes/{job}\" }}}}-branch:{branch}:")
 }
 
-/// `cigen hash --job <id>` as the job runs it, with its modules digest.
+/// `cigen hash --job <config id>` as the job runs it, with its modules digest. A job in a
+/// subdirectory runs as `test` but is `build/test` in the config, which is all `cigen hash` knows.
 fn hash_command(job: &JobDefinition, config_flag: &str) -> String {
-    let mut command = format!("cigen hash --job {}{config_flag}", job.id);
+    let mut command = format!("cigen hash --job {}{config_flag}", job.config_id);
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --modules-digest {}", job.modules_digest));
     }
     command
 }
 
-/// `--job <id>[=<digest>]` for `cigen plan`, matching `hash_command`.
+/// `--job <name>[:<config id>][=<digest>]` for `cigen plan`, matching `hash_command`: it hashes
+/// the config id and writes the hash under the name the job runs as, as the job's own step does.
 pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
-    if job.modules_digest.is_empty() {
-        format!("--job {}", job.id)
-    } else {
-        format!("--job {}={}", job.id, job.modules_digest)
+    let mut arg = format!("--job {}", job.id);
+    if job.config_id != job.id {
+        arg.push_str(&format!(":{}", job.config_id));
     }
+    if !job.modules_digest.is_empty() {
+        arg.push_str(&format!("={}", job.modules_digest));
+    }
+    arg
 }
 
 /// Before the job's own steps: its hash, from the files as checked out, written with no

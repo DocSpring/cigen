@@ -38,10 +38,14 @@ pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(
     if provider != "github" && provider != "circleci" {
         return Err(AlwaysRuns::UnsupportedProvider);
     }
-    if config.cigen_install.job() == Some(job_id) {
+    let job = config.jobs.get(job_id);
+    // `cigen_install` names a config id (`tools/build`), and an expanded job is keyed by the name
+    // it's generated as (`build`).
+    let config_id = job.and_then(|job| job.config_id.as_deref());
+    if config.cigen_install.job() == Some(config_id.unwrap_or(job_id)) {
         return Err(AlwaysRuns::InstallBuilder);
     }
-    let Some(job) = config.jobs.get(job_id) else {
+    let Some(job) = job else {
         return Err(AlwaysRuns::NoInputs);
     };
     if job.matrix.is_some() || job.from_matrix {

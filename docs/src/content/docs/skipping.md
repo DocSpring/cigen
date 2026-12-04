@@ -14,6 +14,8 @@ its checkout. The exceptions run on every commit: the `cigen_install` job, which
 [`matrix:` job](/docs/jobs/#matrix). The steps:
 
 1. **Compute source hash.** `cigen hash --job <id>` hashes the job's inputs and writes the result to a step output.
+   `<id>` is the job's id in the config: a job in `jobs/build/test.yml` is generated as `test` (or `build_test` with
+   `stage_prefix`), and hashed as `build/test`.
 2. **Restore skip cache.** `actions/cache` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green.
@@ -79,8 +81,9 @@ workflows:
           - run: cargo test
 ```
 
-Every other job in that workflow then needs that job and takes cigen from the `cigen-bin` artifact it uploads. The job
-must exist, and must be in the same workflow as the jobs that skip:
+Every other job in that workflow then needs that job and takes cigen from the `cigen-bin` artifact it uploads. Name it
+by its id in the config (`tools/build_cigen` for a job in `jobs/tools/build_cigen.yml`). The job must exist, and must be
+in the same workflow as the jobs that skip:
 
 ```yaml
 # cigen.yml

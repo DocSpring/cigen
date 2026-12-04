@@ -83,6 +83,8 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   from a job that builds it (`cigen_install: { job: <id> }`). `CIGEN_RELEASE_URL` on the runner points the download at
   a mirror.
 - Hash steps and the generated header name the config the workflow came from (`cigen.yml` or `.cigen`).
+- A job in a subdirectory (`jobs/build/test.yml`) is hashed by its config id, `build/test`, where its hash step used to
+  fail; `cigen_install` takes the config id too.
 - The default `on:` includes `merge_group`, so a merge queue's required checks report. Under a queue, a job the pull
   request changed runs three times today: on the pull request, in the queue and on `main`.
 

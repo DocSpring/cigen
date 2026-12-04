@@ -10,6 +10,8 @@ pub(crate) struct SkipFlow {
     pub(crate) condition: String,
 }
 
+/// `job_id` is the job's generated name, which keys its pass markers; `config_id` is its id in
+/// the config, which `cigen hash --job` takes (`build/test` for a job generated as `test`).
 /// `config_flag` is what `cigen hash` needs to find the config (empty for the default names).
 /// `modules_digest` is the digest of the job's module expansions when it was generated, so the
 /// hash covers the steps this workflow runs even if a different cigen computes it.
@@ -18,6 +20,7 @@ pub(crate) struct SkipFlow {
 /// (`toJSON(matrix)`) and each entry gets its own hash, skip key and pass marker.
 pub(crate) fn build_skip_flow(
     job_id: &str,
+    config_id: &str,
     config_flag: &str,
     modules_digest: &str,
     matrix: bool,
@@ -38,14 +41,14 @@ pub(crate) fn build_skip_flow(
             "mkdir -p .cigen/skip-cache\n",
             "mkdir -p .cigen/cache\n",
             "cigen hash \\\n",
-            "  --job {job_id}{config_flag} \\\n",
+            "  --job {config_id}{config_flag} \\\n",
             "  --base-dir . \\\n",
             "{digest_arg}",
             "{matrix_arg}",
             "  --output job_hash \\\n",
             "  --cache .cigen/cache/file-hashes.json\n"
         ),
-        job_id = job_id,
+        config_id = config_id,
         config_flag = config_flag,
         digest_arg = digest_arg,
         matrix_arg = matrix_arg
@@ -166,7 +169,7 @@ mod tests {
 
     #[test]
     fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
-        let flow = build_skip_flow("clippy", "", "", false);
+        let flow = build_skip_flow("clippy", "clippy", "", "", false);
         let with = flow
             .restore_step
             .get(Value::String("with".into()))

@@ -144,8 +144,8 @@ Plan a setup job: hash jobs, then write the config to continue with, without the
 Usage: cigen plan [OPTIONS]
 
 Options:
-      --hash-dir <DIR>            Write each `--job`'s hash to `<dir>/<job id>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
-      --job <ID[=DIGEST]>         A job to hash, as `<id>` or `<id>=<modules digest>` (the digest its own hash step passes)
+      --hash-dir <DIR>            Write each `--job`'s hash to `<dir>/<name>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
+      --job <NAME[:ID][=DIGEST]>  A job to hash: the name it runs as, its config id if that differs, and the digest its own hash step passes (`test:build/test=4f1c`)
       --config <CONFIG>           The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
       --base-dir <BASE_DIR>       The directory job inputs are relative to [default: .]
       --circleci-continue <FILE>  The CircleCI config to continue with (the generated `.circleci/main.yml`)
