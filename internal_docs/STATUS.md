@@ -36,8 +36,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   isn't 2xx, a body that isn't the protocol's, a pass for a key nobody asked about or twice, a scope other than
   `trusted` or `ref`) is an error, which means no passes. A record is refused under events other than the five that may
   record and without an OIDC token; a 429 or `"recorded": false` is `Recorded::No`, and a `recorded` that isn't a bool
-  is an error. The token never goes over plain HTTP except to `localhost`, and `Debug` output redacts it. Nothing uses
-  it yet: the GitHub planner still looks up and records through the Actions cache.
+  is an error. The token never goes over plain HTTP except to `localhost`, and `Debug` output redacts it. `cigen plan --github-decide
+--store-url <url> --hash <name>=<hash>` looks the planned jobs up through it (`plan_github/store.rs`; no token and no
+  `GITHUB_REPOSITORY_ID`, or any lookup error, makes every job a miss, with a warning), and `cigen record --store-url
+<url> --job <name>=<hash>` (`src/commands/record.rs`) records through it, only under the five events and always
+  exiting 0, with a warning for a pass the store didn't keep or couldn't take. No generated workflow uses either yet: the
+  GitHub planner still looks up and records through the Actions cache.
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
@@ -152,11 +156,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   The `node` module's loose version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as
   `engines.node`'s `>=20 <23`; `src/hashing/floating/node/mod.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL`
   (default `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out,
-  that the version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does.
-  Setup-node gets `check-latest: true` for a loose version. A version cigen can't read (`lts/-1`, `stable`) fails
-  generation and the hash. A failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`,
-  `nightly-2026-12-01`, `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed
-  already, so Node isn't resolved there.
+  that the version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. On
+  GitHub an exact version is a pin too, resolving to itself, and the hash step writes each module's release as
+  `node_release_<digest of the module's path>`. setup-node's `node-version` reads it (the version as written, with
+  `check-latest: true` for a loose one, when it's empty or the job has no hash step), so a version changed without
+  regenerating still installs the release the hash names. The planner writes each planned job's releases as
+  `node_releases_<job>`, and the job's hash step takes them (`cigen hash --node-releases`), so a planned job hashes and
+  installs the release its plan hashed. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
+  failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
+  `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
+  resolved there.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
@@ -442,6 +451,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   an out-of-time lookup and a token over plain HTTP to another host, or to one named only in the URL's user info
   (`http://localhost@127.0.0.2`), send nothing; a tokenless lookup ignores a `ref` pass; `Debug` never prints the
   token. `tests/store_http_proxy.rs`: plain HTTP to this machine bypasses `HTTP_PROXY` and `ALL_PROXY`.
+  `tests/cigen_store_plan.rs`: the same through the `cigen` binary with a job's environment: `main`'s recorded pass
+  skips on `main` and pull requests, a pull request's never on `main`, untrusted events and tokenless runs record
+  nothing, every failure mode plans the job to run within the deadline, and every failed record still exits 0.
 - `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
   skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
   record.
@@ -623,7 +635,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   used once; replay reruns after a release by commit date, `--no-resolve` doesn't, and replay without the index fails
   naming `--no-resolve`. `tests/module_node_floating.rs`: in mockci, a GitHub job reruns when a matching release is
   published, a pass recorded while the index was unreachable is never matched by a later resolved run on the same
-  commit, and a CircleCI job reruns on a new image tag and not on a new release in the index.
+  commit, a CircleCI job reruns on a new image tag and not on a new release in the index, setup-node gets the release
+  the hash names (and the version file when offline), and a planned job installs the release its plan hashed though
+  a newer one is in the index by the time it runs, and records its pass under the plan's hash.
 - `tests/scheduled_runs.rs`: a scheduled run (mockci's `OnBranch` event named `schedule`) runs a job that passed with the same hash,
   and pushes after it still skip.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
@@ -738,7 +752,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
     needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
-    `nodejs.org/dist/index.json`, with the same limits (and known problem 36). Moving image tags aren't resolved
+    `nodejs.org/dist/index.json`, with the same limits. Moving image tags aren't resolved
     (known problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
@@ -758,12 +772,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     orb's commands aren't in the generated config, so whether they use a pipeline value couldn't be seen: a latent false
     skip. Such a job now always runs, unless the orb is listed in `circleci: { orbs_without_pipeline_values }` and
     pinned to an exact version.
-36. On GitHub, a loose Node version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest release in
-    nodejs.org's index, but `actions/setup-node` installs the newest one in its own manifest (the module sets
-    `check-latest: true`, so not an older one in the runner's tool cache), and that manifest lags nodejs.org by hours.
-    A job that runs in that window passes on an older Node than its hash names, and then keeps skipping on the newer
-    one. Installing exactly the resolved version, from the hash step's output, comes after #90 (#115). Pin an exact
-    version where that matters.
+36. Resolved (#115): on GitHub, a loose Node version (`22`, `lts/*`, an `engines.node` range) was hashed as the
+    newest release in nodejs.org's index, but `actions/setup-node` installed the newest one in its own manifest, which
+    lags nodejs.org by hours, so a job could pass on an older Node than its hash named. setup-node now installs the
+    release the hash step resolved, and a planned job the release its plan hashed.
 
 ## Next
 

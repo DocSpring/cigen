@@ -91,18 +91,19 @@ cigen hash --job test
 cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 ```
 
-| Option                               | What it does                                                                                                                                                                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--job <id>`                         | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                                                        |
-| `-p`, `--pattern <glob>`             | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`.                                                                     |
-| `--config <path>`                    | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                                                                                            |
-| `--base-dir <dir>`                   | The project root that globs are relative to. Default `.`.                                                                                                                                                     |
-| `--output <name>`                    | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                                                                                                |
-| `--cache <file>`                     | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                                                                                             |
-| `--matrix <json>`                    | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash. |
-| `--pipeline-value <name>=<value>`    | A CircleCI pipeline value as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name, and the rest is the value, whatever it holds. Repeat it for more values.                 |
-| `--uses-pipeline-value <job>=<name>` | A job, by config id, that uses a pipeline value. The value goes into that job's hash, and so into the hash of every job that needs it. A value a job uses that no `--pipeline-value` gives is an error.       |
-| `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation (a cigen bug) and still prints its own.                                                                    |
+| Option                               | What it does                                                                                                                                                                                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--job <id>`                         | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                                                                                             |
+| `-p`, `--pattern <glob>`             | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`.                                                                                                          |
+| `--config <path>`                    | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                                                                                                                                 |
+| `--base-dir <dir>`                   | The project root that globs are relative to. Default `.`.                                                                                                                                                                                          |
+| `--output <name>`                    | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                                                                                                                                     |
+| `--cache <file>`                     | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                                                                                                                                  |
+| `--matrix <json>`                    | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash.                                      |
+| `--pipeline-value <name>=<value>`    | A CircleCI pipeline value as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name, and the rest is the value, whatever it holds. Repeat it for more values.                                                      |
+| `--uses-pipeline-value <job>=<name>` | A job, by config id, that uses a pipeline value. The value goes into that job's hash, and so into the hash of every job that needs it. A value a job uses that no `--pipeline-value` gives is an error.                                            |
+| `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation (a cigen bug) and still prints its own.                                                                                                         |
+| `--node-releases <json>`             | The Node releases a planner resolved the job's Node versions to (`{"22": "v22.12.0"}`). The job hashes those rather than a release published since. With `--output`, each resolved release is written as `node_release_<digest>` for `setup-node`. |
 
 Patterns that match no files hash to the word `empty`.
 
@@ -317,16 +318,47 @@ summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a mis
 empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or artifacts
 behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event schedule` run every job.
 
-| Option                                  | What it does                                                                     |
-| --------------------------------------- | -------------------------------------------------------------------------------- |
-| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest. |
-| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.        |
-| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                |
-| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                               |
-| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                             |
-| `--run-attempt <n>`                     | `github.run_attempt`.                                                            |
-| `--force <value>`                       | `true` runs every job.                                                           |
-| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                  |
+| Option                                  | What it does                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.     |
+| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.            |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                    |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                                   |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                                 |
+| `--run-attempt <n>`                     | `github.run_attempt`.                                                                |
+| `--force <value>`                       | `true` runs every job.                                                               |
+| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                      |
+| `--store-url <url>`                     | Look the jobs up in an HTTP pass-record store at this base URL, in place of `--hit`. |
+| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                          |
+| `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                  |
+
+With `--store-url`, the planner asks the store itself, in batches of 256 keys, signed in with the job's GitHub OIDC token
+(audience `cigen`; the job needs `id-token: write`). One 10-second deadline covers the token request and every batch (2
+seconds a call, no retries). Without a token request (a fork's pull request), it asks without one, naming the repository
+by `GITHUB_REPOSITORY_ID`, and the store answers with the repository's trusted passes only if it's public. A job skips
+only on a pass the store found for its exact key. Everything else runs every job, with a warning: no token and no
+repository id, a failed token request, a store that's down, slow or answers with anything but the protocol's 2xx JSON
+for the keys asked about. Naming a job twice in `--hash` or `--hit` is an error. No generated workflow uses it yet.
+
+## `cigen record`
+
+Records the passes a GitHub Actions run earned in an HTTP pass-record store, signed in with the job's OIDC token:
+
+```sh
+cigen record --store-url https://store.example/cigen --job build=9f2c... --job test=0b1d...
+```
+
+It records only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` runs; under any other
+event it records nothing. A pass is never needed for a run to be correct, so a record that fails (no token, refused,
+over quota, the store down) prints a warning and the command still succeeds. The store decides each pass's scope from
+the token: a push to the default branch writes passes every run reads, and any other ref passes only it reads. A job
+given an empty hash (one that didn't pass) is skipped. No generated workflow uses it yet.
+
+| Option                | What it does                                           |
+| --------------------- | ------------------------------------------------------ |
+| `--store-url <url>`   | The store's base URL.                                  |
+| `--job <name>=<hash>` | A job that passed, by its generated name, at its hash. |
+| `--generation <n>`    | The key generation. Default `0`.                       |
 
 ## `cigen replay`
 
