@@ -40,6 +40,10 @@ Each release's section is its GitHub release notes.
 - On GitHub Actions, each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job
   is hashed as that instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes
   each of its instances, so it reruns when any one of them does. Instances used to run on every commit.
+- A tracked symlink hashes by where it points and what it points at (a file's content, or the files under a
+  directory), so changing its target reruns the job even when the target is outside the job's inputs. A link to a
+  directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
+  (#97).
 
 ### Config
 
@@ -55,6 +59,12 @@ Each release's section is its GitHub release notes.
   module parameters, `image`, `env` and the rest), so `rust: { toolchain: '${{ matrix.rust }}' }` installs each entry's
   toolchain. A module checks each value as it checks a literal one. A job can't have both a cigen `matrix:` and a
   GitHub `strategy`.
+- Inside an expression, `matrix.<key>` becomes the instance's value as a string literal: in `${{ }}`, and in an `if:`
+  without it (`if: matrix.target != ''`), which GitHub reads as an expression (#106). A command whose steps read the
+  matrix gets each instance's values too; one that declares parameters and reads the matrix is an error (#105). Matrix
+  values may be booleans and integers, kept as such in expressions (`!matrix.experimental`); a number with a fraction
+  (`3.10` reads as 3.1) or a value with `${{` is an error.
+  Any other read (`toJSON(matrix)`, `matrix['os']`) is an error, so no `matrix.` reference reaches a generated job.
 - A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
   mapping or an empty value is an error that names the key (#48).
 - The `kache` module caches Rust compiles with [kache](https://github.com/kunobi-ninja/kache), at a pinned release:

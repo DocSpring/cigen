@@ -117,7 +117,7 @@ mod tests {
         let mut matrix = job(&["src/**"]);
         matrix.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([(
             "rust".to_string(),
-            vec!["stable".to_string()],
+            vec!["stable".into()],
         )])));
         let mut instance = job(&["src/**"]);
         instance.matrix_entry = BTreeMap::from([("rust".to_string(), "stable".to_string())]);
