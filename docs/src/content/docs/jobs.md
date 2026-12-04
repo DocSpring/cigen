@@ -66,7 +66,9 @@ To choose a GitHub runner for a container job, set `runs-on` in the job's `githu
 
 `needs` takes one job id or a list. Every id must be a job in the config, and a job can't need itself. Generated jobs
 keep the dependencies. A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
-would (see [inputs](/docs/inputs/)).
+would (see [inputs](/docs/inputs/)). A job that a matrix runs in several stages (`- { stage: us }`, `- { stage: eu }`,
+with `stage_prefix` on) is needed stage by stage: a job in the `us` stage needs `us_build`, and a job in a stage `build`
+has no instance in (an approval in `review`) needs every instance.
 
 ## Services
 
