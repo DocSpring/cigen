@@ -317,4 +317,13 @@ fn each_instance_of_a_cigen_matrix_job_is_planned_on_its_own() {
         Outcome::Skipped,
         "{swapped}"
     );
+    // The gate records each instance on its own: the one that ran, not the one that skipped.
+    let gate = swapped.job("cigen_gate");
+    assert!(gate.ran("Record lint-mild"), "{swapped}");
+    assert!(!gate.ran("Record lint-plain"), "{swapped}");
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    for job in ["lint-plain", "lint-mild"] {
+        assert_eq!(again.job(job).result, Outcome::Skipped, "{again}");
+    }
 }
