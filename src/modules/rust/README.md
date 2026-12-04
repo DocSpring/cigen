@@ -65,6 +65,11 @@ project root, to the hash of every job that uses it. It also adds the same files
 step can `cd` into a nested workspace (a fuzz crate) that reads its own lockfile, config and toolchain file, and the
 toolchain file it found. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
 
+A toolchain that moves (`stable`, `beta`, `nightly`, or a version without its patch, such as `1.80`), from `toolchain:`
+or the toolchain file, is resolved when the job is hashed: cigen fetches what the channel points to now from
+`static.rust-lang.org` and hashes that, so a new Rust release reruns the job. An exact toolchain (`1.80.1`,
+`nightly-2026-12-01`) isn't fetched. If the fetch fails, the job runs.
+
 ## Pinned actions
 
 | Action                | Release | Commit                                     |

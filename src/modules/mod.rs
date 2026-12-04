@@ -78,6 +78,11 @@ pub trait Module {
     fn inputs(&self) -> Vec<String>;
     /// The steps the module adds for `provider`.
     fn expand(&self, provider: &str) -> Result<Expansion>;
+    /// Pins that name a moving target (`toolchain: stable`), which the hash resolves to what
+    /// they name at `root` now (see `crate::hashing::floating`).
+    fn floating(&self, _root: &Path) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        Ok(Vec::new())
+    }
 }
 
 /// What a module adds to a job: steps `before` its own steps and `after` them, and service

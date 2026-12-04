@@ -4,6 +4,20 @@ Each release's section is its GitHub release notes.
 
 ## Unreleased
 
+### Upgrading
+
+- A job that uses the `rust` module with a floating toolchain (`stable`, the default, or `beta`, `nightly`, `1.80`) now
+  hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
+
+### Skipping
+
+- A floating Rust channel is resolved when a job is hashed: `cigen hash` fetches the channel's current manifest checksum
+  from `static.rust-lang.org`, so a new release reruns the jobs that use it instead of letting them skip. If the fetch
+  fails, the job runs. `cigen explain` shows what each channel resolved to.
+- A scheduled run (`on: schedule`) never skips, and still records its pass.
+- `cigen replay` resolves floating channels as of each commit's date. `--no-resolve` treats them as never changing, for
+  offline use, and says that overstates skips.
+
 ### Config
 
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept

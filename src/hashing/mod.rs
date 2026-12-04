@@ -2,6 +2,7 @@
 //! that went into it (`job`, computed in `hasher`).
 
 mod files;
+pub mod floating;
 mod hasher;
 mod job;
 mod matrix;

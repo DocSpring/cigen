@@ -13,6 +13,8 @@ use serde_yaml::Mapping;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod floating;
+
 /// `Swatinem/rust-cache` v2.9.3.
 const RUST_CACHE: &str = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0";
 
@@ -279,6 +281,10 @@ impl Module for Rust {
         inputs.sort();
         inputs.dedup();
         inputs
+    }
+
+    fn floating(&self, root: &Path) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        floating::pins(&self.toolchain, root)
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {
