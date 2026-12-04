@@ -281,8 +281,8 @@ runs GitHub's own matrix gets a warning: its hash is the job's, which no entry's
 
 ### On GitHub Actions
 
-Two more modes are the steps of a GitHub planner job, which plans a whole workflow before any job starts. No generated
-workflow runs them yet: the planner is being built ([roadmap](/docs/roadmap/)).
+Two more modes are the steps of the GitHub planner job (`cigen_plan`), which plans a whole workflow before any job
+starts. A workflow with [`skip: planner`](/docs/skipping/#the-planner) runs them, from 0.2.1 (unreleased).
 
 ```sh
 cigen plan --github-hashes --github-job build --github-job test:build/test

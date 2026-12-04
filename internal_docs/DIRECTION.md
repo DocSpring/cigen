@@ -45,8 +45,9 @@ useful escape hatch.
 
 ## The planner and pass-record stores
 
-Designed December 2026; not built. Today each job checks its own marker after it starts (STATUS, "What works"). This
-replaces that with a plan made once, before any job starts.
+Designed December 2026. The GitHub planner is built behind `skip: planner` (PR #90; STATUS, "What works"), and
+cigen's own CI runs on it; the pass-record stores aren't built. Without the planner, each job checks its own marker
+after it starts. The planner replaces that with a plan made once, before any job starts.
 
 A job that runs GitHub's own matrix (`github: { strategy }`) runs once per entry with one definition, so its pass
 records must be per entry (STATUS known problem 23). The plan has one output per job, so until the planner can
@@ -77,7 +78,7 @@ test:
     - checkout, install cigen
     - run: cigen hash --job test --expect ${{ needs.cigen_plan.outputs.test_hash }} --github-output
     - the job's own steps
-    - record the pass under the hash the job computed (only reached if every step passed)
+    - output the hash it computed, for the gate to record
 cigen_gate:
   needs: [build, test] # every job in the workflow, not cigen_plan
   if: ${{ always() }}
@@ -285,9 +286,12 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 
 1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).
 2. `cigen plan` locally, read-only, with reasons. This is also the first agent tool in order-of-work item 5.
-3. Generate the planner, the job conditions and the gate behind `skip: planner`. Jobs lose their in-job lookup and
-   early exit and keep the record step. Keys move to the new format, so the first run after upgrading runs every job.
-   Once cigen's own CI runs green on it, `planner` becomes the default and `in_job` the opt-out.
+3. Generate the planner, the job conditions and the gate behind `skip: planner` (done in PR #90, with cigen's own CI
+   switched to it). Jobs lose their in-job lookup, early exit and record step: the gate records each planned job that
+   succeeded, under the hash the job output, because the Actions cache's entry version hashes the compression method
+   (zstd or gzip, by what the runner has), so only a save from the planner's kind of runner (`ubuntu-latest`) matches
+   its lookup. Keys move to the new format, so the first run after upgrading runs every job. Once cigen's own CI has
+   run green on it for a while, `planner` becomes the default and `in_job` the opt-out.
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
    implements the same protocol.
 5. S3/R2, then Redis.
@@ -304,9 +308,11 @@ skip-when-a-need-failed rule.
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
 - Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target` runs in mockci, and
   environments with deployment-branch rules.
-- Scenarios: a build input change makes the dependent test run; a dependency of a running job isn't skipped; store
-  down, a crashed planner and a cancelled planner each run everything and end green; a pull request can't make `main`
-  skip; a fork reads but never writes; "re-run all jobs" runs everything.
+- Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
+  job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
+  fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
+- Still to come: a cancelled planner or job (mockci doesn't model cancellation), store-down scenarios once a store
+  client exists, a pull request that can't make `main` skip under a store, and a fork that reads but never writes.
 
 ## Config: one schema, two layouts
 

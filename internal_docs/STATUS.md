@@ -226,7 +226,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   it into the build). v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
-  provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step.
+  provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
+  workflow has `skip: planner` (`.cigen/workflows/ci.yml`): `cigen_plan` waits for `build_cigen` and plans `fmt`,
+  `clippy` and `test`, and `cigen_gate` should be the branch's one required check. The docs workflow's `ci_gate` waits
+  for the `cigen_gate` check, since `test` can now be skipped.
 
 ## Tests
 

@@ -49,6 +49,7 @@ workflows:
 | `packages`  | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
 | `checkout`  | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.             |
 | `artifacts` | Accepted, but neither provider generates anything from it yet.                                      |
+| `skip`      | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.    |
 | `github`    | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`. |
 | `circleci`  | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.               |
 
