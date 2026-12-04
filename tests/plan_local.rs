@@ -51,13 +51,11 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
     let at = workflow_path.display();
 
     let hashes = run_step(repo.path(), step_script(&workflow, "cigen_plan", "hashes"));
+    // The planner also outputs what some hashes took in (`node_releases_<job>`).
     let planned: BTreeMap<String, String> = hashes
         .iter()
-        .map(|(output, hash)| {
-            (
-                output.strip_prefix("hash_").unwrap().to_string(),
-                hash.clone(),
-            )
+        .filter_map(|(output, hash)| {
+            Some((output.strip_prefix("hash_")?.to_string(), hash.clone()))
         })
         .collect();
     let locally_planned = ids(local.iter().filter(|(_, job)| job["planned"] == true));

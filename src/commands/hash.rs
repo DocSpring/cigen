@@ -3,7 +3,7 @@ use anyhow::{Context, Result, bail};
 use cigen::hashing::{FileHasher, HashCache, JobHash, PipelineValues, hash_job};
 use clap::Args;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -52,19 +52,33 @@ pub struct HashArgs {
     /// warning annotation and carries on with the hash it computed. Empty means no plan.
     #[arg(long = "expect", requires = "job")]
     pub expect: Option<String>,
+
+    /// The Node releases the planner resolved this job's loose Node versions to, as JSON
+    /// (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published
+    /// since. Empty means no plan.
+    #[arg(long = "node-releases", requires = "job")]
+    pub node_releases: Option<String>,
 }
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
-        let job_hash = job_hash(
-            &args.base_dir,
-            args.config.as_deref(),
-            args.cache_path.as_deref(),
-            job_id,
-            args.modules_digest.as_deref(),
-            args.matrix.as_deref(),
-            &args.pipeline.parse()?,
-        )?;
+        let pipeline = args.pipeline.parse()?;
+        let planned = planned_node_releases(args.node_releases.as_deref());
+        let job_hash =
+            cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
+                job_hash(
+                    &args.base_dir,
+                    args.config.as_deref(),
+                    args.cache_path.as_deref(),
+                    job_id,
+                    args.modules_digest.as_deref(),
+                    args.matrix.as_deref(),
+                    &pipeline,
+                )
+            })?;
+        for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
+            println!("{warning}");
+        }
         // A hash used once (a version cigen couldn't resolve, a file it can't hash) can't be
         // the plan's, and that's not a bug.
         let expect = args
@@ -73,6 +87,12 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             .filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
         if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash) {
             println!("{warning}");
+        }
+        // Before the hash, which a step reads last: the release the job's `setup-node` installs.
+        if args.output_name.is_some() {
+            for (output, release) in &job_hash.release_outputs {
+                write_github_output(output, release)?;
+            }
         }
         emit(&args, &job_hash.hash)
     } else {
@@ -139,6 +159,41 @@ pub fn job_hash(
     )?;
     file_hasher.save()?;
     Ok(job_hash)
+}
+
+/// `--node-releases`: a JSON object of loose version → release tag. Anything else is ignored
+/// with a warning: the job resolves its versions itself, and its hash then differs from the
+/// plan's only if a release was published since.
+fn planned_node_releases(json: Option<&str>) -> BTreeMap<String, String> {
+    let Some(json) = json.map(str::trim).filter(|json| !json.is_empty()) else {
+        return BTreeMap::new();
+    };
+    serde_json::from_str(json).unwrap_or_else(|error| {
+        println!(
+            "::warning title=cigen hash::the planner's Node releases aren't valid JSON ({error}), so this job resolves its own"
+        );
+        BTreeMap::new()
+    })
+}
+
+/// A warning for each planned release the job didn't hash: a version the job doesn't have, or a
+/// tag its version doesn't take in (the job resolved that version itself).
+fn planned_release_warnings(
+    planned: &BTreeMap<String, String>,
+    hashed: &BTreeMap<String, String>,
+) -> Vec<String> {
+    planned
+        .iter()
+        .filter_map(|(spec, tag)| match hashed.get(spec) {
+            None => Some(format!(
+                "::warning title=cigen hash::the planner's Node release for `{spec}` ({tag}) matches no loose Node version of this job"
+            )),
+            Some(release) if tag.trim_start_matches('v') != release => Some(format!(
+                "::warning title=cigen hash::the planner's Node release for `{spec}` ({tag}) isn't a release `{spec}` takes in, so this job resolved it to v{release} itself"
+            )),
+            Some(_) => None,
+        })
+        .collect()
 }
 
 /// The `::warning::` annotation for a job whose hash differs from the planner's, if it does.
@@ -248,7 +303,32 @@ pub fn job_hashes(
 
 #[cfg(test)]
 mod tests {
-    use super::expect_warning;
+    use super::{expect_warning, planned_release_warnings};
+
+    #[test]
+    fn a_planned_release_the_job_didnt_hash_warns() {
+        let planned = [
+            ("22".to_string(), "v21.0.0".to_string()),
+            ("23".to_string(), "v23.1.0".to_string()),
+            ("20".to_string(), "v20.18.1".to_string()),
+        ]
+        .into();
+        let hashed = [
+            ("22".to_string(), "22.12.0".to_string()),
+            ("20".to_string(), "20.18.1".to_string()),
+        ]
+        .into();
+        let warnings = planned_release_warnings(&planned, &hashed);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].contains("`22` (v21.0.0) isn't a release `22` takes in"),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings[1].contains("`23` (v23.1.0) matches no loose Node version"),
+            "{warnings:?}"
+        );
+    }
 
     #[test]
     fn only_a_different_planned_hash_warns() {

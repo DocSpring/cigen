@@ -52,6 +52,11 @@ enum Commands {
         #[command(flatten)]
         args: Box<commands::PlanArgs>,
     },
+    /// Record the passes a GitHub Actions run earned in an HTTP pass-record store
+    Record {
+        #[command(flatten)]
+        args: commands::RecordArgs,
+    },
     /// Estimate how many job runs cigen would have skipped over the project's git history
     Replay {
         #[command(flatten)]
@@ -89,6 +94,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Expand { args }) => commands::expand_command(args)?,
         Some(Commands::Explain { args }) => commands::explain_command(args)?,
         Some(Commands::Plan { args }) => commands::plan_command(*args)?,
+        Some(Commands::Record { args }) => commands::record_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
         None => {

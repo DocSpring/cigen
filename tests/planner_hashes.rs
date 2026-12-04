@@ -19,8 +19,15 @@ fn every_planned_jobs_hash_matches_the_planners() {
         let planned = run_step(repo.path(), step_script(&workflow, "cigen_plan", "hashes"));
         assert!(!planned.is_empty(), "{}", path.display());
         for (output, plan_hash) in &planned {
-            let job = output.strip_prefix("hash_").expect("hash_<job>");
-            let own = run_step(repo.path(), step_script(&workflow, job, "compute_hash"));
+            let Some(job) = output.strip_prefix("hash_") else {
+                continue;
+            };
+            // The Node releases the plan hashed, as the job's `needs.cigen_plan.outputs` give them.
+            let (script, mut env) = step_script(&workflow, job, "compute_hash");
+            if let Some(releases) = planned.get(&format!("node_releases_{job}")) {
+                env.push(("CIGEN_NODE_RELEASES".to_string(), releases.clone()));
+            }
+            let own = run_step(repo.path(), (script, env));
             assert_eq!(
                 own.get("job_hash"),
                 Some(plan_hash),

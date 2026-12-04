@@ -57,6 +57,9 @@ pub fn run_step(
         .env("PATH", path)
         .env("GITHUB_OUTPUT", output_file.path())
         .env("CIGEN_EXPECT", "")
+        .env("CIGEN_NODE_RELEASES", "")
+        .env("CIGEN_NODE_DIST_URL", super::node_dist_url())
+        .env("CIGEN_RUST_DIST_URL", super::rust_dist_url())
         .envs(env);
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_") {

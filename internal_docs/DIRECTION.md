@@ -308,8 +308,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
    run green on it for a while, `planner` becomes the default and `in_job` the opt-out.
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
    implements the same protocol. The reference server is built (`crates/passstore`), and so is the client behind the
-   trait (`src/store/`, not used yet). Still to come: the planner looks up through it in one batch with an overall
-   deadline, the gate records through it, opt-in config generates both (the GitHub Actions cache stays the default,
+   trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
+   and `cigen record`. Still to come: opt-in config generates both (the GitHub Actions cache stays the default,
    with byte-identical keys and hashes), and mockci scenarios for each failure mode and for fork pull requests.
 5. S3/R2, then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
@@ -560,11 +560,6 @@ and why (the default, a module, a command word and where it is, something opaque
 Floating Rust channels are resolved at hash time, and scheduled runs never skip: built in PR #83 and described in
 STATUS.md and the skipping docs. What's left:
 
-- **Install the Node the hash names.** The `node` module's loose versions are resolved from
-  `https://nodejs.org/dist/index.json` (#115), but `actions/setup-node` installs the newest release in its own
-  manifest (`check-latest`), which lags nodejs.org by hours (STATUS known problem 36). After #90, setup-node gets the exact resolved version from the hash step's output (the spec only
-  for a job with no hash step), a planned job installs exactly what the plan hashed, and an unresolved run records no
-  pass a resolved run can match.
 - **Outside the hash, and documented:** the runner image (`ubuntu-latest`), floating container tags (`rust:latest`),
   and tools a step installs without a version (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe.
 
