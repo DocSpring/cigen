@@ -64,7 +64,6 @@ pub(super) fn directory(base: &str, text: &str) -> Place {
     let variable = text
         .strip_prefix("${")
         .and_then(|rest| rest.split_once('}'))
-        .map(|(name, rest)| (name, rest))
         .or_else(|| {
             let rest = text.strip_prefix('$')?;
             let end = rest
