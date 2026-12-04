@@ -53,6 +53,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::PlanArgs,
     },
+    /// Estimate how many job runs cigen would have skipped over the project's git history
+    Replay {
+        #[command(flatten)]
+        args: commands::ReplayArgs,
+    },
     /// Check the config and list every problem in it
     Validate {
         #[command(flatten)]
@@ -85,6 +90,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Expand { args }) => commands::expand_command(args)?,
         Some(Commands::Explain { args }) => commands::explain_command(args)?,
         Some(Commands::Plan { args }) => commands::plan_command(args)?,
+        Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
         None => {
             // Default to generate command

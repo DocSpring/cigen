@@ -13,10 +13,10 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.1.0
+    - name: Install cigen 0.2.0
       run: |
         set -eu
-        version=0.1.0
+        version=0.2.0
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         case "$(uname -s)" in
           Linux) os=unknown-linux-musl ;;
@@ -114,10 +114,10 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.1.0
+    - name: Install cigen 0.2.0
       run: |
         set -eu
-        version=0.1.0
+        version=0.2.0
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         case "$(uname -s)" in
           Linux) os=unknown-linux-musl ;;
@@ -212,10 +212,10 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.1.0
+    - name: Install cigen 0.2.0
       run: |
         set -eu
-        version=0.1.0
+        version=0.2.0
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         case "$(uname -s)" in
           Linux) os=unknown-linux-musl ;;

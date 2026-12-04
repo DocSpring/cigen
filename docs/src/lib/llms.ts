@@ -17,7 +17,7 @@ export async function llmsIndex(site: URL | undefined): Promise<string> {
     "",
     `> ${SUMMARY}`,
     "",
-    "cigen is being rebuilt as an agent-first tool. The docs describe what exists today and mark what is planned. Install it from source with cargo; every page below is plain Markdown.",
+    "cigen is being rebuilt as an agent-first tool. The docs describe what exists today and mark what is planned. Install it with `curl -fsSL https://cigen.dev/install.sh | sh`; every page below is plain Markdown.",
     "",
   ];
   for (const section of sections) {

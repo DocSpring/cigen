@@ -127,15 +127,15 @@ both cached. Services are next.
 
 ## Install
 
-From source, with Rust and `protoc` installed:
+On Linux or macOS:
 
 ```sh
-cargo install --locked --git https://github.com/DocSpring/cigen \
-  cigen cigen-provider-github cigen-provider-circleci
+curl -fsSL https://cigen.dev/install.sh | sh
 ```
 
-The providers are separate binaries that cigen finds beside its own. Prebuilt binaries and a one-line installer come
-with v0.2.0. Then follow the [quick start](https://cigen.dev/docs/quick-start/).
+It installs `cigen` and its two provider plugins, which cigen finds beside its own binary, into `~/.local/bin` after
+checking the release's SHA-256. [Install](https://cigen.dev/docs/install/) covers versions, Docker and building from
+source. Then follow the [quick start](https://cigen.dev/docs/quick-start/).
 
 ## Status
 

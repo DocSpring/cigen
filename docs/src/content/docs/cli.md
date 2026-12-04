@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen validate, generate, hash, explain, expand and plan, with every option.
+description: cigen validate, generate, hash, explain, expand, plan and replay, with every option.
 ---
 
 ```text
@@ -93,7 +93,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `--job <id>`             | Hash a job: its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                            |
 | `-p`, `--pattern <glob>` | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`. |
-| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`.                                                                                 |
+| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                        |
 | `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                 |
 | `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                            |
 | `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                         |
@@ -111,13 +111,13 @@ cigen explain test
 cigen explain test --format json   # the same, as data
 ```
 
-| Option                  | What it does                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `<job>`                 | The job's id.                                                                     |
-| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`.                                     |
-| `--base-dir <dir>`      | The project root, where input patterns and step paths are looked up. Default `.`. |
-| `--format <format>`     | `text` (the default) or `json`.                                                   |
-| `--matrix <json>`       | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.    |
+| Option                  | What it does                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `<job>`                 | The job's id.                                                                                          |
+| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`. |
+| `--base-dir <dir>`      | The project root, where input patterns and step paths are looked up. Default `.`.                      |
+| `--format <format>`     | `text` (the default) or `json`.                                                                        |
+| `--matrix <json>`       | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.                         |
 
 For this config:
 
@@ -163,11 +163,11 @@ Derived inputs:
   **/package.json (every package.json, no files)
 
 Also hashed:
-  cigen 0.1.0
+  cigen 0.2.0
   the job's definition (workflows.ci.jobs.test)
   the settings of workflow `ci`
 
-Hash: 843bac1cb1ef04feb36b3f4f95fa1d00cf1fbacab3372cbead8d85ad403c4d19
+Hash: 14142dcec65e19205b7e312f791c519ad6bfde6b61210489c41bcc56d9aa9cd7
 ```
 
 A declared pattern that matches no files shows `(no files)`, which usually means a typo. Derived inputs are the files
@@ -273,6 +273,16 @@ runs GitHub's own matrix gets a warning: its hash is the job's, which no entry's
 | `--circleci-continue <file>` | The CircleCI config to continue with.                                                             |
 | `--passed <dir>`             | A directory holding a file named after each job whose pass was found.                             |
 | `--output <file>`            | Where to write the planned config.                                                                |
+
+## `cigen replay`
+
+Estimates how many job runs cigen would have skipped over the project's git history, with no CI. It's an estimate from
+a model that assumes every run passed. See [estimate skipping](/docs/replay/) for the model and every option.
+
+```sh
+cigen replay --last 100 --workflow ci
+cigen replay --last 200 --config ../my-cigen.yml --format json
+```
 
 ## Environment
 

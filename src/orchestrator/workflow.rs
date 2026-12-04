@@ -43,8 +43,9 @@ impl WorkflowOrchestrator {
         let mut expanded_jobs = BTreeMap::new();
         for (instance_id, concrete_job) in dag.jobs() {
             let mut job = concrete_job.job.clone();
-            // Ensure matrix is cleared so plugin doesn't try to expand it again
-            job.matrix = None;
+            // Ensure matrix is cleared so plugin doesn't try to expand it again, but remember
+            // the instance came from one (`crate::skip_flow`).
+            job.from_matrix = job.matrix.take().is_some();
             // Ensure stage is set to the concrete stage
             job.stage = Some(concrete_job.stage.clone());
 
@@ -171,7 +172,9 @@ impl WorkflowOrchestrator {
 
             if !plugin_path.is_file() {
                 bail!(
-                    "No plugin for provider '{provider}': expected an executable at {}",
+                    "No plugin for provider '{provider}': expected an executable at {}. cigen looks \
+                     for its providers beside the cigen executable (install.sh puts them there), \
+                     or in CIGEN_PLUGIN_DIR.",
                     plugin_path.display()
                 );
             }

@@ -10,7 +10,8 @@ each hash that passed.
 ## On GitHub Actions
 
 Every job with `inputs` gets cigen [installed on the runner](#installing-cigen-on-the-runner), then four steps after
-its checkout:
+its checkout. The exceptions run on every commit: the `cigen_install` job, which builds cigen, and a cigen
+[`matrix:` job](/docs/jobs/#matrix). The steps:
 
 1. **Compute source hash.** `cigen hash --job <id>` hashes the job's inputs and writes the result to a step output.
 2. **Restore skip cache.** `actions/cache` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match

@@ -28,12 +28,12 @@ what to write instead.
 - `cigen hash`, which computes a job's hash from its inputs and the inputs cigen derives.
 - `cigen explain`, which shows what a job's hash covers: each input, the files it matches, and the derived inputs.
 - `cigen expand`, which prints the whole config as one `cigen.yml`, the way the loader sees it.
+- [`cigen replay`](/docs/replay/), which estimates from git history how many job runs cigen would have skipped.
 - Skipping on GitHub Actions, using markers in the GitHub Actions cache.
 - Deterministic output: generating twice gives the same bytes.
 
 ## Not built yet
 
-- **Prebuilt binaries.** The current code installs from source with `cargo install`.
 - **Skipping on CircleCI.** The setup workflow is generated but can't run yet.
 - **A planner job**, so that a skipped job never starts a runner. Today a skipped GitHub job still starts, checks out
   and stops early.

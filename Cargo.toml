@@ -20,7 +20,7 @@ serde_json = "1.0.140"
 
 [package]
 name = "cigen"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["Nathan Broadbent / DocSpring Inc"]
 description = "A CLI tool that generates CI pipeline configurations from templates"
@@ -53,6 +53,8 @@ strsim = "0.11.1"
 schemars = "1.2.3"
 globset = "0.4.22"
 saphyr-parser = "0.4.1"
+tempfile = "3.20.0"
+ctrlc = { version = "3.5.3", features = ["termination"] }
 
 [dev-dependencies]
 assert_cmd = "2.0.17"
