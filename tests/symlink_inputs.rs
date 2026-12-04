@@ -164,3 +164,80 @@ fn a_link_loop_terminates() {
         assert_eq!(first, hash(repo.path()), "{path}");
     }
 }
+
+/// A project below the repository root links to a sibling directory of the repository: that's
+/// inside the repository, so a change there reruns the project's jobs.
+#[test]
+fn a_project_below_the_repository_root_follows_links_into_the_rest_of_it() {
+    let repo = FixtureRepo::new();
+    write(repo.path(), "app/cigen.yml", CONFIG);
+    write(repo.path(), "app/src/lib.rs", "lib");
+    write(repo.path(), "shared/x.txt", "one");
+    write(repo.path(), "shared/dir/y.txt", "y");
+    link(repo.path(), "app/src/x", "../../shared/x.txt");
+    link(repo.path(), "app/src/dir", "../../shared/dir");
+    repo.commit("tree");
+    let app = repo.path().join("app");
+    let before = hash(&app);
+    write(repo.path(), "shared/x.txt", "two");
+    repo.commit("change the linked file");
+    let after_file = hash(&app);
+    assert_ne!(before, after_file, "a linked file in a sibling directory");
+    write(repo.path(), "shared/dir/z.txt", "z");
+    repo.commit("add a file under the linked directory");
+    assert_ne!(after_file, hash(&app), "a linked directory in a sibling");
+}
+
+/// Re-pointing the middle link of a chain at a file with the same content still changes the
+/// hash: tools resolve paths relative to the real file, so where it lands matters.
+#[test]
+fn re_pointing_a_chain_to_an_identical_file_changes_the_hash() {
+    let repo = FixtureRepo::new();
+    tree(repo.path());
+    write(repo.path(), "shared/copy.txt", "one");
+    link(repo.path(), "shared/middle", "data.txt");
+    link(repo.path(), "src/chain", "../shared/middle");
+    repo.commit("tree");
+    let before = hash(repo.path());
+    link(repo.path(), "shared/middle", "copy.txt");
+    repo.commit("re-point the middle link");
+    assert_ne!(before, hash(repo.path()));
+}
+
+/// Packages that link to each other (as a monorepo's `node_modules` do) and links to the root
+/// hash each directory once, so hashing stays fast however many there are.
+#[test]
+fn many_links_between_directories_hash_quickly() {
+    let repo = FixtureRepo::new();
+    tree(repo.path());
+    let packages = 12;
+    for package in 0..packages {
+        write(repo.path(), &format!("packages/p{package}/index.js"), "x");
+        for other in 0..packages {
+            if other != package {
+                link(
+                    repo.path(),
+                    &format!("packages/p{package}/deps/p{other}"),
+                    &format!("../../p{other}"),
+                );
+            }
+        }
+        link(repo.path(), &format!("src/root{package}"), "..");
+        link(
+            repo.path(),
+            &format!("src/p{package}"),
+            &format!("../packages/p{package}"),
+        );
+    }
+    repo.commit("tree");
+    let started = std::time::Instant::now();
+    let before = hash(repo.path());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "hashing took {:?}",
+        started.elapsed()
+    );
+    write(repo.path(), "packages/p7/index.js", "changed");
+    repo.commit("change one package");
+    assert_ne!(before, hash(repo.path()));
+}
