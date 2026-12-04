@@ -1,24 +1,28 @@
 //! Renders one job: its runner, `needs`, environment and steps, wrapped in the skip flow when
 //! the job declares inputs.
+use crate::context::Context;
+use crate::runner::{determine_runner, job_needs_node_runtime};
+use crate::services::add_services;
 use crate::setup::{
     build_checkout_step, build_package_cache_steps, download_cigen_step, install_node_runtime_step,
     make_cigen_executable_step,
 };
 use crate::skip::build_skip_flow;
-use crate::steps::{apply_condition, convert_run_step, convert_uses_step, step_requires_node};
+use crate::steps::apply_condition;
+use crate::user_steps::render_steps;
 use crate::yaml::{map_from_string_map, parse_yaml_value};
-use anyhow::Context;
+use anyhow::Context as _;
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
 pub(crate) fn build_jobs_mapping(
-    workflow_name: &str,
     jobs: &[JobDefinition],
+    context: &Context,
 ) -> anyhow::Result<Mapping> {
     let mut mapping = Mapping::new();
     let has_builder = jobs.iter().any(|job| job.id == "build_cigen");
     for job in jobs {
-        let rendered = render_job(job, workflow_name, has_builder)?;
+        let rendered = render_job(job, context, has_builder)?;
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     Ok(mapping)
@@ -26,7 +30,7 @@ pub(crate) fn build_jobs_mapping(
 
 pub(crate) fn render_job(
     job: &JobDefinition,
-    _workflow_name: &str,
+    context: &Context,
     has_builder: bool,
 ) -> anyhow::Result<Mapping> {
     let mut job_map = Mapping::new();
@@ -81,6 +85,8 @@ pub(crate) fn render_job(
         }
     }
 
+    add_services(job, context, &mut job_map)?;
+
     // Determine if this job uses skip flow (has source_files and is not the builder)
     tracing::debug!("Job {} source_files: {:?}", job.id, job.source_files);
     let has_source_files = !job.source_files.is_empty();
@@ -94,8 +100,10 @@ pub(crate) fn render_job(
     // Check what dependencies are actually needed
     let package_cache_steps = build_package_cache_steps(job);
     let has_download_step = has_builder && !is_builder_job;
+    let user_steps = render_steps(&job.steps, context, &mut Vec::new())
+        .with_context(|| format!("job '{}'", job.id))?;
     let needs_node_runtime = job_needs_node_runtime(
-        job,
+        &user_steps,
         skip_flow.is_some(),
         has_download_step,
         &package_cache_steps,
@@ -142,22 +150,11 @@ pub(crate) fn render_job(
     }
 
     // PHASE 4: User-defined steps (only if not skipped)
-    for (index, step) in job.steps.iter().enumerate() {
-        if let Some(step_type) = &step.step_type {
-            let context = || format!("job '{}', step {}", job.id, index + 1);
-            let mut rendered = match step_type {
-                step::StepType::Run(run) => convert_run_step(run).with_context(context)?,
-                step::StepType::Uses(uses) => convert_uses_step(uses).with_context(context)?,
-                step::StepType::RestoreCache(_) | step::StepType::SaveCache(_) => {
-                    continue;
-                }
-                step::StepType::Custom(_) => continue,
-            };
-            if let Some(condition) = skip_condition {
-                apply_condition(&mut rendered, condition);
-            }
-            steps.push(Value::Mapping(rendered));
+    for mut rendered in user_steps {
+        if let Some(condition) = skip_condition {
+            apply_condition(&mut rendered, condition);
         }
+        steps.push(Value::Mapping(rendered));
     }
 
     // PHASE 5: Record completion (only if not skipped)
@@ -170,89 +167,9 @@ pub(crate) fn render_job(
     Ok(job_map)
 }
 
-/// Check if job needs Node runtime (for GitHub Actions that require it)
-pub(crate) fn job_needs_node_runtime(
-    job: &JobDefinition,
-    has_skip_flow: bool,
-    has_download_step: bool,
-    package_cache_steps: &[Mapping],
-) -> bool {
-    // Skip flow uses actions/cache which needs Node
-    if has_skip_flow {
-        return true;
-    }
-
-    // Download artifact step needs Node
-    if has_download_step {
-        return true;
-    }
-
-    // Package cache steps use actions/cache
-    if !package_cache_steps.is_empty() {
-        return true;
-    }
-
-    // Check user steps for Node-requiring actions
-    for step in &job.steps {
-        if let Some(step_type) = &step.step_type
-            && step_requires_node(step_type)
-        {
-            return true;
-        }
-    }
-
-    false
-}
-
-pub(crate) fn determine_runner(image: &str) -> (Option<Value>, Option<Value>) {
-    if image.trim().is_empty() {
-        return (Some(Value::String("ubuntu-latest".into())), None);
-    }
-
-    if image.trim().starts_with("${{") {
-        return (Some(Value::String(image.to_string())), None);
-    }
-
-    // A runner label (`ubuntu-latest`, `macos-15`) never contains `:` or `/`; an image such as
-    // `ubuntu:24.04` does, and runs in a container on the default runner.
-    let is_runner_label = !image.contains(':') && !image.contains('/');
-    if is_runner_label
-        && (image.starts_with("ubuntu")
-            || image.starts_with("macos")
-            || image.starts_with("windows"))
-    {
-        return (Some(Value::String(image.to_string())), None);
-    }
-
-    let mut container = Mapping::new();
-    container.insert(
-        Value::String("image".into()),
-        Value::String(image.to_string()),
-    );
-    (
-        Some(Value::String("ubuntu-latest".into())),
-        Some(Value::Mapping(container)),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn runner_labels_become_runs_on_and_images_become_containers() {
-        let (runs_on, container) = determine_runner("ubuntu-24.04");
-        assert_eq!(runs_on, Some(Value::String("ubuntu-24.04".into())));
-        assert_eq!(container, None);
-
-        let (runs_on, container) = determine_runner("ubuntu:24.04");
-        assert_eq!(runs_on, Some(Value::String("ubuntu-latest".into())));
-        let container = container.expect("an image runs in a container");
-        assert_eq!(
-            container.get("image"),
-            Some(&Value::String("ubuntu:24.04".into()))
-        );
-    }
 
     fn job_with_sources(id: &str, sources: &[&str]) -> JobDefinition {
         JobDefinition {
@@ -266,7 +183,13 @@ mod tests {
     #[test]
     fn builder_job_does_not_receive_download_step() {
         let job = job_with_sources("build_cigen", &[]);
-        let rendered = render_job(&job, "ci", true).unwrap();
+        let commands = Default::default();
+        let context = Context {
+            commands: &commands,
+            services: Mapping::new(),
+            workflow_defaults: Mapping::new(),
+        };
+        let rendered = render_job(&job, &context, true).unwrap();
 
         let steps_key = Value::String("steps".into());
         let step_values: Vec<Value> = rendered

@@ -1,6 +1,6 @@
 //! Converts a job's own steps to GitHub steps.
 use anyhow::{Result, bail};
-use cigen::plugin::protocol::{RunStep, UsesStep, step};
+use cigen::plugin::protocol::{RunStep, UsesStep};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
@@ -102,13 +102,6 @@ pub(crate) fn apply_condition(step: &mut Mapping, condition: &str) {
             Value::String("if".into()),
             Value::String(condition.to_string()),
         );
-    }
-}
-
-pub(crate) fn step_requires_node(step_type: &step::StepType) -> bool {
-    match step_type {
-        step::StepType::Uses(uses) => is_node_action(&uses.module),
-        _ => false,
     }
 }
 

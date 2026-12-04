@@ -43,6 +43,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `plugins/provider-github`: GitHub Actions workflows. Jobs with `inputs` get a skip flow: `cigen hash`
     computes the job hash, an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success.
+    - A step that names a command (`- setup_db`, `- setup_db: { name: test }`) is replaced by the command's steps,
+      through other commands too, with CircleCI's `<< parameters.x >>` filled in from the given values or defaults.
+      A missing or undeclared parameter, a `steps` parameter, a command that uses itself, and `<< pipeline.x >>` are
+      errors.
+    - A job's `services` become GitHub service containers from the top-level `services` definitions (`environment`
+      becomes `env`; `ports`, `volumes`, `options` and `credentials` pass through). The services are reachable by
+      name from a container job; a job on the runner itself needs `ports`.
+    - The top-level `github:` block is merged into every workflow's top level; a key the workflow's own `github:`
+      block sets wins (the whole value, not a deep merge).
+    - Any step it can't render (a CircleCI step such as `restore_cache`, or a name that isn't a command) is an error
+      that names the job and step.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb, meant to skip whole
     jobs using job-status markers in the CircleCI cache. The setup job can't run yet (known problem 13).
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
@@ -67,8 +78,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they
   reject keys the loader rejects.
-- `tests/derived_inputs.rs`: changing a script a step runs or a toolchain pin makes the job run in mockci, and
-  changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
+- `tests/github_provider.rs`: what the GitHub provider renders from commands, services and the top-level `github:`
+  block, and its errors for steps it can't render.
+- `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses or a toolchain pin makes the job
+  run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
@@ -100,8 +113,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     because the runner provides Node to container jobs.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).
-12. The GitHub provider silently drops steps it doesn't recognise, including steps that use a command (`- setup_db`),
-    and ignores `services` and the top-level `github:` block. The CircleCI provider handles all three.
+12. Resolved (PR #15): the GitHub provider dropped steps that use a command and ignored `services` and the top-level
+    `github:` block.
 13. CircleCI skipping can't run end to end. The CircleCI provider's setup job runs `cigen generate main`, which the
     CLI rejects (`unexpected argument 'main'`), and passes the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing
     reads. Its image, `cimg/rust:1.76`, has no `cigen` on it either.
