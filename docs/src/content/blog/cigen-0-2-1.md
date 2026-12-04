@@ -22,6 +22,8 @@ makes matrix entries skip one by one.
 curl -fsSL https://cigen.dev/install.sh | sh
 ```
 
+Releases now include Windows builds (x86_64 and arm64), and the same script installs them under Git Bash.
+
 ## Skipped GitHub jobs never start
 
 In 0.2.0, a GitHub job skipped from inside itself: it got a runner, checked out, installed cigen and hashed, then
@@ -151,9 +153,9 @@ and step `env` values may be numbers or booleans. The full list is in the
 - On GitHub, `actions/setup-node` installs the newest release in its own manifest, which can lag nodejs.org by hours. A
   job that runs in that window passes on the older Node, then skips on the newer one. Pin an exact Node version where
   that matters.
-- A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)). 0.2.1 has the groundwork: the run
-  steps cigen generates say `shell: bash`, and on Windows a file's path is matched and hashed with `/`, as git writes
-  it. Skipping there still needs a Windows release of cigen.
+- A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)). 0.2.1 has the groundwork: Windows
+  builds of cigen, run steps that say `shell: bash`, and paths matched and hashed with `/` on Windows, as git writes
+  them. The generated install step doesn't fetch the Windows build yet, so skipping there waits for that.
 - Passes live in each provider's cache: scoped by branch, evicted after 7 days unused on GitHub and 15 days after saving
   on CircleCI.
 
