@@ -126,3 +126,49 @@ fn a_command_with_parameters_that_reads_the_matrix_is_refused() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_value_yaml_would_change_is_refused_with_its_line() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n").write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        "image: ubuntu-latest\nmatrix:\n  - { mode: fast }\n  - { mode: 0x10 }\nsteps:\n  - run: echo ${{ matrix.mode }}\n",
+    );
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(
+            "matrix value `0x10` doesn't stay as written: YAML reads it as the number 16"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("test.yml:4"), "{stderr}");
+    assert!(stderr.contains("Quote it (`'0x10'`)"), "{stderr}");
+}
+
+#[test]
+fn a_dash_before_matrix_in_a_condition_is_another_name() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/setup-matrix.yml",
+            "image: ubuntu-latest\ninputs: \"src/**\"\nsteps:\n  - run: \"true\"\n",
+        )
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: ubuntu-latest\nneeds: [setup-matrix]\nmatrix:\n  target: [none, aarch64]\ninputs: \"src/**\"\nsteps:\n  - name: Cross step\n    if: needs.setup-matrix.result == 'success' && matrix.target != 'none'\n    run: echo cross\n",
+        )
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(
+        workflow.contains("needs.setup-matrix.result == 'success' && 'aarch64' != 'none'"),
+        "{workflow}"
+    );
+    assert!(!workflow.contains("&& matrix."), "{workflow}");
+}
