@@ -60,6 +60,11 @@ pub struct Job {
     #[serde(default)]
     pub artifacts: Vec<Artifact>,
 
+    /// `in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its
+    /// own pass after it starts, as without a planner
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip: Option<super::workflow::SkipMode>,
+
     /// Keys passed untouched to the GitHub Actions job
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]

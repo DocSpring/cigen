@@ -7,6 +7,7 @@ mod lower;
 mod modules;
 mod parse;
 mod services;
+mod skip_mode;
 pub(crate) mod suggest;
 
 pub use error::{ConfigError, ConfigErrors};

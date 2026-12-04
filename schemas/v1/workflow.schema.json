@@ -41,6 +41,17 @@
         "$ref": "#/$defs/WorkflowCondition"
       }
     },
+    "skip": {
+      "description": "How its jobs skip work that already passed: `in_job` (the default) or `planner`",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SkipMode"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "stage_prefix": {
       "type": "boolean",
       "default": false
@@ -180,6 +191,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "skip": {
+          "description": "`in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its\nown pass after it starts, as without a planner",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SkipMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "steps": {
           "description": "Job steps",
@@ -490,6 +512,21 @@
         }
       },
       "additionalProperties": true
+    },
+    "SkipMode": {
+      "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",
+      "oneOf": [
+        {
+          "description": "Each job looks up its own pass after it starts, and exits early on one",
+          "type": "string",
+          "const": "in_job"
+        },
+        {
+          "description": "A planner job plans the workflow before any job starts, so a skipped job gets no runner",
+          "type": "string",
+          "const": "planner"
+        }
+      ]
     },
     "StageDefinition": {
       "type": "object",
