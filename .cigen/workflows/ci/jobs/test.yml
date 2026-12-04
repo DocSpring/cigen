@@ -2,6 +2,7 @@ image: rust:latest
 inputs:
   - "@rust"
   - "@tests"
+  - "@docs_examples"
 
 steps:
   - run:

@@ -20,6 +20,10 @@ input_groups:
     - "schemas/v1/**"
     - ".cigen/**/*.yml"
 
+  # Read by tests/docs_examples.rs, so they're inputs of the test job.
+  docs_examples:
+    - "README.md"
+
   docs:
     - "*.md"
     - "docs/**/*"
