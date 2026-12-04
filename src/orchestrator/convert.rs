@@ -169,12 +169,27 @@ fn job_to_proto(
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
         skip_flow: skip_flow(config, id, provider),
+        skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
         matrix_entry: if job.matrix_entry.is_empty() {
             String::new()
         } else {
             serde_json::to_string(&job.matrix_entry).expect("a map of strings serializes")
         },
+    }
+}
+
+/// How a job skips: its own `skip` (only ever `in_job`, to leave a plan), else its workflow's.
+fn skip_mode(config: &schema::CigenConfig, job: &schema::Job) -> &'static str {
+    let workflow = job
+        .workflow
+        .as_deref()
+        .and_then(|name| config.workflows.get(name))
+        .map(schema::WorkflowConfig::skip_mode)
+        .unwrap_or_default();
+    match job.skip.unwrap_or(workflow) {
+        schema::SkipMode::Planner => "planner",
+        schema::SkipMode::InJob => "in_job",
     }
 }
 

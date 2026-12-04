@@ -251,3 +251,42 @@ fn a_file_no_step_names_still_skips() {
     };
     assert_eq!(hash("echo one\n"), hash("echo two\n"));
 }
+
+/// The planner, the gate and a planned job's own steps start in the workspace root under the
+/// workflow's default working directory, so planning, recording and skipping still work.
+#[test]
+fn a_planned_workflow_with_a_default_working_directory() {
+    let repo = fixture_in(
+        "",
+        "    skip: planner\n    github:\n      defaults:\n        run:\n          working-directory: tools\n",
+        "",
+        "          - run: { name: Run tests, command: sh check.sh }\n",
+        SCRIPT,
+    );
+    let workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
+            .unwrap();
+    for job in ["cigen_plan", "cigen_gate", "test"] {
+        for step in workflow["jobs"][job]["steps"].as_sequence().unwrap() {
+            if step.get("run").is_some() && step["name"].as_str() != Some("Run tests") {
+                assert_eq!(
+                    step["working-directory"].as_str(),
+                    Some("${{ github.workspace }}"),
+                    "{job}: {step:?}"
+                );
+            }
+        }
+    }
+    let mut sim = simulator(&repo);
+    let ran = |run: &cigen_mockci::RunReport| !run.job("test").steps.is_empty();
+    let first = repo.commit("initial");
+    let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    assert!(ran(&run), "{run}");
+    assert!(run.job("cigen_gate").ran("Record test"), "{run}");
+    let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    assert!(!ran(&run), "{run}");
+    repo.write(SCRIPT, "echo checking harder\n");
+    let changed = repo.commit("change the script");
+    let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+    assert!(ran(&run), "{run}");
+}

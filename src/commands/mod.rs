@@ -4,6 +4,7 @@ mod generate;
 mod hash;
 mod plan;
 mod plan_circleci;
+mod plan_github;
 mod replay;
 pub mod report;
 mod validate;

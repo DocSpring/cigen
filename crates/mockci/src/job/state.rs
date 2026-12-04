@@ -17,6 +17,8 @@ pub(super) struct State {
     pub(super) path: Vec<String>,
     pub(super) steps: BTreeMap<String, Value>,
     pub(super) failed: bool,
+    /// The run was cancelled while this job ran.
+    pub(super) cancelled: bool,
     pub(super) reports: Vec<StepReport>,
     pub(super) posts: Vec<(String, PostStep)>,
     pub(super) container: Option<String>,
@@ -40,6 +42,8 @@ impl State {
             .map(|(k, v)| (k.clone(), Value::string(v.clone())));
         let status = if self.failed {
             Status::Failure
+        } else if self.cancelled {
+            Status::Incomplete
         } else {
             Status::Success
         };
@@ -71,13 +75,20 @@ impl State {
                 (
                     "job",
                     services::job_context(
-                        if self.failed { "failure" } else { "success" },
+                        if self.failed {
+                            "failure"
+                        } else if self.cancelled {
+                            "cancelled"
+                        } else {
+                            "success"
+                        },
                         self.container.as_deref(),
                         &self.services,
                     ),
                 ),
             ]),
             status,
+            cancelled: self.cancelled,
             workspace: Some(ctx.workspace.clone()),
         }
     }
