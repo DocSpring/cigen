@@ -96,6 +96,8 @@ On top of the job's `inputs`, a job's hash covers:
   `.mise.toml`, and `package.json`'s `packageManager`.
 - **Lockfiles** in the project root: `Cargo.lock`, `Gemfile.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
   `bun.lock`, `bun.lockb`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`, `go.sum`.
+- **Every `package.json`** in the project, tracked by git. `npm run test` runs whatever the `test` script says, and
+  cigen can't tell which job runs a package manager, or in which package.
 
 A command or service the job doesn't use isn't in its hash, so changing it doesn't rerun the job.
 
