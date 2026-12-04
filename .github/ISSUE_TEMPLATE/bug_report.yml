@@ -1,0 +1,63 @@
+name: Bug report
+description: cigen did something wrong (a crash, a wrong error, wrong generated config, a job that skipped or ran when it shouldn't).
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A job that **skipped when its inputs changed** is the worst bug cigen can have: say so in the title if that's what happened.
+        Please remove secrets, private hostnames and anything else you can't share from what you paste.
+  - type: input
+    id: version
+    attributes:
+      label: cigen version
+      description: The output of `cigen --version`.
+      placeholder: cigen 0.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      options:
+        - GitHub Actions
+        - CircleCI
+        - Both
+        - Not provider-specific (loading, validate, explain, hash)
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Config
+      description: Your `cigen.yml`, or a minimal config that shows the problem. `cigen expand` prints a `.cigen/` directory as one file.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: What you ran
+      description: The command, and its full output. For a config error, `cigen validate --format json` is the most useful.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: generated
+    attributes:
+      label: Generated output
+      description: The relevant part of the generated workflow or CircleCI config, if the problem is in it.
+      render: yaml
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: For a skip that went wrong, `cigen explain <job>` shows what the job's hash covers; paste it here.
+    validations:
+      required: true
