@@ -183,9 +183,13 @@ they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that 
 that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
 [`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip.
 
-A job whose `if:` uses a status function (`always()`, `failure()`, `success()`, `cancelled()`) decides for itself what
-its needs' results mean, so the planner leaves it out and its `if:` alone, and doesn't run the jobs it needs for it: a
-notify job with `if: failure()` doesn't stop the jobs before it from skipping.
+A job whose `if:` calls `always()`, `failure()` or `cancelled()` decides for itself what its needs' results mean, so
+the planner leaves it out and its `if:` alone, and doesn't run the jobs it needs for it: a notify job with
+`if: failure()` doesn't stop the jobs before it from skipping. GitHub's `failure()` is true when any job before it
+failed, `cigen_plan` included, so such a job also fires when the planner crashes, though every job then runs and may
+pass; `if: contains(needs.*.result, 'failure')` reacts only to the jobs it needs. `success()` only repeats GitHub's
+own check, which a job the plan skipped would fail, so cigen replaces it with the planner's checks on the jobs it
+needs, and plans the job like any other.
 
 ## Floating toolchains
 

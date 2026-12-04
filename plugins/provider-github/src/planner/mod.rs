@@ -74,7 +74,7 @@ pub(crate) struct Planning<'a> {
     /// The jobs the planner doesn't plan, which always run, with the reason. Every job one of
     /// them needs runs too.
     always: BTreeMap<&'a str, &'static str>,
-    /// Jobs whose own `if` uses a status function: the planner doesn't plan them, leaves their
+    /// Jobs whose own `if` calls `failure()`, `always()` or `cancelled()`: the planner doesn't plan them, leaves their
     /// `if` alone, and doesn't run their needs for them.
     self_decided: BTreeSet<&'a str>,
     install_job: Option<&'a str>,
@@ -211,7 +211,7 @@ impl<'a> Planning<'a> {
     /// Gives a job the planner doesn't plan, but which waits for a planned job, the condition a
     /// planned job gets (without the plan): GitHub's implicit `success()` covers every job a job
     /// depends on, directly or not, so `cigen_plan` failing (or a planned job's plan being
-    /// `skip`) would otherwise skip it. A job whose own `if` uses a status function keeps it.
+    /// `skip`) would otherwise skip it. A job whose own `if` decides for itself keeps it.
     pub(crate) fn guard(&self, job: &'a JobDefinition, job_map: &mut Mapping) -> Result<()> {
         if self.is_planned(&job.id)
             || self.self_decided.contains(job.id.as_str())
@@ -223,7 +223,8 @@ impl<'a> Planning<'a> {
     }
 
     /// Replaces the job's `if` with `!cancelled()`, then `plan`, then a clause for each job it
-    /// needs, then its own `if`.
+    /// needs, then its own `if`. A `success()` in its own `if` becomes those clauses instead:
+    /// GitHub's `success()` is false when a need was skipped, including one the plan skipped.
     fn set_condition(
         &self,
         job: &'a JobDefinition,
@@ -231,14 +232,15 @@ impl<'a> Planning<'a> {
         plan: Option<String>,
     ) -> Result<()> {
         let own = condition::own_condition(&job.id, job_map.remove("if").as_ref())?;
-        // Planned jobs whose own `if` uses a status function aren't planned (`unplanned_reason`).
-        debug_assert!(!own.as_deref().is_some_and(condition::uses_status_function));
+        // Jobs that decide for themselves are left alone (`unplanned_reason`, `guard`).
+        debug_assert!(!own.as_deref().is_some_and(condition::decides_itself));
         let mut clauses = vec!["!cancelled()".to_string()];
         clauses.extend(plan);
         // `!cancelled()` turns off GitHub's rule that a job whose need failed is skipped (so a
         // failed planner runs everything): these put it back for the job's own needs.
+        let mut passed = Vec::new();
         for need in self.needs(job) {
-            clauses.push(if self.is_planned(need) {
+            passed.push(if self.is_planned(need) {
                 format!(
                     "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.plan_{need} == 'skip')"
                 )
@@ -246,9 +248,22 @@ impl<'a> Planning<'a> {
                 format!("needs.{need}.result == 'success'")
             });
         }
-        if let Some(own) = own {
-            clauses.push(format!("({own})"));
+        let passed = if passed.is_empty() {
+            "true".to_string()
+        } else {
+            passed.join(" && ")
+        };
+        match own {
+            Some(own) => match condition::replace_success(&own, &passed) {
+                Some(own) => clauses.push(format!("({own})")),
+                None => {
+                    clauses.push(passed);
+                    clauses.push(format!("({own})"));
+                }
+            },
+            None => clauses.push(passed),
         }
+        clauses.retain(|clause| clause != "true");
         job_map.insert(
             "if".into(),
             Value::String(format!("${{{{ {} }}}}", clauses.join(" && "))),
@@ -257,8 +272,9 @@ impl<'a> Planning<'a> {
     }
 }
 
-/// The reason given for a job whose own `if` uses a status function.
-const SELF_DECIDED: &str = "its `if` uses a status function, so it decides itself when it runs";
+/// The reason given for a job whose own `if` calls `failure()`, `always()` or `cancelled()`.
+const SELF_DECIDED: &str =
+    "its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs";
 
 /// Why the planner leaves a job out, or `None` if it plans it.
 fn unplanned_reason(
@@ -268,7 +284,7 @@ fn unplanned_reason(
     let own = condition::configured_condition(job)?;
     Ok(if install_job == Some(job.id.as_str()) {
         Some("it builds the cigen the planner runs")
-    } else if own.as_deref().is_some_and(condition::uses_status_function) {
+    } else if own.as_deref().is_some_and(condition::decides_itself) {
         // Before the other reasons: such a job mustn't run its needs for them, as a job the
         // planner always runs would (a notify job with `if: failure()` would run every job).
         Some(SELF_DECIDED)

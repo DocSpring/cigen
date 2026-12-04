@@ -208,3 +208,32 @@ fn several_planned_workflows_each_name_their_gate() {
     let ci = run(&mut sim, &push(&repo.commit("initial")));
     assert_eq!(ci.job("cigen_gate_ci").result, Outcome::Success, "{ci}");
 }
+
+/// `success()` in a job's own `if` only repeats GitHub's implicit check, which a need the plan
+/// skipped would fail: cigen turns it into the planner's need clauses, so the job is planned like
+/// any other and runs when its inputs change.
+#[test]
+fn a_job_whose_if_uses_success_runs_when_its_inputs_change() {
+    let integ = "      integ:\n        image: rust:latest\n        needs: [build]\n        \
+                 inputs: ['integ/**']\n        github:\n          \
+                 if: ${{ success() && github.event_name == 'push' }}\n        \
+                 steps:\n          - run: { name: Integrate, command: sh integ/run.sh }\n";
+    let repo = fixture_with_jobs("", "", integ);
+    repo.write("integ/run.sh", "echo integrating\n");
+    let mut sim = simulator(&repo);
+    let first = run(&mut sim, &push(&repo.commit("initial")));
+    green(&first);
+    assert_eq!(first.job("integ").result, Outcome::Success, "{first}");
+
+    // Only `integ`'s input changed: it runs (and so does `build`, which it needs), fails, and
+    // fails the gate. Left to GitHub's `success()`, it was skipped and the gate stayed green.
+    repo.write("integ/run.sh", "echo broken; exit 1\n");
+    let broken = run(&mut sim, &push(&repo.commit("break integ")));
+    assert_eq!(ran(&broken), ["build"], "{broken}");
+    assert_eq!(broken.job("integ").result, Outcome::Failure, "{broken}");
+    assert_eq!(
+        broken.job("cigen_gate").result,
+        Outcome::Failure,
+        "{broken}"
+    );
+}

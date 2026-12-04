@@ -3,8 +3,6 @@
 use anyhow::{Result, bail};
 use serde_yaml::Value;
 
-const STATUS_FUNCTIONS: [&str; 4] = ["success", "failure", "always", "cancelled"];
-
 /// The expression of a job's own `if` (`${{ }}` removed), or `None` when it has none.
 pub(super) fn own_condition(job_id: &str, value: Option<&Value>) -> Result<Option<String>> {
     Ok(match value {
@@ -26,33 +24,81 @@ pub(super) fn configured_condition(
     own_condition(&job.id, value.as_ref())
 }
 
-/// Whether `expression` calls `success()`, `failure()`, `always()` or `cancelled()`, which turns
-/// off GitHub's implicit `success()`: the job then decides for itself what its needs' results
-/// mean. Text inside string literals doesn't count.
-pub(super) fn uses_status_function(expression: &str) -> bool {
-    let mut code = String::new();
+/// The status functions a job's `if` can call, and where each call is: `(name, start, end)`,
+/// byte offsets into `expression`, the call including its `()`. Text inside string literals
+/// doesn't count, and names are case-insensitive, as in GitHub's expressions.
+fn status_calls(expression: &str) -> Vec<(&'static str, usize, usize)> {
+    // Same byte offsets as `expression`, all ASCII: string literals and non-ASCII bytes
+    // blanked, letters lowercased.
     let mut in_string = false;
-    for c in expression.chars() {
-        if c == '\'' {
-            in_string = !in_string;
-            code.push(' ');
-        } else {
-            code.push(if in_string { ' ' } else { c });
-        }
-    }
-    // Function names are case-insensitive.
-    let code = code.to_ascii_lowercase();
+    let code: String = expression
+        .bytes()
+        .map(|byte| {
+            if byte == b'\'' {
+                in_string = !in_string;
+                ' '
+            } else if in_string || !byte.is_ascii() {
+                ' '
+            } else {
+                byte.to_ascii_lowercase() as char
+            }
+        })
+        .collect();
     let bytes = code.as_bytes();
-    STATUS_FUNCTIONS.iter().any(|name| {
-        code.match_indices(name).any(|(start, _)| {
-            let before = start
+    let mut calls = Vec::new();
+    for name in ["success", "failure", "always", "cancelled"] {
+        for (start, _) in code.match_indices(name) {
+            let joined = start
                 .checked_sub(1)
                 .map(|index| bytes[index] as char)
-                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
-            let after = code[start + name.len()..].trim_start();
-            before.is_none() && after.starts_with('(')
-        })
-    })
+                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+            let rest = &code[start + name.len()..];
+            let args = rest.trim_start();
+            let Some(inside) = args.strip_prefix('(') else {
+                continue;
+            };
+            let Some(after) = inside.trim_start().strip_prefix(')') else {
+                continue;
+            };
+            if !joined {
+                calls.push((name, start, code.len() - after.len()));
+            }
+        }
+    }
+    calls.sort_by_key(|(_, start, _)| *start);
+    calls
+}
+
+/// Whether `expression` calls `failure()`, `always()` or `cancelled()`: the job then decides
+/// for itself what its needs' results mean (and runs when they didn't pass). `success()` alone
+/// doesn't: it only says what GitHub's implicit `success()` would.
+pub(super) fn decides_itself(expression: &str) -> bool {
+    status_calls(expression)
+        .iter()
+        .any(|(name, _, _)| *name != "success")
+}
+
+/// `expression` with every `success()` call replaced by `replacement` (in parentheses), or
+/// `None` when it has none.
+pub(super) fn replace_success(expression: &str, replacement: &str) -> Option<String> {
+    let calls: Vec<_> = status_calls(expression)
+        .into_iter()
+        .filter(|(name, _, _)| *name == "success")
+        .collect();
+    if calls.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    let mut from = 0;
+    for (_, start, end) in calls {
+        out.push_str(&expression[from..start]);
+        out.push('(');
+        out.push_str(replacement);
+        out.push(')');
+        from = end;
+    }
+    out.push_str(&expression[from..]);
+    Some(out)
 }
 
 /// The expression inside `${{ }}`, or the text itself when it isn't wrapped.
@@ -70,24 +116,102 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_status_function_calls_but_not_lookalikes() {
+    fn failure_always_and_cancelled_decide_for_themselves_and_success_doesnt() {
         for expression in [
             "always()",
             "failure() && github.ref == 'refs/heads/main'",
             "!cancelled()",
-            "success ()",
-            "github.event_name == 'push' || ALWAYS()",
+            "github.event_name == 'push' || ALWAYS( )",
+            "success() || failure()",
         ] {
-            assert!(uses_status_function(expression), "{expression}");
+            assert!(decides_itself(expression), "{expression}");
         }
         for expression in [
+            "success()",
+            "success () && github.event_name == 'push'",
             "github.ref == 'refs/heads/main'",
             "contains(github.event.head_commit.message, 'always()')",
             "steps.always.outputs.x == 'y'",
             "needs.my_failure.result == 'success'",
-            "inputs.success",
+            "inputs.always",
+            "format('{0}', always)",
         ] {
-            assert!(!uses_status_function(expression), "{expression}");
+            assert!(!decides_itself(expression), "{expression}");
         }
+    }
+
+    #[test]
+    fn replaces_each_success_call() {
+        assert_eq!(
+            replace_success("success() && github.event_name == 'push'", "a && b").as_deref(),
+            Some("(a && b) && github.event_name == 'push'")
+        );
+        assert_eq!(
+            replace_success("SUCCESS ( ) || (success() && x)", "ok").as_deref(),
+            Some("(ok) || ((ok) && x)")
+        );
+        assert_eq!(
+            replace_success("contains(x, 'success()') && success()", "ok").as_deref(),
+            Some("contains(x, 'success()') && (ok)")
+        );
+        assert_eq!(replace_success("github.ref == 'success()'", "ok"), None);
+        assert_eq!(replace_success("x.success()", "ok"), None);
+    }
+}
+
+#[cfg(test)]
+mod planned_tests {
+    use super::super::Planning;
+    use cigen::plugin::protocol::JobDefinition;
+    use serde_yaml::Mapping;
+
+    fn job(id: &str, needs: &[&str], condition: Option<&str>) -> JobDefinition {
+        let mut job = JobDefinition {
+            id: id.into(),
+            config_id: id.into(),
+            skip_mode: "planner".into(),
+            skip_flow: true,
+            needs: needs.iter().map(|need| need.to_string()).collect(),
+            ..JobDefinition::default()
+        };
+        if let Some(condition) = condition {
+            job.extra.insert("if".into(), format!("'{condition}'"));
+        }
+        job
+    }
+
+    fn rendered_if(jobs: &[JobDefinition], id: &str) -> String {
+        let planning = Planning::new(jobs, None, "cigen_gate".into())
+            .unwrap()
+            .unwrap();
+        let job = jobs.iter().find(|job| job.id == id).unwrap();
+        let mut map = Mapping::new();
+        if let Some(condition) = job.extra.get("if") {
+            map.insert("if".into(), crate::yaml::parse_yaml_value(condition));
+        }
+        planning.plan(job, &mut map).unwrap();
+        map["if"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn success_in_a_planned_jobs_if_becomes_the_planners_need_clauses() {
+        let jobs = [
+            job("build", &[], None),
+            job(
+                "integ",
+                &["build"],
+                Some("success() && github.event_name == ''push''"),
+            ),
+        ];
+        assert_eq!(
+            rendered_if(&jobs, "integ"),
+            "${{ !cancelled() && needs.cigen_plan.outputs.plan_integ != 'skip' && \
+             (((needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip')) \
+             && github.event_name == 'push') }}"
+        );
+        assert_eq!(
+            rendered_if(&jobs, "build"),
+            "${{ !cancelled() && needs.cigen_plan.outputs.plan_build != 'skip' }}"
+        );
     }
 }

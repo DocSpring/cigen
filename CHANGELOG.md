@@ -17,8 +17,8 @@ Each release's section is its GitHub release notes.
   planned job and looks its pass up, a job whose pass exists gets no runner at all, and a `cigen_gate` job, the one
   check to require, fails when any job failed or was cancelled and records the passes. A planner that fails runs every
   job. With several planned workflows, each gate is `cigen_gate_<workflow>`. Jobs without inputs, with a GitHub matrix
-  or whose `if` uses a status function aren't planned; the first two make every job they need run. See
-  [Skipping: the planner](https://cigen.dev/docs/skipping/#the-planner).
+  or whose `if` calls `failure()`, `always()` or `cancelled()` aren't planned; the first two make every job they need
+  run. See [Skipping: the planner](https://cigen.dev/docs/skipping/#the-planner).
 - A floating Rust channel is resolved when a job is hashed: `cigen hash` fetches the channel's current manifest checksum
   from `static.rust-lang.org`, so a new release reruns the jobs that use it instead of letting them skip. If the fetch
   fails, the job runs. `cigen explain` shows what each channel resolved to.

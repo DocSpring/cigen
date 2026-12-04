@@ -44,7 +44,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
   options differ from its own, and the `cigen_install` job; the planner runs every job those need. It also leaves out
-  a job whose own `if:` uses a status function, keeps that `if:` as written, and doesn't run its needs for it. Each instance of a
+  a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
+  its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
+  planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
+  skipped a need. Each instance of a
   cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
   job resolve a floating Rust channel separately, so a release between the two (or a fetch only one of them could
   make) gives the job a different hash: it warns (`--expect`), runs, and records under its own hash. (PR #90.)
@@ -305,7 +308,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   second time; a `schedule` run does every job and records it; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; each cigen `matrix:` instance skips on its own pass; and no job
   ever prints `--expect`'s warning. `tests/planner_failures.rs`: unplanned jobs after planned ones (directly and
   through another) run when the planner crashes; a failure hidden by job-level `continue-on-error` is never recorded
-  and runs again; a job with its own status function keeps it and doesn't run its needs; a cancelled job, or a cancel
+  and runs again; a job with its own `failure()` keeps it and doesn't run its needs; a job whose `if:` uses
+  `success()` runs when its inputs change though its needs were planned away; a cancelled job, or a cancel
   during the planner, fails the gate and runs again; two planned workflows name their gates. `tests/mockci_cancel.rs`
   replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow.
   `tests/planner_hashes.rs` runs each golden fixture's generated
