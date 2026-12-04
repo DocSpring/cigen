@@ -91,4 +91,6 @@ $ cigen validate --config does-not-exist.yml
 error: does-not-exist.yml: config not found
   help: Pass the path of a cigen.yml file or a .cigen/ directory.
 
+The config has 1 problem. `cigen validate --format json` lists them as data.
+
 ```

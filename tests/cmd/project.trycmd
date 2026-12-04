@@ -105,6 +105,8 @@ $ cigen explain tset
 error: there's no job named `tset`
   help: did you mean `test`?
 
+The config has 1 problem. `cigen validate --format json` lists them as data.
+
 ```
 
 The `.cigen/` directory as one `cigen.yml`:
