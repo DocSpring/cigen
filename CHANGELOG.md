@@ -16,6 +16,10 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- The generated install step installs cigen's Windows build under Git Bash (`MINGW*`, `MSYS*` or `CYGWIN*`): Arm when
+  `uname -s` ends in `-ARM64`, since Git Bash runs as x64 there, x64 otherwise (#45). It reads the archive from stdin
+  for `sha256sum` and extracts it from inside its directory, so a `RUNNER_TEMP` such as `D:\a\_temp` works.
+
 - On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
   outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
   or macOS. cigen looks for its provider plugins with the platform's executable suffix, `cigen-provider-github.exe` on
