@@ -123,9 +123,14 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   `CIRCLE_SHA1`, `CIRCLE_BRANCH`, `CIRCLE_JOB`, `CIRCLE_REPOSITORY_URL` (a `file://` URL for the repository), and for a
   pull request `CIRCLE_PR_NUMBER` and `CIRCLE_PULL_REQUEST`. A pull request builds its head branch, so give the event
   the head commit.
+- **`parallelism: N`** (`src/circleci/containers.rs`) runs the job's steps in N containers, one after another, each
+  with its own home, `/tmp`, `CIRCLE_NODE_INDEX` (0 to N-1) and `CIRCLE_NODE_TOTAL`; every job gets `0` and `1`
+  without it. The job fails if any container does. Its report lists every container's steps, each name ending in
+  ` (node <index>)`. All containers write to the job's one workspace layer.
 - **The cache** (`src/circleci/cache.rs`), as `restore_cache` and `save_cache` see it: one scope for the whole project
   (every branch shares it); each key in order matches as a prefix, newest save first; caches are immutable and expire 15
-  days after they're saved; files restore to the paths they were saved from. Keys support `{{ checksum "file" }}`
+  days after they're saved; files restore to the paths they were saved from. A save that fails partway (a file it
+  can't read) fails its step and stores nothing, so no key points at half a cache. Keys support `{{ checksum "file" }}`
   (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}` and `{{ epoch }}`.
   `.Environment` sees only CircleCI's own variables and the project's: a job's or an image's `environment:`, or an
   unset name, renders as `<no value>` on CircleCI and makes a constant key, so mockci refuses it.

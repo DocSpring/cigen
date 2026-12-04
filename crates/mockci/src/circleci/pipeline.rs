@@ -149,55 +149,67 @@ impl Simulator {
                 };
                 let steps = params::expand(config, &steps, values)
                     .with_context(|| format!("in job `{}`", entry.job))?;
-                let dir = self.runs_dir.join(run_id.to_string()).join(&entry.name);
-                let home = dir.join("home");
-                let working = job.working_directory.as_deref().unwrap_or("~/project");
-                if !working.starts_with('~') {
-                    bail!(
-                        "job `{}`: mockci runs steps on the host, so `working_directory` must start with `~`, got `{working}`",
-                        entry.job
-                    );
-                }
-                let tmp = dir.join("tmp");
-                let dirs = JobDirs {
-                    home: &home,
-                    tmp: &tmp,
-                    working_directory: &home,
-                };
-                let working = dirs.resolve(working, "the job's working_directory")?;
-                let mut env = self.circleci_env(event, &branch, &entry.name, run_id, job_row);
-                env.insert(
-                    "CIRCLE_WORKING_DIRECTORY".into(),
-                    working.to_string_lossy().into_owned(),
-                );
-                if continuation.is_some() {
+                let job_dir = self.runs_dir.join(run_id.to_string()).join(&entry.name);
+                let total = job.parallelism;
+                let mut containers = Vec::new();
+                for index in 0..total {
+                    let dir = if total == 1 {
+                        job_dir.clone()
+                    } else {
+                        job_dir.join(format!("node-{index}"))
+                    };
+                    let home = dir.join("home");
+                    let working = job.working_directory.as_deref().unwrap_or("~/project");
+                    if !working.starts_with('~') {
+                        bail!(
+                            "job `{}`: mockci runs steps on the host, so `working_directory` must start with `~`, got `{working}`",
+                            entry.job
+                        );
+                    }
+                    let tmp = dir.join("tmp");
+                    let dirs = JobDirs {
+                        home: &home,
+                        tmp: &tmp,
+                        working_directory: &home,
+                    };
+                    let working = dirs.resolve(working, "the job's working_directory")?;
+                    let mut env = self.circleci_env(event, &branch, &entry.name, run_id, job_row);
+                    env.insert("CIRCLE_NODE_INDEX".into(), index.to_string());
+                    env.insert("CIRCLE_NODE_TOTAL".into(), total.to_string());
                     env.insert(
-                        "CIRCLE_CONTINUATION_KEY".into(),
-                        format!("mockci-continuation-{run_id}"),
+                        "CIRCLE_WORKING_DIRECTORY".into(),
+                        working.to_string_lossy().into_owned(),
                     );
+                    if continuation.is_some() {
+                        env.insert(
+                            "CIRCLE_CONTINUATION_KEY".into(),
+                            format!("mockci-continuation-{run_id}"),
+                        );
+                    }
+                    let template_env = env.clone();
+                    for (key, value) in &job.environment {
+                        env.insert(key.clone(), params::substitute(value, values)?);
+                    }
+                    let mut run = JobRun {
+                        sim: self,
+                        event,
+                        job_row,
+                        branch: branch.clone(),
+                        home,
+                        working_directory: working,
+                        temp: dir.join("temp"),
+                        tmp,
+                        bin: dir.join("bin"),
+                        workspace: layers.join(&entry.name),
+                        upstream: workspace::upstream_layers(&ordered, entry, &layers),
+                        env,
+                        template_env,
+                        continuation: continuation.as_deref_mut(),
+                        started: std::time::SystemTime::now(),
+                    };
+                    containers.push(run.run(&entry.name, &steps)?);
                 }
-                let template_env = env.clone();
-                for (key, value) in &job.environment {
-                    env.insert(key.clone(), params::substitute(value, values)?);
-                }
-                let mut run = JobRun {
-                    sim: self,
-                    event,
-                    job_row,
-                    branch: branch.clone(),
-                    home,
-                    working_directory: working,
-                    temp: dir.join("temp"),
-                    tmp,
-                    bin: dir.join("bin"),
-                    workspace: layers.join(&entry.name),
-                    upstream: workspace::upstream_layers(&ordered, entry, &layers),
-                    env,
-                    template_env,
-                    continuation: continuation.as_deref_mut(),
-                    started: std::time::SystemTime::now(),
-                };
-                run.run(&entry.name, &steps)?
+                super::containers::merge(containers)
             };
             for (position, step) in report.steps.iter().enumerate() {
                 let (outcome, conclusion) = (step.outcome.as_str(), step.conclusion.as_str());
