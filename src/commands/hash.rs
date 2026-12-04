@@ -153,6 +153,39 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// The hashes of several jobs, as `cigen hash --job <id> [--modules-digest <digest>]` prints
+/// them, sharing one pass over the files. For `cigen plan`.
+pub fn job_hashes(
+    base_dir: &Path,
+    config: Option<&Path>,
+    jobs: &[(String, Option<String>)],
+) -> Result<BTreeMap<String, Result<String>>> {
+    let base_dir = canonicalize_path(base_dir)?;
+    let config_path = match config {
+        Some(path) => resolve_path(&base_dir, path),
+        None => cigen::config::find(&base_dir)?,
+    };
+    let config = cigen::config::load(&config_path)?;
+    let mut file_hasher = FileHasher::new(None);
+    let mut pattern_cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    Ok(jobs
+        .iter()
+        .map(|(job_id, modules_digest)| {
+            let digest = job_digest(
+                &config,
+                &base_dir,
+                job_id,
+                modules_digest.as_deref(),
+                &mut file_hasher,
+                &mut pattern_cache,
+                &mut Vec::new(),
+            )
+            .map(hex::encode);
+            (job_id.clone(), digest)
+        })
+        .collect())
+}
+
 /// The digest of `job_id`. `generated_modules` is `--modules-digest`, given for the job being
 /// hashed; `chain` holds the jobs whose hashes are being computed, to catch a cycle in `needs`.
 fn job_digest(

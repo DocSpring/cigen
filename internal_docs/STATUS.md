@@ -10,7 +10,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
   the config and exits non-zero with every problem it found; `--format json` prints
   `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
-  the same way (`src/commands/report.rs`).
+  the same way (`src/commands/report.rs`). `cigen plan` (`src/commands/plan.rs`, `plan_circleci.rs`) writes job
+  hashes to files (`--hash-dir`) and the CircleCI config to continue with, without the jobs whose passes were found,
+  closed under `requires`, keeping `cigen_gate` (`--circleci-continue`); both fail open. No generated config calls it
+  yet.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -112,6 +115,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
+  gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
+  running job requires, and continues a config it can't plan unchanged.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they
