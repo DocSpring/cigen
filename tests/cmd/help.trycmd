@@ -146,14 +146,39 @@ Plan a setup job: hash jobs, then write the config to continue with, without the
 Usage: cigen plan [OPTIONS]
 
 Options:
-      --hash-dir <DIR>            Write each `--job`'s hash to `<dir>/<name>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
-      --job <NAME[:ID][=DIGEST]>  A job to hash: the name it runs as, its config id if that differs, and the digest its own hash step passes (`test:build/test=4f1c`)
-      --config <CONFIG>           The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
-      --base-dir <BASE_DIR>       The directory job inputs are relative to [default: .]
-      --circleci-continue <FILE>  The CircleCI config to continue with (the generated `.circleci/main.yml`)
-      --passed <DIR>              A directory holding a file named after each job whose pass was found
-      --output <FILE>             Where to write the planned config
-  -v, --verbose...                Enable verbose output (use -vv for debug output)
-  -h, --help                      Print help
+      --hash-dir <DIR>
+          Write each `--job`'s hash to `<dir>/<name>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
+      --job <NAME[:ID][=DIGEST]>
+          A job to hash: the name it runs as, its config id if that differs, and the digest its own hash step passes (`test:build/test=4f1c`)
+      --config <CONFIG>
+          The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+      --base-dir <BASE_DIR>
+          The directory job inputs are relative to [default: .]
+      --circleci-continue <FILE>
+          The CircleCI config to continue with (the generated `.circleci/main.yml`)
+      --passed <DIR>
+          A directory holding a file named after each job whose pass was found
+      --output <FILE>
+          Where to write the planned config
+      --github-hashes
+          Write each `--github-job`'s hash to $GITHUB_OUTPUT as `<name>_hash`
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
+      --github-decide
+          Write `<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
+      --github-job <NAME[:ID][=DIGEST]>
+          A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one. `--github-decide` needs only the name
+      --hit <NAME=VALUE>
+          A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
+      --always <NAME=REASON>
+          A job the planner doesn't plan, which always runs: `<name>=<reason>`
+      --needs <JOB=NEED>
+          An edge of the workflow's job graph: `<job>=<a job it needs>`
+      --run-attempt <RUN_ATTEMPT>
+          `github.run_attempt`: above 1 ("re-run all jobs"), every job runs [default: 1]
+      --force <FORCE>
+          `true` runs every job (the `cigen_force` input); anything else doesn't [default: ]
+  -h, --help
+          Print help
 
 ```

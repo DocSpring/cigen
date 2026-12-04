@@ -277,6 +277,33 @@ runs GitHub's own matrix gets a warning: its hash is the job's, which no entry's
 | `--passed <dir>`                 | A directory holding a file named after each job whose pass was found.                             |
 | `--output <file>`                | Where to write the planned config.                                                                |
 
+### On GitHub Actions
+
+Two more modes are the steps of a GitHub planner job, which plans a whole workflow before any job starts. No generated
+workflow runs them yet: the planner is being built ([roadmap](/docs/roadmap/)).
+
+```sh
+cigen plan --github-hashes --github-job build --github-job test:build/test
+cigen plan --github-decide --github-job build --github-job test --hit build=true --hit test=false --needs test=build
+```
+
+`--github-hashes` writes each job's hash to `$GITHUB_OUTPUT` as `<name>_hash`: the hash `cigen hash --job` gives the
+job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs.
+
+`--github-decide` writes `<name>=run` or `<name>=skip` for every job at once, and a table of the reasons to the step
+summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and left it
+empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or artifacts
+behind. `--run-attempt` above 1 ("re-run all jobs") and `--force true` run every job.
+
+| Option                                  | What it does                                                                     |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest. |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                               |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                             |
+| `--run-attempt <n>`                     | `github.run_attempt`.                                                            |
+| `--force <value>`                       | `true` runs every job.                                                           |
+
 ## `cigen replay`
 
 Estimates how many job runs cigen would have skipped over the project's git history, with no CI. It's an estimate from

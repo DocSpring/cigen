@@ -1,10 +1,12 @@
 //! `cigen plan`: what a setup job needs to skip jobs that already passed. On CircleCI it
 //! hashes the jobs (`--hash-dir`), and then writes the config to continue with, without the jobs
-//! whose passes the setup job restored (`--circleci-continue`). It fails open: a job it can't
-//! hash, or a config it can't plan, means jobs run.
+//! whose passes the setup job restored (`--circleci-continue`). On GitHub Actions it's the
+//! planner job's two steps (`--github-hashes`, `--github-decide`; see `plan_github`). It fails
+//! open: a job it can't hash, or a config it can't plan, means jobs run.
 
 use super::hash::job_hashes;
 use super::plan_circleci;
+use super::plan_github::{self, GithubPlanArgs};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use std::path::{Path, PathBuf};
@@ -44,9 +46,15 @@ pub struct PlanArgs {
     /// Where to write the planned config
     #[arg(long = "output", value_name = "FILE", requires = "circleci_continue")]
     pub output: Option<PathBuf>,
+
+    #[command(flatten)]
+    pub github: GithubPlanArgs,
 }
 
 pub fn plan_command(args: PlanArgs) -> Result<()> {
+    if args.github.requested() {
+        return plan_github::run(&args.github, &args.base_dir, args.config.as_deref());
+    }
     if let Some(main) = &args.circleci_continue {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
@@ -55,7 +63,7 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
     }
     let Some(dir) = &args.hash_dir else {
         bail!(
-            "say what to plan: `--hash-dir <dir> --job <id>...` hashes jobs, `--circleci-continue <file> --passed <dir> --output <file>` writes the config to continue with"
+            "say what to plan: `--hash-dir <dir> --job <id>...` hashes jobs, `--circleci-continue <file> --passed <dir> --output <file>` writes the config to continue with, and `--github-hashes` or `--github-decide` runs a GitHub planner job's steps"
         );
     };
     if args.jobs.is_empty() {
@@ -149,7 +157,7 @@ fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
 }
 
 /// A value no job records a pass under, so the job's lookup misses and it runs.
-fn unplanned() -> String {
+pub(super) fn unplanned() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());

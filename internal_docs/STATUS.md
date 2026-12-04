@@ -25,6 +25,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
+  `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
+  steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
+  the step summary). Nothing generates a planner yet (PR #90).
   `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
   config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
   left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
