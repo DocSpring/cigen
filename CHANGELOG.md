@@ -17,11 +17,13 @@ Each release's section is its GitHub release notes.
   on a Node it never ran on. A digest-pinned image only has to match.
 - The `rust` module refuses a `rust-toolchain.toml` (or `rust-toolchain`) that names no `channel`: rustup would use the
   runner's default toolchain, which moves. Add `channel = "stable"` (or a version) under `[toolchain]`.
-- In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
-  on: the run steps modules add on GitHub now say `shell: bash` (except in a container job), and a job's hash covers
-  its modules' steps for every provider the config names.
-- A job that uses the `node` module gets a new hash once, on CircleCI too: its generated `setup-node` now reads the
-  release the hash step resolved, and a job's hash covers its modules' steps for every provider the config names.
+- Every job that uses a module gets a new hash once, on any provider: the modules digest a generated config passes to
+  `cigen hash` now covers only the steps the modules generate, not their parameters, so it changes, with a warning to
+  regenerate, only when regenerating would change the CI config. Editing `.nvmrc` no longer warns.
+- In a config with the `github` provider, a job that uses a module gets a new hash once more, whichever provider it
+  runs on, because a job's hash covers its modules' steps for every provider the config names: the run steps modules
+  add on GitHub now say `shell: bash` (except in a container job), and the `node` module's `setup-node` now reads the
+  release the hash step resolved.
 
 ### Skipping
 
@@ -49,6 +51,8 @@ Each release's section is its GitHub release notes.
   of each commit's date. `actions/setup-node` installs the release the hash step resolved (from nodejs.org when its own
   manifest doesn't list it yet), and a planned job installs the release its plan hashed, so a job runs on the Node its
   hash names. When the version couldn't be resolved, setup-node gets it as written, with `check-latest: true`.
+  With a version file, setup-node gets `node-version-file` only then, so it no longer warns that it got both, and
+  always gets `check-latest: true`, since the file can hold a loose version by the time the job runs.
 - With a toolchain file, the `rust` module's install step also runs `rustup update` on the file's channel:
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.

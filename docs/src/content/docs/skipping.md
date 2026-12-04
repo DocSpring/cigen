@@ -238,7 +238,9 @@ job.
   a newer one ships while the run waits. When the version couldn't be resolved, the job runs and setup-node gets the
   version as written, with `check-latest: true` so it doesn't settle for an older Node in the runner's tool cache, as
   it does in a job with no hash step. The output is named by the module's `path`, not its version, so a version changed
-  in `.nvmrc` or `engines.node` without regenerating still installs the release the hash names.
+  in `.nvmrc` or `engines.node` without regenerating still installs the release the hash names. With a version file,
+  setup-node gets `node-version-file` only when the output is empty, and always `check-latest: true`, since the file
+  can hold a loose version by the time the job runs.
 - `CIGEN_NODE_DIST_URL` points at a mirror with an `index.json` in the same format.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.

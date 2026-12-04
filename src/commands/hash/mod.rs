@@ -3,10 +3,13 @@ use anyhow::{Context, Result, bail};
 use cigen::hashing::{FileHasher, HashCache, JobHash, PipelineValues, hash_job};
 use clap::Args;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use warnings::{expect_warning, planned_node_releases, planned_release_warnings};
+
+mod warnings;
 
 /// Arguments for the `cigen hash` subcommand.
 #[derive(Debug, Args)]
@@ -161,54 +164,6 @@ pub fn job_hash(
     Ok(job_hash)
 }
 
-/// `--node-releases`: a JSON object of loose version → release tag. Anything else is ignored
-/// with a warning: the job resolves its versions itself, and its hash then differs from the
-/// plan's only if a release was published since.
-fn planned_node_releases(json: Option<&str>) -> BTreeMap<String, String> {
-    let Some(json) = json.map(str::trim).filter(|json| !json.is_empty()) else {
-        return BTreeMap::new();
-    };
-    serde_json::from_str(json).unwrap_or_else(|error| {
-        println!(
-            "::warning title=cigen hash::the planner's Node releases aren't valid JSON ({error}), so this job resolves its own"
-        );
-        BTreeMap::new()
-    })
-}
-
-/// A warning for each planned release the job didn't hash: a version the job doesn't have, or a
-/// tag its version doesn't take in (the job resolved that version itself).
-fn planned_release_warnings(
-    planned: &BTreeMap<String, String>,
-    hashed: &BTreeMap<String, String>,
-) -> Vec<String> {
-    planned
-        .iter()
-        .filter_map(|(spec, tag)| match hashed.get(spec) {
-            None => Some(format!(
-                "::warning title=cigen hash::the planner's Node release for `{spec}` ({tag}) matches no loose Node version of this job"
-            )),
-            Some(release) if tag.trim_start_matches('v') != release => Some(format!(
-                "::warning title=cigen hash::the planner's Node release for `{spec}` ({tag}) isn't a release `{spec}` takes in, so this job resolved it to v{release} itself"
-            )),
-            Some(_) => None,
-        })
-        .collect()
-}
-
-/// The `::warning::` annotation for a job whose hash differs from the planner's, if it does.
-/// The job records under its own hash either way, so a planner bug can't record a wrong pass.
-fn expect_warning(job_id: &str, expect: Option<&str>, hash: &str) -> Option<String> {
-    let expect = expect.filter(|expect| !expect.is_empty())?;
-    (expect != hash).then(|| {
-        format!(
-            "::warning title=cigen hash differs from the plan::job `{job_id}` hashed to {hash}, \
-             but the planner computed {expect}. This is a cigen bug: please report it. The job \
-             ran, and records its pass under {hash}."
-        )
-    })
-}
-
 fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
         .map(|path| HashCache::load(&resolve_path(base_dir, path)))
@@ -299,45 +254,4 @@ pub fn job_hashes(
             )
         })
         .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{expect_warning, planned_release_warnings};
-
-    #[test]
-    fn a_planned_release_the_job_didnt_hash_warns() {
-        let planned = [
-            ("22".to_string(), "v21.0.0".to_string()),
-            ("23".to_string(), "v23.1.0".to_string()),
-            ("20".to_string(), "v20.18.1".to_string()),
-        ]
-        .into();
-        let hashed = [
-            ("22".to_string(), "22.12.0".to_string()),
-            ("20".to_string(), "20.18.1".to_string()),
-        ]
-        .into();
-        let warnings = planned_release_warnings(&planned, &hashed);
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
-        assert!(
-            warnings[0].contains("`22` (v21.0.0) isn't a release `22` takes in"),
-            "{warnings:?}"
-        );
-        assert!(
-            warnings[1].contains("`23` (v23.1.0) matches no loose Node version"),
-            "{warnings:?}"
-        );
-    }
-
-    #[test]
-    fn only_a_different_planned_hash_warns() {
-        assert_eq!(expect_warning("test", None, "abc"), None);
-        assert_eq!(expect_warning("test", Some(""), "abc"), None, "no plan");
-        assert_eq!(expect_warning("test", Some("abc"), "abc"), None);
-        let warning = expect_warning("test", Some("def"), "abc").unwrap();
-        assert!(warning.starts_with("::warning title="), "{warning}");
-        assert!(warning.contains("job `test` hashed to abc"), "{warning}");
-        assert!(warning.contains("planner computed def"), "{warning}");
-    }
 }

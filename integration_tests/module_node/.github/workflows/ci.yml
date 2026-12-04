@@ -63,7 +63,7 @@ jobs:
         cigen hash \
           --job docs \
           --base-dir . \
-          --modules-digest 6309559df8466e00 \
+          --modules-digest b2ee5229903f1717 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -169,7 +169,7 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --modules-digest 218fe7d40b88f9b8 \
+          --modules-digest 7d0441b4bce10084 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -200,7 +200,7 @@ jobs:
         cache-dependency-path: pnpm-lock.yaml
         check-latest: true
         node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
-        node-version-file: .nvmrc
+        node-version-file: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile

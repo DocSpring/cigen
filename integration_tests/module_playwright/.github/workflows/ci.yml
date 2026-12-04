@@ -63,7 +63,7 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest 9e6aebc2626f8947 \
+          --modules-digest 70c61e8ed4306d71 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -97,7 +97,7 @@ jobs:
         cache-dependency-path: pnpm-lock.yaml
         check-latest: true
         node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
-        node-version-file: .nvmrc
+        node-version-file: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
@@ -202,7 +202,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest dc37f072ebba7e1a \
+          --modules-digest 572c590e25b92bd8 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -236,7 +236,7 @@ jobs:
         cache-dependency-path: pnpm-lock.yaml
         check-latest: true
         node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
-        node-version-file: .nvmrc
+        node-version-file: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
