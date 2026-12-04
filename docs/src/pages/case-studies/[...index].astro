@@ -92,9 +92,9 @@ const trail = [
             <ul>
               <li>
                 <strong>Windows never skips</strong> (<a href="https://github.com/DocSpring/cigen/issues/45">#45</a>):
-                the generated steps assume bash, and cigen has no Windows release. That's 6 of the 15 runs Vite's
-                filter skipped and cigen didn't, and ripgrep's three Windows entries always run. A Windows release and
-                skip steps that run in PowerShell would close it.
+                the generated steps now run in Git Bash there, but cigen has no Windows release for them to install.
+                That's 6 of the 15 runs Vite's filter skipped and cigen didn't, and ripgrep's three Windows entries
+                always run. A Windows release would close it.
               </li>
               <li>
                 <strong>Loose Node versions aren't resolved</strong>, even in 0.2.1: <code>26</code> is hashed as

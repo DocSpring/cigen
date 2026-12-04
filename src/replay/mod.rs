@@ -226,8 +226,8 @@ fn notes(state: &State, floating: Option<String>) -> Vec<String> {
     }
     if state.windows {
         notes.push(
-            "jobs and matrix entries on Windows runners always run: the generated skip steps assume \
-             bash and there's no Windows release (DocSpring/cigen#45)."
+            "jobs and matrix entries on Windows runners always run: there's no Windows release of \
+             cigen yet for the skip steps to install (DocSpring/cigen#45)."
                 .to_string(),
         );
     }

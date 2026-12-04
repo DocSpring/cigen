@@ -1,5 +1,5 @@
 //! Cache key templates: `{{ checksum "file" }}`, `{{ .Branch }}`, `{{ .Revision }}`,
-//! `{{ .Environment.NAME }}` and `{{ epoch }}`. Anything else is an error.
+//! `{{ .Environment.NAME }}`, `{{ epoch }}` and `{{ arch }}`. Anything else is an error.
 
 use super::paths::JobDirs;
 use anyhow::{Context as _, Result, bail};
@@ -50,6 +50,39 @@ fn expand(expression: &str, ctx: &Context) -> Result<String> {
         ".Branch" => ctx.branch.to_string(),
         ".Revision" => ctx.revision.to_string(),
         "epoch" => ctx.epoch.to_string(),
+        "arch" => arch(),
         other => bail!("mockci doesn't model `{{{{ {other} }}}}` in cache keys"),
     })
+}
+
+/// What CircleCI renders for `{{ arch }}`: the runner's OS and CPU (`arch1-linux-amd64-6_85`).
+/// mockci runs every job on the host, so it's the host's, and the same for every job.
+fn arch() -> String {
+    arch_of(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// `{{ arch }}` for an OS and CPU as Rust names them; CircleCI names the CPUs as Docker does.
+fn arch_of(os: &str, cpu: &str) -> String {
+    let cpu = match cpu {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    format!("arch1-{os}-{cpu}")
+}
+
+#[cfg(test)]
+mod arch_tests {
+    use super::*;
+
+    #[test]
+    fn arch_names_the_os_and_the_cpu_as_circleci_does() {
+        assert_eq!(arch_of("linux", "x86_64"), "arch1-linux-amd64");
+        assert_eq!(arch_of("linux", "aarch64"), "arch1-linux-arm64");
+        assert_eq!(arch_of("macos", "aarch64"), "arch1-macos-arm64");
+        assert_eq!(
+            arch(),
+            arch_of(std::env::consts::OS, std::env::consts::ARCH)
+        );
+    }
 }

@@ -53,6 +53,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -62,9 +63,10 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest 6ea8fef39961944d \
+          --modules-digest 3cdcc21854b680c2 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -75,6 +77,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -83,6 +86,7 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -95,6 +99,7 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Find Playwright's version
       run: |
@@ -106,6 +111,7 @@ jobs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: playwright_version
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache Playwright's browsers
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -115,6 +121,7 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install Playwright's browsers
       run: pnpm exec playwright install --with-deps firefox webkit
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: pnpm exec playwright test --project firefox --project webkit
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -132,6 +139,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
@@ -182,6 +190,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -191,9 +200,10 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest febc900e7de3296f \
+          --modules-digest d36f21047c255e79 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -204,6 +214,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -212,6 +223,7 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -224,6 +236,7 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Find Playwright's version
       run: |
@@ -235,6 +248,7 @@ jobs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: playwright_version
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache Playwright's browsers
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -258,6 +272,7 @@ jobs:
         echo "Dir::Cache::Archives \"$debs/\"; APT::Keep-Downloaded-Packages \"true\";" | $SUDO tee /etc/apt/apt.conf.d/90cigen-playwright-debs >/dev/null
         pnpm exec playwright install-deps chromium
       if: (runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      shell: bash
     - name: Prune Playwright's system packages
       run: |
         SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
@@ -282,6 +297,7 @@ jobs:
         echo "key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_$names" >> "$GITHUB_OUTPUT"
       if: (always() && runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       id: playwright_debs_prune
+      shell: bash
     - name: Save Playwright's system packages
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
@@ -290,6 +306,7 @@ jobs:
       if: (runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key) && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - name: Install Playwright's browsers
       run: pnpm exec playwright install chromium
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: pnpm exec playwright test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -307,6 +324,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:

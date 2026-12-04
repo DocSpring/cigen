@@ -5,6 +5,11 @@ use crate::schema::{
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
+/// `actions/cache` v6.1.0, and its `restore` and `save` halves.
+pub const CACHE: &str = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+pub const CACHE_RESTORE: &str = "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+pub const CACHE_SAVE: &str = "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+
 /// A run step named `name`.
 pub fn run(name: &str, command: impl Into<String>) -> Step {
     Step::Run(RunStep {
@@ -50,4 +55,61 @@ pub fn save_cache(name: &str, key: String, paths: Vec<String>) -> Step {
             extra: BTreeMap::new(),
         },
     }
+}
+
+/// The `with` of an `actions/cache` step (or its halves): `path`, `key` and, for a restore, the
+/// prefix it falls back to.
+pub fn cache_with(
+    path: &str,
+    key: String,
+    restore_prefix: Option<String>,
+) -> BTreeMap<String, Value> {
+    let mut with = BTreeMap::new();
+    with.insert("path".to_string(), Value::from(path));
+    with.insert("key".to_string(), Value::from(key));
+    if let Some(prefix) = restore_prefix {
+        with.insert("restore-keys".to_string(), Value::from(prefix));
+    }
+    with
+}
+
+/// `step` with a GitHub step `id`. Only run and uses steps take one.
+pub fn with_id(mut step: Step, id: &str) -> Step {
+    let extra = match &mut step {
+        Step::Run(run) => &mut run.extra,
+        Step::Uses(uses) => &mut uses.extra,
+        _ => unreachable!("only run and uses steps take a GitHub step id"),
+    };
+    extra.insert("id".to_string(), id.into());
+    step
+}
+
+/// `step` with a GitHub `if:`. Only run and uses steps take one.
+pub fn with_condition(mut step: Step, condition: &str) -> Step {
+    match &mut step {
+        Step::Run(run) => run.condition = Some(condition.to_string()),
+        Step::Uses(uses) => uses.condition = Some(condition.to_string()),
+        _ => unreachable!("only run and uses steps take a GitHub `if:`"),
+    }
+    step
+}
+
+/// A GitHub step id: `base`, suffixed with `path` when it isn't `.`, so modules for two paths in
+/// one job don't share one. Each character outside `[A-Za-z0-9-]` gets its own escape, so two
+/// paths never map to the same id.
+pub fn step_id(base: &str, path: &str) -> String {
+    if path == "." {
+        return base.to_string();
+    }
+    let mut id = format!("{base}_");
+    for c in path.chars() {
+        match c {
+            '_' => id.push_str("__"),
+            '/' => id.push_str("_s"),
+            '.' => id.push_str("_d"),
+            '+' => id.push_str("_p"),
+            c => id.push(c),
+        }
+    }
+    id
 }
