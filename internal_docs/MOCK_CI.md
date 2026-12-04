@@ -48,6 +48,19 @@ what GitHub would do with it.
   such as a workflow that didn't start). A later run's check of a name replaces an earlier one's. `Checks::satisfies`
   counts `Skipped` as passing, as GitHub does, which is why a scenario should assert a required check is never
   skipped.
+- **OIDC tokens:** a job whose `permissions` (its own, or the workflow's if it sets none) include `id-token: write`, or
+  are `write-all`, gets `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, as on GitHub, when the test
+  plugs in a provider with `Simulator::oidc_provider`. The token's claims (`OidcClaims`: `repository_id`,
+  `repository_owner_id`, `ref`, `event_name`, `sha`, `job_workflow_ref`, run id and attempt) come from the run;
+  `Simulator::repository_ids` sets the ids.
+- **A reference pass store** (`crates/passstore`, package `cigen-passstore`, test-only): an HTTP server on a random
+  localhost port speaking the protocol in DIRECTION.md (`POST /v1/lookup`, `POST /v1/record`). It's also the OIDC
+  provider (`store.oidc()`), so it knows every token's claims and decides scopes from them, never from a request's body:
+  a push to the default branch (or a ref listed with `trust_ref`) writes trusted passes, every other ref its own scope,
+  and lookups read the caller's scope, then trusted. It refuses tokens for another audience, records from
+  `pull_request_target` and `workflow_run`, and more than 256 keys. `set_mode` switches `/v1/` to `Down` (closes the
+  connection unanswered), `Slow(duration)`, `Garbage` (a 200 that isn't JSON) or `Error` (500); the token endpoint keeps
+  working. Tokens are opaque strings the store remembers, not signed JWTs.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -144,6 +157,8 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 
 `cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
 `tests/mockci_reruns.rs` and `tests/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
+`tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/protocol.rs` tests
+the store over HTTP.
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.
 
@@ -153,8 +168,7 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, fork
-permissions and secrets, cache size limits, concurrency groups, reusable workflows, and
+Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, cache size limits, concurrency groups, reusable workflows, and
 running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's

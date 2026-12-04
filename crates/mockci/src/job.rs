@@ -17,6 +17,8 @@ use std::path::PathBuf;
 pub struct JobContext<'a> {
     pub sim: &'a Simulator,
     pub event: &'a Event,
+    /// The workflow file's path, as `job_workflow_ref` names it.
+    pub workflow_path: &'a str,
     pub run_id: i64,
     /// `github.run_attempt`: 1, then one more for each re-run.
     pub attempt: u32,

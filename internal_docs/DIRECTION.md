@@ -290,9 +290,10 @@ skip-when-a-need-failed rule.
 - Built: `lookup-only` on `actions/cache/restore`, `github.run_attempt` with "re-run all" and "re-run failed" runs, and
   a checks report of what branch protection sees (success, skipped, failure or pending), so scenarios can assert that
   the gate is the only required check and is never skipped. See MOCK_CI.md.
-- Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target`, and environments with
-  deployment-branch rules.
-- The reference store, with a down mode, a slow mode and a garbage mode, plus OIDC-style claims set per run.
+- Built: the reference store (`crates/passstore`) with down, slow, garbage and error modes, and OIDC claims set per run
+  for jobs with `id-token: write`. See MOCK_CI.md.
+- Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target` runs in mockci, and
+  environments with deployment-branch rules.
 - Scenarios: a build input change makes the dependent test run; a dependency of a running job isn't skipped; store
   down, a crashed planner and a cancelled planner each run everything and end green; a pull request can't make `main`
   skip; a fork reads but never writes; "re-run all jobs" runs everything.

@@ -351,6 +351,7 @@ dependencies = [
  "assert_fs",
  "base64",
  "cigen-mockci",
+ "cigen-passstore",
  "clap",
  "ctrlc",
  "globset",
@@ -396,6 +397,15 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "walkdir",
+]
+
+[[package]]
+name = "cigen-passstore"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cigen-mockci",
+ "serde_json",
 ]
 
 [[package]]

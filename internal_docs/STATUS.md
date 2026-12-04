@@ -220,6 +220,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   report a match without downloading; "re-run all jobs" and "re-run failed jobs" make the next attempt (failed jobs and
   their dependents run again, the rest keep their outputs and artifacts); the checks report shows what branch
   protection sees, and today's in-job flow reports a skipped job's check as a success, never "skipped".
+- `tests/pass_store_scenarios.rs` and `crates/passstore/tests/protocol.rs`: the reference pass store (`crates/passstore`,
+  test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull
+  request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
+  `main`'s; repositories are apart; `pull_request_target` can't record; a job without `id-token: write` gets no token;
+  and the down, slow, garbage and error modes each leave the job running and green. cigen has no store client yet: the
+  scenario's steps play one with curl.
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
   `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:

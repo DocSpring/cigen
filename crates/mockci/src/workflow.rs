@@ -2,6 +2,7 @@
 //! so a misspelt or misplaced key in generated output fails the test instead of being
 //! silently ignored.
 
+use crate::permissions::grants_id_token;
 use anyhow::{Context, Result, bail};
 use serde_yaml::{Mapping, Value as Yaml};
 use std::collections::BTreeMap;
@@ -33,6 +34,8 @@ pub struct Job {
     pub continue_on_error: bool,
     /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
     pub has_matrix: bool,
+    /// Whether the job may request an OIDC token (`id-token: write`, its own or the workflow's).
+    pub id_token: bool,
     pub steps: Vec<Step>,
     /// The job's service containers, by id. mockci starts none.
     pub services: BTreeMap<String, Service>,
@@ -132,11 +135,16 @@ pub fn parse(text: &str) -> Result<Workflow> {
     let Some(Yaml::Mapping(jobs_map)) = root.get("jobs") else {
         bail!("workflow has no `jobs:` mapping");
     };
+    let workflow_id_token = grants_id_token(root.get("permissions"))?.unwrap_or(false);
     let mut jobs = BTreeMap::new();
     for (id, job) in jobs_map {
         let id = scalar(id).context("job ids must be strings")?;
-        let job = parse_job(&id, job).with_context(|| format!("in job `{id}`"))?;
-        jobs.insert(id, job);
+        let mut parsed = parse_job(&id, job).with_context(|| format!("in job `{id}`"))?;
+        // A job's own `permissions` replace the workflow's entirely.
+        parsed.id_token = grants_id_token(job.get("permissions"))
+            .with_context(|| format!("in job `{id}`"))?
+            .unwrap_or(workflow_id_token);
+        jobs.insert(id, parsed);
     }
     for job in jobs.values() {
         for need in &job.needs {
@@ -203,6 +211,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         shell,
         continue_on_error: optional_bool(map, "continue-on-error")?,
         has_matrix,
+        id_token: false,
         steps,
         services: services::parse(map)?,
     })

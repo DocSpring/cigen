@@ -7,6 +7,7 @@ use crate::event::Event;
 use crate::expr::{self, Scope, Status, Value};
 use crate::graph::{job_order, needs_context};
 use crate::job::{self, JobContext};
+use crate::oidc::OidcProvider;
 use crate::report::{JobReport, Outcome, RunOrigin, RunReport};
 use crate::workflow::{self, Workflow};
 use anyhow::{Context, Result, bail};
@@ -31,6 +32,10 @@ pub struct Simulator {
     pub(crate) bin_dir: PathBuf,
     /// Environment variables set on the runner itself, visible to every step.
     pub(crate) runner_env: BTreeMap<String, String>,
+    /// Issues OIDC token requests to jobs with `id-token: write`.
+    pub(crate) oidc: Option<Box<dyn OidcProvider>>,
+    /// `repository_id` and `repository_owner_id` in OIDC claims.
+    pub(crate) repository_ids: (u64, u64),
     _state: TempDir,
 }
 
@@ -57,6 +62,8 @@ impl Simulator {
             secrets: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
+            oidc: None,
+            repository_ids: (1001, 2002),
             _state: state,
         })
     }
@@ -102,6 +109,18 @@ impl Simulator {
     /// Sets an environment variable on the runner, as a self-hosted runner's environment would.
     pub fn runner_env(&mut self, name: &str, value: &str) -> &mut Self {
         self.runner_env.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// Gives jobs with `id-token: write` OIDC token requests from `provider`.
+    pub fn oidc_provider(&mut self, provider: impl OidcProvider + 'static) -> &mut Self {
+        self.oidc = Some(Box::new(provider));
+        self
+    }
+
+    /// The repository's `repository_id` and `repository_owner_id`, as OIDC claims carry them.
+    pub fn repository_ids(&mut self, repository_id: u64, owner_id: u64) -> &mut Self {
+        self.repository_ids = (repository_id, owner_id);
         self
     }
 
@@ -172,6 +191,7 @@ impl Simulator {
                 let ctx = JobContext {
                     sim: self,
                     event,
+                    workflow_path: &origin.workflow,
                     run_id,
                     attempt,
                     job_row,
