@@ -582,8 +582,10 @@ the tag to the digest the registry gives now, when hashing, and fail open.
 - a reference with a digest (`postgres:17@sha256:…`), which is exact already;
 - a runner label (`ubuntu-latest`): no registry has it. The runner's `ImageOS` and `ImageVersion` variables could be
   hashed by the hash step; that's a separate item;
-- an expression (`${{ matrix.image }}`), which GitHub's own matrix fills in. A cigen `matrix:` substitutes its values
-  before hashing, so its images are resolved.
+- nothing else. A cigen `matrix:` substitutes its values before hashing, so its images are resolved. In a job that runs
+  GitHub's own matrix, `${{ matrix.<key> }}` in an image is filled in from the entry the hash step passes
+  (`--matrix`), and the result is resolved too. Any other expression in an image (`${{ vars.IMAGE }}`,
+  `${{ inputs.image }}`, `${{ env.IMAGE }}`) names a value cigen can't see, so the job always runs, with a warning.
 
 **The lookup** (OCI distribution spec 1.1, checked against Docker Hub and GHCR on 4 December 2026):
 
@@ -601,11 +603,12 @@ the tag to the digest the registry gives now, when hashing, and fail open.
 
 Docker Hub doesn't count a HEAD against its pull limit ("Using GET emulates a real pull and counts towards the limit.
 Using HEAD won't.", from [its usage page](https://docs.docker.com/docker-hub/usage/pulls/); the `ratelimit-remaining`
-header stayed at 100 after one). Each reference is looked up once per process, with the toolchains' 5-second timeout.
+header stayed at 100 after one). Each distinct reference is looked up once per process, with the short live timeout
+Node's index uses (5 seconds), so a job with services, or a plan of many jobs, makes one lookup per image.
 
 **Fail open.** A lookup that fails (no network, a timeout, a `404`, or a private image anonymous access can't read)
 hashes a value used once, so the job runs, with a warning that names the image and why. A private image can't skip
-until it's pinned by digest, and the warning says so. Credentials, such as `GITHUB_TOKEN` for GHCR, can come later.
+until it's pinned by digest, and the warning says so. Later: credentials, such as `GITHUB_TOKEN` for GHCR images.
 
 **Running the image the hash names.** The hash only helps if the job runs that image:
 
@@ -616,8 +619,7 @@ until it's pinned by digest, and the warning says so. Credentials, such as `GITH
   reference).
 - **GitHub with `skip: in_job`:** the runner pulls the container before any step, so the hash step resolves the tag
   moments after the pull. If the tag moves in those seconds, the job runs on the old image and records a pass for the
-  new digest, and the next run on the new image can skip. That window is documented as the in-job flow's limit; the
-  planner closes it.
+  new digest, and the next run on the new image can skip. skipping.md says so plainly: `skip: planner` is the fix.
 - **CircleCI:** the setup job's `cigen plan` resolves each planned job's images and writes each into `planned.yml` as
   `<name>@sha256:<digest>`, which CircleCI accepts ("You can specify image versions using tags or digest", from its
   configuration reference). The job then runs exactly the image it was hashed with. The `node` and `ruby` modules keep
@@ -625,10 +627,11 @@ until it's pinned by digest, and the warning says so. Credentials, such as `GITH
   doesn't tell, and a digest-pinned image only has to match, as today.
 
 **Replay.** No registry keeps a tag's history: the OCI spec has none, and Docker Hub's tag API gives the current
-`digest`, `last_updated` and `tag_last_pushed`. So replay can't resolve a tag as of a commit's date. It treats each
-image tag as never changing, like `--no-resolve`, and says that overstates skips for the jobs that use one, naming them.
-For a Docker Hub image whose `tag_last_pushed` falls inside the replayed range, it says the tag moved at least once
-then.
+`digest`, `last_updated` and `tag_last_pushed`. So replay can't resolve a tag as of a commit's date, and its figures
+are published, so it doesn't guess in the direction that flatters cigen: by default a job whose image or service uses
+a moving tag counts as running on every commit, and a note names those jobs. `--assume-fixed-images` counts the tags as
+never changing instead, for an upper bound, and the note says that overstates skips. For a Docker Hub image whose
+`tag_last_pushed` falls inside the replayed range, the note says the tag moved at least once then.
 
 **Hashes change once.** Every job with a container image or service that isn't digest-pinned gets a new hash once on
 upgrading, and again each time its tag moves. CHANGELOG says so.
@@ -644,10 +647,16 @@ upgrading, and again each time its tag moves. CHANGELOG says so.
 - Planner: the planned job's container reads the digest its plan hashed, even after the tag moves between the plan and
   the job.
 - CircleCI: `planned.yml` names the image by digest, and a moved tag reruns the job.
-- Replay: a job with an image tag is counted as skipping, and the report says the estimate is high.
+- Replay: by default a job with an image tag runs on every commit and the note names it; with `--assume-fixed-images`
+  it skips, and the note says the estimate is high.
+- In a job that runs GitHub's own matrix, an image from `${{ matrix.image }}` resolves the entry's tag, and moving it
+  reruns that entry. An image from `${{ vars.IMAGE }}` always runs the job, with a warning.
+- Planner: the rendered container line is exactly `${{ needs.cigen_plan.outputs.image_<job> || '<reference>' }}`, two
+  braces a side.
 
-Docs: skipping.md's floating section, STATUS known problem 1 (its image clause marked resolved, with no renumbering),
-replay's caveats, and the CHANGELOG.
+Docs: skipping.md's floating section (with the in-job window and `skip: planner` as its fix), STATUS known problem 1
+(the moving-tag sentence replaced by what's left: the in-job window, private images, and runner images such as
+`ubuntu-latest`, still unhashed; no renumbering), replay's caveats and `--assume-fixed-images`, and the CHANGELOG.
 
 #### Scheduled pipelines on CircleCI (known problem 31)
 
