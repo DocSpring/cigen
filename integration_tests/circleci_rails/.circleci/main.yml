@@ -149,10 +149,14 @@ commands:
               git fetch $FETCH_OPTIONS origin "$CIRCLE_TAG"
               git checkout "refs/tags/$CIRCLE_TAG"
           elif [ -n "$CIRCLE_SHA1" ]; then
-              # For specific commit
+              # The pipeline's commit, and only that: the branch's tip may be a newer commit, and a job
+              # that tested or hashed it would report on the wrong code.
               git fetch $FETCH_OPTIONS origin "$CIRCLE_SHA1" || \
-              git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET"
-              git checkout "$CIRCLE_SHA1" 2>/dev/null || git checkout "$CHECKOUT_TARGET"
+              git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET" || true
+              if ! git checkout "$CIRCLE_SHA1"; then
+                  echo "ERROR: can't check out $CIRCLE_SHA1, the pipeline's commit: the remote doesn't have it (was it force-pushed away?) or it's deeper than fetch_options reach. Not checking out $CHECKOUT_TARGET instead, since its tip is another commit." >&2
+                  exit 1
+              fi
           else
               # For branch
               git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET:$CHECKOUT_TARGET" || \
