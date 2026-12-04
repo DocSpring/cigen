@@ -65,7 +65,8 @@ To choose a GitHub runner for a container job, set `runs-on` in the job's `githu
 ## `needs`
 
 `needs` takes one job id or a list. Every id must be a job in the config, and a job can't need itself. Generated jobs
-keep the dependencies.
+keep the dependencies. A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
+would (see [inputs](/docs/inputs/)).
 
 ## Services
 

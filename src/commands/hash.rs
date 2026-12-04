@@ -1,4 +1,6 @@
+use super::needs_hash;
 use anyhow::{Context, Result, bail};
+use cigen::schema::CigenConfig;
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -108,14 +110,12 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     };
 
     let config = cigen::config::load(&config_path)?;
-    let job = config.jobs.get(job_id).with_context(|| {
+    config.jobs.get(job_id).with_context(|| {
         format!(
             "Job '{job_id}' not found in config at {}",
             config_path.display()
         )
     })?;
-
-    let workflow_name = job.workflow.clone().unwrap_or_else(|| "ci".to_string());
 
     let cache_path = args
         .cache_path
@@ -129,6 +129,46 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
 
     let mut file_hasher = FileHasher::new(persistent_cache.as_mut());
     let mut pattern_cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+
+    let digest = hex::encode(job_digest(
+        &config,
+        &base_dir,
+        job_id,
+        args.modules_digest.as_deref(),
+        &mut file_hasher,
+        &mut pattern_cache,
+        &mut Vec::new(),
+    )?);
+
+    if let Some(name) = &args.output_name {
+        write_github_output(name, &digest)?;
+    }
+
+    println!("{digest}");
+
+    if let Some(cache) = persistent_cache {
+        cache.save()?;
+    }
+
+    Ok(())
+}
+
+/// The digest of `job_id`. `generated_modules` is `--modules-digest`, given for the job being
+/// hashed; `chain` holds the jobs whose hashes are being computed, to catch a cycle in `needs`.
+fn job_digest(
+    config: &CigenConfig,
+    base_dir: &Path,
+    job_id: &str,
+    generated_modules: Option<&str>,
+    file_hasher: &mut FileHasher<'_>,
+    pattern_cache: &mut BTreeMap<String, Vec<u8>>,
+    chain: &mut Vec<String>,
+) -> Result<Vec<u8>> {
+    let job = config
+        .jobs
+        .get(job_id)
+        .with_context(|| format!("job `{job_id}` isn't defined"))?;
+    let workflow_name = job.workflow.clone().unwrap_or_else(|| "ci".to_string());
 
     let mut entries: Vec<SourceEntry> = Vec::new();
 
@@ -162,7 +202,7 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
 
     // What the job depends on beyond its declared inputs: commands, services, provider blocks,
     // files its steps name and toolchain pins (see `cigen::inputs`).
-    let derived = cigen::inputs::derive(&config, job_id, &base_dir)?;
+    let derived = cigen::inputs::derive(config, job_id, base_dir)?;
     for (label, json) in &derived.config {
         final_hasher.update(b"\0derived\0");
         final_hasher.update(label.as_bytes());
@@ -178,14 +218,14 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     }
 
     for pattern in &derived.patterns {
-        let digest = hash_pattern(pattern, &base_dir, &mut file_hasher, &mut pattern_cache)?;
+        let digest = hash_pattern(pattern, base_dir, file_hasher, pattern_cache)?;
         final_hasher.update(b"\0module-input\0");
         final_hasher.update(pattern.as_bytes());
         final_hasher.update([0u8]);
         final_hasher.update(&digest);
     }
-    if let Some(generated) = &args.modules_digest {
-        if *generated != derived.modules_digest {
+    if let Some(generated) = generated_modules {
+        if generated != derived.modules_digest {
             eprintln!(
                 "warning: job `{job_id}`'s CI config was generated with modules digest {generated}, \
                  but this cigen expands its modules to {}. Regenerate the CI config with the cigen \
@@ -204,8 +244,7 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     for entry in entries {
         match entry {
             SourceEntry::Pattern(pattern) => {
-                let digest =
-                    hash_pattern(&pattern, &base_dir, &mut file_hasher, &mut pattern_cache)?;
+                let digest = hash_pattern(&pattern, base_dir, file_hasher, pattern_cache)?;
                 final_hasher.update(b"pattern\0");
                 final_hasher.update(pattern.as_bytes());
                 final_hasher.update([0u8]);
@@ -215,13 +254,7 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
                 let patterns = config
                     .input_group_patterns(&name)
                     .with_context(|| format!("Job '{job_id}' uses `@{name}`"))?;
-                let digest = hash_group(
-                    &name,
-                    &patterns,
-                    &base_dir,
-                    &mut file_hasher,
-                    &mut pattern_cache,
-                )?;
+                let digest = hash_group(&name, &patterns, base_dir, file_hasher, pattern_cache)?;
                 final_hasher.update(b"group\0");
                 final_hasher.update(name.as_bytes());
                 final_hasher.update([0u8]);
@@ -230,19 +263,23 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
         }
     }
 
-    let digest = hex::encode(final_hasher.finalize());
+    // The jobs it needs, each by its whole hash (see `needs_hash`).
+    needs_hash::check_chain(chain, job_id)?;
+    chain.push(job_id.to_string());
+    needs_hash::hash_needs(job_id, &job.needs, &mut final_hasher, &mut |need| {
+        job_digest(
+            config,
+            base_dir,
+            need,
+            None,
+            file_hasher,
+            pattern_cache,
+            chain,
+        )
+    })?;
+    chain.pop();
 
-    if let Some(name) = &args.output_name {
-        write_github_output(name, &digest)?;
-    }
-
-    println!("{digest}");
-
-    if let Some(cache) = persistent_cache {
-        cache.save()?;
-    }
-
-    Ok(())
+    Ok(final_hasher.finalize().to_vec())
 }
 
 fn hash_group(

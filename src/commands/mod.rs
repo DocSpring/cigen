@@ -1,5 +1,6 @@
 mod generate;
 mod hash;
+mod needs_hash;
 pub mod report;
 mod validate;
 

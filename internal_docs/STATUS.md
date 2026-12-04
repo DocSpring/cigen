@@ -43,11 +43,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   top level allows `$schema`. `tests/json_schema.rs`
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
-- **Derived inputs** (`src/inputs.rs`): `cigen hash --job` adds, on top of a job's `inputs`, the commands it uses
-  (through other commands too), the services it names, the top-level provider blocks, every project file its steps
-  name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root toolchain
-  pins, lockfiles and `package.json` `packageManager`, plus each module's resolved parameters, its steps for every
-  provider the config names, and the files it contributes. Each rule includes too much rather than too little.
+- **Derived inputs** (`src/inputs.rs`, `src/commands/needs_hash.rs`): `cigen hash --job` adds, on top of a job's
+  `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
+  commands it uses (through other commands too), the services it names, the top-level provider blocks, every project
+  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
+  toolchain pins, lockfiles and `package.json` `packageManager`, plus each module's resolved parameters, its steps for
+  every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
@@ -193,6 +194,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     owned by another user, so git always failed ("detected dubious ownership") and the job hashed a different file
     list from the one computed anywhere else. cigen now passes git `-c safe.directory=<repository root>` and fails
     with git's message on any other git error.
+22. Resolved (PR #30): a job's hash didn't include the jobs it `needs`, so a change to `build`'s inputs alone left a
+    `test` that uses its artifact skipping.
 
 ## Next
 
