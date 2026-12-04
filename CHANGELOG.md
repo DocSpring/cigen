@@ -60,6 +60,10 @@ Each release's section is its GitHub release notes.
 - On GitHub Actions, each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job
   is hashed as that instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes
   each of its instances, so it reruns when any one of them does. Instances used to run on every commit.
+- A tracked symlink hashes by where it points and what it points at (a file's content, or the files under a
+  directory), so changing its target reruns the job even when the target is outside the job's inputs. A link to a
+  directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
+  (#97).
 
 ### CircleCI
 
