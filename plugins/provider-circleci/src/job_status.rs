@@ -4,9 +4,10 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 /// The `cigen hash` command for a job, with the digest of the module expansions it was
-/// generated with, so the hash covers the steps this config runs.
+/// generated with, so the hash covers the steps this config runs. It names the job's config id
+/// (`build/test`), which is all `cigen hash` knows, not the name it's generated as.
 fn cigen_hash_command(job: &JobDefinition, config_flag: &str) -> String {
-    let mut command = format!("cigen hash --job {}{config_flag}", job.id);
+    let mut command = format!("cigen hash --job {}{config_flag}", job.config_id);
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --modules-digest {}", job.modules_digest));
     }
@@ -186,16 +187,21 @@ mod tests {
 
     #[test]
     fn hash_steps_pass_the_config_only_when_cigen_cannot_find_it() {
+        // A job in a subdirectory: generated as `test`, hashed by its config id.
         let job = JobDefinition {
             id: "test".into(),
+            config_id: "build/test".into(),
             ..Default::default()
         };
         let command = |step: Value| serde_yaml::to_string(&step).unwrap();
         let default = command(build_job_runtime_hash_step(&job, ""));
-        assert!(default.contains("cigen hash --job test | tr"), "{default}");
+        assert!(
+            default.contains("cigen hash --job build/test | tr"),
+            "{default}"
+        );
         let named = command(build_job_completion_marker_step(&job, " --config ci.yml"));
         assert!(
-            named.contains("cigen hash --job test --config ci.yml | tr"),
+            named.contains("cigen hash --job build/test --config ci.yml | tr"),
             "{named}"
         );
     }

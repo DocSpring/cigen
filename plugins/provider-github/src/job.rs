@@ -17,8 +17,12 @@ pub(crate) fn build_jobs_mapping(
     jobs: &[JobDefinition],
     context: &Context,
 ) -> anyhow::Result<Mapping> {
+    // `cigen_install` names the job's config id (`tools/build`); the workflow uses the name it's
+    // generated as (`build`).
     let install_job = match &context.install {
-        Install::Job(id) if jobs.iter().any(|job| &job.id == id) => Some(id.as_str()),
+        Install::Job(id) if let Some(job) = jobs.iter().find(|job| &job.config_id == id) => {
+            Some(job.id.as_str())
+        }
         Install::Job(id) => {
             if let Some(job) = jobs.iter().find(|job| !job.source_files.is_empty()) {
                 bail!(
@@ -107,6 +111,7 @@ pub(crate) fn render_job(
     } else {
         Some(build_skip_flow(
             &job.id,
+            &job.config_id,
             &context.config_flag,
             &job.modules_digest,
             job.extra.contains_key("strategy"),

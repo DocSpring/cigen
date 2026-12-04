@@ -166,6 +166,7 @@ fn job_to_proto(
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
         skip_flow: crate::skip_flow::skip_flow(config, id, provider).is_ok(),
+        config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
     }
 }
 
