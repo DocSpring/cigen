@@ -141,11 +141,10 @@ source. Then follow the [quick start](https://cigen.dev/docs/quick-start/).
 
 cigen is early, and being rebuilt in the open. Today it loads one config in two layouts (a `cigen.yml`, or a `.cigen/`
 directory with a file per job), generates the same GitHub Actions and CircleCI config on every run, and
-has `cigen validate`, `cigen hash` and the `rust` module.
+has `cigen validate`, `explain`, `expand`, `replay` and `hash`, and the `rust`, `node` and `playwright` modules.
 
 Skipping on GitHub Actions is tested end to end in a simulator of GitHub's runner. The generated workflows download the
-cigen release that generated them, so they need v0.2.0, the first release with those archives. Skipping on CircleCI
-comes next, with more modules and a command that replays a project's git history to estimate what cigen would skip.
+cigen release that generated them; v0.2.0 is the first with those archives. Skipping on CircleCI comes next.
 
 [internal_docs/STATUS.md](internal_docs/STATUS.md) lists what works and every known problem.
 [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md) says where cigen is going, and in what order.

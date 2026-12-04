@@ -63,7 +63,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     to move into a `github:` or `circleci:` block). Module parameters are strict too. Commands still accept unknown keys.
   - Steps keep every key they're given. Keys cigen doesn't model (`id`, `shell`, `continue-on-error`, CircleCI's
     `when`) are hashed and passed to the provider untouched; a key can sit beside `run:` or inside it. The GitHub
-    provider fails on a key a GitHub step can't have, naming the job and step.
+    provider fails on a key a GitHub step can't have, naming the job and step. A step whose `run:` is a command or a
+    mapping is always read as a run step (`src/schema/step_parse.rs`), so a mistake in it is an error, not a step
+    passed through unchecked.
+  - Job and step `env` values are text, numbers or booleans (`RUST_BACKTRACE: 1`), each passed on as text
+    (`src/schema/env.rs`); a list, a mapping or an empty value is an error naming the key (`env.NAME`).
   - Errors are data (`src/config/error.rs`): file, line (for YAML syntax errors), key path, message and suggestion.
     The top level is checked first; then each command, workflow and job on its own, so one bad job doesn't hide the
     problems in the others; then `needs` and input groups across the jobs that parsed. Every unknown key in a part is
@@ -246,6 +250,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   file but not when one is upstream of the other.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
+- `tests/env_values.rs`: numbers and booleans are job and step `env` values and reach the generated workflow as text;
+  a value that isn't a scalar is an error naming its key.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they
   reject keys the loader rejects.
 - `tests/github_provider.rs`: what the GitHub provider renders from commands, services and the top-level `github:`

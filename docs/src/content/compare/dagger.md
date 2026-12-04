@@ -37,7 +37,7 @@ There are two ways to run it on every push:
 - Caching is per operation, not per job, so a check that does run still reuses every unchanged step inside it, and
   outputs (images, build artifacts) are reused, not just the fact that something passed.
 - Cloud Checks remove the CI workflow and the runners altogether.
-- It ships modules for common languages and tools. cigen's module catalogue has one module today (`rust`).
+- It ships modules for common languages and tools. cigen has three modules today: `rust`, `node` and `playwright`.
 
 ## Where cigen fits better
 
@@ -65,4 +65,4 @@ warm cache reuses whatever it can.
 
 cigen is being rebuilt in the open. On GitHub Actions a skipped job still takes a runner and a checkout until the
 planned planner job exists. Pass records live in the GitHub Actions cache: scoped by branch and expired after 7 days
-unused. The release install step needs v0.2.0, which isn't out yet. See the [roadmap](/docs/roadmap/).
+unused. See the [roadmap](/docs/roadmap/).
