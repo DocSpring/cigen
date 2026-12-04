@@ -28,7 +28,11 @@ pub struct JobRun<'a> {
     pub branch: String,
     pub home: PathBuf,
     pub working_directory: PathBuf,
+    /// mockci's own files for the job: step scripts, `BASH_ENV`.
     pub temp: PathBuf,
+    /// The job's own `/tmp`, which steps reach through `TMPDIR`; cache paths and checksums
+    /// under `/tmp/` resolve here.
+    pub tmp: PathBuf,
     /// Commands on `PATH` that stand in for CircleCI's own (`circleci step halt`).
     pub bin: PathBuf,
     pub env: BTreeMap<String, String>,
@@ -68,7 +72,13 @@ impl JobRun<'_> {
 
     /// Creates the job's directories, its `BASH_ENV` file and the fake `circleci` command.
     pub fn prepare(&self) -> Result<()> {
-        for dir in [&self.home, &self.working_directory, &self.temp, &self.bin] {
+        for dir in [
+            &self.home,
+            &self.working_directory,
+            &self.temp,
+            &self.tmp,
+            &self.bin,
+        ] {
             std::fs::create_dir_all(dir)?;
         }
         std::fs::write(self.bash_env(), "")?;
@@ -209,13 +219,14 @@ impl JobRun<'_> {
             .envs(env)
             .env("HOME", &self.home)
             .env("PATH", path.join(":"))
-            .env("TMPDIR", &self.temp)
+            .env("TMPDIR", &self.tmp)
             .env("BASH_ENV", self.bash_env());
         command
     }
 
-    /// A directory as a step names it: `~/x` under the job's home, `x` under the working
-    /// directory. Absolute paths would reach the host, so they're errors.
+    /// A directory as a step names it: `~/x` under the job's home, `/tmp/x` in its own `/tmp`,
+    /// `x` under the working directory. Other absolute paths would reach the host, so they're
+    /// errors.
     pub fn resolve_dir(&self, dir: &str) -> Result<PathBuf> {
         if let Some(rest) = dir.strip_prefix("~/") {
             return Ok(self.home.join(rest));
@@ -223,9 +234,12 @@ impl JobRun<'_> {
         if dir == "~" {
             return Ok(self.home.clone());
         }
+        if let Some(rest) = dir.strip_prefix("/tmp/") {
+            return Ok(self.tmp.join(rest));
+        }
         if dir.starts_with('/') {
             bail!(
-                "mockci runs steps on the host, so it can't use the absolute directory `{dir}`: use `~/...`"
+                "mockci runs steps on the host, so it can't use the absolute directory `{dir}`: use `~/...` or `/tmp/...`"
             );
         }
         Ok(self.working_directory.join(dir))

@@ -19,13 +19,36 @@ pub const SCOPE: &str = "circleci-project";
 const VERSION: &str = "circleci";
 pub const EXPIRY_SECONDS: i64 = 15 * 24 * 60 * 60;
 
+/// Where a job's paths resolve: its home, its own `/tmp` and its working directory.
+pub struct JobDirs<'a> {
+    pub home: &'a Path,
+    pub tmp: &'a Path,
+    pub working_directory: &'a Path,
+}
+
+impl JobDirs<'_> {
+    /// How a job names `path`: `~/x` or `/tmp/x`. CircleCI restores a cache to the path it was
+    /// saved from, so the next job finds it at the same name.
+    fn logical(&self, path: &Path) -> Result<String> {
+        if let Ok(rest) = path.strip_prefix(self.tmp) {
+            return Ok(format!("/tmp/{}", rest.display()));
+        }
+        if let Ok(rest) = path.strip_prefix(self.home) {
+            return Ok(format!("~/{}", rest.display()));
+        }
+        bail!(
+            "mockci caches only paths under `~` or `/tmp`, got {}",
+            path.display()
+        )
+    }
+}
+
 pub struct Cache<'a> {
     pub db: &'a Db,
     pub blobs: &'a Path,
     pub job_row: i64,
     pub now: i64,
-    /// The job's home directory: saved paths are stored relative to it.
-    pub home: &'a Path,
+    pub dirs: JobDirs<'a>,
 }
 
 impl Cache<'_> {
@@ -43,7 +66,7 @@ impl Cache<'_> {
             for (index, path) in manifest.lines().enumerate() {
                 let stored = dir.join(index.to_string());
                 if stored.exists() {
-                    copy_tree(&stored, &self.home.join(path))?;
+                    copy_tree(&stored, &resolve_path(path, &self.dirs)?)?;
                 }
             }
             self.record("restore", key, Some(&entry.key), "hit")?;
@@ -68,18 +91,9 @@ impl Cache<'_> {
                 "Skipping cache generation, cache already exists for key: {key}"
             ));
         }
-        let relative = paths
+        let logical = paths
             .iter()
-            .map(|path| {
-                path.strip_prefix(self.home)
-                    .map(Path::to_path_buf)
-                    .map_err(|_| {
-                        anyhow::anyhow!(
-                            "mockci caches only paths under the job's home directory, got {}",
-                            path.display()
-                        )
-                    })
-            })
+            .map(|path| self.dirs.logical(path))
             .collect::<Result<Vec<_>>>()?;
         if !paths.iter().any(|path| path.exists()) {
             self.record("save", key, None, "no-files")?;
@@ -89,8 +103,8 @@ impl Cache<'_> {
         let dir = self.blob_dir(id);
         std::fs::create_dir_all(&dir)?;
         let mut manifest = String::new();
-        for (index, (path, relative)) in paths.iter().zip(&relative).enumerate() {
-            manifest.push_str(&format!("{}\n", relative.display()));
+        for (index, (path, logical)) in paths.iter().zip(&logical).enumerate() {
+            manifest.push_str(&format!("{logical}\n"));
             if path.exists() {
                 copy_tree(path, &dir.join(index.to_string()))?;
             }
@@ -118,9 +132,11 @@ impl Cache<'_> {
     }
 }
 
-/// A cache path as the job would see it: `~/x` under its home, `x` under its working
-/// directory. Absolute paths would reach the host, so they're errors.
-pub fn resolve_path(path: &str, home: &Path, working_directory: &Path) -> Result<PathBuf> {
+/// A cache path as the job would see it: `~/x` under its home, `/tmp/x` in its own `/tmp`,
+/// `x` under its working directory. Other absolute paths would reach the host, so they're
+/// errors.
+pub fn resolve_path(path: &str, dirs: &JobDirs) -> Result<PathBuf> {
+    let (home, tmp, working_directory) = (dirs.home, dirs.tmp, dirs.working_directory);
     if path.contains(['*', '?', '[']) {
         bail!("mockci doesn't model glob patterns in cache paths, got `{path}`");
     }
@@ -133,9 +149,12 @@ pub fn resolve_path(path: &str, home: &Path, working_directory: &Path) -> Result
     if path == "~" {
         return Ok(home.to_path_buf());
     }
+    if let Some(rest) = path.strip_prefix("/tmp/") {
+        return Ok(tmp.join(rest));
+    }
     if path.starts_with('/') {
         bail!(
-            "mockci runs steps on the host, so it can't cache the absolute path `{path}`: use a path under `~` or the working directory"
+            "mockci runs steps on the host, so it can't cache the absolute path `{path}`: use a path under `~`, `/tmp` or the working directory"
         );
     }
     Ok(working_directory.join(path))

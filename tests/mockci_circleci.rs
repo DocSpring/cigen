@@ -199,8 +199,8 @@ fn what_mockci_cant_model_is_an_error() {
         (
             &cache_config("['a']", "a")
                 .replace("cat lock", "echo value")
-                .replace("[~/stored]", "[/tmp/stored]"),
-            "absolute path `/tmp/stored`",
+                .replace("[~/stored]", "[/var/stored]"),
+            "absolute path `/var/stored`",
         ),
     ];
     for (config, expected) in cases {
@@ -212,4 +212,81 @@ fn what_mockci_cant_model_is_an_error() {
             .unwrap_err();
         assert!(format!("{error:#}").contains(expected), "{error:#}");
     }
+}
+
+const REQUIRES: &str = r#"version: 2.1
+jobs:
+  pass:
+    docker: [{ image: cimg/base:current }]
+    steps: [{ run: "true" }]
+  fail:
+    docker: [{ image: cimg/base:current }]
+    steps: [{ run: "false" }]
+workflows:
+  ci:
+    jobs:
+      - fail
+      - pass: { name: after-fail, requires: [fail] }
+      - pass: { name: on-failure, requires: [{ fail: failed }] }
+      - pass: { name: gate, requires: [{ fail: terminal }, { after-fail: terminal }] }
+      - pass: { name: not-run-only, requires: [{ after-fail: not_run }] }
+      - pass: { name: main-only, filters: { branches: { only: main } } }
+      - pass: { name: needs-main-only, requires: [main-only] }
+"#;
+
+#[test]
+fn requires_can_name_statuses_and_a_blocked_job_ends_not_run() {
+    let (repo, sha) = repo_with(REQUIRES);
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let report = run(&mut sim, "main", &sha);
+    assert!(!report.ran("after-fail"), "{report}");
+    assert!(report.ran("on-failure"), "{report}");
+    assert!(
+        report.ran("gate"),
+        "terminal includes failed and not_run: {report}"
+    );
+    assert!(report.ran("not-run-only"), "{report}");
+}
+
+#[test]
+fn a_required_job_the_branch_filters_leave_out_is_ignored() {
+    let (repo, sha) = repo_with(REQUIRES);
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let report = run(&mut sim, "feature", &sha);
+    assert!(
+        !report.workflows["ci"].jobs.contains_key("main-only"),
+        "{report}"
+    );
+    assert!(report.ran("needs-main-only"), "{report}");
+}
+
+#[test]
+fn each_job_has_its_own_tmp_and_caches_under_it_restore_there() {
+    let config = r#"version: 2.1
+jobs:
+  write:
+    docker: [{ image: cimg/base:current }]
+    steps:
+      - run: mkdir -p "$TMPDIR/marks" && echo one > "$TMPDIR/marks/write"
+      - save_cache:
+          key: marks-{{ checksum "/tmp/marks/write" }}
+          paths: [/tmp/marks]
+  read:
+    docker: [{ image: cimg/base:current }]
+    steps:
+      - run: test ! -e "$TMPDIR/marks"
+      - restore_cache:
+          keys: [marks-]
+      - run: cat "$TMPDIR/marks/write"
+workflows:
+  ci:
+    jobs:
+      - write
+      - read: { requires: [write] }
+"#;
+    let (repo, sha) = repo_with(config);
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let report = run(&mut sim, "main", &sha);
+    assert_eq!(report.job("read").result, Outcome::Success, "{report}");
+    assert!(log(&report, "read").contains("one"), "{report}");
 }

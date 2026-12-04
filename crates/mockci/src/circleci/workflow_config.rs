@@ -1,7 +1,7 @@
 //! A workflow in a CircleCI config: its `when` and its jobs with `requires`, `name` and branch
 //! filters.
 
-use super::config::{Workflow, WorkflowJob, as_mapping};
+use super::config::{Requirement, Workflow, WorkflowJob, as_mapping};
 use crate::yaml::{check_keys, optional_scalar, scalar};
 use anyhow::{Context, Result, bail};
 use serde_yaml::Value as Yaml;
@@ -41,8 +41,8 @@ fn workflow_job(job: String, settings: &Yaml) -> Result<WorkflowJob> {
     check_keys(settings, &["requires", "name", "filters"], "workflow job")?;
     let requires = match settings.get("requires") {
         None => Vec::new(),
-        Some(Yaml::Sequence(names)) => names.iter().map(scalar).collect::<Result<_>>()?,
-        Some(other) => bail!("`requires` must be a list of job names, found {other:?}"),
+        Some(Yaml::Sequence(items)) => items.iter().map(requirement).collect::<Result<_>>()?,
+        Some(other) => bail!("`requires` must be a list, found {other:?}"),
     };
     let (mut only, mut ignore) = (Vec::new(), Vec::new());
     if let Some(filters) = settings.get("filters") {
@@ -70,4 +70,35 @@ fn string_list(value: Option<&Yaml>) -> Result<Vec<String>> {
         Some(Yaml::Sequence(items)) => items.iter().map(scalar).collect(),
         Some(single) => Ok(vec![scalar(single)?]),
     }
+}
+
+/// The statuses a requirement can name. `terminal` stands for all of them.
+pub const STATUSES: &[&str] = &["success", "failed", "canceled", "unauthorized", "not_run"];
+
+/// `build`, `build: failed`, `build: [success, failed]` or `build: terminal`.
+fn requirement(item: &Yaml) -> Result<Requirement> {
+    let (job, statuses) = match item {
+        Yaml::Mapping(single) if single.len() == 1 => {
+            let (job, statuses) = single.iter().next().unwrap();
+            (scalar(job)?, string_list(Some(statuses))?)
+        }
+        other => (scalar(other)?, vec!["success".to_string()]),
+    };
+    let mut expanded = Vec::new();
+    for status in statuses {
+        if status == "terminal" {
+            expanded.extend(STATUSES.iter().map(|s| s.to_string()));
+        } else if STATUSES.contains(&status.as_str()) {
+            expanded.push(status);
+        } else {
+            bail!(
+                "`requires` status `{status}` for `{job}` isn't one of {}, or terminal",
+                STATUSES.join(", ")
+            );
+        }
+    }
+    Ok(Requirement {
+        job,
+        statuses: expanded,
+    })
 }

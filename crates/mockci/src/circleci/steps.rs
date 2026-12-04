@@ -1,7 +1,7 @@
 //! The built-in steps: `checkout`, `run`, `restore_cache` and `save_cache`, and the
 //! continuation orb's commands (`continuation.rs`).
 
-use super::cache::{self, Cache};
+use super::cache::{self, Cache, JobDirs};
 use super::continuation;
 use super::job::{JobRun, StepResult};
 use super::params::Expanded;
@@ -83,6 +83,7 @@ fn template_context<'a>(job: &'a JobRun) -> template::Context<'a> {
         env: &job.env,
         working_directory: &job.working_directory,
         home: &job.home,
+        tmp: &job.tmp,
         epoch: job.sim.now,
     }
 }
@@ -93,7 +94,15 @@ fn cache<'a>(job: &'a JobRun) -> Cache<'a> {
         blobs: &job.sim.cache_dir,
         job_row: job.job_row,
         now: job.sim.now,
+        dirs: dirs(job),
+    }
+}
+
+fn dirs<'a>(job: &'a JobRun) -> JobDirs<'a> {
+    JobDirs {
         home: &job.home,
+        tmp: &job.tmp,
+        working_directory: &job.working_directory,
     }
 }
 
@@ -136,7 +145,7 @@ fn save_cache(job: &JobRun, body: &Yaml) -> Result<(String, StepResult)> {
     };
     let paths = paths
         .iter()
-        .map(|path| cache::resolve_path(&scalar(path)?, &job.home, &job.working_directory))
+        .map(|path| cache::resolve_path(&scalar(path)?, &dirs(job)))
         .collect::<Result<Vec<_>>>()?;
     let name = optional_scalar(&settings, "name")?.unwrap_or_else(|| "Saving cache".into());
     let key = match template::render(&key, &template_context(job)) {

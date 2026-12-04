@@ -13,6 +13,8 @@ pub struct Context<'a> {
     pub env: &'a BTreeMap<String, String>,
     pub working_directory: &'a Path,
     pub home: &'a Path,
+    /// The job's own `/tmp`.
+    pub tmp: &'a Path,
     /// Seconds since the epoch, for `{{ epoch }}`.
     pub epoch: i64,
 }
@@ -36,6 +38,7 @@ fn expand(expression: &str, ctx: &Context) -> Result<String> {
         let file = argument.trim().trim_matches('"');
         let path = match file.strip_prefix("~/") {
             Some(rest) => ctx.home.join(rest),
+            None if file.starts_with("/tmp/") => ctx.tmp.join(&file[5..]),
             None if file.starts_with('/') => {
                 bail!(
                     "mockci runs steps on the host, so it can't checksum the absolute path `{file}`"

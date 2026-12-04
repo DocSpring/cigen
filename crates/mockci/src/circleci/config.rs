@@ -48,13 +48,21 @@ pub struct Workflow {
     pub jobs: Vec<WorkflowJob>,
 }
 
+/// A job another job requires, and the statuses it may finish with (`success` unless the
+/// config lists others).
+#[derive(Debug, Clone)]
+pub struct Requirement {
+    pub job: String,
+    pub statuses: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct WorkflowJob {
     /// The job definition it runs.
     pub job: String,
     /// Its name in the workflow (`name:`, or the job's).
     pub name: String,
-    pub requires: Vec<String>,
+    pub requires: Vec<Requirement>,
     pub branches_only: Vec<String>,
     pub branches_ignore: Vec<String>,
 }

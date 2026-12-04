@@ -60,14 +60,18 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   `parameters` as JSON or as a path to a JSON file. It also models what the continue API refuses: a second
   continuation, a setup config, and parameters the continued config doesn't declare or that have the wrong type. The
   continued config then runs with those parameters, and a workflow whose `when` is false is left out.
-- **Jobs and steps:** workflow `requires` order (a job whose required job didn't succeed is blocked and reported as
-  skipped), branch `only` and `ignore` filters with exact names, `checkout`, `run` (`/bin/bash -eo pipefail` by default,
-  a `BASH_ENV` file every step sources, `environment`, `working_directory`), step `when` (`on_success`, `always`,
-  `on_fail`), `circleci step halt` (the job stops after that step and succeeds), commands with parameters, and `when` and
-  `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`, `<< pipeline.git.branch >>`,
-  `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with or without spaces; a name with
-  no value is an error.
-- **Each job gets its own home directory**, and the working directory defaults to `~/project` inside it. A job sees
+- **Jobs and steps:** workflow `requires` order, with statuses (`build: failed`, `build: [success, failed]`,
+  `build: terminal`; plain `build` means `success`). A job whose requirements aren't met is blocked, reported as
+  skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
+  as on CircleCI. Branch `only` and `ignore` filters take exact names. Steps: `checkout`, `run`
+  (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`), step
+  `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
+  commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
+  `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
+  or without spaces; a name with no value is an error.
+- **Each job gets its own home directory and its own `/tmp`**, and the working directory defaults to `~/project` inside
+  the home. Steps reach the job's `/tmp` through `TMPDIR`; cache paths, `checksum` files and step directories under
+  `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on CircleCI. A job sees
   `CIRCLE_SHA1`, `CIRCLE_BRANCH`, `CIRCLE_JOB`, `CIRCLE_REPOSITORY_URL` (a `file://` URL for the repository), and for a
   pull request `CIRCLE_PR_NUMBER` and `CIRCLE_PULL_REQUEST`. A pull request builds its head branch, so give the event
   the head commit.
@@ -76,11 +80,12 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   days after they're saved; files restore to the paths they were saved from. Keys support `{{ checksum "file" }}`
   (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}` and `{{ epoch }}`.
 
-Steps run on the host, so mockci refuses what would touch it: an absolute cache path, `checksum` or step directory, and
-a `working_directory` that doesn't start with `~`. Config that writes to `/tmp` on the host can't run safely. It also
+Steps run on the host, so mockci refuses what would touch it: an absolute cache path, `checksum` or step directory
+outside `/tmp`, and a `working_directory` that doesn't start with `~`. A step that writes to a literal `/tmp` path
+reaches the host's: config meant to run in mockci writes to `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. It also
 fails on unknown keys, orbs other than `continuation`, executors other than `docker`, job parameters, glob cache paths,
-regular expressions in branch filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and
-a job requiring one its branch filters leave out. The `docker` image is checked but not used.
+regular expressions in branch filters, logic statements in `when` and a `circleci` subcommand other than `step halt`.
+The `docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this.
 

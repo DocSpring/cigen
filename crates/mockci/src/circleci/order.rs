@@ -6,7 +6,8 @@ use anyhow::{Result, bail};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The workflow's jobs that pass their branch filters, in `requires` order (alphabetical
-/// among jobs ready at the same time).
+/// among jobs ready at the same time). A required job the filters leave out is ignored, as
+/// CircleCI ignores it.
 pub fn order<'a>(workflow: &'a Workflow, branch: &str) -> Result<Vec<&'a WorkflowJob>> {
     let mut by_name = BTreeMap::new();
     for entry in &workflow.jobs {
@@ -22,16 +23,11 @@ pub fn order<'a>(workflow: &'a Workflow, branch: &str) -> Result<Vec<&'a Workflo
     }
     for entry in included.values() {
         for need in &entry.requires {
-            if !by_name.contains_key(need.as_str()) {
+            if !by_name.contains_key(need.job.as_str()) {
                 bail!(
-                    "`{}` requires `{need}`, which isn't in the workflow",
-                    entry.name
-                );
-            }
-            if !included.contains_key(need.as_str()) {
-                bail!(
-                    "`{}` requires `{need}`, which the branch filters leave out: mockci doesn't model that",
-                    entry.name
+                    "`{}` requires `{}`, which isn't in the workflow",
+                    entry.name,
+                    need.job
                 );
             }
         }
@@ -43,7 +39,9 @@ pub fn order<'a>(workflow: &'a Workflow, branch: &str) -> Result<Vec<&'a Workflo
             .values()
             .filter(|e| {
                 !done.contains(e.name.as_str())
-                    && e.requires.iter().all(|r| done.contains(r.as_str()))
+                    && e.requires.iter().all(|r| {
+                        done.contains(r.job.as_str()) || !included.contains_key(r.job.as_str())
+                    })
             })
             .copied()
             .collect();

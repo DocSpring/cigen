@@ -126,10 +126,12 @@ impl Simulator {
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
         for entry in order(workflow, &branch)? {
             let job_row = self.db.start_job(run_id, &entry.name)?;
-            let blocked = entry
-                .requires
-                .iter()
-                .any(|need| reports[need].result != Outcome::Success);
+            // A required job the branch filters left out has no report and is ignored.
+            let blocked = entry.requires.iter().any(|need| {
+                reports
+                    .get(&need.job)
+                    .is_some_and(|report| !need.statuses.iter().any(|s| s == status(report)))
+            });
             let report = if blocked {
                 JobReport {
                     id: entry.name.clone(),
@@ -178,6 +180,7 @@ impl Simulator {
                     home,
                     working_directory: working,
                     temp: dir.join("temp"),
+                    tmp: dir.join("tmp"),
                     bin: dir.join("bin"),
                     env,
                     continuation: continuation.as_deref_mut(),
@@ -267,4 +270,13 @@ fn pipeline_values(
         values.insert(format!("pipeline.parameters.{name}"), value.clone());
     }
     Ok((values, resolved))
+}
+
+/// A finished job's status, as `requires` names it. A blocked job ends as `not_run`.
+fn status(report: &JobReport) -> &'static str {
+    match report.result {
+        Outcome::Success => "success",
+        Outcome::Failure => "failed",
+        Outcome::Skipped => "not_run",
+    }
 }
