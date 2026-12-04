@@ -31,6 +31,7 @@ pub fn target() -> String {
     let os = match std::env::consts::OS {
         "linux" => "unknown-linux-musl",
         "macos" => "apple-darwin",
+        "windows" => "pc-windows-msvc",
         other => panic!("no cigen release target for {other}"),
     };
     format!("{arch}-{os}")
@@ -48,8 +49,14 @@ pub fn tampered_release_url() -> String {
     file_url(DIR.get_or_init(|| release_dir("tampered", true)))
 }
 
+/// A `file://` URL for `dir`; on Windows `file:///D:/...`, as Git Bash's curl takes it.
 fn file_url(dir: &Path) -> String {
-    format!("file://{}", dir.display())
+    let path = dir.display().to_string().replace('\\', "/");
+    if path.starts_with('/') {
+        format!("file://{path}")
+    } else {
+        format!("file:///{path}")
+    }
 }
 
 /// Where release folders go: cargo's scratch directory for integration tests.
@@ -87,7 +94,8 @@ fn build_into(dir: &Path, name: &str, tamper: bool) {
     let release = staging.join(format!("v{VERSION}"));
     std::fs::create_dir_all(&binary_dir).unwrap();
     std::fs::create_dir_all(&release).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_cigen"), binary_dir.join("cigen")).unwrap();
+    let binary = format!("cigen{}", std::env::consts::EXE_SUFFIX);
+    std::fs::copy(env!("CARGO_BIN_EXE_cigen"), binary_dir.join(&binary)).unwrap();
 
     let asset = format!("cigen-{}.tar.gz", target());
     let archive = release.join(&asset);
@@ -96,7 +104,7 @@ fn build_into(dir: &Path, name: &str, tamper: bool) {
         .arg(&archive)
         .arg("-C")
         .arg(&binary_dir)
-        .arg("cigen")
+        .arg(&binary)
         .status()
         .unwrap();
     assert!(status.success(), "tar failed");

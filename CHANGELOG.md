@@ -23,6 +23,14 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- The generated install step installs cigen's Windows build under Git Bash, MSYS2's 64-bit shells (`UCRT64`,
+  `CLANG64`, `CLANGARM64`) or Cygwin: Arm when `uname -s` ends in `-ARM64` (Git Bash runs as x64 there) or names
+  `CLANGARM64`, x64 otherwise (#45). It reads the archive from stdin for `sha256sum` and extracts it from inside its
+  directory, so a `RUNNER_TEMP` such as `D:\a\_temp` works.
+
+- The install step's checksum check fails when the `.sha256` file is empty or isn't 64 characters long. Before, an
+  empty `.sha256` matched a sha tool that printed nothing.
+
 - With `cigen_install: { job: ... }` on GitHub, a job on a Windows runner (when the install job isn't on one, or the
   other way round) no longer waits for the install job or downloads its `cigen-bin` artifact, which it couldn't run
   (#45). It starts at once. Giving such a job `inputs` is a generate error, since its hash step would run that build:
@@ -92,8 +100,9 @@ Each release's section is its GitHub release notes.
 ### Install
 
 - Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
-  and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2 or Cygwin (64-bit only:
-  `MINGW32` is refused). On Arm it reads the machine from `uname -s`, because Git Bash runs emulated as x64 there.
+  and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,
+  `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from
+  `uname -s`, because Git Bash runs emulated as x64 there.
 
 ### Config
 

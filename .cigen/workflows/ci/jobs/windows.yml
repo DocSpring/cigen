@@ -40,3 +40,9 @@ steps:
       name: Symlink input tests
       shell: bash
       command: cargo test -p cigen --test symlink_inputs
+  - run:
+      # The generated install step installs a release of this build, and the generated hash
+      # step runs twice and after an input changes, all in Git Bash.
+      name: Install and hash step tests
+      shell: bash
+      command: cargo test -p cigen --test install_step_scripts
