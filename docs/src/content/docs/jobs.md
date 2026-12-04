@@ -125,7 +125,7 @@ value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations tha
 and so is a name that doesn't start with a letter.
 
 Each job gets its values wherever the job says `${{ matrix.<key> }}`: its steps, module parameters, `image`, `env`,
-`inputs`, `services`, `needs` and provider blocks. With the [rust module](/docs/modules/),
+`inputs`, `services` and provider blocks. With the [rust module](/docs/modules/),
 `- rust: { toolchain: '${{ matrix.toolchain }}' }` installs each instance's toolchain. A module checks each value as it
 checks a literal one, so `toolchain: [stable, "be ta"]` is a config error at the module. A key the matrix doesn't have is an error, and so is an
 expression that reads the matrix some other way (`${{ matrix.os == 'linux' }}`): there's no provider matrix for it to

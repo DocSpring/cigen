@@ -11,7 +11,8 @@ each hash that passed.
 
 Every job with `inputs` gets cigen [installed on the runner](#installing-cigen-on-the-runner), then four steps after
 its checkout. The exception runs on every commit: the `cigen_install` job, which builds cigen. Each instance of a
-[`matrix:` job](/docs/jobs/#matrix) skips on its own, with its entry in its hash. The steps:
+[`matrix:` job](/docs/jobs/#matrix) skips on its own, with its entry in its hash. A job that needs a matrix job
+hashes each of its instances, so it reruns when any one of them does. The steps:
 
 1. **Compute source hash.** `cigen hash --job <id>` hashes the job's inputs and writes the result to a step output.
    `<id>` is the job's id in the config: a job in `jobs/build/test.yml` is generated as `test` (or `build_test` with

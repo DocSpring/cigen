@@ -22,7 +22,8 @@ Each release's section is its GitHub release notes.
 ### Skipping
 
 - Each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job is hashed as that
-  instance runs it, so changing one entry reruns only that entry. Instances used to run on every commit.
+  instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes each of its instances, so it
+  reruns when any one of them does. Instances used to run on every commit.
 
 ## 0.2.0
 

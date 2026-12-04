@@ -149,7 +149,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     error.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
-  job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, `needs`, provider
+  job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
   blocks; `src/orchestrator/matrix.rs`); an unknown key, or an expression that reads the matrix otherwise, is an error.
   Config loading checks a matrix job's modules once per instance, and a job with both a cigen `matrix:` and a GitHub
   `strategy` is an error.
@@ -162,7 +162,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     hit, and a marker is recorded on success. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
     entry (`JobDefinition.matrix_entry`), and `cigen hash --matrix` hashes the job as that instance runs it
-    (`src/hashing/matrix.rs`), so changing one entry reruns only that instance. Generated `cigen` commands pass `--config` only
+    (`src/hashing/matrix.rs`), so changing one entry reruns only that instance. A job that needs a matrix job hashes
+    each of its instances the same way, folded in by instance name, so it reruns when any one of them does. Generated `cigen` commands pass `--config` only
     when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
     command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
     waits for its required checks, which report only on `merge_group`.
@@ -290,6 +291,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/matrix_instances.rs`: in mockci, each instance of a `matrix:` job with `rust: { toolchain: '${{ matrix.rust
 }}' }` installs its own toolchain and skips on its own; changing one entry's toolchain reruns only that entry; a
   step, an input or a module file reruns every entry; `cigen hash --matrix` takes only an entry the matrix lists.
+  `tests/matrix_needs.rs`: a change that reruns one upstream instance reruns the plain job and the matrix job that
+  need it, and a job that needs a matrix job with `${{ matrix.<key> }}` module parameters hashes.
   `tests/validate_matrix.rs`: each entry's value is validated like a literal one, an unknown key and a cigen matrix
   with a GitHub `strategy` are errors.
 - `tests/skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run in mockci: their hash

@@ -1,5 +1,5 @@
 //! A cigen `matrix:` job runs once per entry, each instance a job of its own. Wherever the job
-//! says `${{ matrix.<key> }}` (its steps, module parameters, `needs`, `env`, `image`, `inputs`,
+//! says `${{ matrix.<key> }}` (its steps, module parameters, `env`, `image`, `inputs`,
 //! `services` and provider blocks), an instance has the entry's value instead. A module then
 //! validates and expands each instance's literal value, and each instance hashes what it runs.
 use crate::schema::Job;
@@ -97,8 +97,14 @@ fn matrix_key(expression: &str) -> Option<&str> {
 }
 
 fn reads_matrix(expression: &str) -> bool {
-    expression.match_indices("matrix").any(|(index, _)| {
-        !expression[..index].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '.')
+    // A string literal (`'...'`, with `''` for a quote) is text, never a read.
+    let code: String = expression
+        .split('\'')
+        .step_by(2)
+        .collect::<Vec<_>>()
+        .join(" ");
+    code.match_indices("matrix").any(|(index, _)| {
+        !code[..index].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '.')
     })
 }
 
@@ -149,6 +155,15 @@ mod tests {
         let mut expected = job.clone();
         expected.matrix = None;
         assert_eq!(instance, expected);
+    }
+
+    #[test]
+    fn the_word_matrix_in_a_string_literal_isnt_a_read() {
+        assert!(!reads_matrix(" format('matrix {0}', github.sha) "));
+        assert!(!reads_matrix(" format('it''s matrix', github.sha) "));
+        assert!(reads_matrix(" format('{0}', matrix.os) "));
+        assert!(reads_matrix(" toJSON(matrix) "));
+        assert!(!reads_matrix(" steps.matrix.outputs.x "));
     }
 
     #[test]
