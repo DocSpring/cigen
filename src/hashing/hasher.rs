@@ -1,0 +1,272 @@
+//! Computes job hashes. A job's hash covers its definition, its workflow's settings, what cigen
+//! derives for it (`crate::inputs`), its declared inputs, and the hashes of the jobs it `needs`,
+//! transitively: a job usually uses what the jobs before it made (an artifact, an output), so a
+//! change to one of them must make it run too.
+
+use super::files::FileHasher;
+use super::job::{
+    DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob, PatternFiles,
+};
+use super::needs;
+use crate::inputs;
+use crate::pathspec::list_files;
+use crate::schema::CigenConfig;
+use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub(super) struct JobHasher<'a, 'f> {
+    pub config: &'a CigenConfig,
+    pub base_dir: &'a Path,
+    pub files: &'f mut FileHasher,
+    patterns: PatternHasher,
+    /// Digests of the jobs hashed so far, so a job two others need is hashed once.
+    done: BTreeMap<String, Vec<u8>>,
+    /// The jobs whose hashes are being computed, to catch a cycle in `needs`.
+    chain: Vec<String>,
+}
+
+impl<'a, 'f> JobHasher<'a, 'f> {
+    pub fn new(config: &'a CigenConfig, base_dir: &'a Path, files: &'f mut FileHasher) -> Self {
+        Self {
+            config,
+            base_dir,
+            files,
+            patterns: PatternHasher::default(),
+            done: BTreeMap::new(),
+            chain: Vec::new(),
+        }
+    }
+
+    /// `job_id`'s hash and what went into it. `generated_modules` is the modules digest its CI
+    /// config was generated with (`--modules-digest`); the jobs it needs are hashed with the
+    /// digest this cigen computes.
+    pub fn explain(
+        &mut self,
+        job_id: &str,
+        generated_modules: Option<&str>,
+    ) -> Result<(Vec<u8>, JobHash)> {
+        self.enter(job_id)?;
+        let explained = self.compute(job_id, generated_modules)?;
+        self.chain.pop();
+        Ok(explained)
+    }
+
+    /// The raw digest of a job another job needs.
+    fn digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
+        if let Some(digest) = self.done.get(job_id) {
+            return Ok(digest.clone());
+        }
+        self.enter(job_id)?;
+        let (digest, _) = self.compute(job_id, None)?;
+        self.chain.pop();
+        self.done.insert(job_id.to_string(), digest.clone());
+        Ok(digest)
+    }
+
+    fn enter(&mut self, job_id: &str) -> Result<()> {
+        needs::check_chain(&self.chain, job_id)?;
+        self.chain.push(job_id.to_string());
+        Ok(())
+    }
+
+    fn compute(&mut self, job_id: &str, generated: Option<&str>) -> Result<(Vec<u8>, JobHash)> {
+        let config = self.config;
+        let base_dir = self.base_dir;
+        let job = config
+            .jobs
+            .get(job_id)
+            .with_context(|| format!("job `{job_id}` isn't defined"))?;
+        let workflow = job.workflow.clone().unwrap_or_else(|| "ci".to_string());
+
+        let mut hasher = Sha256::new();
+        hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
+        hasher.update(job_id.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(workflow.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(inputs::canonical_json(job)?.as_bytes());
+
+        // The workflow's settings (environment, provider blocks) can change what the job does.
+        let workflow_settings = config
+            .workflows
+            .get(&workflow)
+            .map(inputs::canonical_json)
+            .transpose()?
+            .unwrap_or_default();
+        hasher.update(b"\0workflow\0");
+        hasher.update(workflow_settings.as_bytes());
+
+        let derived = inputs::derive(config, job_id, base_dir)?;
+        for (label, json) in &derived.config {
+            hasher.update(b"\0derived\0");
+            hasher.update(label.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(json.as_bytes());
+        }
+        for rel in &derived.files {
+            let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;
+            hasher.update(b"\0file\0");
+            hasher.update(rel.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(&digest);
+        }
+        let mut derived_patterns = Vec::new();
+        for pattern in &derived.patterns {
+            let (digest, found) = self.patterns.hash(pattern, base_dir, self.files)?;
+            hasher.update(b"\0module-input\0");
+            hasher.update(pattern.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(&digest);
+            derived_patterns.push(DerivedPattern::new(found));
+        }
+
+        let mut also_hashed = vec![
+            format!("cigen {}", env!("CARGO_PKG_VERSION")),
+            format!("the job's definition (workflows.{workflow}.jobs.{job_id})"),
+            format!("the settings of workflow `{workflow}`"),
+        ];
+        let modules_digest = match generated {
+            Some(generated) => {
+                super::job::warn_on_stale_modules(job_id, generated, &derived.modules_digest);
+                generated
+            }
+            None => derived.modules_digest.as_str(),
+        };
+        if generated.is_some() || !modules_digest.is_empty() {
+            hasher.update(b"\0modules-digest\0");
+            hasher.update(modules_digest.as_bytes());
+            also_hashed.push(format!(
+                "the digest of the job's modules ({modules_digest})"
+            ));
+        }
+
+        let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
+
+        // The jobs it needs, each by its whole hash (see `needs`).
+        let mut needs = Vec::new();
+        needs::hash_needs(job_id, &job.needs, &mut hasher, &mut |need| {
+            let digest = self.digest(need)?;
+            needs.push(NeededJob {
+                job: need.to_string(),
+                hash: hex::encode(&digest),
+            });
+            Ok(digest)
+        })?;
+
+        let digest = hasher.finalize().to_vec();
+        let explained = JobHash {
+            job: job_id.to_string(),
+            workflow,
+            inputs: declared,
+            derived: DerivedInputs {
+                config: derived.config.into_iter().map(|(label, _)| label).collect(),
+                files: derived.files.into_iter().map(DerivedFile::new).collect(),
+                patterns: derived_patterns,
+            },
+            needs,
+            also_hashed,
+            runs_matrix: job
+                .github
+                .as_ref()
+                .is_some_and(|block| block.contains_key("strategy")),
+            matrix_entry: None,
+            hash: hex::encode(&digest),
+        };
+        Ok((digest, explained))
+    }
+
+    /// Hashes the job's `inputs` in order, returning each with the files it matched.
+    fn declared_inputs(
+        &mut self,
+        job_id: &str,
+        entries: &[String],
+        hasher: &mut Sha256,
+    ) -> Result<Vec<DeclaredInput>> {
+        let mut declared = Vec::new();
+        for entry in entries {
+            let (tag, name, digest, matched) = match entry.strip_prefix('@') {
+                Some(group) => {
+                    let mut list = self
+                        .config
+                        .input_group_patterns(group)
+                        .with_context(|| format!("Job '{job_id}' uses `@{group}`"))?;
+                    list.sort();
+                    let mut group_hasher = Sha256::new();
+                    group_hasher.update(group.as_bytes());
+                    group_hasher.update([0u8]);
+                    if list.is_empty() {
+                        group_hasher.update(b"empty-group");
+                    }
+                    let mut matched = Vec::new();
+                    for pattern in &list {
+                        let (digest, found) =
+                            self.patterns.hash(pattern, self.base_dir, self.files)?;
+                        group_hasher.update(pattern.as_bytes());
+                        group_hasher.update([0u8]);
+                        group_hasher.update(&digest);
+                        matched.push(found);
+                    }
+                    ("group", group, group_hasher.finalize().to_vec(), matched)
+                }
+                None => {
+                    let (digest, found) = self.patterns.hash(entry, self.base_dir, self.files)?;
+                    ("pattern", entry.as_str(), digest, vec![found])
+                }
+            };
+            hasher.update(tag.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(name.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(&digest);
+            declared.push(DeclaredInput {
+                entry: entry.clone(),
+                patterns: matched,
+            });
+        }
+        Ok(declared)
+    }
+}
+
+/// Pattern digests, each pattern listed and hashed once per run.
+#[derive(Default)]
+struct PatternHasher {
+    done: BTreeMap<String, (Vec<u8>, PatternFiles)>,
+}
+
+impl PatternHasher {
+    fn hash(
+        &mut self,
+        pattern: &str,
+        base_dir: &Path,
+        files: &mut FileHasher,
+    ) -> Result<(Vec<u8>, PatternFiles)> {
+        if let Some(done) = self.done.get(pattern) {
+            return Ok(done.clone());
+        }
+        let matched = list_files(base_dir, pattern)?;
+        let mut aggregate = Sha256::new();
+        if matched.is_empty() {
+            aggregate.update(b"empty");
+        }
+        for rel in &matched {
+            let digest = files.hash_file(&base_dir.join(rel), rel)?;
+            aggregate.update(rel.to_string_lossy().as_bytes());
+            aggregate.update([0u8]);
+            aggregate.update(&digest);
+        }
+        let result = (
+            aggregate.finalize().to_vec(),
+            PatternFiles {
+                pattern: pattern.to_string(),
+                files: matched
+                    .iter()
+                    .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+                    .collect(),
+            },
+        );
+        self.done.insert(pattern.to_string(), result.clone());
+        Ok(result)
+    }
+}

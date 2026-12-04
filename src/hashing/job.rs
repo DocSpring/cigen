@@ -1,0 +1,160 @@
+//! A job's hash, and what went into it. `cigen hash --job` prints the hash; `cigen explain`
+//! prints the rest. Both come from `hash_job`, so the explanation always describes the hash.
+
+use super::files::FileHasher;
+use super::hasher::JobHasher;
+use super::matrix;
+use crate::config::{ConfigError, suggest};
+use crate::inputs::{LOCKFILES, PACKAGE_FILES, TOOLCHAIN_PINS};
+use crate::schema::CigenConfig;
+use anyhow::Result;
+use serde::Serialize;
+use std::path::Path;
+
+/// A job's hash and everything it covers.
+#[derive(Debug, Serialize)]
+pub struct JobHash {
+    pub job: String,
+    pub workflow: String,
+    /// The job's `inputs`, in order, with `@group`s expanded and the files each pattern matched
+    pub inputs: Vec<DeclaredInput>,
+    /// What cigen adds on top of `inputs` (see `crate::inputs`)
+    pub derived: DerivedInputs,
+    /// The jobs it `needs`, each with its own hash
+    pub needs: Vec<NeededJob>,
+    /// Hashed besides the inputs: they change what the job does
+    pub also_hashed: Vec<String>,
+    /// Whether the job runs GitHub's own matrix (a `strategy` in its `github:` block). Each entry
+    /// is hashed in, so each has its own hash.
+    pub runs_matrix: bool,
+    /// The matrix entry hashed in (`--matrix`), with its keys sorted
+    pub matrix_entry: Option<serde_json::Value>,
+    pub hash: String,
+}
+
+/// One entry of a job's `inputs`.
+#[derive(Debug, Serialize)]
+pub struct DeclaredInput {
+    /// As written: a pattern, or `@group`
+    pub entry: String,
+    /// The patterns it stands for, in the order they're hashed
+    pub patterns: Vec<PatternFiles>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PatternFiles {
+    pub pattern: String,
+    /// Files relative to the project root, sorted
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DerivedInputs {
+    /// Parts of the config, by label: `command:<name>`, `service:<name>`, `provider:<name>`,
+    /// `package.json:packageManager`
+    pub config: Vec<String>,
+    pub files: Vec<DerivedFile>,
+    /// Patterns of tracked files: those the job's modules contribute, and every `package.json`
+    pub patterns: Vec<DerivedPattern>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DerivedPattern {
+    pub pattern: String,
+    /// Why it's an input: `from a module` or `every package.json`
+    pub reason: &'static str,
+    /// Files relative to the project root, sorted
+    pub files: Vec<String>,
+}
+
+impl DerivedPattern {
+    pub(super) fn new(found: PatternFiles) -> Self {
+        let reason = if PACKAGE_FILES.contains(&found.pattern.as_str()) {
+            "every package.json"
+        } else {
+            "from a module"
+        };
+        Self {
+            pattern: found.pattern,
+            reason,
+            files: found.files,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct DerivedFile {
+    pub path: String,
+    /// Why it's an input: `toolchain pin`, `lockfile`, or `named in a step`
+    pub reason: &'static str,
+}
+
+impl DerivedFile {
+    pub(super) fn new(path: String) -> Self {
+        let reason = if TOOLCHAIN_PINS.contains(&path.as_str()) {
+            "toolchain pin"
+        } else if LOCKFILES.contains(&path.as_str()) {
+            "lockfile"
+        } else {
+            "named in a step"
+        };
+        Self { path, reason }
+    }
+}
+
+/// A job that the job `needs`. Its hash is part of the job's hash.
+#[derive(Debug, Serialize)]
+pub struct NeededJob {
+    pub job: String,
+    pub hash: String,
+}
+
+/// Hashes `job_id`. `base_dir` is the project root, where patterns and step paths are looked up.
+/// `modules_digest` is the digest of the job's module expansions that its generated CI config
+/// passes (`--modules-digest`); without it, the digest this cigen computes is used. Either way
+/// it goes into the hash, with a warning when the generated one differs. `matrix_entry` is the
+/// job's GitHub matrix entry as JSON (`--matrix`), mixed into its hash (see `matrix`).
+pub fn hash_job(
+    config: &CigenConfig,
+    job_id: &str,
+    base_dir: &Path,
+    files: &mut FileHasher,
+    modules_digest: Option<&str>,
+    matrix_entry: Option<&str>,
+) -> Result<JobHash> {
+    if !config.jobs.contains_key(job_id) {
+        return Err(unknown_job(config, job_id).into());
+    }
+    let (digest, mut explained) =
+        JobHasher::new(config, base_dir, files).explain(job_id, modules_digest)?;
+    if let Some(entry) = matrix_entry {
+        explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);
+        explained.matrix_entry = Some(serde_json::from_str(entry)?);
+    }
+    Ok(explained)
+}
+
+pub(super) fn warn_on_stale_modules(job_id: &str, generated: &str, current: &str) {
+    if generated == current {
+        return;
+    }
+    let current = if current.is_empty() {
+        "nothing"
+    } else {
+        current
+    };
+    eprintln!(
+        "warning: job `{job_id}`'s CI config was generated with modules digest {generated}, \
+         but this cigen expands its modules to {current}. Regenerate the CI config with the cigen \
+         version CI runs. The job's hash covers both, so it won't reuse a pass meanwhile."
+    );
+}
+
+fn unknown_job(config: &CigenConfig, job_id: &str) -> ConfigError {
+    let ids: Vec<&str> = config.jobs.keys().map(String::as_str).collect();
+    let error = ConfigError::new(format!("there's no job named `{job_id}`"));
+    match suggest::closest(job_id, &ids) {
+        Some(close) => error.suggest(format!("did you mean `{close}`?")),
+        None => error.suggest(format!("Jobs: {}.", ids.join(", "))),
+    }
+}

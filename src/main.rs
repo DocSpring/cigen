@@ -37,6 +37,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::HashArgs,
     },
+    /// Show what a job's hash covers: its inputs, the files they match, and the hash
+    Explain {
+        #[command(flatten)]
+        args: commands::ExplainArgs,
+    },
     /// Plan a setup job: hash jobs, then write the config to continue with, without the jobs
     /// that already passed
     Plan {
@@ -72,6 +77,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Hash { args }) => {
             commands::hash_command(args)?;
         }
+        Some(Commands::Explain { args }) => commands::explain_command(args)?,
         Some(Commands::Plan { args }) => commands::plan_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
         None => {

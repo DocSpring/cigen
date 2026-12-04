@@ -27,6 +27,8 @@ input_groups:
   docs_examples:
     - "README.md"
     - "docs/src/content/docs/**/*.md"
+    - "docs/src/content/case-studies/**/*.md"
+    - "docs/src/content/compare/**/*.md"
     - "docs/src/examples/*.yml"
 
   docs:

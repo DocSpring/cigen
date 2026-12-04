@@ -147,6 +147,43 @@ fn the_generated_modules_digest_goes_into_the_hash() {
 }
 
 #[test]
+fn a_local_hash_equals_the_ci_steps_hash_for_an_unchanged_config() {
+    // CI's skip step passes the digest it was generated with; locally nobody does. For a config
+    // that hasn't changed since it was generated, both must give the same hash, so what
+    // `cigen hash --job` and `cigen explain` show is what CI looks up.
+    let repo = rust_fixture();
+    repo.commit("initial");
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    let digest = workflow
+        .split("--modules-digest ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("the skip step passes the modules digest")
+        .to_string();
+
+    let ci = hash(&repo, &["--modules-digest", &digest]);
+    let local = hash(&repo, &[]);
+    assert!(
+        ci.status.success() && local.status.success(),
+        "{ci:?} {local:?}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&local.stdout),
+        String::from_utf8_lossy(&ci.stdout)
+    );
+    let explained = support::cigen()
+        .current_dir(repo.path())
+        .args(["explain", "test", "--format", "json"])
+        .output()
+        .unwrap();
+    let explained: serde_json::Value = serde_json::from_slice(&explained.stdout).unwrap();
+    assert_eq!(
+        explained["hash"].as_str().unwrap(),
+        String::from_utf8_lossy(&ci.stdout).trim()
+    );
+}
+
+#[test]
 fn an_unknown_module_or_parameter_fails_generation_with_a_fix() {
     for (modules, expected) in [
         ("- rsut", "did you mean `rust`?"),
