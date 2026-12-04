@@ -25,7 +25,7 @@ right. This page lists what's planned. Nothing on it exists yet; what exists is 
 6. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
    no 7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
    never code.
-7. **CircleCI parity**, including skipping in the setup workflow.
+7. **CircleCI parity**: modules and the other features GitHub Actions has. Skipping in the setup workflow is built.
 
 ## Not planned
 

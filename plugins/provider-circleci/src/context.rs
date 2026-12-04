@@ -29,9 +29,24 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) raw_config: Value,
     /// What generated `cigen` commands append to find the config (empty for the default names).
     pub(crate) config_flag: String,
+    /// The cigen release jobs install: the version that is generating.
+    pub(crate) version: String,
 }
 
-pub(crate) fn build_circleci_fragments(schema: &CigenSchema) -> Result<Vec<Fragment>> {
+/// `core_version` is the version of the cigen that is generating, from the handshake.
+pub(crate) fn build_circleci_fragments(
+    schema: &CigenSchema,
+    core_version: &str,
+) -> Result<Vec<Fragment>> {
+    if !schema.cigen_install_job.is_empty() {
+        bail!(
+            "`cigen_install: {{ job: {} }}` is for GitHub Actions only. On CircleCI the setup job and every job download the cigen release that generated the config; remove `cigen_install` or set it to `release`.",
+            schema.cigen_install_job
+        );
+    }
+    if !cigen::plugin::install::is_release_version(core_version) {
+        bail!("The core sent `{core_version}` as its version, which can't name a cigen release");
+    }
     let raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
         .context("Failed to parse raw configuration from schema")?;
 
@@ -43,6 +58,7 @@ pub(crate) fn build_circleci_fragments(schema: &CigenSchema) -> Result<Vec<Fragm
         workflow_conditions: extract_workflow_conditions(schema)?,
         raw_config,
         config_flag: config_flag(&schema.config_file)?,
+        version: core_version.to_string(),
     };
 
     let mut fragments = Vec::new();

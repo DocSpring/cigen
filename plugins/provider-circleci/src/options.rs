@@ -13,10 +13,6 @@ pub(crate) struct ServiceDefinition {
 pub(crate) struct SetupOptions {
     pub(crate) image: Option<String>,
     pub(crate) resource_class: Option<String>,
-    pub(crate) compile_cigen: bool,
-    pub(crate) compile_repository: Option<String>,
-    pub(crate) compile_ref: Option<String>,
-    pub(crate) compile_path: Option<String>,
     pub(crate) self_check: Option<SelfCheckOptions>,
 }
 
@@ -107,32 +103,17 @@ pub(crate) fn extract_setup_options(raw_config: &Value) -> Result<SetupOptions> 
         options.resource_class = Some(resource_class.to_string());
     }
 
-    if let Some(compile) = map
-        .get(&Value::String("compile_cigen".into()))
-        .and_then(Value::as_bool)
-    {
-        options.compile_cigen = compile;
-    }
-
-    if let Some(repo) = map
-        .get(&Value::String("compile_repository".into()))
-        .and_then(Value::as_str)
-    {
-        options.compile_repository = Some(repo.to_string());
-    }
-
-    if let Some(rev) = map
-        .get(&Value::String("compile_ref".into()))
-        .and_then(Value::as_str)
-    {
-        options.compile_ref = Some(rev.to_string());
-    }
-
-    if let Some(path) = map
-        .get(&Value::String("compile_path".into()))
-        .and_then(Value::as_str)
-    {
-        options.compile_path = Some(path.to_string());
+    for key in [
+        "compile_cigen",
+        "compile_repository",
+        "compile_ref",
+        "compile_path",
+    ] {
+        if map.contains_key(&Value::String(key.into())) {
+            bail!(
+                "setup_options.{key} is no longer supported: the setup job downloads the cigen release that generated the config, so every job hashes with the same binary. Remove it."
+            );
+        }
     }
 
     if let Some(Value::Mapping(self_map)) = map.get(&Value::String("self_check".into())) {
@@ -148,14 +129,6 @@ pub(crate) fn extract_setup_options(raw_config: &Value) -> Result<SetupOptions> 
             enabled,
             commit_on_diff,
         });
-    }
-
-    if options.compile_cigen
-        && options.compile_repository.is_none()
-        && options.compile_path.is_none()
-        && options.compile_ref.is_none()
-    {
-        // Compiling from the current repository is acceptable, so no explicit repository is required.
     }
 
     Ok(options)

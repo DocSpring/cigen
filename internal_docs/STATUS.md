@@ -31,7 +31,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   matrix entry, one name for different jobs in two workflows, a `requires` the plan would leave dangling, or a plain
   scalar YAML 1.1 reads differently (`src/yaml11/`, with saphyr-parser for scalar styles) means the config continues
   unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
-  `cigen_` are config errors. No generated config calls it yet.
+  `cigen_` are config errors. The CircleCI provider's setup job calls both.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -121,8 +121,15 @@ What the code does today, checked against the code in December 2026. Where cigen
       block sets wins (the whole value, not a deep merge).
     - Any step it can't render (a CircleCI step such as `restore_cache`, or a name that isn't a command) is an error
       that names the job and step.
-  - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb, meant to skip whole
-    jobs using job-status markers in the CircleCI cache. The setup job can't run yet (known problem 13).
+  - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
+    already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
+    generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
+    (`cigen-pass-v1-<job>-{{ checksum <hash file> }}`, `passes.rs`), and continues with the config from
+    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
+    no `parallelism` hashes itself before its steps, and after them saves its marker under its own hash, unless it's a
+    fork build. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or `cigen_gate_<workflow>` with several workflows)
+    that requires every job with `terminal` and fails unless each left a marker in the workspace.
+    `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
@@ -149,8 +156,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   user job named like a gate, approvals with nothing after them, and passes checked against current hashes.
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
   `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
+- `tests/circleci_skip_scenarios.rs`: end-to-end skip tests on CircleCI, through mockci's CircleCI mode: an unchanged
+  tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
+  records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
+  every job.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
-  `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are),
+  `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
   days), setup workflows that continue once with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
   what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
@@ -227,16 +238,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).
 12. Resolved (PR #15): the GitHub provider dropped steps that use a command and ignored `services` and the top-level
     `github:` block.
-13. CircleCI skipping can't run end to end. The CircleCI provider's setup job runs `cigen generate main`, which the
-    CLI rejects (`unexpected argument 'main'`), and passes the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing
-    reads. Its image, `cimg/rust:1.76`, has no `cigen` on it either.
+13. Resolved (PR #N): CircleCI skipping couldn't run end to end. The setup job ran `cigen generate main`, which the
+    CLI rejects, and passed the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing read, on an image without `cigen`.
 14. Resolved (PR #21): generated hash steps ran `cigen hash --config .cigen`, which failed in a `cigen.yml` project.
 15. Resolved (PR #21): the generated GitHub workflow header named `.cigen/workflows/` and a `cargo run` command
     whatever the layout.
 16. `matrix` expands a job into one job per combination, named `<job>-<values>`, but the values never reach the job's
     steps. A matrix job with `inputs` fails at its hash step: the step runs `cigen hash --job test-stable`, and
-    `cigen hash` only knows the job as `test`. (Job names were fixed in PR #31: characters neither GitHub nor CircleCI
-    allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are errors.)
+    `cigen hash` only knows the job as `test`, on both providers. (Job names were fixed in PR #31: characters neither
+    GitHub nor CircleCI allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions
+    are errors.)
 17. A job's `artifacts:` loads, but neither provider generates anything from it.
 18. The install step downloads the release whose version generated the workflow, with the asset names of the
     v0.2.0 release workflow (PR #23). No release has those assets yet, so a workflow generated by an unreleased build
@@ -268,6 +279,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
     the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
     the merge group's result on `main` is in DIRECTION.md ("Merge queues").
+27. On CircleCI, anyone who can push to the repository can write a pass marker: the cache is shared by every branch,
+    so a branch can save `cigen-pass-v1-<job>-<checksum>` for any hash, and `main` then skips that job. Fork builds
+    never record, but a collaborator's branch is trusted as much as `main`. A store that keeps passes per branch, or
+    that only CI on `main` can write, would close this (see "The planner and pass-record stores" in DIRECTION.md).
+28. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
+    cache, and one container passing doesn't mean the job did. The gate still checks every container.
 
 ## Next
 

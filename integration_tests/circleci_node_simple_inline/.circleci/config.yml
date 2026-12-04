@@ -4,7 +4,7 @@ parameters:
   skip_cache:
     type: boolean
     default: false
-    description: Disable job-status cache and rerun all jobs
+    description: Run every job, even those that already passed with the same inputs
 orbs:
   continuation: circleci/continuation@1.0.0
 commands:
@@ -176,32 +176,62 @@ commands:
 jobs:
   setup:
     docker:
-    - image: cimg/rust:1.76
+    - image: cimg/base:2026.11
     steps:
     - checkout
     - run:
-        name: Handle skip_cache parameter
+        name: Install cigen 0.1.0
         command: |
-          set -euo pipefail
-          if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
-            cigen generate main
-            circleci step halt
-          fi
-    - run:
-        name: Prepare skip list
-        command: |
-          rm -rf /tmp/skip && mkdir -p /tmp/skip /tmp/cigen /tmp/cigen_job_exists
-    - run:
-        name: Generate filtered main
-        command: |
-          set -euo pipefail
-          if [ -s "/tmp/skip/main.txt" ]; then
-            CIGEN_SKIP_JOBS_FILE="/tmp/skip/main.txt" cigen generate main
+          set -eu
+          version=0.1.0
+          base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+          case "$(uname -s)" in
+            Linux) os=unknown-linux-musl ;;
+            Darwin) os=apple-darwin ;;
+            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+          esac
+          case "$(uname -m)" in
+            x86_64 | amd64) arch=x86_64 ;;
+            aarch64 | arm64) arch=aarch64 ;;
+            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+          esac
+          asset="cigen-$arch-$os.tar.gz"
+          dir="${TMPDIR:-/tmp}/cigen-install"
+          mkdir -p "$dir/bin"
+          fetch() {
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 3 "$1" -o "$2"
+            else
+              wget -q "$1" -O "$2"
+            fi
+          }
+          fetch "$base/v$version/$asset" "$dir/$asset"
+          fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+          expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
           else
-            cigen generate main
+            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+          fi
+          if [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+            exit 1
+          fi
+          tar -xzf "$dir/$asset" -C "$dir/bin"
+          echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
+    - run:
+        name: Plan jobs
+        command: |
+          set -eu
+          if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
+            echo "skip_cache is set, so every job runs"
+            cp .circleci/main.yml .circleci/planned.yml
+          else
+            cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --output .circleci/planned.yml \
+              || cp .circleci/main.yml .circleci/planned.yml
           fi
     - continuation/continue:
-        configuration_path: .circleci/main.yml
+        configuration_path: .circleci/planned.yml
 workflows:
   main:
     jobs:

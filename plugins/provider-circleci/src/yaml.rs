@@ -19,3 +19,21 @@ pub(crate) fn make_diagnostic(
         loc: None,
     }
 }
+
+/// `- run: { name, command[, when] }`.
+pub(crate) fn run_step(name: &str, command: &str, when: Option<&str>) -> Value {
+    let mut run = serde_yaml::Mapping::new();
+    run.insert("name".into(), name.into());
+    run.insert("command".into(), command.into());
+    if let Some(when) = when {
+        run.insert("when".into(), when.into());
+    }
+    single("run", Value::Mapping(run))
+}
+
+/// A one-key mapping: `{ key: value }`, the shape of a step or a workflow job entry.
+pub(crate) fn single(key: &str, value: Value) -> Value {
+    let mut map = serde_yaml::Mapping::new();
+    map.insert(key.into(), value);
+    Value::Mapping(map)
+}

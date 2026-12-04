@@ -1,49 +1,45 @@
-//! The setup job: compiles or checks cigen, hashes jobs, and continues with the jobs that must run.
+//! The setup job: installs cigen, hashes the planned jobs, looks up their passes and continues
+//! with the main config minus the jobs that passed (`cigen plan`, `passes.rs`).
 use crate::context::{CircleciContext, JobVariant};
+use crate::install::install_step;
 use crate::job::build_checkout_invocation;
-use crate::job_status::{
-    build_job_hash_step, build_job_status_restore_step, build_skip_list_append_step,
-};
-use crate::options::{SelfCheckOptions, SetupOptions};
+use crate::options::SelfCheckOptions;
+use crate::passes::{is_planned, lookup_step, plan_job_arg};
+use crate::yaml::run_step;
 use anyhow::Result;
 use serde_yaml::{Mapping, Value};
 
+/// The setup job's and the gate's image: CircleCI's base image, which has curl and jq for the
+/// continuation orb.
+pub(crate) const SETUP_IMAGE: &str = "cimg/base:2026.11";
+
 pub(crate) fn build_setup_job(
     context: &CircleciContext,
-    workflow_id: &str,
     job_variants: &[JobVariant],
 ) -> Result<Value> {
     let mut job = Mapping::new();
-
     let image = context
         .setup_options
         .image
         .clone()
-        .unwrap_or_else(|| "cimg/rust:1.76".to_string());
-
-    let mut docker_entries = Vec::new();
-    let mut docker_map = Mapping::new();
-    docker_map.insert(Value::String("image".into()), Value::String(image));
-    docker_entries.push(Value::Mapping(docker_map));
+        .unwrap_or_else(|| SETUP_IMAGE.to_string());
+    let mut image_map = Mapping::new();
+    image_map.insert("image".into(), image.into());
     job.insert(
-        Value::String("docker".into()),
-        Value::Sequence(docker_entries),
+        "docker".into(),
+        Value::Sequence(vec![Value::Mapping(image_map)]),
     );
-
     if let Some(resource_class) = &context.setup_options.resource_class {
-        job.insert(
-            Value::String("resource_class".into()),
-            Value::String(resource_class.clone()),
-        );
+        job.insert("resource_class".into(), resource_class.clone().into());
     }
 
-    let mut steps = Vec::new();
-    steps.push(build_checkout_invocation(&context.checkout));
-
-    if context.setup_options.compile_cigen {
-        steps.push(build_compile_cigen_step(&context.setup_options));
-    }
-
+    let planned: Vec<_> = job_variants
+        .iter()
+        .map(|variant| variant.job)
+        .filter(|job| is_planned(job))
+        .collect();
+    let mut steps = vec![build_checkout_invocation(&context.checkout)];
+    steps.push(install_step(&context.version));
     if let Some(self_check) = context
         .setup_options
         .self_check
@@ -52,66 +48,49 @@ pub(crate) fn build_setup_job(
     {
         steps.push(build_self_check_step(self_check));
     }
-
-    steps.push(build_skip_cache_parameter_step());
-    steps.push(build_prepare_skip_list_step());
-
-    for variant in job_variants {
-        if variant.job.source_files.is_empty() {
-            continue;
-        }
-        steps.push(build_job_hash_step(variant, &context.config_flag));
-        steps.push(build_job_status_restore_step(variant));
-        steps.push(build_skip_list_append_step(variant, workflow_id));
+    if !planned.is_empty() {
+        steps.push(hash_jobs_step(&planned, &context.config_flag));
+        steps.extend(planned.iter().map(|job| lookup_step(job)));
     }
-
-    steps.push(build_generate_main_step(workflow_id));
+    steps.push(plan_step());
     steps.push(build_continuation_step(&context.raw_config));
-
-    job.insert(Value::String("steps".into()), Value::Sequence(steps));
-
+    job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
 
-pub(crate) fn build_compile_cigen_step(options: &SetupOptions) -> Value {
-    let mut lines = Vec::new();
-    lines.push("set -euo pipefail".to_string());
-
-    if let Some(repo) = &options.compile_repository {
-        let path = options
-            .compile_path
-            .clone()
-            .unwrap_or_else(|| "/tmp/cigen".to_string());
-        lines.push(format!("rm -rf {path}"));
-        lines.push(format!("git clone {repo} {path}"));
-        lines.push(format!("cd {path}"));
-        if let Some(rev) = &options.compile_ref {
-            lines.push(format!("git checkout {rev}"));
-        }
-        lines.push("cargo build --release".to_string());
-        lines.push(format!(
-            "echo \"export PATH=\\\"{path}/target/release:$PATH\\\"\" >> $BASH_ENV"
-        ));
-    } else {
-        lines.push("cargo build --release".to_string());
-        lines.push(
-            "echo \"export PATH=\\\"$(pwd)/target/release:$PATH\\\"\" >> $BASH_ENV".to_string(),
-        );
-    }
-
-    lines.push(String::new());
-    let command = lines.join("\n");
-
-    let mut run_map = Mapping::new();
-    run_map.insert(
-        Value::String("name".into()),
-        Value::String("Compile cigen".into()),
+/// Writes each planned job's hash for the lookups. If `cigen plan` fails, every job gets a
+/// value no pass is recorded under, so each lookup misses and the jobs run.
+fn hash_jobs_step(planned: &[&cigen::plugin::protocol::JobDefinition], config_flag: &str) -> Value {
+    let args: Vec<String> = planned.iter().map(|job| plan_job_arg(job)).collect();
+    let mut command = format!(
+        "set -eu
+dir=\"${{TMPDIR:-/tmp}}/cigen/hashes\"
+mkdir -p \"$dir\"
+cigen plan --hash-dir \"$dir\" {}{config_flag} || echo \"cigen plan failed, so every job runs\"
+",
+        args.join(" ")
     );
-    run_map.insert(Value::String("command".into()), Value::String(command));
+    for job in planned {
+        command.push_str(&format!(
+            "[ -s \"$dir/{0}\" ] || echo \"unplanned-$CIRCLE_BUILD_NUM\" > \"$dir/{0}\"\n",
+            job.id
+        ));
+    }
+    run_step("Hash jobs", &command, None)
+}
 
-    let mut wrapper = Mapping::new();
-    wrapper.insert(Value::String("run".into()), Value::Mapping(run_map));
-    Value::Mapping(wrapper)
+/// Writes the config to continue with. `skip_cache` (or a failed plan) continues with every job.
+fn plan_step() -> Value {
+    let command = r#"set -eu
+if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
+  echo "skip_cache is set, so every job runs"
+  cp .circleci/main.yml .circleci/planned.yml
+else
+  cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --output .circleci/planned.yml \
+    || cp .circleci/main.yml .circleci/planned.yml
+fi
+"#;
+    run_step("Plan jobs", command, None)
 }
 
 pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
@@ -151,69 +130,11 @@ pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
     Value::Mapping(wrapper)
 }
 
-pub(crate) fn build_skip_cache_parameter_step() -> Value {
-    let command = [
-        "set -euo pipefail".to_string(),
-        "if [ \"<< pipeline.parameters.skip_cache >>\" = \"true\" ]; then".to_string(),
-        "  cigen generate main".to_string(),
-        "  circleci step halt".to_string(),
-        "fi".to_string(),
-        String::new(),
-    ]
-    .join("\n");
-
-    let mut run_map = Mapping::new();
-    run_map.insert(
-        Value::String("name".into()),
-        Value::String("Handle skip_cache parameter".into()),
-    );
-    run_map.insert(Value::String("command".into()), Value::String(command));
-
-    let mut wrapper = Mapping::new();
-    wrapper.insert(Value::String("run".into()), Value::Mapping(run_map));
-    Value::Mapping(wrapper)
-}
-
-pub(crate) fn build_prepare_skip_list_step() -> Value {
-    let command =
-        "rm -rf /tmp/skip && mkdir -p /tmp/skip /tmp/cigen /tmp/cigen_job_exists\n".to_string();
-
-    let mut run_map = Mapping::new();
-    run_map.insert(
-        Value::String("name".into()),
-        Value::String("Prepare skip list".into()),
-    );
-    run_map.insert(Value::String("command".into()), Value::String(command));
-
-    let mut wrapper = Mapping::new();
-    wrapper.insert(Value::String("run".into()), Value::Mapping(run_map));
-    Value::Mapping(wrapper)
-}
-
-pub(crate) fn build_generate_main_step(workflow_id: &str) -> Value {
-    let skip_file = format!("/tmp/skip/{}.txt", workflow_id);
-    let command = format!(
-        "set -euo pipefail\nif [ -s \"{skip}\" ]; then\n  CIGEN_SKIP_JOBS_FILE=\"{skip}\" cigen generate main\nelse\n  cigen generate main\nfi\n",
-        skip = skip_file
-    );
-
-    let mut run_map = Mapping::new();
-    run_map.insert(
-        Value::String("name".into()),
-        Value::String("Generate filtered main".into()),
-    );
-    run_map.insert(Value::String("command".into()), Value::String(command));
-
-    let mut wrapper = Mapping::new();
-    wrapper.insert(Value::String("run".into()), Value::Mapping(run_map));
-    Value::Mapping(wrapper)
-}
-
 pub(crate) fn build_continuation_step(raw_config: &Value) -> Value {
     let mut params = Mapping::new();
     params.insert(
         Value::String("configuration_path".into()),
-        Value::String(".circleci/main.yml".into()),
+        Value::String(".circleci/planned.yml".into()),
     );
 
     let parameters = extract_parameters(raw_config);

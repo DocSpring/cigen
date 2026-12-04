@@ -6,6 +6,7 @@
 pub mod config_file;
 pub mod discovery;
 pub mod framing;
+pub mod install;
 pub mod manager;
 pub mod protocol;
 pub mod stdio_transport;

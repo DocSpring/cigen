@@ -235,8 +235,8 @@ config with problems prints the same errors as `cigen validate` and nothing on s
 
 ## `cigen plan`
 
-The two halves of a CircleCI setup job that skips jobs which already passed. The CircleCI provider doesn't generate a
-setup job that calls it yet (see [providers](/docs/providers/)).
+The two halves of a CircleCI setup job that skips jobs which already passed. The CircleCI provider's setup job calls
+both (see [skipping on CircleCI](/docs/skipping/#on-circleci)).
 
 ```sh
 cigen plan --hash-dir /tmp/cigen/hashes --job build --job test=4f1c2a9e0b7d3e65

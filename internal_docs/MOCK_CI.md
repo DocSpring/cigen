@@ -69,7 +69,9 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
   as on CircleCI, unless they leave out every job it requires: then it doesn't run either, and neither do the jobs that
   lose all their requirements that way. Branch `only` and `ignore` filters take exact names. Steps: `checkout`, `run`
-  (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`), step
+  (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`),
+  `persist_to_workspace` and `attach_workspace` (a job attaches the layers of every job upstream of it, in the order
+  they ran), step
   `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
   `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
@@ -99,7 +101,9 @@ than `continuation`, executors other than `docker`, job parameters, glob cache p
 filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't
 render. The `docker` image is checked but not used.
 
-`tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this.
+`tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this, and
+`tests/circleci_skip_scenarios.rs` runs the config the CircleCI provider generates. mockci doesn't model fork builds,
+so the fork scenario sets `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME` as project variables.
 
 ## Writing a scenario
 
@@ -125,7 +129,7 @@ put back, four of the scenarios fail.
 ## Not modelled yet
 
 Matrices, `paths` filters, fork permissions and secrets, cache size limits, concurrency groups, reusable workflows and
-services. On CircleCI: workspaces, artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
+services. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
 default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same
