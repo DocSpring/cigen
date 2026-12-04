@@ -58,6 +58,9 @@ now follow gitignore's rules, so every job with `inputs` runs once on its first 
   takes a median of 28 seconds, which GitHub bills as a minute. A planner job that decides before any job starts is next
   on the [roadmap](/docs/roadmap/).
 - CircleCI config generates, but CircleCI jobs don't skip yet.
+- A floating version (`stable`, `rust:latest`, Node `22`) is hashed by its name, so a job keeps skipping after a new
+  release of it ships, until its inputs change. Pin exact versions for now; resolving them is the fix
+  ([#46](https://github.com/DocSpring/cigen/issues/46)).
 - Passes live in the GitHub Actions cache, so they're scoped by branch and evicted after 7 days unused.
 
 If you try it on a project and something breaks, or it skips a job it shouldn't, please
