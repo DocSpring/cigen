@@ -610,7 +610,9 @@ unverified.
 So implementation starts by checking with a throwaway Cloud project: one GitHub App pipeline and one GitHub OAuth
 pipeline, each with a schedule, whose config names `pipeline.trigger.type` and then `pipeline.schedule.name`. Record
 which compile and what each holds on a scheduled run and on a push, then settle the default. That includes a GitHub App
-project whose config names `pipeline.schedule.name`: whether CircleCI refuses it or fills it in as empty. Server stays unverified
+project whose config names `pipeline.schedule.name`: whether CircleCI refuses it or fills it in as empty. And a
+multi-line pipeline parameter value: if CircleCI substitutes before parsing the YAML, a value with a newline lands in a
+block scalar at column 0 and breaks its indentation (the setup job's parameters step reads each value from one). Server stays unverified
 until someone has an instance; the docs page says so.
 
 **Test first.** mockci's CircleCI mode fills in `pipeline.trigger.type`, `pipeline.event.name` and
