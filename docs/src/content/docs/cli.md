@@ -163,11 +163,11 @@ Derived inputs:
   **/package.json (every package.json, no files)
 
 Also hashed:
-  cigen 0.1.0
+  cigen 0.2.0
   the job's definition (workflows.ci.jobs.test)
   the settings of workflow `ci`
 
-Hash: 843bac1cb1ef04feb36b3f4f95fa1d00cf1fbacab3372cbead8d85ad403c4d19
+Hash: 14142dcec65e19205b7e312f791c519ad6bfde6b61210489c41bcc56d9aa9cd7
 ```
 
 A declared pattern that matches no files shows `(no files)`, which usually means a typo. Derived inputs are the files

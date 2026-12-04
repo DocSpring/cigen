@@ -20,7 +20,7 @@ use yaml::make_diagnostic;
 
 /// Plugin version and metadata
 const PLUGIN_NAME: &str = "provider/github";
-const PLUGIN_VERSION: &str = "0.1.0";
+const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROTOCOL_VERSION: u32 = 1;
 
 fn main() -> Result<()> {

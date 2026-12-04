@@ -1,3 +1,5 @@
+# Publishes the release for a version tag. A manual run (workflow_dispatch) only builds and
+# checks the archives: it creates no release and no tag.
 image: ubuntu-latest
 
 needs:
@@ -8,71 +10,74 @@ checkout:
   fetch-tags: true
 
 steps:
-  - name: Download artifacts
+  - name: Download archives
     uses: actions/download-artifact@v4
     with:
-      path: artifacts
+      path: dist
+      pattern: cigen-*
+      merge-multiple: true
 
-  - name: Get version from Cargo.toml
-    run: |
-      VERSION=$(grep -E '^version = ' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-      if [ "${{ github.event_name }}" = "push" ]; then
+  - run:
+      name: Check the tag matches Cargo.toml
+      command: |
+        set -e
+        VERSION=$(grep -E '^version = ' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
         TAG="${GITHUB_REF#refs/tags/}"
-        EXPECTED_TAG="v$VERSION"
-        if [ "$TAG" != "$EXPECTED_TAG" ]; then
-          echo "Error: Tag $TAG doesn't match expected $EXPECTED_TAG from Cargo.toml" >&2
+        if [ "$TAG" != "v$VERSION" ]; then
+          echo "Tag $TAG doesn't match v$VERSION from Cargo.toml" >&2
           exit 1
         fi
         echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
-      else
-        echo "RELEASE_TAG=v$VERSION" >> "$GITHUB_ENV"
-      fi
-      echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+        echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
 
   - run:
-      name: Generate checksums
+      name: Verify checksums
       command: |
         set -e
-        cd artifacts
-        for dir in */; do
-          cd "$dir"
-          for file in *; do
-            case "$file" in
-              *.tar.gz|*.zip)
-                if [ -f "$file" ]; then
-                  sha256sum "$file" > "${file}.sha256" || shasum -a 256 "$file" | awk '{print $1}' > "${file}.sha256"
-                fi
-                ;;
-            esac
-          done
-          cd ..
-        done
-        cd ..
+        cd dist
+        set -- ./*.tar.gz
+        if [ "$#" -ne 4 ]; then
+          echo "Expected 4 archives, found $#: $*" >&2
+          exit 1
+        fi
+        sha256sum -c ./*.sha256
 
   - run:
-      name: Generate changelog
+      name: Write release notes
       command: |
-        cat > changelog.md <<EOF
-        ## Installation
+        set -e
+        # The version's section of CHANGELOG.md, then how to install it.
+        awk -v heading="## $RELEASE_VERSION" '
+          index($0, heading) == 1 { found = 1; next }
+          found && /^## / { exit }
+          found { print }
+        ' CHANGELOG.md > notes.md
+        if ! grep -q '[^[:space:]]' notes.md; then
+          echo "CHANGELOG.md has no section for $RELEASE_VERSION" >&2
+          exit 1
+        fi
+        cat >> notes.md <<EOF
 
-        ### One-liner (Linux/macOS)
-            curl -fsSL https://cigen.dev/install.sh | sh
+        ## Install
 
-        ### Direct downloads
-        - macOS (Intel): https://github.com/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}/cigen-macos-amd64.tar.gz
-        - macOS (Apple Silicon): https://github.com/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}/cigen-macos-arm64.tar.gz
-        - Linux (x86_64): https://github.com/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}/cigen-linux-amd64.tar.gz
-        - Linux (ARM64): https://github.com/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}/cigen-linux-arm64.tar.gz
+            curl -fsSL https://cigen.dev/install.sh | sh -s -- $RELEASE_VERSION
+
+        Or download the archive for your platform below. Each holds \`cigen\` and its provider plugins, which go in the same
+        directory, and has a \`.sha256\` beside it.
         EOF
 
   - name: Create GitHub Release
     uses: softprops/action-gh-release@v2
     with:
       tag_name: ${{ env.RELEASE_TAG }}
-      name: CIGen v${{ env.RELEASE_VERSION }}
-      body_path: changelog.md
-      draft: false
+      name: cigen ${{ env.RELEASE_VERSION }}
+      body_path: notes.md
       prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
       files: |
-        artifacts/**/*.tar.gz
-        artifacts/**/*.sha256
+        dist/*.tar.gz
+        dist/*.sha256
+
+github:
+  if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  permissions:
+    contents: write
