@@ -72,8 +72,8 @@ passes.
 ## Rust code style
 
 - Inline format arguments: `format!("{workflow_name}/{job_name}")`, never `format!("{}/{}", a, b)` (clippy enforces it).
-- Keep files small: split a file into modules as it approaches 300 lines. The provider `main.rs` files are far over this
-  and are being split up; don't make them bigger.
+- Keep files small: split a file into modules as it approaches 300 lines. The CircleCI provider's `main.rs` is far over this
+  and is being split up; don't make it bigger.
 - Add dependencies with `cargo add`, never by editing `Cargo.toml` by hand.
 
 ## Versions
