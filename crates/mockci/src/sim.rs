@@ -40,6 +40,8 @@ pub struct Simulator {
     pub(crate) repository_ids: (u64, u64),
     /// The next run is cancelled when this job reaches this step: `(job id, step name)`.
     pub(crate) cancel_at: Option<(String, String)>,
+    /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
+    pub(crate) keep: bool,
     _state: TempDir,
 }
 
@@ -71,6 +73,7 @@ impl Simulator {
             oidc: None,
             repository_ids: (1001, 2002),
             cancel_at: None,
+            keep,
             _state: state,
         })
     }
@@ -244,7 +247,7 @@ impl Simulator {
                         .join("temp"),
                     home: self
                         .runs_dir
-                        .join(run_id.to_string())
+                        .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("home"),
                     cancel_at: cancel_at

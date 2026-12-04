@@ -65,6 +65,7 @@ struct State {
 pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> Result<JobReport> {
     std::fs::create_dir_all(&ctx.workspace)?;
     std::fs::create_dir_all(&ctx.temp)?;
+    let _temp = crate::state::JobTemp::new([ctx.temp.clone()], ctx.sim.keep);
     std::fs::create_dir_all(&ctx.home)?;
     let github =
         ctx.event

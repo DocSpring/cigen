@@ -6,7 +6,7 @@ use crate::plugin::protocol::{
     RestoreCacheStep, RunStep, SaveCacheStep, Step, StringList, UsesStep,
     WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
 };
-use crate::schema::{self, JobMatrix};
+use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
 
 /// Converts a config into what one provider receives. Each provider gets the shared config
@@ -118,7 +118,7 @@ fn job_to_proto(
                     (
                         key.clone(),
                         MatrixValue {
-                            values: value.clone(),
+                            values: value.iter().map(MatrixScalar::text).collect(),
                         },
                     )
                 })
@@ -129,7 +129,10 @@ fn job_to_proto(
             BTreeMap::new(),
             rows.iter()
                 .map(|row| MatrixRow {
-                    values: row.clone().into_iter().collect(),
+                    values: row
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.text()))
+                        .collect(),
                 })
                 .collect(),
         ),

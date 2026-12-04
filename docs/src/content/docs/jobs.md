@@ -136,9 +136,21 @@ and so is a name that doesn't start with a letter.
 Each job gets its values wherever the job says `${{ matrix.<key> }}`: its steps, module parameters, `image`, `env`,
 `inputs`, `services` and provider blocks. With the [rust module](/docs/modules/),
 `- rust: { toolchain: '${{ matrix.toolchain }}' }` installs each instance's toolchain. A module checks each value as it
-checks a literal one, so `toolchain: [stable, "be ta"]` is a config error at the module. A key the matrix doesn't have is an error, and so is an
-expression that reads the matrix some other way (`${{ matrix.os == 'linux' }}`): there's no provider matrix for it to
-read.
+checks a literal one, so `toolchain: [stable, "be ta"]` is a config error at the module.
+
+Inside an expression, `matrix.<key>` becomes the value as a literal, so conditions work as they would with a provider
+matrix: `if: matrix.target != ''` (GitHub reads an `if:` as an expression without `${{ }}`) becomes
+`if: 'aarch64' != ''` in that instance, and `${{ matrix.os == 'linux' }}` becomes `${{ 'linux' == 'linux' }}`. A value
+keeps its YAML type: `experimental: [true, false]` gives `if: ${{ !matrix.experimental }}` a boolean to negate, and a
+string such as `'true'` stays a string. A number with a fraction is an error, since YAML reads `3.10` as 3.1: quote it.
+So is a value with `${{` or `}}` in it.
+
+A [command](/docs/steps-and-commands/#commands) whose steps read the matrix gets each instance's values too: the
+instance runs the command's steps in place of the reference. A command with parameters can't be given them that way, so
+one that declares parameters and reads the matrix, in its steps or a parameter's default, is an error; have the job
+pass the value in as a parameter (`- build: { target: '${{ matrix.target }}' }`) instead. A key the matrix doesn't have
+is an error, and so is a read other than `matrix.<key>` (`toJSON(matrix)`, `matrix['os']`): each instance is generated
+as its own job with no provider matrix, so a `matrix` read left in it would read nothing.
 
 Each instance [skips](/docs/skipping/) on its own. Its hash step passes its entry to `cigen hash --matrix`, which
 hashes the job as that instance runs it, so changing one entry's value (`beta` to `nightly`) reruns that entry alone,

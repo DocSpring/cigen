@@ -10,7 +10,7 @@ what GitHub would do with it.
 - **Real work:** each run clones the repository at the event's commit, runs `run:` steps with the shell GitHub would
   use (`bash -e {0}` by default, `bash --noprofile --norc -eo pipefail {0}` for `shell: bash`, `sh -e {0}`), and
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
-  is recorded but not used. Each job gets its own empty `HOME`, like a fresh hosted runner, with `CARGO_HOME` and
+  is recorded but not used. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with `CARGO_HOME` and
   `RUSTUP_HOME` still pointing at the host's Rust toolchain.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
@@ -100,6 +100,10 @@ what GitHub would do with it.
   simulator deletes the directories whose owner isn't running (`crates/mockci/src/state.rs`). A kept directory has no
   owner file, so nothing deletes it. Tests that need a path in the host's own `/tmp` make it with
   `tempfile::Builder::tempdir_in("/tmp")`, so a failing test still deletes it.
+- **Job temp directories:** a job's `RUNNER_TEMP` (GitHub), and its `/tmp` and step scripts (CircleCI), are deleted
+  when the job ends, however it ends, as a runner empties `RUNNER_TEMP` and a CircleCI container takes its `/tmp` with
+  it. Every job that installs cigen unpacks a release there (about 190 MB for a debug build), so keeping them until the
+  simulator dropped took a skip test past 8 GB of `/tmp`. `MOCKCI_KEEP=1` keeps them too.
 
 ## Strictness
 

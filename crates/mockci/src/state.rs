@@ -3,7 +3,7 @@
 //! owner's process id, and a new simulator deletes the ones whose owner is no longer running.
 
 use anyhow::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 const PREFIX: &str = "mockci-";
@@ -21,6 +21,36 @@ pub fn create(keep: bool) -> Result<TempDir> {
         std::fs::write(dir.path().join(OWNER), std::process::id().to_string())?;
     }
     Ok(dir)
+}
+
+/// A job's temporary directories, deleted when the job ends, however it ends: GitHub empties
+/// `RUNNER_TEMP` after every job, and a CircleCI job's container takes its `/tmp` with it. Each
+/// job that installs cigen leaves its archive and binary there (about 190 MB for a debug
+/// build), so a simulator that kept them for every run filled a small `/tmp`. With `keep`
+/// (`MOCKCI_KEEP`) they stay, for inspection.
+pub(crate) struct JobTemp {
+    dirs: Vec<PathBuf>,
+    keep: bool,
+}
+
+impl JobTemp {
+    pub(crate) fn new(dirs: impl IntoIterator<Item = PathBuf>, keep: bool) -> Self {
+        Self {
+            dirs: dirs.into_iter().collect(),
+            keep,
+        }
+    }
+}
+
+impl Drop for JobTemp {
+    fn drop(&mut self) {
+        if self.keep {
+            return;
+        }
+        for dir in &self.dirs {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
 }
 
 /// Deletes the state directories in `parent` whose owner has died. One with no owner file is
@@ -89,6 +119,17 @@ mod tests {
         assert!(live.exists());
         assert!(unowned.exists());
         assert!(other.exists());
+    }
+
+    #[test]
+    fn a_job_temp_is_deleted_when_dropped_unless_kept() {
+        let parent = tempfile::tempdir().unwrap();
+        let dir = parent.path().join("tmp");
+        for keep in [false, true] {
+            std::fs::create_dir_all(dir.join("cigen/bin")).unwrap();
+            drop(JobTemp::new([dir.clone()], keep));
+            assert_eq!(dir.exists(), keep, "keep: {keep}");
+        }
     }
 
     #[test]
