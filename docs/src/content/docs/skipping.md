@@ -24,7 +24,7 @@ The generated steps look like this (trimmed):
 # generated: .github/workflows/ci.yml
 - name: Compute source hash
   id: compute_hash
-  run: ./.cigen/bin/cigen hash --job test --config .cigen --output job_hash
+  run: ./.cigen/bin/cigen hash --job test --output job_hash
 - name: Restore skip cache
   id: job_skip_cache
   uses: actions/cache@v4
@@ -37,6 +37,9 @@ The generated steps look like this (trimmed):
 - run: cargo test
   if: steps.job_skip_cache.outputs.cache-hit != 'true'
 ```
+
+The hash step finds a `cigen.yml` or `.cigen/` config by itself. For a config with any other name, such as
+`cigen generate --config ci.yml`, it passes `--config ci.yml`.
 
 ## The rules
 
@@ -54,7 +57,6 @@ These behaviours are covered by end-to-end tests that run generated workflows in
   checkout. A planner job that decides before any job starts is [planned](/docs/roadmap/).
 - **The hash step needs a cigen binary at `./.cigen/bin/cigen`.** cigen's own CI builds one; other repositories have
   nothing that installs it yet.
-- **The hash step passes `--config .cigen`**, so a project that uses `cigen.yml` fails at that step for now.
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused, one lookup per job.
 - **Forcing a rerun** means deleting the job's cache entries, such as with

@@ -8,7 +8,8 @@ its own binary (`cigen-provider-github`, `cigen-provider-circleci`) and returns 
 
 ## GitHub Actions
 
-`cigen generate` writes one file per workflow: `workflows.ci` becomes `.github/workflows/ci.yml`.
+`cigen generate` writes one file per workflow: `workflows.ci` becomes `.github/workflows/ci.yml`. Its header names the
+config it came from and the command that regenerates it (`cigen generate`, with `--config` for any other config name).
 
 - The workflow's `github:` block supplies the workflow keys (`on`, `permissions`, `concurrency`). Without `on:`, the
   workflow runs on pull requests and on pushes to `main`.
