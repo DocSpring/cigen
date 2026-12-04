@@ -76,9 +76,19 @@ fn hash_command(job: &JobDefinition, config_flag: &str) -> String {
         command.push_str(&format!(" --modules-digest {}", job.modules_digest));
     }
     if !job.matrix_entry.is_empty() {
-        command.push_str(&format!(" --matrix {}", shell_quote(&job.matrix_entry)));
+        command.push_str(&format!(
+            " --matrix {}",
+            shell_quote(&literal(&job.matrix_entry))
+        ));
     }
     command
+}
+
+/// `value` with each `<<` escaped as `\<<`, which CircleCI turns back into `<<` when it compiles
+/// the config, so a matrix value holding a pipeline tag (`<< pipeline.git.branch >>`) or a bare
+/// `<<` reaches `cigen hash` as written, not filled in.
+fn literal(value: &str) -> String {
+    value.replace("<<", "\\<<")
 }
 
 /// `value` as one single-quoted shell word.
@@ -98,7 +108,7 @@ pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
     }
     if !job.matrix_entry.is_empty() {
         let entry = format!("{}={}", job.id, job.matrix_entry);
-        arg.push_str(&format!(" --matrix {}", shell_quote(&entry)));
+        arg.push_str(&format!(" --matrix {}", shell_quote(&literal(&entry))));
     }
     arg
 }

@@ -314,7 +314,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   (branch-scoped v2), instances with the same inputs still get different keys, an unchanged tree skips every instance,
   one instance's changed input or matrix value reruns only that instance, a job that needs the matrix job reruns when
   one instance does and keeps them all, a parallel instance records through its recorder, and typed matrix values
-  (booleans, integers) hash the same in the setup job and the instance. `tests/cigen_plan.rs`:
+  (booleans, integers) hash the same in the setup job and the instance, as do values holding a pipeline tag or a
+  bare `<<`, which reach `--matrix` escaped as `\<<`. `tests/cigen_plan_matrix.rs`:
   `cigen plan --matrix` hashes each instance as `cigen hash --matrix` does, and one naming no `--job` is an error.
 - `tests/circleci_skip_parallelism.rs`: a job with `parallelism` whose containers all pass records one pass, saved by
   its recorder under exactly the key the setup job looks up (also for a job that needs a cigen `matrix:` job), and next

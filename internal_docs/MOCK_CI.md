@@ -124,7 +124,8 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
   `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
-  or without spaces; a name with no value is an error.
+  or without spaces; a name with no value is an error. `\<<` is CircleCI's escape: it stays a literal `<<`, without
+  the backslash.
 - **Each job gets its own home directory and its own `/tmp`**, and the working directory defaults to `~/project` inside
   the home. Steps reach the job's `/tmp` through `TMPDIR`; cache paths, `checksum` files and step directories under
   `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on CircleCI. A job sees

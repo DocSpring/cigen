@@ -235,3 +235,38 @@ fn typed_matrix_values_hash_the_same_in_the_setup_job_and_the_instance() {
         assert!(!report.ran(job), "{job}: {report}");
     }
 }
+
+/// A matrix value holding `<<` (a CircleCI pipeline tag, or a bare `<<`) that no step uses
+/// reaches `--matrix` escaped as `\<<`, so CircleCI leaves it as written and the instance
+/// hashes, records and skips like any other.
+#[test]
+fn a_matrix_value_with_a_pipeline_tag_or_a_bare_double_angle_still_skips() {
+    for value in ["'<< pipeline.git.branch >>'", "'x >> y << z'"] {
+        let build = format!(
+            "image: cimg/base:current\nmatrix:\n  v: [{value}, plain]\ninputs: \"src/**\"\nsteps:\n  - run: echo built\n"
+        );
+        let repo = alone(&build);
+        let mut sim = simulator(&repo);
+        let first = repo.commit("initial");
+        let report = run(&mut sim, &first);
+        let instances: Vec<String> = report
+            .workflows
+            .values()
+            .flat_map(|run| run.jobs.keys())
+            .filter(|name| name.starts_with("build-"))
+            .cloned()
+            .collect();
+        assert_eq!(instances.len(), 2, "{value}: {report}");
+        for job in &instances {
+            assert_eq!(
+                looked_up(&report, job)[0],
+                saved(&report, job),
+                "{value} {job}: {report}"
+            );
+        }
+        let report = run(&mut sim, &first);
+        for job in &instances {
+            assert!(!report.ran(job), "{value} {job}: {report}");
+        }
+    }
+}
