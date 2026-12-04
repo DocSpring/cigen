@@ -24,11 +24,37 @@ use serde_yaml::{Mapping, Value};
 
 /// Whether `job` takes part: the core gives it a skip flow (`cigen::skip_flow`: it has inputs,
 /// and isn't the install job; each instance of a cigen `matrix:` job hashes with its entry), and
-/// it uses no pipeline values, since one
-/// that does could run differently with the same hash (`pipeline_values.rs`). The setup job looks
-/// its pass up, and `cigen plan` can leave it out.
+/// the pipeline-value scanner can vouch for it (`pipeline_values.rs`: no `pipeline.number`, no
+/// unlisted orb step, and no job it needs that always runs). The setup job looks its pass up,
+/// and `cigen plan` can leave it out.
 pub(crate) fn is_planned(job: &JobDefinition, context: &CircleciContext) -> bool {
-    job.skip_flow && !context.uses_pipeline_values.contains(&job.id)
+    job.skip_flow && !context.pipeline.always_runs.contains(&job.id)
+}
+
+/// The pipeline values hashing `config_ids` mixes in: shell lines reading each value from a
+/// quoted heredoc, and the `--pipeline-value` and `--uses-pipeline-value` arguments, the same
+/// for `cigen hash` in a job and `cigen plan` in the setup job.
+pub(crate) fn pipeline_value_args(
+    context: &CircleciContext,
+    config_ids: &[&str],
+) -> (String, String) {
+    let pairs = context.pipeline.hashed(config_ids);
+    let names: std::collections::BTreeSet<&str> =
+        pairs.iter().map(|(_, name)| name.as_str()).collect();
+    let mut read = String::new();
+    let mut args = String::new();
+    for (index, name) in names.iter().enumerate() {
+        let variable = format!("pv{index}");
+        read.push_str(&crate::heredoc::read_value(&variable, name));
+        args.push_str(&format!(" --pipeline-value \"{name}=${variable}\""));
+    }
+    for (job, name) in &pairs {
+        args.push_str(&format!(
+            " --uses-pipeline-value {}",
+            shell_quote(&format!("{job}={name}"))
+        ));
+    }
+    (read, args)
 }
 
 /// Whether a planned job records its own pass, after its steps. A job with `parallelism` can't:
@@ -70,8 +96,8 @@ fn pass_key(job: &str, branch: &str) -> String {
 /// `cigen hash --job <config id>` as the job runs it, with its modules digest and, for one
 /// instance of a cigen `matrix:` job, its entry, so each instance has its own hash. A job in a
 /// subdirectory runs as `test` but is `build/test` in the config, which is all `cigen hash` knows.
-fn hash_command(job: &JobDefinition, config_flag: &str) -> String {
-    let mut command = format!("cigen hash --job {}{config_flag}", job.config_id);
+fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String {
+    let mut command = format!("cigen hash --job {}{config_flag}{values}", job.config_id);
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --modules-digest {}", job.modules_digest));
     }
@@ -115,11 +141,12 @@ pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
 
 /// Before the job's own steps: its hash, from the files as checked out, written with no
 /// newline, as `cigen plan --hash-dir` writes the setup job's copy, so both have one checksum.
-pub(crate) fn hash_step(job: &JobDefinition, config_flag: &str) -> Value {
+pub(crate) fn hash_step(job: &JobDefinition, context: &CircleciContext) -> Value {
     let id = &job.id;
+    let (read, values) = pipeline_value_args(context, &[job.config_id.as_str()]);
     let command = format!(
-        "set -eu\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/hashes\"\nhash=$({})\nprintf '%s' \"$hash\" > \"${{TMPDIR:-/tmp}}/cigen/hashes/{id}\"\necho \"Hash: $hash\"\n",
-        hash_command(job, config_flag)
+        "set -eu\n{read}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/hashes\"\nhash=$({})\nprintf '%s' \"$hash\" > \"${{TMPDIR:-/tmp}}/cigen/hashes/{id}\"\necho \"Hash: $hash\"\n",
+        hash_command(job, &context.config_flag, &values)
     );
     run_step("Hash inputs", &command, None)
 }
