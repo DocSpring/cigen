@@ -147,7 +147,8 @@ while it checks commits out.
 A project that has never used cigen has no config in its history. Write one, keep it outside the repository's history
 (or uncommitted), and pass it with `--config`. Replay then applies that config to every commit and hashes each commit's
 own files. Its modules are checked against the replayed repository, wherever the config file is, and again at each
-commit: a commit they don't fit (no `Cargo.toml` yet for the `rust` module) is listed with `config_error` and left out.
+commit. At a commit they don't fit (no `Cargo.toml` yet for the `rust` module), CI's hash step would fail and every job
+would run, so replay counts every job as ran there and lists the commit with `module_error`.
 
 ```sh
 cigen replay --last 200 --config ../my-cigen.yml --workflow ci --durations ../durations.json
@@ -227,7 +228,7 @@ assumptions:
 
 `expiry_days` is `null` with `--no-expiry`, `workflows` is `null` when every workflow that runs on each push is
 replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given with
-`--config`. A commit can also carry `no_config: true`, a `config_error`, `no_github: true` or `hash_errors` (each with
-its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons, and a matrix job has `entries`, its runs per
+`--config`. A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
+`no_github: true` or `hash_errors` (each with its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons, and a matrix job has `entries`, its runs per
 push. `left_out`, when present, maps each
 workflow left out to why.

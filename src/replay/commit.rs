@@ -32,13 +32,15 @@ pub(super) struct State {
 const WINDOWS: &str = "Windows runners can't run the skip steps yet, DocSpring/cigen#45";
 
 /// Replays `config` at one commit, checked out at `root`. `workflows` are the ones named with
-/// `--workflow` (all of them, triggers permitting, when empty).
+/// `--workflow` (all of them, triggers permitting, when empty). When `hashable` is false (the
+/// config's modules don't fit the commit), every job runs: CI's hash step would fail.
 pub(super) fn replay_commit(
     config: &CigenConfig,
     root: &Path,
     commit: &super::history::Commit,
     workflows: &[String],
     branch: Option<&str>,
+    hashable: bool,
     state: &mut State,
 ) -> CommitResult {
     state.other_providers |= config.providers.iter().any(|p| p != "github");
@@ -92,6 +94,7 @@ pub(super) fn replay_commit(
                         state.always_runs.insert(reason);
                         Err(reason.to_string())
                     }
+                    Ok(()) if !hashable => Ok(Outcome::Ran),
                     Ok(()) => match hash_job(config, id, root, &mut files, None, None) {
                         Ok(hash) => Ok(state.store.run(id, &hash.hash, commit.time)),
                         // CI's hash step would fail too, and a failed run records no pass.

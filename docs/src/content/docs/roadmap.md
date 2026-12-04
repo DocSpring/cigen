@@ -20,13 +20,11 @@ right. This page lists what's planned. Nothing on it exists yet; what exists is 
    [JSON schemas](/docs/configuration/#json-schemas), [`cigen validate`](/docs/cli/#cigen-validate) with errors as JSON,
    [`cigen explain`](/docs/cli/#cigen-explain), which shows what a job's hash covers, and
    [`cigen expand`](/docs/cli/#cigen-expand), which prints the whole config as one file, are already built.)
-5. **Prebuilt binaries** and Docker images with cigen installed. Generated workflows already install the release that
-   generated them; v0.2.0 will be the first release with the archives they download.
-6. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
+5. **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches,
    no 7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
    never code.
-7. **CircleCI parity**, including skipping in the setup workflow.
-8. **Replay against real CI history.** [`cigen replay`](/docs/replay/) assumes every run passed today; reading which runs
+6. **CircleCI parity**, including skipping in the setup workflow.
+7. **Replay against real CI history.** [`cigen replay`](/docs/replay/) assumes every run passed today; reading which runs
    actually passed from a CI provider's history would make its estimate closer to what CI did.
 
 ## Not planned

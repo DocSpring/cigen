@@ -174,7 +174,9 @@ impl WorkflowOrchestrator {
 
             if !plugin_path.is_file() {
                 bail!(
-                    "No plugin for provider '{provider}': expected an executable at {}",
+                    "No plugin for provider '{provider}': expected an executable at {}. cigen looks \
+                     for its providers beside the cigen executable (install.sh puts them there), \
+                     or in CIGEN_PLUGIN_DIR.",
                     plugin_path.display()
                 );
             }
