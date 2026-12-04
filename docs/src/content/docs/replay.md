@@ -23,8 +23,7 @@ cigen replay --last 100 --format json   # the same, as data
 3. Picks the workflows that run on every push to the replayed branch, reading each workflow's `on` (see
    [triggers](#triggers)).
 4. Leaves out jobs with an `if:` and the jobs that need them, and counts a job that can't skip in generated CI as
-   **ran**: one with no `inputs`, the `cigen_install` job, each instance of a cigen `matrix:` job (its hash step can't
-   run yet), and a run on a Windows runner.
+   **ran**: one with no `inputs`, the `cigen_install` job, and a run on a Windows runner.
 5. Hashes every other job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
    everything cigen [derives](/docs/inputs/#derived-inputs): lockfiles, toolchain pins, files the steps name, the files
    its modules contribute, the job's definition, and the hashes of the jobs it `needs`. So a job reruns when a job it
@@ -129,7 +128,8 @@ Everything the estimate assumes, and which way each assumption moves the number:
   and `exclude`. In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so with
   every run passing they skip or run together. A matrix built from an expression (`${{ fromJSON(...) }}`) can't be
   counted, so it counts as one run per commit, and the output names it.
-- **A cigen `matrix:` job is one job per instance** (`test-1_80`, `test-1_81`), as generated, and each always runs.
+- **A cigen `matrix:` job is one job per instance** (`test-1_80`, `test-1_81`), as generated, each hashed with its
+  entry as its hash step does.
 - **A job or matrix entry on a Windows runner always runs**: the generated skip steps assume bash, and there's no
   Windows release yet. A runner counts as Windows when any of its `runs-on` labels starts with `windows`
   (`windows-latest`, or `[self-hosted, windows]`).

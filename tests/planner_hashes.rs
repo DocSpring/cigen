@@ -12,20 +12,34 @@ use std::process::Command;
 use support::fixture_repo::FixtureRepo;
 use walkdir::WalkDir;
 
-/// The `run:` script of the step with `id` in `job`.
-fn step_script<'a>(workflow: &'a Value, job: &str, id: &str) -> &'a str {
-    workflow["jobs"][job]["steps"]
+/// The `run:` script of the step with `id` in `job`, and its literal environment variables (an
+/// expression, such as the planner's hash, is left out and so empty).
+fn step_script<'a>(workflow: &'a Value, job: &str, id: &str) -> (&'a str, Vec<(String, String)>) {
+    let step = workflow["jobs"][job]["steps"]
         .as_sequence()
         .unwrap_or_else(|| panic!("job `{job}` has no steps"))
         .iter()
         .find(|step| step["id"].as_str() == Some(id))
-        .and_then(|step| step["run"].as_str())
-        .unwrap_or_else(|| panic!("job `{job}` has no `{id}` step with a script"))
+        .unwrap_or_else(|| panic!("job `{job}` has no `{id}` step"));
+    let script = step["run"]
+        .as_str()
+        .unwrap_or_else(|| panic!("job `{job}`'s `{id}` step has no script"));
+    let env = step["env"]
+        .as_mapping()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| {
+            let value = value.as_str()?;
+            (!value.contains("${{"))
+                .then(|| (name.as_str().unwrap().to_string(), value.to_string()))
+        })
+        .collect();
+    (script, env)
 }
 
-/// Runs `script` with bash in `dir`, as a step would, and returns what it wrote to
+/// Runs `script` with bash in `dir`, with `env`, as a step would, and returns what it wrote to
 /// `$GITHUB_OUTPUT`.
-fn run_step(dir: &Path, script: &str) -> BTreeMap<String, String> {
+fn run_step(dir: &Path, (script, env): (&str, Vec<(String, String)>)) -> BTreeMap<String, String> {
     let output_file = tempfile::NamedTempFile::new().unwrap();
     let cigen = assert_cmd::cargo::cargo_bin("cigen");
     let path = format!(
@@ -39,7 +53,8 @@ fn run_step(dir: &Path, script: &str) -> BTreeMap<String, String> {
         .current_dir(dir)
         .env("PATH", path)
         .env("GITHUB_OUTPUT", output_file.path())
-        .env("CIGEN_EXPECT", "");
+        .env("CIGEN_EXPECT", "")
+        .envs(env);
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_") {
             command.env_remove(name);

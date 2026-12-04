@@ -14,6 +14,10 @@ Each release's section is its GitHub release notes.
 - `cigen validate` expands each job's modules for every provider, as `generate` does, so it reports what used to fail
   only at generation: a module that fails for one provider, two different services of one name, and a module listed
   before the one it needs.
+- A cigen `matrix:` job's instances get their entry's values wherever the job says `${{ matrix.<key> }}` (steps,
+  module parameters, `image`, `env` and the rest), so `rust: { toolchain: '${{ matrix.rust }}' }` installs each entry's
+  toolchain. A module checks each value as it checks a literal one. A job can't have both a cigen `matrix:` and a
+  GitHub `strategy`.
 - A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
   mapping or an empty value is an error that names the key (#48).
 
@@ -30,6 +34,17 @@ Each release's section is its GitHub release notes.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
   never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
+- On GitHub Actions, each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job
+  is hashed as that instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes
+  each of its instances, so it reruns when any one of them does. Instances used to run on every commit.
+
+### CircleCI
+
+- A job's `circleci:` block reaches the generated job (`working_directory`, `shell`, `machine` and the rest), its
+  `environment` merges with `env:`, and `context` and `serial-group` go on the workflow entry. 0.1.0 kept only
+  `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
+- A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.1.0 wrote `ubuntu-latest`, a GitHub
+  runner label, as its Docker image.
 
 ## 0.2.0
 

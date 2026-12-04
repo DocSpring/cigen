@@ -65,18 +65,22 @@ fn script(command: &str, args: &[String]) -> String {
 }
 
 fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
-    let args: Vec<String> = planning
-        .planned
-        .values()
-        .map(|job| {
-            let mut spec = format!("{}:{}", job.id, job.config_id);
-            if !job.modules_digest.is_empty() {
-                spec.push('=');
-                spec.push_str(&job.modules_digest);
-            }
-            format!("--github-job {}", shell_quote(&spec))
-        })
-        .collect();
+    let mut args: Vec<String> = Vec::new();
+    for job in planning.planned.values() {
+        let mut spec = format!("{}:{}", job.id, job.config_id);
+        if !job.modules_digest.is_empty() {
+            spec.push('=');
+            spec.push_str(&job.modules_digest);
+        }
+        args.push(format!("--github-job {}", shell_quote(&spec)));
+        // An instance of a cigen `matrix:` job hashes its entry, as its own hash step does.
+        if !job.matrix_entry.is_empty() {
+            args.push(format!(
+                "--github-matrix {}",
+                shell_quote(&format!("{}={}", job.id, job.matrix_entry))
+            ));
+        }
+    }
     let mut step = Mapping::new();
     step.insert("name".into(), "Hash the planned jobs".into());
     step.insert("id".into(), "hashes".into());

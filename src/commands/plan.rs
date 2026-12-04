@@ -4,7 +4,7 @@
 //! planner job's two steps (`--github-hashes`, `--github-decide`; see `plan_github`). It fails
 //! open: a job it can't hash, or a config it can't plan, means jobs run.
 
-use super::hash::job_hashes;
+use super::hash::{HashRequest, job_hashes};
 use super::plan_circleci;
 use super::plan_github::{self, GithubPlanArgs};
 use anyhow::{Context, Result, bail};
@@ -96,29 +96,33 @@ fn parse_job(arg: &str) -> PlannedJob {
 
 fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     let jobs: Vec<PlannedJob> = args.jobs.iter().map(|job| parse_job(job)).collect();
-    let to_hash: Vec<(String, Option<String>)> = jobs
+    let to_hash: Vec<HashRequest> = jobs
         .iter()
-        .map(|job| (job.config_id.clone(), job.digest.clone()))
+        .map(|job| HashRequest {
+            id: job.config_id.clone(),
+            modules_digest: job.digest.clone(),
+            matrix_entry: None,
+        })
         .collect();
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let mut hashes = match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash) {
-        Ok(hashes) => hashes,
+        Ok(hashes) => hashes.into_iter(),
         Err(error) => {
             eprintln!("warning: cigen plan can't load the config, so every job runs: {error:#}");
-            Default::default()
+            Vec::new().into_iter()
         }
     };
     // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
     for job in jobs {
         let id = job.name;
         let hash = hashes
-            .remove(&job.config_id)
+            .next()
             .unwrap_or_else(|| Err(anyhow::anyhow!("the config didn't load")));
         let value = match hash {
             Ok(job_hash) => {
                 if job_hash.runs_matrix {
                     eprintln!(
-                        "warning: job `{id}` runs GitHub's own matrix, and `cigen plan` has no `--matrix`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
+                        "warning: job `{id}` runs a matrix, and `cigen plan` has no `--matrix`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
                     );
                 }
                 println!("{id} {}", job_hash.hash);

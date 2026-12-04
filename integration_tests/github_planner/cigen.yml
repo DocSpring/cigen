@@ -34,6 +34,13 @@ workflows:
               target: [x86_64, aarch64]
         steps:
           - run: echo "${{ matrix.target }}"
+      toolchains:
+        image: rust:latest
+        inputs: ["src/**"]
+        matrix:
+          toolchain: [stable, beta]
+        steps:
+          - run: cargo +${{ matrix.toolchain }} test
       notify:
         image: ubuntu-latest
         needs: [test]

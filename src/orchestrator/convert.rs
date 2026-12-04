@@ -168,6 +168,11 @@ fn job_to_proto(
         skip_flow: crate::skip_flow::skip_flow(config, id, provider).is_ok(),
         skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
+        matrix_entry: if job.matrix_entry.is_empty() {
+            String::new()
+        } else {
+            serde_json::to_string(&job.matrix_entry).expect("a map of strings serializes")
+        },
     }
 }
 

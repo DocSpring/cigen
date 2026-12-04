@@ -66,78 +66,73 @@ pub(super) fn replay_commit(
                 .or_insert_with(|| reason.clone());
             continue;
         }
-        match skip_flow(config, id, "github") {
-            // The core expands it into one job per instance, and each runs on every push.
-            Err(AlwaysRuns::CigenMatrix) => {
-                state.always_runs.insert(AlwaysRuns::CigenMatrix);
-                let names = runs::instances(config, id).unwrap_or_else(|error| {
-                    result.hash_errors.push(HashError {
-                        job: id.clone(),
-                        error: format!("its matrix doesn't expand: {error:#}"),
-                    });
-                    vec![id.clone()]
-                });
-                for name in names {
-                    let totals = state.jobs.entry(name.clone()).or_default();
-                    totals.ran += 1;
-                    totals.always_ran += 1;
-                    totals
-                        .always_runs_because
-                        .insert(AlwaysRuns::CigenMatrix.to_string());
+        let eligible = skip_flow(config, id, "github");
+        // A cigen `matrix:` job is one job per instance, each hashed with its entry, as CI does.
+        let instances = runs::instances(config, id).unwrap_or_else(|error| {
+            result.hash_errors.push(HashError {
+                job: id.clone(),
+                error: format!("its matrix doesn't expand: {error:#}"),
+            });
+            vec![runs::Instance::whole(id, job)]
+        });
+        for instance in instances {
+            let name = instance.name;
+            let entries = runs::entries(&instance.job);
+            let outcome = match eligible {
+                Err(reason) => {
+                    state.always_runs.insert(reason);
+                    Err(reason.to_string())
+                }
+                Ok(()) if !hashable => Ok(Outcome::Ran),
+                Ok(()) => match hash_job(
+                    config,
+                    id,
+                    root,
+                    &mut files,
+                    None,
+                    instance.entry.as_deref(),
+                ) {
+                    Ok(hash) => Ok(state.store.run(&name, &hash.hash, commit.time)),
+                    // CI's hash step would fail too, and a failed run records no pass.
+                    Err(error) => {
+                        let error =
+                            format!("{error:#}").replace(&format!("{}/", root.display()), "");
+                        result.hash_errors.push(HashError {
+                            job: name.clone(),
+                            error,
+                        });
+                        Ok(Outcome::Ran)
+                    }
+                },
+            };
+            if !entries.listed {
+                state.unlisted_matrix.insert(name.clone());
+            }
+            let totals = state.jobs.entry(name.clone()).or_default();
+            totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
+            let can_skip = outcome.is_ok();
+            match outcome {
+                Err(reason) => {
+                    totals.ran += entries.count;
+                    totals.always_ran += entries.count;
+                    totals.always_runs_because.insert(reason);
                     result.ran.push(name);
                 }
+                Ok(Outcome::Ran) => {
+                    totals.ran += entries.count;
+                    result.ran.push(name);
+                }
+                Ok(Outcome::Skipped) => {
+                    // A Windows entry runs the job: the skip steps can't run there yet.
+                    totals.ran += entries.windows;
+                    totals.skipped += entries.count - entries.windows;
+                    result.skipped.push(name);
+                }
             }
-            eligible => {
-                let entries = runs::entries(job);
-                let outcome = match eligible {
-                    Err(reason) => {
-                        state.always_runs.insert(reason);
-                        Err(reason.to_string())
-                    }
-                    Ok(()) if !hashable => Ok(Outcome::Ran),
-                    Ok(()) => match hash_job(config, id, root, &mut files, None, None) {
-                        Ok(hash) => Ok(state.store.run(id, &hash.hash, commit.time)),
-                        // CI's hash step would fail too, and a failed run records no pass.
-                        Err(error) => {
-                            let error =
-                                format!("{error:#}").replace(&format!("{}/", root.display()), "");
-                            result.hash_errors.push(HashError {
-                                job: id.clone(),
-                                error,
-                            });
-                            Ok(Outcome::Ran)
-                        }
-                    },
-                };
-                if !entries.listed {
-                    state.unlisted_matrix.insert(id.clone());
-                }
-                let totals = state.jobs.entry(id.clone()).or_default();
-                totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
-                let can_skip = outcome.is_ok();
-                match outcome {
-                    Err(reason) => {
-                        totals.ran += entries.count;
-                        totals.always_ran += entries.count;
-                        totals.always_runs_because.insert(reason);
-                        result.ran.push(id.clone());
-                    }
-                    Ok(Outcome::Ran) => {
-                        totals.ran += entries.count;
-                        result.ran.push(id.clone());
-                    }
-                    Ok(Outcome::Skipped) => {
-                        // A Windows entry runs the job: the skip steps can't run there yet.
-                        totals.ran += entries.windows;
-                        totals.skipped += entries.count - entries.windows;
-                        result.skipped.push(id.clone());
-                    }
-                }
-                if entries.windows > 0 && can_skip {
-                    state.windows = true;
-                    totals.always_ran += entries.windows;
-                    totals.always_runs_because.insert(WINDOWS.to_string());
-                }
+            if entries.windows > 0 && can_skip {
+                state.windows = true;
+                totals.always_ran += entries.windows;
+                totals.always_runs_because.insert(WINDOWS.to_string());
             }
         }
     }

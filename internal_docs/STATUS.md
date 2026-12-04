@@ -37,7 +37,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
-  options differ from its own, and the `cigen_install` job; the planner runs every job those need. (PR #90.)
+  options differ from its own, and the `cigen_install` job; the planner runs every job those need. Each instance of a
+  cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). (PR #90.)
   `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
   config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
   left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
@@ -55,7 +56,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   branch (`src/replay/triggers.rs`: path filters, tags only, other branches and no `push` are left out and listed,
   unless named with `--workflow`), and jobs with a skip flow (`cigen::skip_flow`). A job whose `github:` block has an
   `if:`, and every job that needs it, is left out and listed (`src/replay/runs.rs`). Each instance of a cigen
-  `matrix:` job counts as an always-running job of its own, a GitHub `strategy.matrix` job counts one run per entry
+  `matrix:` job counts as a job of its own, hashed with its entry, a GitHub `strategy.matrix` job counts one run per entry
   (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
   and a run on a Windows runner never skips (DocSpring/cigen#45). A config with no GitHub provider is refused with
   `--config` and left out per commit (replay models only GitHub workflows). A job it can't hash at a commit counts as ran there and is
@@ -166,16 +167,22 @@ What the code does today, checked against the code in December 2026. Where cigen
     service of the same name defined differently, or also named in the job's `services:` (GitHub ignores case), is an
     error.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
-  accept (`src/orchestrator/job_names.rs`).
+  accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
+  job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
+  blocks; `src/orchestrator/matrix.rs`); an unknown key, or an expression that reads the matrix otherwise, is an error.
+  Config loading checks a matrix job's modules once per instance, and a job with both a cigen `matrix:` and a GitHub
+  `strategy` is an error.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job and
-    an instance of a cigen `matrix:` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. A job with GitHub's own matrix (`github: { strategy }`) passes each
-    entry to `cigen hash --matrix`, so entries get separate keys. Generated `cigen` commands pass `--config` only
+    entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
+    entry (`JobDefinition.matrix_entry`), and `cigen hash --matrix` hashes the job as that instance runs it
+    (`src/hashing/matrix.rs`), so changing one entry reruns only that instance. A job that needs a matrix job hashes
+    each of its instances the same way, folded in by instance name, so it reruns when any one of them does. Generated `cigen` commands pass `--config` only
     when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
     command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
     waits for its required checks, which report only on `merge_group`.
@@ -212,7 +219,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
     Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
-    Of a job's `circleci:` block it keeps only `resource_class`, `parallelism` and `type` (known problem 26).
+    A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
+    error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
+    an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
+    `type` other than `approval` are errors with the fix. A pipeline value in any of them stops planning.
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
@@ -258,7 +268,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   green; a change runs its jobs, every job that needs them and every job they need; a lookup that fails runs the job; a
   planner that crashes while hashing or deciding, or never runs, runs everything green; the gate fails on a failed job
   and is never skipped; "re-run all jobs" runs everything and "re-run failed jobs" records the job that passed the
-  second time; a `schedule` run does every job and records it; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; and no job
+  second time; a `schedule` run does every job and records it; `issue_comment` runs record nothing; a job's own `if:` still skips it and nothing records it; each cigen `matrix:` instance skips on its own pass; and no job
   ever prints `--expect`'s warning. Cancelled jobs aren't modelled in mockci, so the gate's handling of `cancelled` is
   tested only by its condition in the golden file. `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
@@ -284,6 +294,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
   job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
+- `tests/circleci_job_keys.rs`: a job's `circleci:` block reaches the job (and its `environment` reaches a step in
+  mockci), `context` and `serial-group` reach the workflow entry, a pipeline value in either stops planning, a job with
+  no `image` sets its own `machine`, and each clashing key is an error naming the job.
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored (unless all are), workspaces,
   `circleci step halt`, a `/tmp` per job, the project-wide cache (prefix keys newest first, immutable, gone after 15
@@ -334,8 +347,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `--config` applies to a history with no config, `--workflow` filters, and durations give minutes saved.
 - `tests/replay_needs.rs`: a job reruns when a job it `needs` changed.
 - `tests/replay_model.rs`: replay counts no skip that generated CI couldn't make: a config with no GitHub provider is
-  refused (or its commits left out), several providers model only GitHub, a cigen `matrix:` job and the
-  `cigen_install` job always run, a workflow behind a path filter or cigen's default trigger on another branch is left
+  refused (or its commits left out), several providers model only GitHub, the `cigen_install` job always
+  runs, each cigen `matrix:` instance skips on its own, a workflow behind a path filter or cigen's default trigger on another branch is left
   out unless named, a job it can't hash at one commit counts as ran there, a job with inputs at some commits isn't
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
   entries always run; one from an expression counts as one and says so), and a job with an `if:` and the jobs that
@@ -344,8 +357,15 @@ What the code does today, checked against the code in December 2026. Where cigen
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against
   the project, in `cigen replay` and `cigen hash`; a commit its modules don't fit counts every job as ran.
-- `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs, but not to the
-  `cigen_install` job or a cigen `matrix:` job's instances.
+- `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs and to each cigen
+  `matrix:` instance (whose hash step passes its entry), but not to the `cigen_install` job.
+- `tests/matrix_instances.rs`: in mockci, each instance of a `matrix:` job with `rust: { toolchain: '${{ matrix.rust
+}}' }` installs its own toolchain and skips on its own; changing one entry's toolchain reruns only that entry; a
+  step, an input or a module file reruns every entry; `cigen hash --matrix` takes only an entry the matrix lists.
+  `tests/matrix_needs.rs`: a change that reruns one upstream instance reruns the plain job and the matrix job that
+  need it, and a job that needs a matrix job with `${{ matrix.<key> }}` module parameters hashes.
+  `tests/validate_matrix.rs`: each entry's value is validated like a literal one, an unknown key and a cigen matrix
+  with a GitHub `strategy` are errors.
 - `tests/skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run in mockci: their hash
   step names the config id (`build/test`), not the generated name. `tests/install_cigen.rs` covers an install job in a
   subdirectory, which builds cigen and gets no skip flow.
@@ -425,11 +445,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 14. Resolved (PR #21): generated hash steps ran `cigen hash --config .cigen`, which failed in a `cigen.yml` project.
 15. Resolved (PR #21): the generated GitHub workflow header named `.cigen/workflows/` and a `cargo run` command
     whatever the layout.
-16. `matrix` expands a job into one job per combination, named `<job>-<values>`, but the values never reach the job's
-    steps. `cigen hash` only knows the job as `test`, not its instances (`test-stable`), so a matrix job gets no skip
-    flow and runs on every commit (`cigen::skip_flow`; it used to get one, which failed at its hash step). (Job names
-    were fixed in PR #31: characters neither GitHub nor CircleCI allows become `_`, so `1.90` gives `test-1_90`
-    instead of a name both rejected, and collisions are errors.)
+16. Resolved (PR #88): `matrix` expanded a job into one job per combination, named `<job>-<values>`, but the values
+    never reached the job's steps or modules, and `cigen hash` didn't know the instances (`test-stable`), so every
+    instance ran on every commit. Each instance now gets its entry's values wherever the job says
+    `${{ matrix.<key> }}` and passes its entry to `cigen hash --matrix`, which hashes the job as that instance runs it,
+    so changing one entry reruns only that instance (#47). (Job names were fixed in PR #31: characters neither GitHub
+    nor CircleCI allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are
+    errors.)
 17. A job's `artifacts:` loads, but neither provider generates anything from it.
 18. The install step downloads the release whose version generated the workflow, with the asset names of the
     v0.2.0 release workflow (PR #23), the first release with those assets. A workflow generated by an unreleased build
@@ -462,9 +484,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
     the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
     the merge group's result on `main` is in DIRECTION.md ("Merge queues").
-26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
-    `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
-    The docs said the block was merged; the job's top-level `env:` works.
+26. Resolved (PR #92): the CircleCI provider dropped every key of a job's `circleci:` block except `resource_class`,
+    `parallelism` and `type`, without a warning, so `circleci: { environment: … }` vanished.
 27. Resolved (PR #87): the GitHub skip flow recorded a pass under any trigger. Its marker was saved by
     `actions/cache@v4`'s post step whenever the job succeeded after a miss, whatever `github.event_name` was, so a
     workflow on `issue_comment`, `pull_request_target`, `workflow_run` or another trigger that runs on untrusted input
@@ -472,8 +493,6 @@ What the code does today, checked against the code in December 2026. Where cigen
     with `actions/cache/restore` and saves with an explicit `actions/cache/save` step, and both the record and save
     steps run only for `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`
     (`tests/skip_untrusted_triggers.rs`).
-
-<!-- 27 is PR #75's (the GitHub skip flow records a pass under any trigger). -->
 
 28. On CircleCI, anyone who can push can write a pass that `main` will trust. Pass keys name the branch, and a pipeline
     looks up its own branch's and then `main`'s, so a pass recorded by an ordinary branch build never counts on `main`
@@ -483,6 +502,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     is always `main`.
 29. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
     cache, and one container passing doesn't mean the job did. The gate still checks every container.
+30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
+    the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
+    pinned `cimg/base`.
 
 ## Next
 

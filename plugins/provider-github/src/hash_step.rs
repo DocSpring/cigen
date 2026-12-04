@@ -1,19 +1,21 @@
 //! The step that hashes a job's inputs with `cigen hash`, shared by the in-job skip flow and
 //! planned jobs.
+use crate::skip::Matrix;
 use serde_yaml::{Mapping, Value};
 
 /// `config_id` is the job's id in the config, which `cigen hash --job` takes (`build/test` for a
 /// job generated as `test`). `config_flag` is what `cigen hash` needs to find the config (empty
 /// for the default names). `modules_digest` is the digest of the job's module expansions when it
 /// was generated, so the hash covers the steps this workflow runs even if a different cigen
-/// computes it. `matrix` is true for a job that runs GitHub's own matrix: the step passes the
-/// entry (`toJSON(matrix)`), so each entry gets its own hash. `expect` is a GitHub expression for
+/// computes it. `matrix` says which matrix entry, if any, the step passes to `cigen hash --matrix`
+/// (GitHub's own entry, `toJSON(matrix)`, or a cigen `matrix:` instance's), so each entry gets its
+/// own hash. `expect` is a GitHub expression for
 /// the hash the planner computed, which `cigen hash --expect` compares with its own.
 pub(crate) fn compute_hash_step(
     config_id: &str,
     config_flag: &str,
     modules_digest: &str,
-    matrix: bool,
+    matrix: &Matrix,
     expect: Option<&str>,
 ) -> Mapping {
     let digest_arg = if modules_digest.is_empty() {
@@ -21,7 +23,7 @@ pub(crate) fn compute_hash_step(
     } else {
         format!("  --modules-digest {modules_digest} \\\n")
     };
-    let matrix_arg = if matrix {
+    let matrix_arg = if *matrix != Matrix::None {
         "  --matrix \"$CIGEN_MATRIX\" \\\n"
     } else {
         ""
@@ -58,8 +60,14 @@ pub(crate) fn compute_hash_step(
     step.insert("run".into(), Value::String(script));
     // Expressions go in environment variables, so the shell never parses their values.
     let mut env = Mapping::new();
-    if matrix {
-        env.insert("CIGEN_MATRIX".into(), "${{ toJSON(matrix) }}".into());
+    match matrix {
+        Matrix::None => {}
+        Matrix::Provider => {
+            env.insert("CIGEN_MATRIX".into(), "${{ toJSON(matrix) }}".into());
+        }
+        Matrix::Entry(json) => {
+            env.insert("CIGEN_MATRIX".into(), Value::String(json.clone()));
+        }
     }
     if let Some(expect) = expect {
         env.insert("CIGEN_EXPECT".into(), expect.into());

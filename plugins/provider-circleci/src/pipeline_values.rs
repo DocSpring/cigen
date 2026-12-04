@@ -7,6 +7,7 @@
 use crate::commands::build_commands_map;
 use crate::context::CircleciContext;
 use crate::job::{build_checkout_invocation, job_settings};
+use crate::job_keys::workflow_entry_keys;
 use crate::steps::convert_steps_list;
 use anyhow::Result;
 use serde_yaml::Value;
@@ -39,6 +40,7 @@ pub(crate) fn jobs_using_pipeline_values(context: &CircleciContext) -> Result<BT
         let steps = Value::Sequence(convert_steps_list(&job.steps)?);
         let uses = checkout
             || mentions(&Value::Mapping(job_settings(job, context)?))
+            || mentions(&Value::Mapping(workflow_entry_keys(job)?))
             || mentions(&steps)
             || invoked(&steps).iter().any(|c| using.contains(c));
         if uses {

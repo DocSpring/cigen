@@ -17,6 +17,10 @@ jobs:
       hash_build: ${{ steps.hashes.outputs.hash_build }}
       plan_test: ${{ steps.decide.outputs.plan_test }}
       hash_test: ${{ steps.hashes.outputs.hash_test }}
+      plan_toolchains-beta: ${{ steps.decide.outputs.plan_toolchains-beta }}
+      hash_toolchains-beta: ${{ steps.hashes.outputs.hash_toolchains-beta }}
+      plan_toolchains-stable: ${{ steps.decide.outputs.plan_toolchains-stable }}
+      hash_toolchains-stable: ${{ steps.hashes.outputs.hash_toolchains-stable }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -65,7 +69,11 @@ jobs:
         set -euo pipefail
         cigen plan --github-hashes \
           --github-job build:build \
-          --github-job test:test
+          --github-job test:test \
+          --github-job toolchains-beta:toolchains \
+          --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
+          --github-job toolchains-stable:toolchains \
+          --github-matrix 'toolchains-stable={"toolchain":"stable"}'
     - name: Look up build
       id: lookup_build
       if: ${{ env.ACT != 'true' }}
@@ -84,6 +92,24 @@ jobs:
         path: .cigen/skip-cache/test
         key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
         lookup-only: true
+    - name: Look up toolchains-beta
+      id: lookup_toolchains-beta
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: .cigen/skip-cache/toolchains-beta
+        key: cigen/1/0/toolchains-beta/${{ steps.hashes.outputs.hash_toolchains-beta }}
+        lookup-only: true
+    - name: Look up toolchains-stable
+      id: lookup_toolchains-stable
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: .cigen/skip-cache/toolchains-stable
+        key: cigen/1/0/toolchains-stable/${{ steps.hashes.outputs.hash_toolchains-stable }}
+        lookup-only: true
     - name: Plan the jobs
       id: decide
       env:
@@ -100,6 +126,10 @@ jobs:
           --hit "build=${{ steps.lookup_build.outputs.cache-hit }}" \
           --github-job test \
           --hit "test=${{ steps.lookup_test.outputs.cache-hit }}" \
+          --github-job toolchains-beta \
+          --hit "toolchains-beta=${{ steps.lookup_toolchains-beta.outputs.cache-hit }}" \
+          --github-job toolchains-stable \
+          --hit "toolchains-stable=${{ steps.lookup_toolchains-stable.outputs.cache-hit }}" \
           --always 'lint=`skip: in_job`' \
           --always 'notify=it has no inputs to check' \
           --always 'platforms=it runs GitHub'\''s own matrix, so each entry checks its own pass' \
@@ -449,6 +479,142 @@ jobs:
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') && (github.actor != 'dependabot[bot]') }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+  toolchains-beta:
+    runs-on: ubuntu-latest
+    container:
+      image: rust:latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Install cigen 0.2.0
+      run: |
+        set -eu
+        version=0.2.0
+        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+        case "$(uname -s)" in
+          Linux) os=unknown-linux-musl ;;
+          Darwin) os=apple-darwin ;;
+          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+        esac
+        case "$(uname -m)" in
+          x86_64 | amd64) arch=x86_64 ;;
+          aarch64 | arm64) arch=aarch64 ;;
+          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+        esac
+        asset="cigen-$arch-$os.tar.gz"
+        dir="${RUNNER_TEMP:-/tmp}/cigen"
+        mkdir -p "$dir/bin"
+        fetch() {
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 "$1" -o "$2"
+          else
+            wget -q "$1" -O "$2"
+          fi
+        }
+        fetch "$base/v$version/$asset" "$dir/$asset"
+        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+        else
+          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          exit 1
+        fi
+        tar -xzf "$dir/$asset" -C "$dir/bin"
+        echo "$dir/bin" >> "$GITHUB_PATH"
+    - name: Compute source hash
+      id: compute_hash
+      run: |
+        set -euo pipefail
+        mkdir -p .cigen/skip-cache
+        mkdir -p .cigen/cache
+        cigen hash \
+          --job toolchains \
+          --base-dir . \
+          --matrix "$CIGEN_MATRIX" \
+          --expect "$CIGEN_EXPECT" \
+          --output job_hash \
+          --cache .cigen/cache/file-hashes.json
+      env:
+        CIGEN_MATRIX: '{"toolchain":"beta"}'
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-beta }}
+    - run: cargo +beta test
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_toolchains-beta != 'skip' }}
+    needs:
+    - cigen_plan
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+  toolchains-stable:
+    runs-on: ubuntu-latest
+    container:
+      image: rust:latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Install cigen 0.2.0
+      run: |
+        set -eu
+        version=0.2.0
+        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+        case "$(uname -s)" in
+          Linux) os=unknown-linux-musl ;;
+          Darwin) os=apple-darwin ;;
+          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+        esac
+        case "$(uname -m)" in
+          x86_64 | amd64) arch=x86_64 ;;
+          aarch64 | arm64) arch=aarch64 ;;
+          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+        esac
+        asset="cigen-$arch-$os.tar.gz"
+        dir="${RUNNER_TEMP:-/tmp}/cigen"
+        mkdir -p "$dir/bin"
+        fetch() {
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 "$1" -o "$2"
+          else
+            wget -q "$1" -O "$2"
+          fi
+        }
+        fetch "$base/v$version/$asset" "$dir/$asset"
+        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+        else
+          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+        fi
+        if [ "$actual" != "$expected" ]; then
+          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          exit 1
+        fi
+        tar -xzf "$dir/$asset" -C "$dir/bin"
+        echo "$dir/bin" >> "$GITHUB_PATH"
+    - name: Compute source hash
+      id: compute_hash
+      run: |
+        set -euo pipefail
+        mkdir -p .cigen/skip-cache
+        mkdir -p .cigen/cache
+        cigen hash \
+          --job toolchains \
+          --base-dir . \
+          --matrix "$CIGEN_MATRIX" \
+          --expect "$CIGEN_EXPECT" \
+          --output job_hash \
+          --cache .cigen/cache/file-hashes.json
+      env:
+        CIGEN_MATRIX: '{"toolchain":"stable"}'
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-stable }}
+    - run: cargo +stable test
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_toolchains-stable != 'skip' }}
+    needs:
+    - cigen_plan
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
   cigen_gate:
     needs:
     - build
@@ -456,6 +622,8 @@ jobs:
     - notify
     - platforms
     - test
+    - toolchains-beta
+    - toolchains-stable
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -489,12 +657,44 @@ jobs:
       with:
         path: .cigen/skip-cache/test
         key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
+    - name: Record toolchains-beta
+      if: needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.toolchains-beta.outputs.cigen_hash }}
+      run: |
+        set -e
+        mkdir -p .cigen/skip-cache/toolchains-beta
+        date > ".cigen/skip-cache/toolchains-beta/$JOB_HASH"
+    - name: Save toolchains-beta
+      if: env.ACT != 'true' && needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: .cigen/skip-cache/toolchains-beta
+        key: cigen/1/0/toolchains-beta/${{ needs.toolchains-beta.outputs.cigen_hash }}
+    - name: Record toolchains-stable
+      if: needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.toolchains-stable.outputs.cigen_hash }}
+      run: |
+        set -e
+        mkdir -p .cigen/skip-cache/toolchains-stable
+        date > ".cigen/skip-cache/toolchains-stable/$JOB_HASH"
+    - name: Save toolchains-stable
+      if: env.ACT != 'true' && needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: .cigen/skip-cache/toolchains-stable
+        key: cigen/1/0/toolchains-stable/${{ needs.toolchains-stable.outputs.cigen_hash }}
     - name: Fail unless every job passed or was skipped
-      if: ${{ !((needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (needs.notify.result == 'success' || needs.notify.result == 'skipped') && (needs.platforms.result == 'success' || needs.platforms.result == 'skipped') && (needs.test.result == 'success' || needs.test.result == 'skipped')) }}
+      if: ${{ !((needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.lint.result == 'success' || needs.lint.result == 'skipped') && (needs.notify.result == 'success' || needs.notify.result == 'skipped') && (needs.platforms.result == 'success' || needs.platforms.result == 'skipped') && (needs.test.result == 'success' || needs.test.result == 'skipped') && (needs.toolchains-beta.result == 'success' || needs.toolchains-beta.result == 'skipped') && (needs.toolchains-stable.result == 'success' || needs.toolchains-stable.result == 'skipped')) }}
       run: |
         echo 'build: ${{ needs.build.result }}'
         echo 'lint: ${{ needs.lint.result }}'
         echo 'notify: ${{ needs.notify.result }}'
         echo 'platforms: ${{ needs.platforms.result }}'
         echo 'test: ${{ needs.test.result }}'
+        echo 'toolchains-beta: ${{ needs.toolchains-beta.result }}'
+        echo 'toolchains-stable: ${{ needs.toolchains-stable.result }}'
         exit 1

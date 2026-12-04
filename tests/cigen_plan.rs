@@ -265,7 +265,7 @@ fn a_job_running_githubs_matrix_gets_a_warning() {
         ],
     );
     let log = String::from_utf8_lossy(&output.stderr);
-    assert!(log.contains("job `test` runs GitHub's own matrix"), "{log}");
+    assert!(log.contains("job `test` runs a matrix"), "{log}");
     assert!(!log.contains("job `lint` runs"), "{log}");
 }
 

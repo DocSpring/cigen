@@ -10,8 +10,9 @@ each hash that passed.
 ## On GitHub Actions
 
 Every job with `inputs` gets cigen [installed on the runner](#installing-cigen-on-the-runner), then four steps after
-its checkout. The exceptions run on every commit: the `cigen_install` job, which builds cigen, and a cigen
-[`matrix:` job](/docs/jobs/#matrix). The steps:
+its checkout. The exception runs on every commit: the `cigen_install` job, which builds cigen. Each instance of a
+[`matrix:` job](/docs/jobs/#matrix) skips on its own, with its entry in its hash. A job that needs a matrix job
+hashes each of its instances, so it reruns when any one of them does. The steps:
 
 1. **Compute source hash.** `cigen hash --job <id>` hashes the job's inputs and writes the result to a step output.
    `<id>` is the job's id in the config: a job in `jobs/build/test.yml` is generated as `test` (or `build_test` with
@@ -119,13 +120,13 @@ workflows:
     jobs:
       build:
         image: rust:latest
-        inputs: ["src/**", "Cargo.*"]
+        inputs: ['src/**', 'Cargo.*']
         steps:
           - run: cargo build
       test:
         image: rust:latest
         needs: [build]
-        inputs: ["src/**", "tests/**"]
+        inputs: ['src/**', 'tests/**']
         steps:
           - run: cargo test
 ```
@@ -144,6 +145,9 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
 - **`cigen_gate`** runs last, whatever happened (`if: always()`). It fails unless every job in the workflow succeeded or
   was skipped, so a failed or cancelled job fails it. It's never skipped itself. It also records the pass of each
   planned job that succeeded, under the hash that job computed, on the same triggers that record in the per-job flow.
+
+Each instance of a cigen [`matrix:` job](/docs/jobs/#matrix) is planned on its own, with its entry in its hash, as its
+own hash step has it.
 
 Each planned job runs unless its plan is exactly `skip`, after the jobs it needs passed or were planned away. Its own
 `if:` still applies, added to the generated condition. It hashes itself with `--expect <the planner's hash>`, so a

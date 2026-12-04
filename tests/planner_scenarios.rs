@@ -364,3 +364,50 @@ fn a_scheduled_run_does_every_job_and_records_it() {
         "a schedule records its passes\n{scheduled}"
     );
 }
+
+#[test]
+fn each_instance_of_a_cigen_matrix_job_is_planned_on_its_own() {
+    let repo = FixtureRepo::new();
+    let config = |second: &str| {
+        format!(
+            "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+             lint:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+             matrix:\n          flavour: [plain, {second}]\n        \
+             steps:\n          - run: {{ name: Lint, command: 'echo ${{{{ matrix.flavour }}}}' }}\n"
+        )
+    };
+    repo.write(".cigen/config.yml", &config("spicy"))
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    let instances = ["lint-plain", "lint-spicy"];
+
+    let first = run(&mut sim, &push(&sha));
+    green(&first);
+    for job in instances {
+        assert_eq!(first.job(job).result, Outcome::Success, "{first}");
+    }
+    // Each instance's pass is found under the hash the planner computes for that entry.
+    let second = run(&mut sim, &push(&sha));
+    green(&second);
+    for job in instances {
+        assert_eq!(second.job(job).result, Outcome::Skipped, "{second}");
+    }
+
+    // A new entry beside an unchanged one: only the new instance runs.
+    repo.write(".cigen/config.yml", &config("mild")).generate();
+    let sha = repo.commit("swap an entry");
+    let swapped = run(&mut sim, &push(&sha));
+    green(&swapped);
+    assert_eq!(
+        swapped.job("lint-mild").result,
+        Outcome::Success,
+        "{swapped}"
+    );
+    assert_eq!(
+        swapped.job("lint-plain").result,
+        Outcome::Skipped,
+        "{swapped}"
+    );
+}

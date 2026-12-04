@@ -1,17 +1,29 @@
 //! Checking the modules each job lists, against the registry and the project, so a mistake is a
 //! config error with the job's file, the key path and the fix, before anything is generated.
 //! Each module is expanded for every provider the config names, as `generate` does, so what
-//! fails there fails here.
+//! fails there fails here. A `matrix:` job is checked once per instance, with the entry's values
+//! in its module parameters.
 use super::error::ConfigError;
 use super::layout::Document;
 use crate::modules::{Context, Problem, Service};
+use crate::orchestrator::job_instances;
 use crate::schema::{CigenConfig, Job};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+/// A job as `generate` expands it: the job as written, or one instance of its `matrix:`.
+pub struct Instance {
+    /// The job's id in the config, whose key path errors point at
+    pub config_id: String,
+    /// What it's generated as: the config id, or the instance's name (`test-stable`)
+    pub name: String,
+    pub job: Job,
+}
+
 /// A module that loaded and expanded for every provider, in the order `generate` applies them:
 /// jobs by id, then each job's modules as listed.
 pub struct Expanded {
+    /// The instance's name
     pub job: String,
     pub module: String,
     /// The key path of its entry in the job's `modules:`.
@@ -20,84 +32,136 @@ pub struct Expanded {
     pub services: BTreeMap<String, BTreeMap<String, Service>>,
 }
 
-pub fn check(
+pub struct Checked {
+    pub errors: Vec<ConfigError>,
+    pub instances: Vec<Instance>,
+    pub expanded: Vec<Expanded>,
+}
+
+pub fn check(config: &CigenConfig, document: &Document, project_root: &Path) -> Checked {
+    let mut checked = Checked {
+        errors: Vec::new(),
+        instances: Vec::new(),
+        expanded: Vec::new(),
+    };
+    for (id, job) in &config.jobs {
+        let instances = if job.matrix.is_none() {
+            vec![Instance {
+                config_id: id.clone(),
+                name: id.clone(),
+                job: job.clone(),
+            }]
+        } else {
+            match job_instances(config, id) {
+                Ok(instances) => instances
+                    .into_iter()
+                    .map(|instance| Instance {
+                        config_id: id.clone(),
+                        name: instance.instance_id,
+                        job: instance.job,
+                    })
+                    .collect(),
+                Err(error) => {
+                    checked.errors.push(report(
+                        document,
+                        &job_path(id, job),
+                        Problem::from_module(&[], &error),
+                    ));
+                    continue;
+                }
+            }
+        };
+        // One mistake every instance makes is reported once.
+        let mut reported = BTreeSet::new();
+        for instance in instances {
+            for error in check_instance(config, document, project_root, &instance, &mut checked) {
+                if reported.insert(error.to_string()) {
+                    checked.errors.push(error);
+                }
+            }
+            checked.instances.push(instance);
+        }
+    }
+    checked
+}
+
+/// Checks and expands one instance's modules, recording those that expand in `checked`.
+fn check_instance(
     config: &CigenConfig,
     document: &Document,
     project_root: &Path,
-) -> (Vec<ConfigError>, Vec<Expanded>) {
+    instance: &Instance,
+    checked: &mut Checked,
+) -> Vec<ConfigError> {
+    let job = &instance.job;
     let mut errors = Vec::new();
-    let mut expanded = Vec::new();
-    for (id, job) in &config.jobs {
-        let mut seen = BTreeSet::new();
-        for (index, module) in job.modules.iter().enumerate() {
-            let mut path = job_path(id, job);
-            path.extend(["modules".to_string(), index.to_string()]);
-            if let Some(required) = missing_requirement(job, index) {
-                errors.push(report(
-                    document,
-                    &path,
-                    Problem::new(&[], format!("it needs the `{required}` module")).suggest(
-                        format!("list `{required}` before it in the job's `modules:`"),
-                    ),
-                ));
+    let mut seen = BTreeSet::new();
+    for (index, module) in job.modules.iter().enumerate() {
+        let mut path = job_path(&instance.config_id, job);
+        path.extend(["modules".to_string(), index.to_string()]);
+        if let Some(required) = missing_requirement(job, index) {
+            errors.push(report(
+                document,
+                &path,
+                Problem::new(&[], format!("it needs the `{required}` module")).suggest(format!(
+                    "list `{required}` before it in the job's `modules:`"
+                )),
+            ));
+            continue;
+        }
+        let context = Context {
+            root: project_root,
+            image: &job.image,
+        };
+        let loaded = match crate::modules::check(module, &context) {
+            Ok(loaded) => loaded,
+            Err(problem) => {
+                errors.push(report(document, &path, problem));
                 continue;
             }
-            let context = Context {
-                root: project_root,
-                image: &job.image,
-            };
-            let loaded = match crate::modules::check(module, &context) {
-                Ok(loaded) => loaded,
-                Err(problem) => {
-                    errors.push(report(document, &path, problem));
-                    continue;
+        };
+        let module_path = loaded.resolved()["path"].as_str().map(str::to_string);
+        if !seen.insert((module.name.clone(), module_path.clone())) {
+            let name = &module.name;
+            errors.push(report(
+                document,
+                &path,
+                match module_path {
+                    Some(module_path) => Problem::new(
+                        &[],
+                        format!("`{name}` is listed twice with `path: {module_path}`"),
+                    )
+                    .suggest("list a module twice only with different paths"),
+                    // A module without `path` runs once per job.
+                    None => Problem::new(&[], format!("`{name}` is listed twice"))
+                        .suggest("list it once"),
+                },
+            ));
+            continue;
+        }
+        let mut services = BTreeMap::new();
+        let mut failed = false;
+        for provider in &config.providers {
+            match loaded.expand(provider) {
+                Ok(expansion) => {
+                    services.insert(provider.clone(), expansion.services);
                 }
-            };
-            let module_path = loaded.resolved()["path"].as_str().map(str::to_string);
-            if !seen.insert((module.name.clone(), module_path.clone())) {
-                let name = &module.name;
-                errors.push(report(
-                    document,
-                    &path,
-                    match module_path {
-                        Some(module_path) => Problem::new(
-                            &[],
-                            format!("`{name}` is listed twice with `path: {module_path}`"),
-                        )
-                        .suggest("list a module twice only with different paths"),
-                        // A module without `path` runs once per job.
-                        None => Problem::new(&[], format!("`{name}` is listed twice"))
-                            .suggest("list it once"),
-                    },
-                ));
-                continue;
-            }
-            let mut services = BTreeMap::new();
-            let mut failed = BTreeSet::new();
-            for provider in &config.providers {
-                match loaded.expand(provider) {
-                    Ok(expansion) => {
-                        services.insert(provider.clone(), expansion.services);
-                    }
-                    Err(error) => {
-                        let problem = Problem::from_module(&[], &error);
-                        if failed.insert(problem.to_string()) {
-                            errors.push(report(document, &path, problem));
-                        }
-                    }
+                Err(error) => {
+                    failed = true;
+                    errors.push(report(document, &path, Problem::from_module(&[], &error)));
                 }
-            }
-            if failed.is_empty() {
-                expanded.push(Expanded {
-                    job: id.clone(),
-                    module: module.name.clone(),
-                    at: path,
-                    services,
-                });
             }
         }
+        if !failed {
+            checked.expanded.push(Expanded {
+                job: instance.name.clone(),
+                module: module.name.clone(),
+                at: path,
+                services,
+            });
+        }
     }
-    (errors, expanded)
+    errors
 }
 
 /// The key path of a job in the document.

@@ -7,7 +7,7 @@ use crate::planner::{GATE_JOB, PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
-use crate::skip::build_skip_flow;
+use crate::skip::{Matrix, build_skip_flow};
 use crate::steps::apply_condition;
 use crate::user_steps::render_steps;
 use crate::yaml::{map_from_string_map, parse_yaml_value};
@@ -118,6 +118,13 @@ pub(crate) fn render_job(
     // The core decides which jobs get a skip flow (`cigen::skip_flow`), so `cigen replay` counts
     // a skip only where this provider generates one.
     let is_builder_job = install_job == Some(job.id.as_str());
+    let matrix = if !job.matrix_entry.is_empty() {
+        Matrix::Entry(job.matrix_entry.clone())
+    } else if job.extra.contains_key("strategy") {
+        Matrix::Provider
+    } else {
+        Matrix::None
+    };
     let skip_flow = if !job.skip_flow || planned {
         None
     } else {
@@ -126,7 +133,7 @@ pub(crate) fn render_job(
             &job.config_id,
             &context.config_flag,
             &job.modules_digest,
-            job.extra.contains_key("strategy"),
+            &matrix,
         ))
     };
 
@@ -168,7 +175,7 @@ pub(crate) fn render_job(
             &job.config_id,
             &context.config_flag,
             &job.modules_digest,
-            false,
+            &matrix,
             Some(&expect),
         )));
     }

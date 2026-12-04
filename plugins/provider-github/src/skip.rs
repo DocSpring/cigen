@@ -4,6 +4,17 @@
 use crate::hash_step::compute_hash_step;
 use serde_yaml::{Mapping, Value};
 
+/// The matrix entry a job's hash covers.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Matrix {
+    None,
+    /// The job runs GitHub's own matrix (a `strategy` in its `github:` block): every entry runs
+    /// the same definition, so the hash step passes the entry GitHub gives it (`toJSON(matrix)`).
+    Provider,
+    /// The job is one instance of a cigen `matrix:` job: its entry, as JSON.
+    Entry(String),
+}
+
 /// The triggers whose runs may record passes: each runs the code of the ref it's on, so its
 /// marker belongs in that ref's cache scope. Every other trigger (`issue_comment`,
 /// `pull_request_target`, `workflow_run`, …) runs a trusted branch's workflow on input it doesn't
@@ -36,14 +47,14 @@ pub(crate) fn recording_event() -> String {
 }
 
 /// `job_id` is the job's generated name, which keys its pass markers. The other arguments are
-/// `compute_hash_step`'s. A job that runs GitHub's own matrix (`matrix`) gets a hash, skip key and
+/// `compute_hash_step`'s. A job with a matrix entry (`matrix`) gets a hash, skip key and
 /// pass marker per entry.
 pub(crate) fn build_skip_flow(
     job_id: &str,
     config_id: &str,
     config_flag: &str,
     modules_digest: &str,
-    matrix: bool,
+    matrix: &Matrix,
 ) -> SkipFlow {
     let compute_step = compute_hash_step(config_id, config_flag, modules_digest, matrix, None);
 
@@ -160,7 +171,7 @@ mod tests {
 
     #[test]
     fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
-        let flow = build_skip_flow("clippy", "clippy", "", "", false);
+        let flow = build_skip_flow("clippy", "clippy", "", "", &Matrix::None);
         let with = flow
             .restore_step
             .get(Value::String("with".into()))
@@ -182,7 +193,7 @@ mod tests {
 
     #[test]
     fn only_runs_of_their_own_refs_code_record_or_save() {
-        let flow = build_skip_flow("test", "test", "", "", false);
+        let flow = build_skip_flow("test", "test", "", "", &Matrix::None);
         let condition = |step: &Mapping| {
             step[&Value::String("if".into())]
                 .as_str()

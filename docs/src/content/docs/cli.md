@@ -300,6 +300,7 @@ behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event
 | Option                                  | What it does                                                                     |
 | --------------------------------------- | -------------------------------------------------------------------------------- |
 | `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest. |
+| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.        |
 | `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                |
 | `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                               |
 | `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                             |

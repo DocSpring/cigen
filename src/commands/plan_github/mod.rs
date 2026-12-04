@@ -11,7 +11,7 @@
 
 mod decide;
 
-use super::hash::job_hashes;
+use super::hash::{HashRequest, job_hashes};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use decide::{Decision, Lookups, decide};
@@ -34,6 +34,11 @@ pub struct GithubPlanArgs {
     /// passes one. `--github-decide` needs only the name.
     #[arg(long = "github-job", value_name = "NAME[:ID][=DIGEST]")]
     pub github_jobs: Vec<String>,
+
+    /// The matrix entry of a planned job that is one instance of a cigen `matrix:` job:
+    /// `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
+    #[arg(long = "github-matrix", value_name = "NAME=JSON")]
+    pub github_matrix: Vec<String>,
 
     /// A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
     #[arg(long = "hit", value_name = "NAME=VALUE")]
@@ -106,20 +111,32 @@ fn hashes(
         .iter()
         .map(|job| parse_job(job))
         .collect::<Result<_>>()?;
-    let by_id: Vec<(String, Option<String>)> = jobs
-        .iter()
-        .map(|(_, id, digest)| (id.clone(), digest.clone()))
+    let mut entries: BTreeMap<String, String> = pairs(&args.github_matrix, "github-matrix")?
+        .into_iter()
         .collect();
-    let mut hashes = job_hashes(base_dir, config, &by_id).unwrap_or_else(|error| {
-        println!(
-            "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
-        );
-        BTreeMap::new()
-    });
+    let requests: Vec<HashRequest> = jobs
+        .iter()
+        .map(|(name, id, digest)| HashRequest {
+            id: id.clone(),
+            modules_digest: digest.clone(),
+            matrix_entry: entries.remove(name),
+        })
+        .collect();
+    if let Some(name) = entries.keys().next() {
+        bail!("`--github-matrix {name}=...` names no `--github-job`");
+    }
+    let mut hashes = job_hashes(base_dir, config, &requests)
+        .unwrap_or_else(|error| {
+            println!(
+                "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
+            );
+            Vec::new()
+        })
+        .into_iter();
     Ok(jobs
         .into_iter()
         .map(|(name, id, _)| {
-            let hash = match hashes.remove(&id) {
+            let hash = match hashes.next() {
                 Some(Ok(job_hash)) => job_hash.hash,
                 Some(Err(error)) => {
                     println!(

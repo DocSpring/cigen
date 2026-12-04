@@ -59,10 +59,30 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             return Ok(digest.clone());
         }
         self.enter(job_id)?;
-        let (digest, _) = self.compute(job_id, None)?;
+        let matrix = self
+            .config
+            .jobs
+            .get(job_id)
+            .is_some_and(|job| job.matrix.is_some());
+        let digest = if matrix {
+            self.instances_digest(job_id)?
+        } else {
+            self.compute(job_id, None)?.0
+        };
         self.chain.pop();
         self.done.insert(job_id.to_string(), digest.clone());
         Ok(digest)
+    }
+
+    /// A needed cigen `matrix:` job, hashed instance by instance (see `matrix::instances_digest`).
+    fn instances_digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
+        let (base_dir, chain) = (self.base_dir, &self.chain);
+        let files = &mut *self.files;
+        super::matrix::instances_digest(self.config, job_id, |config| {
+            let mut hasher = JobHasher::new(config, base_dir, files);
+            hasher.chain = chain.clone();
+            Ok(hasher.compute(job_id, None)?.0)
+        })
     }
 
     fn enter(&mut self, job_id: &str) -> Result<()> {
@@ -81,6 +101,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         let workflow = job.workflow.clone().unwrap_or_else(|| "ci".to_string());
 
         let mut hasher = Sha256::new();
+        // The version covers what a release decides for a job: the CircleCI provider's default
+        // image (`SETUP_IMAGE`), install steps, module expansions. Don't drop it.
         hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
         hasher.update(job_id.as_bytes());
         hasher.update([0u8]);
