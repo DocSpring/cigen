@@ -1,0 +1,255 @@
+//! The protocol, as DIRECTION.md specifies it ("The protocol"). The scope of every request comes
+//! from the caller's OIDC token, never from its body:
+//!
+//! - **trusted:** a `push` to the repository's default branch, or to a ref listed as trusted;
+//! - **ref:** every other run, each ref in its own scope (`refs/pull/1/merge`).
+//!
+//! A repository whose default branch the store hasn't been told has no trusted scope until it
+//! is: every run gets a ref scope, which never skips on `main` but is safe.
+//!
+//! A lookup reads the caller's own scope, then trusted. A record goes to the caller's own scope
+//! only, so a pull request reads `main`'s passes but `main` never reads a pull request's. Only
+//! the events in `RECORDING_EVENTS` may record. Repositories are told apart by `repository_id`,
+//! never by name.
+
+use crate::http::{Request, Response};
+use crate::tokens::Tokens;
+use cigen_mockci::OidcClaims;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The audience a token must be minted for.
+pub const AUDIENCE: &str = "cigen";
+/// The most keys one lookup may ask about.
+pub const MAX_LOOKUP_KEYS: usize = 256;
+/// The events that run the code of the ref they're on, so their passes can go in its scope.
+/// Every other event (`pull_request_target`, `workflow_run`, `issue_comment`, `check_run`,
+/// `repository_dispatch`, …) runs the default branch's workflow on input it doesn't control,
+/// such as a pull request it checks out, so it may look up but never record.
+pub const RECORDING_EVENTS: &[&str] = &[
+    "push",
+    "pull_request",
+    "merge_group",
+    "workflow_dispatch",
+    "schedule",
+];
+
+/// Where a pass lives. A typed scope, so no ref can name the trusted one.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Scope {
+    Trusted,
+    /// One ref's own scope: `refs/pull/1/merge`
+    Ref(String),
+}
+
+impl Scope {
+    /// What a lookup says about a pass's scope: `trusted` or `ref`.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Trusted => "trusted",
+            Self::Ref(_) => "ref",
+        }
+    }
+}
+
+/// A pass the store holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pass {
+    pub repository_id: u64,
+    pub scope: Scope,
+    pub key: String,
+    pub job: String,
+    /// What the recording run's token said, not what its body claimed
+    pub sha: String,
+    pub git_ref: String,
+    pub run_url: String,
+    pub cigen_version: String,
+    /// The store's clock: 1 for the first record, and so on
+    pub recorded_at: u64,
+}
+
+#[derive(Default)]
+pub struct State {
+    pub tokens: Tokens,
+    default_branches: BTreeMap<u64, String>,
+    trusted_refs: BTreeMap<u64, BTreeSet<String>>,
+    /// By repository, scope and key
+    passes: BTreeMap<(u64, Scope, String), Pass>,
+    clock: u64,
+}
+
+impl State {
+    pub fn set_default_branch(&mut self, repository_id: u64, branch: &str) {
+        self.default_branches
+            .insert(repository_id, branch.to_string());
+    }
+
+    pub fn trust_ref(&mut self, repository_id: u64, git_ref: &str) {
+        self.trusted_refs
+            .entry(repository_id)
+            .or_default()
+            .insert(git_ref.to_string());
+    }
+
+    pub fn passes(&self) -> Vec<Pass> {
+        self.passes.values().cloned().collect()
+    }
+
+    pub fn handle(&mut self, request: &Request) -> Response {
+        let path = request.path().to_string();
+        match (request.method.as_str(), path.as_str()) {
+            ("GET", path) if path.starts_with("/_oidc/") => self.tokens.mint(request, &path[7..]),
+            ("POST", "/v1/lookup") => self.authorized(request, Self::lookup),
+            ("POST", "/v1/record") => self.authorized(request, Self::record),
+            _ => Response::error(404, "no such endpoint"),
+        }
+    }
+
+    fn authorized(
+        &mut self,
+        request: &Request,
+        handler: fn(&mut Self, &OidcClaims, Scope, &Value) -> Response,
+    ) -> Response {
+        let claims = match self.tokens.claims(request, AUDIENCE) {
+            Ok(claims) => claims,
+            Err(refused) => return refused,
+        };
+        let Some(scope) = self.scope_of(&claims) else {
+            return Response::error(403, "the token's `ref` isn't a ref");
+        };
+        let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
+            return Response::error(400, "body isn't JSON");
+        };
+        handler(self, &claims, scope, &body)
+    }
+
+    /// The caller's own scope, or `None` if its token's `ref` doesn't start with `refs/`.
+    fn scope_of(&self, claims: &OidcClaims) -> Option<Scope> {
+        let git_ref = &claims.git_ref;
+        if !git_ref.starts_with("refs/") {
+            return None;
+        }
+        let repository = claims.repository_id;
+        let default = self
+            .default_branches
+            .get(&repository)
+            .is_some_and(|branch| *git_ref == format!("refs/heads/{branch}"));
+        let listed = self
+            .trusted_refs
+            .get(&repository)
+            .is_some_and(|refs| refs.contains(git_ref));
+        Some(if claims.event_name == "push" && (default || listed) {
+            Scope::Trusted
+        } else {
+            Scope::Ref(git_ref.clone())
+        })
+    }
+
+    fn lookup(&mut self, claims: &OidcClaims, own: Scope, body: &Value) -> Response {
+        let Some(keys) = body["keys"].as_array() else {
+            return Response::error(400, "`keys` must be a list");
+        };
+        if keys.len() > MAX_LOOKUP_KEYS {
+            return Response::error(400, "at most 256 keys per lookup");
+        }
+        let mut passed = Vec::new();
+        for key in keys {
+            let Some(key) = key.as_str().filter(|key| valid_key(key)) else {
+                return Response::error(400, &format!("{key} isn't a cigen key"));
+            };
+            let found = [own.clone(), Scope::Trusted].into_iter().find_map(|scope| {
+                self.passes
+                    .get(&(claims.repository_id, scope, key.to_string()))
+            });
+            if let Some(pass) = found {
+                passed.push(json!({
+                    "key": pass.key,
+                    "scope": pass.scope.kind(),
+                    "sha": pass.sha,
+                    "ref": pass.git_ref,
+                    "run_url": pass.run_url,
+                    "recorded_at": pass.recorded_at,
+                    "cigen_version": pass.cigen_version,
+                }));
+            }
+        }
+        Response::json(200, &json!({ "passed": passed }))
+    }
+
+    fn record(&mut self, claims: &OidcClaims, scope: Scope, body: &Value) -> Response {
+        if !RECORDING_EVENTS.contains(&claims.event_name.as_str()) {
+            return Response::error(403, "this event may not record passes");
+        }
+        let (Some(key), Some(job)) = (body["key"].as_str(), body["job"].as_str()) else {
+            return Response::error(400, "`key` and `job` are required");
+        };
+        if !valid_key(key) {
+            return Response::error(400, &format!("`{key}` isn't a cigen key"));
+        }
+        let id = (claims.repository_id, scope.clone(), key.to_string());
+        if self.passes.contains_key(&id) {
+            // A record is never changed.
+            return Response::json(200, &json!({ "recorded": true }));
+        }
+        self.clock += 1;
+        let text = |field: &str| body[field].as_str().unwrap_or_default().to_string();
+        let pass = Pass {
+            repository_id: claims.repository_id,
+            scope,
+            key: key.to_string(),
+            job: job.to_string(),
+            sha: claims.sha.clone(),
+            git_ref: claims.git_ref.clone(),
+            run_url: text("run_url"),
+            cigen_version: text("cigen_version"),
+            recorded_at: self.clock,
+        };
+        self.passes.insert(id, pass);
+        Response::json(201, &json!({ "recorded": true }))
+    }
+}
+
+/// `cigen/<scheme>/<generation>/<job id>/<hash>`: scheme and generation are numbers, the job id
+/// is a GitHub job id (letters, digits, `-` and `_`), and the hash is lowercase hex.
+pub fn valid_key(key: &str) -> bool {
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let job_id = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    let hash = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    matches!(
+        key.split('/').collect::<Vec<_>>().as_slice(),
+        ["cigen", scheme, generation, job, digest]
+            if number(scheme) && number(generation) && job_id(job) && hash(digest)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_key;
+
+    #[test]
+    fn keys_must_have_cigens_shape() {
+        assert!(valid_key("cigen/1/0/test/9f2c"));
+        assert!(valid_key("cigen/12/3/build_linux-arm/00ff"));
+        for bad in [
+            "cigen/1/0/test",
+            "cigen/1/0/test/9f2c/extra",
+            "cigen/x/0/test/9f2c",
+            "cigen/1/0//9f2c",
+            "cigen/1/0/te st/9f2c",
+            "cigen/1/0/test/9F2C",
+            "other/1/0/test/9f2c",
+        ] {
+            assert!(!valid_key(bad), "{bad}");
+        }
+    }
+}
