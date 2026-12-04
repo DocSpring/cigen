@@ -31,6 +31,10 @@ pub struct Cache<'a> {
     pub started: std::time::SystemTime,
 }
 
+/// How far before a job's start a host file's time may be and still count as the job's
+/// write: more than any filesystem's timestamp granularity, far less than a stale path's age.
+const MTIME_SLACK: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl Cache<'_> {
     /// Restores the newest cache matching the first key that matches anything. Returns the
     /// key it restored, if any.
@@ -111,12 +115,17 @@ impl Cache<'_> {
     /// wrote it), rather than being left there by something else.
     /// The newest change anywhere under `path` counts: a write deep inside an old directory
     /// changes only its own parent's time.
+    /// File times come from a coarser clock than `SystemTime::now()` (Linux stamps files with
+    /// the kernel's coarse clock, a tick behind), so a file a step wrote just after the job
+    /// started can look older than the start. Anything changed within `MTIME_SLACK` before
+    /// the start counts as the job's.
     fn changed_on_host(&self, path: &str) -> bool {
+        let since = self.started - MTIME_SLACK;
         walkdir::WalkDir::new(path)
             .into_iter()
             .filter_map(Result::ok)
             .filter_map(|entry| entry.metadata().ok()?.modified().ok())
-            .any(|modified| modified >= self.started)
+            .any(|modified| modified >= since)
     }
 
     fn blob_dir(&self, id: i64) -> PathBuf {
