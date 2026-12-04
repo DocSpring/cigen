@@ -225,7 +225,7 @@
           "default": null
         },
         "modules": {
-          "description": "Modules the job uses, in order (see `crate::modules`)",
+          "description": "Modules the job uses, in order: `- rust` or `- rust: { components: [clippy] }`",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ModuleUse"

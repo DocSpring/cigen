@@ -39,7 +39,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **JSON schemas** (`schemas/v1/`, generated from `src/schema/` by `src/schema/json.rs`): `cigen.schema.json` for a whole
   `cigen.yml` (and `.cigen/config.yml`, `.cigen/config/*.yml`), and `workflow`, `job` and `command` schemas for the
   other files of a `.cigen/` directory. They are as strict as the loader: unknown keys are errors except inside
-  provider blocks, commands, steps and package specs; only the top level allows `$schema`. `tests/json_schema.rs`
+  provider blocks, commands and steps; a job's `modules` list the registered modules and their parameters; only the
+  top level allows `$schema`. `tests/json_schema.rs`
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
 - **Derived inputs** (`src/inputs.rs`): `cigen hash --job` adds, on top of a job's `inputs`, the commands it uses

@@ -21,7 +21,7 @@ pub struct Job {
     #[serde(default)]
     pub matrix: Option<JobMatrix>,
 
-    /// Modules the job uses, in order (see `crate::modules`)
+    /// Modules the job uses, in order: `- rust` or `- rust: { components: [clippy] }`
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<ModuleUse>,
 
