@@ -138,7 +138,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
   (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`) and the
   README, and the homepage's config, is run through
-  `cigen generate`; examples of errors must fail with the error they show.
+  `cigen generate`; examples of errors must fail with the error they show. Every file it reads must be an input of
+  cigen's own `test` job.
 - `tests/module_scenarios.rs`: a job using the `rust` module installs nothing when it skips, and reruns in mockci when
   a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash; unknown
   modules and parameters fail generation with a fix.
@@ -210,6 +211,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     step now passes `toJSON(matrix)` to `cigen hash --matrix`, which mixes the entry into the job's hash. The CircleCI
     provider can't express a matrix or job parameters through its passthrough, and cigen's own `matrix:` gives each
     combination its own job, so neither has the hole.
+24. Resolved (PR #53): `tests/docs_examples.rs` read the case studies (PR #40) and the compare pages (PR #55), but
+    cigen's own `test` job didn't have them as inputs, so a commit that broke one of their configs alone would have
+    skipped the test that checks it. The test now checks that every file it reads is an input of that job.
 
 ## Next
 
