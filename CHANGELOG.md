@@ -10,9 +10,16 @@ Each release's section is its GitHub release notes.
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
 - The `rust` module refuses a `rust-toolchain.toml` (or `rust-toolchain`) that names no `channel`: rustup would use the
   runner's default toolchain, which moves. Add `channel = "stable"` (or a version) under `[toolchain]`.
+- In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
+  on: the run steps modules add on GitHub now say `shell: bash` (except in a container job), and a job's hash covers
+  its modules' steps for every provider the config names.
 
 ### Skipping
 
+- Every run step cigen generates on GitHub, and every run step a module adds there, says `shell: bash`. GitHub runs a
+  step without one with PowerShell on Windows runners; this is the first step towards skipping there (#45), which still
+  needs a Windows release. A job with a `container:` is the exception: its steps say no `shell:`, so they run with `sh`
+  in the container as before, and an image without bash (alpine, busybox) keeps working.
 - A floating Rust channel is resolved when a job is hashed: `cigen hash` fetches the channel's current manifest checksum
   from `static.rust-lang.org`, so a new release reruns the jobs that use it instead of letting them skip. If the fetch
   fails, the job runs. `cigen explain` shows what each channel resolved to.
@@ -41,9 +48,11 @@ Each release's section is its GitHub release notes.
   has passed and saves the job's pass; `cigen_gate` doesn't check it, and a recorder that fails leaves no pass.
   `parallelism` must be a whole number: a parameter (`<< parameters.n >>`) or a quoted string is an error, since cigen
   needs the count to check every container.
-- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does, and each instance of a
-  cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can
-  push can still write a pass that `main` will trust.
+- On CircleCI, each instance of a cigen `matrix:` job skips on its own: its hash step and the setup job's `cigen plan`
+  both pass its entry (`--matrix`; `cigen plan --matrix <name>=<entry>`), so changing one entry's value or inputs reruns
+  only that instance. Instances used to run on every commit.
+- On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
+  cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
   never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
@@ -84,6 +93,12 @@ Each release's section is its GitHub release notes.
   the store is in the Actions cache on GitHub and in CircleCI's cache, one per job, saved only on `save_branch` (on
   GitHub, only under a trigger that runs its own ref's code). The CircleCI download is checked against pinned
   checksums. A setup that fails compiles without kache, and a change to the version or a `.kache.toml` reruns the job.
+- The `ruby` module installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI, whose tag must
+  be an exact version), runs a frozen `bundle install` and caches the gems, keyed by the Ruby that runs, the OS release
+  and the lockfile. Gems are saved on GitHub only under a trigger that runs its own ref's code, and on CircleCI each
+  branch saves under its own name, so `save_branch` never restores another branch's gems. `.ruby-version`,
+  `.tool-versions`, `Gemfile`, the lockfile, `.bundle/config` and the gemspecs (path gems' too) are inputs. A nightly
+  Ruby (`head`) or `system` is refused, since it changes under one name.
 
 ### CircleCI
 

@@ -29,6 +29,12 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    saves one. In 0.2.0, one `actions/cache` step restores and saves, and a passing job records under any trigger: if a
    workflow runs on one of those other triggers, don't give its jobs `inputs` until 0.2.1.
 
+Every run step cigen generates says `shell: bash`, and so do the run steps [modules](/docs/modules/) add: GitHub runs a
+step without one with PowerShell on a Windows runner (bash there is Git Bash), and with bash already on Linux and macOS.
+A job with a `container:` is the exception: its steps say no shell, so they run with the container's `sh` and work in
+an image without bash, such as alpine. Steps you write keep their own shell. A Windows runner still can't skip, because there's no Windows release of cigen
+for the install step yet ([#45](https://github.com/DocSpring/cigen/issues/45)).
+
 The generated steps look like this (trimmed):
 
 ```yaml
@@ -36,6 +42,7 @@ The generated steps look like this (trimmed):
 - name: Compute source hash
   id: compute_hash
   run: cigen hash --job test --output job_hash
+  shell: bash
 - name: Restore skip cache
   id: job_skip_cache
   uses: actions/cache/restore@v4
@@ -45,6 +52,7 @@ The generated steps look like this (trimmed):
 - name: Skip job (cached)
   if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
   run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+  shell: bash
 - run: cargo test
   if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
 ```
@@ -239,7 +247,9 @@ What to know:
   definition (its steps, a command it runs, its environment, its image or a service's image) always runs: CircleCI
   fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
   job that needs one, directly or through other jobs, since it may use what that job made.
-- **Each instance of a cigen `matrix:` job** always runs, as on GitHub Actions.
+- **Each instance of a cigen `matrix:` job** skips on its own, as on GitHub Actions: its hash step and the setup job
+  both hash it with its entry (`cigen hash --matrix`), so changing one entry's value or inputs reruns only that
+  instance. A job that needs the matrix job reruns when any instance does, and keeps every instance it needs.
 - **A scheduled pipeline** skips jobs whose pass it finds, unlike a scheduled run on GitHub Actions, so a nightly
   pipeline doesn't yet catch a new compiler or a republished image.
 - **Markers expire** 15 days after they're saved, like every CircleCI cache.

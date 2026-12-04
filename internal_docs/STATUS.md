@@ -178,6 +178,21 @@ What the code does today, checked against the code in December 2026. Where cigen
     `kache daemon stop` and `save_cache` under the job, branch and revision; on
     other branches the shell (`$CIRCLE_BRANCH`, no pipeline value) empties the store before the save. Both set
     `KACHE_ADAPTIVE_INCREMENTAL=0`. Every `.kache.toml` is an input. No remote stores or Windows yet.
+  - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
+    or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
+    `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
+    under a key with the Ruby that runs, the OS release, the groups left out and the lockfile, saved right after the
+    install, after `bundle clean`. GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
+    file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and `BUNDLE_WITHOUT` in
+    `$GITHUB_ENV`; `actions/cache/restore` and `save`, the save only under a trusted trigger (`recording_event()`) and
+    on a miss. A loose version (`3.4`) resolves from the pinned commit's version list, so on GitHub-hosted runners it
+    changes only with the commit, which is in the hash. CircleCI: Ruby from a `ruby` or `cimg/ruby` image whose tag
+    is an exact version within the pin (a moving tag like `3.4` is refused unless the image is pinned by digest; else
+    `version: preinstalled`); a step sets the same variables in `$BASH_ENV` and records the Ruby and OS release in
+    `<path>/vendor/.cigen-ruby`; each branch saves under its own name and restores its own or `save_branch`'s gems.
+    Inputs: `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
+    `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
+    Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
@@ -200,7 +215,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
-    hit, and a marker is recorded on success. When a job or its workflow sets `defaults.run.working-directory`, every
+    hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
+    on GitHub (`expand_for` in `src/modules/expand/github.rs`), for Windows runners, whose default shell is PowerShell
+    (#45: no Windows release yet), except in a container job (`Job::runs_in_github_container`, also deciding the
+    provider's `container:`), whose steps run with the container's `sh`, as `shell: bash` fails in an image without bash. When a job or its workflow sets `defaults.run.working-directory`, every
     `run:` step cigen generates gets `working-directory: ${{ github.workspace }}` (`working_directory.rs`), so it
     still finds the config and the markers; the user's steps keep the default. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
@@ -241,7 +259,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     a job for it, and the gate doesn't check recorders. Pass keys name the branch
     (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
     `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
-    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
+    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. Each instance of a
+    cigen `matrix:` job passes its entry (`JobDefinition.matrix_entry`) to its hash step's `--matrix` and to the setup
+    job's `cigen plan --matrix <name>=<entry>`, so each has its own hash, key and pass. A job that uses pipeline values (`<< pipeline.* >>`, anywhere in its
     definition, steps or commands; `pipeline_values.rs`) isn't planned, and neither is a job that needs one, transitively. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
     `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
     a marker in the workspace.
@@ -313,6 +333,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
   job that wrote the value to the workspace; a pipeline value in a job's image or a service's image means no hash step.
   `tests/circleci_skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run.
+- `tests/circleci_skip_matrix.rs`: each instance of a cigen `matrix:` job saves exactly the key the setup job looks up
+  (branch-scoped v2), instances with the same inputs still get different keys, an unchanged tree skips every instance,
+  one instance's changed input or matrix value reruns only that instance, a job that needs the matrix job reruns when
+  one instance does and keeps them all, a parallel instance records through its recorder, and typed matrix values
+  (booleans, integers) hash the same in the setup job and the instance, as do values holding a pipeline tag or a
+  bare `<<`, which reach `--matrix` escaped as `\<<`. `tests/cigen_plan_matrix.rs`:
+  `cigen plan --matrix` hashes each instance as `cigen hash --matrix` does, and one naming no `--job` is an error.
 - `tests/circleci_skip_parallelism.rs`: a job with `parallelism` whose containers all pass records one pass, saved by
   its recorder under exactly the key the setup job looks up (also for a job that needs a cigen `matrix:` job), and next
   time the job and its recorder are left out; a changed input runs both again; one failed container records nothing;
@@ -433,6 +460,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
   planned; only a trusted trigger on `save_branch` saves the store (never `pull_request_target`, `issue_comment` or
   `workflow_run` on `main`); and two jobs save under different keys.
+- `tests/module_ruby.rs`: a job using the `ruby` module installs only when it runs (with `without` reaching later
+  steps), reruns in mockci when `Gemfile`, the lockfile, a version file, `.tool-versions`, `.bundle/config`, a gemspec,
+  a path gem's gemspec or a Bundler file above `path` changes, restores the gems it saved on GitHub, and saves them
+  only under a trusted trigger (never `pull_request_target`, `issue_comment` or `workflow_run`).
+- `tests/module_ruby_circleci.rs`: on CircleCI, the job reruns when the image moves to a new Ruby behind the same loose
+  pin (`3.4`, `cimg/ruby:3.4.1` to `3.4.2`) without restoring gems built for the other Ruby; a moving tag
+  (`cimg/ruby:3.4`) is refused; and `main` never restores a feature branch's gems.
 - `tests/module_playwright.rs`: a job using the `playwright` module installs nothing when it skips, and reruns in
   mockci when `playwright.config.*`, the lockfile, `package.json` or its parameters change.
 - `tests/module_playwright_debs.rs`: a pull request before
@@ -571,13 +605,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
-
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
     not the link. Outside git, symlinks weren't listed at all. Links now hash by their text and their target (see
     "Symlinks" above).
+33. Resolved (PR #117): on CircleCI, the instances of a cigen `matrix:` job hashed without their entry, as the matrix
+    job is written (its `${{ matrix.* }}` inputs unexpanded), so two instances got one hash. The setup job's hash
+    didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
+    false skip.
 
 ## Next
 
-More modules: an S3-compatible store (and kache's remote store on it), then `ruby`; the `narrow_inputs`
+More modules: an S3-compatible store (and kache's remote store on it); the `narrow_inputs`
 opt-in is in review (PR #26). See "Modules" in DIRECTION.md.

@@ -8,8 +8,11 @@ use serde_yaml::{Mapping, Value as Yaml};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod rules;
+
 use crate::services::{self, Service};
 use crate::yaml::{check_keys, optional_bool, optional_scalar, scalar, string_map};
+use rules::{JOB_KEYS, STEP_KEYS, WORKFLOW_KEYS, check_runner_label};
 
 #[derive(Debug, Clone)]
 pub struct Workflow {
@@ -79,48 +82,6 @@ impl Step {
         format!("Run {}", run.lines().next().unwrap_or_default())
     }
 }
-
-const WORKFLOW_KEYS: &[&str] = &[
-    "name",
-    "run-name",
-    "on",
-    "env",
-    "jobs",
-    "permissions",
-    "concurrency",
-    "defaults",
-];
-const JOB_KEYS: &[&str] = &[
-    "name",
-    "runs-on",
-    "needs",
-    "if",
-    "env",
-    "steps",
-    "outputs",
-    "container",
-    "services",
-    "strategy",
-    "permissions",
-    "concurrency",
-    "timeout-minutes",
-    "continue-on-error",
-    "defaults",
-    "environment",
-];
-const STEP_KEYS: &[&str] = &[
-    "id",
-    "name",
-    "uses",
-    "run",
-    "with",
-    "env",
-    "if",
-    "shell",
-    "continue-on-error",
-    "working-directory",
-    "timeout-minutes",
-];
 
 pub fn load(path: &Path) -> Result<Workflow> {
     let text = std::fs::read_to_string(path)
@@ -253,18 +214,6 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
         crate::expr::check_condition(condition)?;
     }
     Ok(step)
-}
-
-/// GitHub-hosted, larger and third-party runner labels never contain `:` or `/`; a value
-/// that does is a container image put in the wrong place.
-fn check_runner_label(label: &str) -> Result<()> {
-    if label.starts_with("${{") {
-        return Ok(());
-    }
-    if label.contains(':') || label.contains('/') {
-        bail!("`runs-on: {label}` looks like a container image, not a runner label");
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -1,16 +1,18 @@
 //! Runs one job: its steps in order with GitHub's `if:`, `continue-on-error`, outputs and
 //! environment rules, then the post steps actions left behind.
 
+mod state;
+
 use crate::actions::{self, PostStep};
 use crate::event::Event;
-use crate::expr::{self, Scope, Status, Value};
+use crate::expr::{self, Value};
 use crate::job_env;
 use crate::report::{JobReport, Outcome, StepReport};
-use crate::services::{self, Service};
 use crate::shell;
 use crate::sim::Simulator;
 use crate::workflow::{Job, Step, Workflow};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use state::State;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -44,20 +46,6 @@ impl JobContext<'_> {
     }
 }
 
-struct State {
-    /// Variables every runner sets in the process environment. Not in the `env` context.
-    defaults: BTreeMap<String, String>,
-    /// The `env` context: workflow and job `env`, plus what steps wrote to `GITHUB_ENV`.
-    env: BTreeMap<String, String>,
-    path: Vec<String>,
-    steps: BTreeMap<String, Value>,
-    failed: bool,
-    reports: Vec<StepReport>,
-    posts: Vec<(String, PostStep)>,
-    container: Option<String>,
-    services: BTreeMap<String, Service>,
-}
-
 pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> Result<JobReport> {
     std::fs::create_dir_all(&ctx.workspace)?;
     std::fs::create_dir_all(&ctx.temp)?;
@@ -82,6 +70,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         posts: Vec::new(),
         container: job.container.clone(),
         services: job.services.clone(),
+        runner_os: job.runner_os(),
     };
     for (name, value) in workflow.env.iter().chain(&job.env) {
         let scope = state.scope(ctx, &github, needs, &BTreeMap::new());
@@ -185,6 +174,13 @@ fn run_step(
             None => ctx.workspace.clone(),
         };
         let shell = step.shell.as_deref().or(job.shell.as_deref());
+        if shell.is_none() && job.runner_os() == "Windows" {
+            // GitHub runs it with PowerShell there, which mockci can't.
+            bail!(
+                "step `{name}` of job `{}` has no `shell:` on a Windows runner, where GitHub runs it with PowerShell; mockci runs only `shell: bash` (Git Bash) there",
+                job.id
+            );
+        }
         let result = shell::run(&script, shell, &cwd, &env, &state.path, &ctx.temp)?;
         state.env.extend(result.env);
         state.path.extend(result.path);
@@ -206,93 +202,4 @@ fn run_step(
     }
     state.record(step, name, outcome, conclusion, log, outputs);
     Ok(())
-}
-
-impl State {
-    fn scope(
-        &self,
-        ctx: &JobContext,
-        github: &Value,
-        needs: &Value,
-        step_env: &BTreeMap<String, String>,
-    ) -> Scope {
-        let env = self
-            .env
-            .iter()
-            .chain(step_env)
-            .map(|(k, v)| (k.clone(), Value::string(v.clone())));
-        let status = if self.failed {
-            Status::Failure
-        } else {
-            Status::Success
-        };
-        Scope {
-            contexts: Value::object([
-                ("github", github.clone()),
-                ("env", Value::object(env)),
-                ("steps", Value::Object(self.steps.clone())),
-                ("needs", needs.clone()),
-                (
-                    "runner",
-                    Value::object([
-                        ("os", Value::string("Linux")),
-                        ("arch", Value::string("X64")),
-                    ]),
-                ),
-                (
-                    "secrets",
-                    Value::object(
-                        ctx.sim
-                            .secrets
-                            .iter()
-                            .map(|(k, v)| (k.clone(), Value::string(v.clone()))),
-                    ),
-                ),
-                ("vars", Value::object::<&str>([])),
-                ("matrix", Value::object::<&str>([])),
-                ("inputs", Value::object::<&str>([])),
-                (
-                    "job",
-                    services::job_context(
-                        if self.failed { "failure" } else { "success" },
-                        self.container.as_deref(),
-                        &self.services,
-                    ),
-                ),
-            ]),
-            status,
-            workspace: Some(ctx.workspace.clone()),
-        }
-    }
-
-    fn record(
-        &mut self,
-        step: &Step,
-        name: String,
-        outcome: Outcome,
-        conclusion: Outcome,
-        log: String,
-        outputs: BTreeMap<String, String>,
-    ) {
-        if let Some(id) = &step.id {
-            let outputs = outputs
-                .iter()
-                .map(|(k, v)| (k.clone(), Value::string(v.clone())));
-            self.steps.insert(
-                id.clone(),
-                Value::object([
-                    ("outputs", Value::object(outputs)),
-                    ("outcome", Value::string(outcome.as_str())),
-                    ("conclusion", Value::string(conclusion.as_str())),
-                ]),
-            );
-        }
-        self.reports.push(StepReport {
-            name,
-            id: step.id.clone(),
-            outcome,
-            conclusion,
-            log,
-        });
-    }
 }
