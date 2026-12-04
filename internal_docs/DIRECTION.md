@@ -852,6 +852,96 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 6. Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
    setup.md, the case studies, STATUS known problems).
 
+## Pipeline values on CircleCI
+
+A CircleCI job that uses a pipeline value (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in
+its definition always runs today, and so does every job that needs one (`pipeline_values.rs`). CircleCI fills the value
+in when it compiles the config, so the files and config a job's hash covers are the same whatever the value, and a pass
+with one value would skip a run with another. A project with a `suite` or `deploy_env` parameter loses skipping on most
+of its jobs.
+
+**Proposal.** Hash the values themselves. Each value a job uses becomes part of that job's identity, as a cigen
+`matrix:` entry already is (#117): the same plumbing carries both.
+
+**Which values a job uses.** The scanner looks at what the provider actually generates for the job, not a list of keys:
+the job's mapping as written to `main.yml` (image and service tags, `environment`, `working_directory`, `parallelism`,
+`resource_class`, every step and its `when`/`unless` conditions, orb command parameters), its entry in the workflow
+(`context`, `serial-group`), the checkout command, and every command it reaches, transitively. Each
+`<< pipeline.NAME >>` it finds names one value. Anything the scanner can't read as a plain name (a tag it can't parse,
+a name it doesn't know) keeps the job always running, as today. Two cases stay always-running on purpose:
+
+- `pipeline.id` and `pipeline.number`, which differ in every pipeline: a hash containing them never matches, so the job
+  would run anyway and save a pass nobody looks up.
+- A step from an orb (`node/install`): the orb's own commands aren't in the generated config, so whether they use a
+  pipeline value can't be seen, and by Principle 3 ("never skip on doubt") a job that can't be shown to be safe runs. Today such a job skips
+  like any other, a latent false skip (a STATUS known problem). An orb can opt back into skipping with
+  `circleci: { orbs_without_pipeline_values: [node] }`, which says its commands read no pipeline values. Each orb named
+  there must be pinned to an exact version in `orbs:` (`circleci/node@5.2.0`, not `@5` or `@volatile`), or generate
+  fails, since a moving version could start reading one; the pinned reference goes into the hash of every job that uses
+  the orb, so moving the pin reruns them.
+
+**A dependent's values.** A job's hash covers the whole hashes of the jobs it needs. So each job's values are mixed into
+its own digest, inside the hasher's one per-job computation (`JobHasher::compute`), whether it's hashed as the job
+being run or as a need of another. A dependent's hash then changes when its need's value does, through the composition
+it already has, and the setup job's plan and the job agree by construction, since both run that same code. For that,
+`cigen hash` needs the values of the job's needs too, so it takes the same per-job form as `cigen plan`
+(`--pipeline-value JOB=NAME`), and the hashing step's environment carries the values of the job and every job it needs,
+transitively. The tests assert that a dependent reruns when only its need's value changes.
+
+**Getting the value to `cigen hash` unchanged.** The value never passes through a shell. The step that hashes (the
+job's own hash step, a recorder's, and the setup job's `Hash jobs` step) gets one environment variable per value:
+
+```yaml
+# generated: .circleci/main.yml (fragment)
+- run:
+    name: Hash job
+    environment:
+      CIGEN_PIPELINE_VALUE_PARAMETERS_SUITE: << pipeline.parameters.suite >>
+    command: cigen hash --job test --pipeline-value test=pipeline.parameters.suite ...
+```
+
+`--pipeline-value JOB=NAME`, on both `cigen hash` and `cigen plan` (like `--matrix JOB=ENTRY`), reads the variable named
+after `NAME` (`CIGEN_PIPELINE_VALUE_` and the rest of the name upper-cased, every character but a letter or digit
+becoming `_`; two names that map to the same variable are a generate error). A variable set to the empty string is the
+value `""`. An unset variable is an error for that job: `cigen hash` fails, so the job runs as any job that can't hash
+does, and `cigen plan` counts the job (and every job that needs it) as unhashable and keeps it, so the setup job never
+skips on a value it couldn't read. The values go into the job's digest as their own section (`\0pipeline\0`, then each
+name and its length-prefixed value, sorted by name), and the matrix entry is mixed in on top, so no matrix entry can
+collide with a pipeline value.
+
+**The value's exact text** doesn't have to be predicted, only equal in both places. The setup job and the job see the
+value compiled by CircleCI from the same text, so a boolean is `true` in both, a parameter left unset is its default in
+both, and spaces, quotes and newlines reach both variables alike. What can break that equality is the continuation:
+the setup job passes the parameters on to the continued pipeline as JSON built by putting each string value inside
+quotes (`build_continuation_step`). A value holding `"` or a newline makes that JSON invalid, so the pipeline doesn't
+continue, and one holding a backslash can arrive changed (`a\tb` becomes a tab). That's a bug today, with or without
+this proposal; with it, a changed value only makes hashes differ, so the job runs. It's fixed first, as its own PR, by
+escaping values for JSON (CircleCI can't, so the setup job builds the JSON from environment variables with `jq`), and
+is a STATUS known problem until then.
+
+**`pipeline.git.branch`** is hashed like any other value. Pass keys are scoped by branch, but a branch also looks up
+`main`'s passes, and a job that uses the branch name may behave differently there.
+
+**Not yet verified against CircleCI:** whether CircleCI substitutes a value into a YAML string after parsing (as mockci
+does), so a value holding `"` or `:` stays inside the string, or into the text before parsing, where such a value would
+fail to compile (loudly, never a silent skip). This goes on the throwaway-project checklist with the scheduled-pipeline
+check (sc-8527).
+
+**Test first**, in mockci's CircleCI mode:
+
+- A job using a parameter skips when the value is the same and reruns when it changes (a string, a boolean, an integer,
+  an empty string, a value left at its default and then given explicitly as the same text).
+- Values with spaces, quotes, a backslash and a newline skip on a rerun with the same value and rerun with another.
+- One test for each place a value can appear (an image tag, `environment`, `working_directory`, `parallelism`, a
+  `when` step's condition, an orb command's parameter, a command the job reaches through another command), and one
+  showing that a tag the scanner can't read keeps the job always running.
+- A dependent reruns when only its need's value changes, and skips when neither changed.
+- A job using an orb step always runs; with the orb in `orbs_without_pipeline_values` and pinned, it skips, and moving
+  the pin reruns it. An unpinned orb in that list is a generate error.
+- An unset value variable makes the job run, in the job's own hash step and in the setup job's plan.
+- A job using `pipeline.git.branch` that passed on `main` runs on a feature branch, which looks up `main`'s pass.
+- `pipeline.number` keeps the job always running.
+
 ## Order of work
 
 1. Clean up (done December 2026): Woodpecker removed, skip key fixed, deterministic output, golden tests, truthful docs.
