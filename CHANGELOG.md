@@ -37,6 +37,10 @@ Each release's section is its GitHub release notes.
   module parameters, `image`, `env` and the rest), so `rust: { toolchain: '${{ matrix.rust }}' }` installs each entry's
   toolchain. A module checks each value as it checks a literal one. A job can't have both a cigen `matrix:` and a
   GitHub `strategy`.
+- Inside an expression, `matrix.<key>` becomes the instance's value as a string literal: in `${{ }}`, and in an `if:`
+  without it (`if: matrix.target != ''`), which GitHub reads as an expression (#106). A command whose steps read the
+  matrix gets each instance's values too; reading the matrix in a command called with parameters is an error (#105).
+  Any other read (`toJSON(matrix)`, `matrix['os']`) is an error, so no `matrix.` reference reaches a generated job.
 - A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
   mapping or an empty value is an error that names the key (#48).
 - The `kache` module caches Rust compiles with [kache](https://github.com/kunobi-ninja/kache), at a pinned release:

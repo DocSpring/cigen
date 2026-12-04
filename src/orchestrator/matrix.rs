@@ -2,8 +2,9 @@
 //! says `${{ matrix.<key> }}` (its steps, module parameters, `env`, `image`, `inputs`,
 //! `services` and provider blocks), an instance has the entry's value instead. A module then
 //! validates and expands each instance's literal value, and each instance hashes what it runs.
+use super::matrix_expr::substitute_text;
 use crate::schema::Job;
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
@@ -34,78 +35,31 @@ pub fn describe(entry: &BTreeMap<String, String>) -> String {
 }
 
 fn substitute_value(value: &mut Value, entry: &BTreeMap<String, String>) -> Result<()> {
+    substitute_in(value, entry, false)
+}
+
+/// `condition` is true under an `if:` key, whose text GitHub reads as an expression.
+fn substitute_in(
+    value: &mut Value,
+    entry: &BTreeMap<String, String>,
+    condition: bool,
+) -> Result<()> {
     match value {
-        Value::String(text) => *text = substitute_str(text, entry)?,
+        Value::String(text) => *text = substitute_text(text, entry, condition)?,
         Value::Sequence(items) => {
             for item in items {
-                substitute_value(item, entry)?;
+                substitute_in(item, entry, false)?;
             }
         }
         Value::Mapping(map) => {
-            for (_, item) in map.iter_mut() {
-                substitute_value(item, entry)?;
+            for (key, item) in map.iter_mut() {
+                substitute_in(item, entry, key.as_str() == Some("if"))?;
             }
         }
-        Value::Tagged(tagged) => substitute_value(&mut tagged.value, entry)?,
+        Value::Tagged(tagged) => substitute_in(&mut tagged.value, entry, condition)?,
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
     Ok(())
-}
-
-/// `text` with each `${{ matrix.<key> }}` replaced. Other expressions are left for the provider,
-/// but one that reads `matrix` any other way is an error: a cigen matrix job runs no provider
-/// matrix, so the provider would read nothing there.
-fn substitute_str(text: &str, entry: &BTreeMap<String, String>) -> Result<String> {
-    let mut result = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("${{") {
-        let Some(length) = rest[start..].find("}}") else {
-            break;
-        };
-        let expression = &rest[start + 3..start + length];
-        result.push_str(&rest[..start]);
-        match matrix_key(expression) {
-            Some(key) => match entry.get(key) {
-                Some(value) => result.push_str(value),
-                None => {
-                    let keys: Vec<&str> = entry.keys().map(String::as_str).collect();
-                    bail!(
-                        "`${{{{ matrix.{key} }}}}` names no key of the job's `matrix:`; its keys are {}",
-                        keys.join(", ")
-                    );
-                }
-            },
-            None if reads_matrix(expression) => bail!(
-                "`${{{{{expression}}}}}` reads the matrix inside an expression; cigen substitutes only a whole `${{{{ matrix.<key> }}}}`"
-            ),
-            None => result.push_str(&rest[start..start + length + 2]),
-        }
-        rest = &rest[start + length + 2..];
-    }
-    result.push_str(rest);
-    Ok(result)
-}
-
-/// The key of an expression that is exactly `matrix.<key>`.
-fn matrix_key(expression: &str) -> Option<&str> {
-    let key = expression.trim().strip_prefix("matrix.")?;
-    let plain = !key.is_empty()
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    plain.then_some(key)
-}
-
-fn reads_matrix(expression: &str) -> bool {
-    // A string literal (`'...'`, with `''` for a quote) is text, never a read.
-    let code: String = expression
-        .split('\'')
-        .step_by(2)
-        .collect::<Vec<_>>()
-        .join(" ");
-    code.match_indices("matrix").any(|(index, _)| {
-        !code[..index].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '.')
-    })
 }
 
 #[cfg(test)]
@@ -158,15 +112,6 @@ mod tests {
     }
 
     #[test]
-    fn the_word_matrix_in_a_string_literal_isnt_a_read() {
-        assert!(!reads_matrix(" format('matrix {0}', github.sha) "));
-        assert!(!reads_matrix(" format('it''s matrix', github.sha) "));
-        assert!(reads_matrix(" format('{0}', matrix.os) "));
-        assert!(reads_matrix(" toJSON(matrix) "));
-        assert!(!reads_matrix(" steps.matrix.outputs.x "));
-    }
-
-    #[test]
     fn an_unknown_key_is_an_error() {
         let job = job("matrix: { rust: [stable] }\nsteps:\n  - run: echo ${{ matrix.os }}\n");
         let error = substitute(&job, &entry(&[("rust", "stable")]))
@@ -181,13 +126,17 @@ mod tests {
     }
 
     #[test]
-    fn reading_the_matrix_inside_an_expression_is_an_error() {
-        let job = job(
-            "matrix: { os: [linux] }\nsteps:\n  - run: make\n    if: ${{ matrix.os == 'linux' }}\n",
-        );
-        let error = substitute(&job, &entry(&[("os", "linux")]))
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("cigen substitutes only a whole"), "{error}");
+    fn conditions_read_the_instances_values() {
+        let job = job(concat!(
+            "matrix: { os: [linux] }\n",
+            "steps:\n",
+            "  - run: make\n    if: matrix.os == 'linux'\n",
+            "  - run: make check\n    if: ${{ matrix.os != 'linux' }}\n",
+        ));
+        let instance = substitute(&job, &entry(&[("os", "linux")])).unwrap();
+        let steps = serde_json::to_string(&instance.steps).unwrap();
+        assert!(steps.contains(r#""if":"'linux' == 'linux'""#), "{steps}");
+        assert!(steps.contains("${{ 'linux' != 'linux' }}"), "{steps}");
+        assert!(!steps.contains("matrix."), "{steps}");
     }
 }

@@ -3,6 +3,8 @@ mod convert;
 mod dag;
 mod job_names;
 pub mod matrix;
+mod matrix_commands;
+mod matrix_expr;
 mod workflow;
 
 pub use dag::{ConcreteJob, JobDAG, job_instances};

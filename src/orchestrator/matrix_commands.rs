@@ -1,0 +1,140 @@
+//! A command a cigen `matrix:` job runs is shared by every instance, so it can't hold one
+//! instance's values. When a command's steps read the matrix, each instance gets the command's
+//! steps in place of the reference, and they're given its values like the job's own steps
+//! (#105). A command called with parameters can't be inlined that way, so reading the matrix in
+//! one is an error.
+
+use super::matrix_expr::reads_matrix;
+use crate::schema::{CommandDefinition, Job, Step};
+use anyhow::{Result, bail};
+use serde_yaml::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// `job` with every command reference whose steps read the matrix replaced by those steps.
+pub fn inline(job: &Job, commands: &BTreeMap<String, CommandDefinition>) -> Result<Job> {
+    let mut inlined = job.clone();
+    inlined.steps = expand(&job.steps, commands, &mut Vec::new())?;
+    Ok(inlined)
+}
+
+fn expand(
+    steps: &[Step],
+    commands: &BTreeMap<String, CommandDefinition>,
+    stack: &mut Vec<String>,
+) -> Result<Vec<Step>> {
+    let mut expanded = Vec::with_capacity(steps.len());
+    for step in steps {
+        match command_reference(step, commands) {
+            Some((name, false)) if reads(name, commands, &mut BTreeSet::new()) => {
+                if stack.iter().any(|seen| seen == name) {
+                    bail!("command `{name}` runs itself");
+                }
+                stack.push(name.to_string());
+                expanded.extend(expand(&commands[name].steps, commands, stack)?);
+                stack.pop();
+            }
+            Some((name, true)) if reads(name, commands, &mut BTreeSet::new()) => bail!(
+                "command `{name}` reads the matrix, and this matrix job calls it with parameters, so cigen can't give it each instance's values; pass the value as a parameter (`{name}: {{ target: '${{{{ matrix.target }}}}' }}`) and read `<< parameters.target >>` in the command, or run it without parameters"
+            ),
+            _ => expanded.push(step.clone()),
+        }
+    }
+    Ok(expanded)
+}
+
+/// The command a step runs, and whether it passes parameters: `- name` or `- name: {…}`.
+fn command_reference<'a>(
+    step: &'a Step,
+    commands: &BTreeMap<String, CommandDefinition>,
+) -> Option<(&'a str, bool)> {
+    let Step::Custom(value) = step else {
+        return None;
+    };
+    match value {
+        Value::String(name) if commands.contains_key(name) => Some((name, false)),
+        Value::Mapping(map) if map.len() == 1 => {
+            let (key, _) = map.iter().next()?;
+            let name = key.as_str()?;
+            commands.contains_key(name).then_some((name, true))
+        }
+        _ => None,
+    }
+}
+
+/// Whether command `name`'s steps, or a command they run, read the matrix.
+fn reads(
+    name: &str,
+    commands: &BTreeMap<String, CommandDefinition>,
+    seen: &mut BTreeSet<String>,
+) -> bool {
+    if !seen.insert(name.to_string()) {
+        return false;
+    }
+    commands[name].steps.iter().any(|step| {
+        let nested = command_reference(step, commands)
+            .is_some_and(|(nested, _)| reads(nested, commands, seen));
+        nested || serde_yaml::to_value(step).is_ok_and(|value| value_reads(&value, false))
+    })
+}
+
+fn value_reads(value: &Value, condition: bool) -> bool {
+    match value {
+        Value::String(text) => text_reads(text, condition),
+        Value::Sequence(items) => items.iter().any(|item| value_reads(item, false)),
+        Value::Mapping(map) => map
+            .iter()
+            .any(|(key, item)| value_reads(item, key.as_str() == Some("if"))),
+        Value::Tagged(tagged) => value_reads(&tagged.value, condition),
+        _ => false,
+    }
+}
+
+/// Whether text reads the matrix: in a `${{ }}`, or anywhere in a condition without one.
+fn text_reads(text: &str, condition: bool) -> bool {
+    if condition && !text.contains("${{") {
+        return reads_matrix(text);
+    }
+    text.match_indices("${{").any(|(start, _)| {
+        text[start + 3..]
+            .find("}}")
+            .is_some_and(|end| reads_matrix(&text[start + 3..start + 3 + end]))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn commands(yaml: &str) -> BTreeMap<String, CommandDefinition> {
+        serde_yaml::from_str(yaml).unwrap()
+    }
+
+    fn job(yaml: &str) -> Job {
+        serde_yaml::from_str(yaml).unwrap()
+    }
+
+    #[test]
+    fn a_command_that_reads_the_matrix_is_inlined_and_others_kept() {
+        let commands = commands(concat!(
+            "cross: { steps: [ { run: 'cross test', if: \"matrix.target != ''\" } ] }\n",
+            "outer: { steps: [ cross ] }\n",
+            "plain: { steps: [ { run: make } ] }\n",
+        ));
+        let job = job("matrix: { target: [a] }\nsteps: [ outer, plain ]\n");
+        let inlined = inline(&job, &commands).unwrap();
+        let steps = serde_json::to_string(&inlined.steps).unwrap();
+        assert!(steps.contains("cross test"), "{steps}");
+        assert!(!steps.contains("\"outer\""), "{steps}");
+        assert!(steps.contains("\"plain\""), "{steps}");
+    }
+
+    #[test]
+    fn a_command_with_parameters_that_reads_the_matrix_is_an_error() {
+        let commands = commands(
+            "cross: { parameters: { x: { type: string } }, steps: [ { run: 'echo ${{ matrix.target }}' } ] }\n",
+        );
+        let job = job("matrix: { target: [a] }\nsteps: [ { cross: { x: y } } ]\n");
+        let error = inline(&job, &commands).unwrap_err().to_string();
+        assert!(error.contains("calls it with parameters"), "{error}");
+    }
+}

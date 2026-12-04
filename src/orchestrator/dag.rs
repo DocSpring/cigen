@@ -230,6 +230,14 @@ pub fn job_instances(config: &CigenConfig, job_id: &str) -> Result<Vec<ConcreteJ
         .workflows
         .get(job.workflow.as_deref().unwrap_or("main"))
         .unwrap_or(&default_config);
+    let inlined;
+    let job = if job.matrix.is_some() {
+        inlined = super::matrix_commands::inline(job, &config.commands)
+            .with_context(|| format!("job `{job_id}`"))?;
+        &inlined
+    } else {
+        job
+    };
     let mut instances = expand_matrix_job(job_id, job, wf_config)?;
     for instance in &mut instances {
         instance.instance_id = job_names::provider_job_name(job_id, &instance.instance_id)?;
