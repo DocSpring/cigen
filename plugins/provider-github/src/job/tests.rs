@@ -64,6 +64,7 @@ fn job_mode_context(
         config_file: "cigen.yml".into(),
         config_flag: String::new(),
         install: Install::Job("build_cigen".into()),
+        pass_store: None,
     }
 }
 
