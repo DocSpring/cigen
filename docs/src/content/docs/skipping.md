@@ -32,8 +32,9 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
 Every run step cigen generates says `shell: bash`, and so do the run steps [modules](/docs/modules/) add: GitHub runs a
 step without one with PowerShell on a Windows runner (bash there is Git Bash), and with bash already on Linux and macOS.
 A job with a `container:` is the exception: its steps say no shell, so they run with the container's `sh` and work in
-an image without bash, such as alpine. Steps you write keep their own shell. A Windows runner still can't skip, because there's no Windows release of cigen
-for the install step yet ([#45](https://github.com/DocSpring/cigen/issues/45)).
+an image without bash, such as alpine. Steps you write keep their own shell. A Windows runner still can't skip:
+no cigen release has a Windows build yet, and the install step doesn't fetch one
+([#45](https://github.com/DocSpring/cigen/issues/45)).
 
 The generated steps look like this (trimmed):
 
@@ -221,8 +222,24 @@ file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with
 - [`cigen replay`](/docs/replay/) resolves each channel as of each commit's date instead.
 - `CIGEN_RUST_DIST_URL` points at a mirror with the same layout (tests use a `file://` directory).
 
-Only the module's toolchain is resolved: a toolchain a step installs itself still hashes as words. Node version ranges
-and moving image tags (`rust:latest`) aren't resolved yet either; see [known gaps](/docs/inputs/#known-gaps).
+Only the module's toolchain is resolved: a toolchain a step installs itself still hashes as words. Moving image tags
+(`rust:latest`) aren't resolved either; see [known gaps](/docs/inputs/#known-gaps).
+
+The [`node` module](/docs/modules/#the-node-module) resolves a loose Node version the same way on GitHub. A version
+from `.nvmrc`, `.node-version`, `engines.node` or `version:` that names more than one release (`22`, `22.11`, `lts/*`,
+`lts/jod`, `node`, or an npm range such as `>=20 <23`) is hashed as the newest release it takes in, read from
+`https://nodejs.org/dist/index.json` (prereleases left out), so a new Node release that the version allows reruns the
+job.
+
+- An exact version (`22.12.0`) isn't fetched. A version cigen can't read (`lts/-1`, `stable`) is an error.
+- If the index can't be fetched, the hash step warns and the job runs, as for Rust.
+- A version no release satisfies runs the job with a warning, since setup-node couldn't install it.
+- The module sets `check-latest: true` on `actions/setup-node` for a loose version, so it installs the newest release
+  in its own manifest rather than an older Node in the runner's tool cache. The manifest can lag nodejs.org by hours,
+  and a job that runs then can pass on an older Node than its hash names. Pin an exact version where that matters.
+- `CIGEN_NODE_DIST_URL` points at a mirror with an `index.json` in the same format.
+- On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
+  (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.
 
 ## Scheduled runs
 
@@ -262,7 +279,7 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
-- A new release of a job's floating Rust channel reruns it.
+- A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
 
 ## Limits today
 
@@ -286,7 +303,8 @@ These behaviours are covered by end-to-end tests that run generated workflows in
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.
 - **Floating channels need the network.** The hash step fetches a floating Rust channel's checksum from
-  `static.rust-lang.org`. Without access to it, every job that uses one runs.
+  `static.rust-lang.org`, and Node's release index from `nodejs.org`. Without access to them, every job that uses one
+  runs.
 
 ## On CircleCI
 

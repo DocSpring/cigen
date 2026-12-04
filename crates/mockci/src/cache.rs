@@ -278,13 +278,25 @@ fn copy_entry(source: &Path, target: &Path, is_symlink: bool) -> Result<()> {
     }
     if is_symlink {
         let link = std::fs::read_link(source)?;
-        std::os::unix::fs::symlink(&link, target)
+        symlink(&link, target)
             .with_context(|| format!("linking {} to {}", target.display(), link.display()))?;
     } else {
         std::fs::copy(source, target)
             .with_context(|| format!("copying {} to {}", source.display(), target.display()))?;
     }
     Ok(())
+}
+
+// mockci runs only on Unix, but it builds on Windows too: cigen's tests depend on it, and its
+// Windows CI job builds them.
+#[cfg(unix)]
+fn symlink(link: &Path, target: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(link, target)
+}
+
+#[cfg(not(unix))]
+fn symlink(_link: &Path, _target: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::other("mockci runs only on Unix"))
 }
 
 #[cfg(test)]
