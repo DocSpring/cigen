@@ -41,4 +41,16 @@ const compare = defineCollection({
   }),
 });
 
-export const collections = { docs, caseStudies, compare };
+/** Blog posts. A draft is built only by the dev server, never deployed. */
+const blog = defineCollection({
+  loader: glob({ pattern: "**/*.md", base: "./src/content/blog" }),
+  schema: z.object({
+    title: z.string(),
+    description: z.string(),
+    published: z.coerce.date(),
+    updated: z.coerce.date().optional(),
+    draft: z.boolean().default(false),
+  }),
+});
+
+export const collections = { docs, caseStudies, compare, blog };

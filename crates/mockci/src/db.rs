@@ -149,6 +149,16 @@ impl Db {
         )?)
     }
 
+    /// Marks entries in `scope` saved `max_age` seconds ago or earlier as evicted, as CircleCI
+    /// does 15 days after a save.
+    pub fn expire_cache_entries(&self, scope: &str, now: i64, max_age: i64) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE cache_entries SET evicted_at = ?1
+             WHERE evicted_at IS NULL AND scope = ?2 AND created_at <= ?3",
+            params![now, scope, now - max_age],
+        )?)
+    }
+
     pub fn find_exact_cache_entry(
         &self,
         key: &str,

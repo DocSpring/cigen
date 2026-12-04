@@ -1,0 +1,51 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { type Post, day, postPath, posts } from '../../lib/blog';
+import { href } from '../../lib/docs';
+import { article, breadcrumbs } from '../../lib/seo';
+import '../../styles/docs.css';
+
+export async function getStaticPaths() {
+  return (await posts()).map((post) => ({ params: { slug: post.id }, props: { post } }));
+}
+
+interface Props {
+  post: Post;
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+const { title, description, published, updated, draft } = post.data;
+const path = postPath(post);
+const trail = [
+  { name: 'cigen', path: '/' },
+  { name: 'Blog', path: '/blog/' },
+  { name: title, path },
+];
+---
+
+<Base
+  title={`${title} · cigen blog`}
+  description={description}
+  type="article"
+  jsonLd={[article(Astro.site, { title, description, path, published, updated }), breadcrumbs(Astro.site, trail)]}
+>
+  <div class="wrap docs docs--single">
+    <article class="docs__main">
+      <header class="docs__head">
+        {draft && <p class="label">Draft: built by the dev server only</p>}
+        <p class="label"><a href={href('/blog/')}>Blog</a></p>
+        <h1>{title}</h1>
+        <p class="docs__lede">{description}</p>
+        <p class="docs__meta">
+          <time datetime={published.toISOString()}>{day(published)}</time>
+          {updated && <span>Updated {day(updated)}</span>}
+        </p>
+      </header>
+      <div class="prose">
+        <Content />
+      </div>
+    </article>
+  </div>
+</Base>

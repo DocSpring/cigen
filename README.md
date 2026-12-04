@@ -138,7 +138,7 @@ with v0.2.0. Then follow the [quick start](https://cigen.dev/docs/quick-start/).
 ## Status
 
 cigen is early, and being rebuilt in the open. Today it loads one config in two layouts (a `cigen.yml`, or a `.cigen/`
-directory with a file per job), generates GitHub Actions and CircleCI config byte for byte the same on every run, and
+directory with a file per job), generates the same GitHub Actions and CircleCI config on every run, and
 has `cigen validate`, `cigen hash` and the `rust` module.
 
 Skipping on GitHub Actions is tested end to end in a simulator of GitHub's runner. The generated workflows download the

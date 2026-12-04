@@ -35,7 +35,7 @@ useful escape hatch.
 3. **Never skip on doubt.** If the pass-record store is unreachable or returns garbage, everything runs. Skipping is an
    optimisation and must never fail or block a build.
 4. **Trustworthy pass records.** Fork pull requests can't write them. A forced rerun never needs caches deleted by hand.
-5. **Readable, deterministic output.** Generated files are committed and byte-for-byte reproducible. Provider features
+5. **Readable, deterministic output.** Generated files are committed and reproducible. Provider features
    cigen doesn't model stay available as escape hatches and are passed through untouched, never dropped.
 6. **Fail fast with a fix.** Unknown keys are errors with a suggestion. Errors are available as JSON and say what to do
    next. No silent defaults.
@@ -596,7 +596,7 @@ Small pull requests, each with its tests and STATUS.md:
 An in-house, test-only CI simulator, so bugs like the constant skip-cache key are caught before users hit them:
 
 - Models the provider behaviour cigen relies on: `${{ }}` expressions, `needs`, `if`, job outputs, cache scoping by
-  branch, exact and prefix cache hits, eviction, fork permissions, and later CircleCI's setup workflows and `$BASH_ENV`.
+  branch, exact and prefix cache hits, eviction, fork permissions, and CircleCI's setup workflows and `$BASH_ENV` (built: MOCK_CI.md, "CircleCI mode").
 - Runs generated steps as real shell commands and records pipelines, workflows, jobs, cache hits and skips in SQLite.
 - Scenario tests assert behaviour across runs ("change only a Rust file: clippy must run"; "a fork writes no pass
   record"; "after a merge, `main` reuses the pull request's results for the same tree").

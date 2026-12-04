@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.22.1"
 globset = "0.4.22"
 hex = "0.4.3"
 rusqlite = { version = "0.43.0", features = ["bundled"] }

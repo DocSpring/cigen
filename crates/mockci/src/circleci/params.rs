@@ -1,0 +1,204 @@
+//! `<< ... >>` substitution and command expansion: what CircleCI does to a config before any
+//! step runs. A job's steps come out as a flat list of built-in steps.
+
+use super::config::{CONTINUATION_ORB, Config, Parameter};
+use crate::yaml::scalar;
+use anyhow::{Context, Result, bail};
+use serde_yaml::{Mapping, Value as Yaml};
+use std::collections::BTreeMap;
+
+/// Values `<< name >>` can refer to: `pipeline.parameters.x`, `pipeline.git.branch`,
+/// `parameters.x` inside a command, and so on.
+pub type Values = BTreeMap<String, String>;
+
+/// Replaces every `<< name >>` in `text`. A name with no value is an error, as in CircleCI.
+pub fn substitute(text: &str, values: &Values) -> Result<String> {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<<") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let end = after
+            .find(">>")
+            .with_context(|| format!("unclosed `<<` in `{text}`"))?;
+        let name = after[..end].trim();
+        let value = values.get(name).with_context(|| {
+            format!(
+                "`<< {name} >>` has no value here (known: {})",
+                values.keys().cloned().collect::<Vec<_>>().join(", ")
+            )
+        })?;
+        out.push_str(value);
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// `substitute` over every string in a YAML value, keys included.
+pub fn substitute_yaml(value: &Yaml, values: &Values) -> Result<Yaml> {
+    Ok(match value {
+        Yaml::String(text) => Yaml::String(substitute(text, values)?),
+        Yaml::Sequence(items) => Yaml::Sequence(
+            items
+                .iter()
+                .map(|item| substitute_yaml(item, values))
+                .collect::<Result<_>>()?,
+        ),
+        Yaml::Mapping(map) => Yaml::Mapping(
+            map.iter()
+                .map(|(k, v)| Ok((substitute_yaml(k, values)?, substitute_yaml(v, values)?)))
+                .collect::<Result<Mapping>>()?,
+        ),
+        other => other.clone(),
+    })
+}
+
+/// The value a parameter takes: the one given, else its default. Checks the type and enum.
+pub fn resolve(
+    declared: &BTreeMap<String, Parameter>,
+    given: &BTreeMap<String, Yaml>,
+    what: &str,
+) -> Result<BTreeMap<String, String>> {
+    for name in given.keys() {
+        if !declared.contains_key(name) {
+            bail!("{what} has no parameter `{name}`");
+        }
+    }
+    declared
+        .iter()
+        .map(|(name, parameter)| {
+            let value = given
+                .get(name)
+                .or(parameter.default.as_ref())
+                .with_context(|| format!("{what} needs a value for parameter `{name}`"))?;
+            let ok = matches!(
+                (parameter.kind.as_str(), value),
+                ("boolean", Yaml::Bool(_))
+                    | ("integer", Yaml::Number(_))
+                    | ("string" | "enum", Yaml::String(_))
+                    | ("string", Yaml::Number(_) | Yaml::Bool(_))
+            );
+            if !ok {
+                bail!(
+                    "{what}: parameter `{name}` is a {}, got {value:?}",
+                    parameter.kind
+                );
+            }
+            let text = scalar(value)?;
+            if parameter.kind == "enum" && !parameter.allowed.contains(&text) {
+                bail!("{what}: `{text}` isn't one of parameter `{name}`'s values");
+            }
+            Ok((name.clone(), text))
+        })
+        .collect()
+}
+
+/// A built-in step after expansion, still as YAML, with its kind.
+#[derive(Debug, Clone)]
+pub struct Expanded {
+    pub kind: String,
+    /// The step's settings (`{}` for a bare `checkout`, the command for a string `run`).
+    pub body: Yaml,
+}
+
+const BUILT_IN: &[&str] = &["checkout", "run", "restore_cache", "save_cache"];
+const MAX_DEPTH: usize = 16;
+
+/// Expands `steps` (already substituted) into built-in steps, following commands.
+pub fn expand(config: &Config, steps: &[Yaml], pipeline: &Values) -> Result<Vec<Expanded>> {
+    let mut out = Vec::new();
+    expand_into(config, steps, pipeline, 0, &mut out)?;
+    Ok(out)
+}
+
+fn expand_into(
+    config: &Config,
+    steps: &[Yaml],
+    pipeline: &Values,
+    depth: usize,
+    out: &mut Vec<Expanded>,
+) -> Result<()> {
+    if depth > MAX_DEPTH {
+        bail!("commands nest more than {MAX_DEPTH} deep; is one calling itself?");
+    }
+    for step in steps {
+        let (name, body) = match step {
+            Yaml::String(name) => (name.clone(), Yaml::Null),
+            Yaml::Mapping(single) if single.len() == 1 => {
+                let (name, body) = single.iter().next().unwrap();
+                (scalar(name)?, body.clone())
+            }
+            other => bail!("a step must be a name or a one-key mapping, found {other:?}"),
+        };
+        if BUILT_IN.contains(&name.as_str())
+            || name == "continuation/continue"
+            || name == "continuation/finish"
+        {
+            if name.starts_with("continuation/") && !config.has_continuation_orb {
+                bail!("`{name}` needs `orbs: {{ continuation: {CONTINUATION_ORB}@<version> }}`");
+            }
+            out.push(Expanded { kind: name, body });
+            continue;
+        }
+        if name == "when" || name == "unless" {
+            let body = body
+                .as_mapping()
+                .context("`when` needs `condition` and `steps`")?;
+            crate::yaml::check_keys(body, &["condition", "steps"], "conditional step")?;
+            let condition = match body.get("condition") {
+                Some(Yaml::Bool(b)) => *b,
+                Some(Yaml::String(s)) if s == "true" || s == "false" => s == "true",
+                other => bail!("mockci models only boolean `condition`s, found {other:?}"),
+            };
+            if condition == (name == "when") {
+                let Some(Yaml::Sequence(inner)) = body.get("steps") else {
+                    bail!("`{name}` needs `steps`");
+                };
+                expand_into(config, inner, pipeline, depth + 1, out)?;
+            }
+            continue;
+        }
+        let command = config.commands.get(&name).with_context(|| {
+            format!("step `{name}` isn't a built-in step mockci models or a command in the config")
+        })?;
+        let given: BTreeMap<String, Yaml> = match &body {
+            Yaml::Null => BTreeMap::new(),
+            Yaml::Mapping(map) => map
+                .iter()
+                .map(|(k, v)| Ok((scalar(k)?, v.clone())))
+                .collect::<Result<_>>()?,
+            other => bail!("command `{name}` takes a mapping of parameters, found {other:?}"),
+        };
+        let mut values = pipeline.clone();
+        for (key, value) in resolve(&command.parameters, &given, &format!("command `{name}`"))? {
+            values.insert(format!("parameters.{key}"), value);
+        }
+        let inner = command
+            .steps
+            .iter()
+            .map(|step| substitute_yaml(step, &values))
+            .collect::<Result<Vec<_>>>()
+            .with_context(|| format!("in command `{name}`"))?;
+        expand_into(config, &inner, pipeline, depth + 1, out)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn substitutes_with_and_without_spaces_and_rejects_unknown_names() {
+        let values = Values::from([("parameters.x".to_string(), "one".to_string())]);
+        assert_eq!(
+            substitute("a << parameters.x >> <<parameters.x>>", &values).unwrap(),
+            "a one one"
+        );
+        let error = substitute("<< parameters.y >>", &values)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("parameters.y"), "{error}");
+    }
+}
