@@ -10,6 +10,9 @@ Each release's section is its GitHub release notes.
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
 - The `rust` module refuses a `rust-toolchain.toml` (or `rust-toolchain`) that names no `channel`: rustup would use the
   runner's default toolchain, which moves. Add `channel = "stable"` (or a version) under `[toolchain]`.
+- In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
+  on: the run steps modules add on GitHub now say `shell: bash` (except in a container job), and a job's hash covers
+  its modules' steps for every provider the config names.
 
 ### Skipping
 
@@ -19,6 +22,10 @@ Each release's section is its GitHub release notes.
   job. With several planned workflows, each gate is `cigen_gate_<workflow>`. Jobs without inputs, with a GitHub matrix
   or whose `if` calls `failure()`, `always()` or `cancelled()` aren't planned; the first two make every job they need
   run. See [Skipping: the planner](https://cigen.dev/docs/skipping/#the-planner).
+- Every run step cigen generates on GitHub, and every run step a module adds there, says `shell: bash`. GitHub runs a
+  step without one with PowerShell on Windows runners; this is the first step towards skipping there (#45), which still
+  needs a Windows release. A job with a `container:` is the exception: its steps say no `shell:`, so they run with `sh`
+  in the container as before, and an image without bash (alpine, busybox) keeps working.
 - A floating Rust channel is resolved when a job is hashed: `cigen hash` fetches the channel's current manifest checksum
   from `static.rust-lang.org`, so a new release reruns the jobs that use it instead of letting them skip. If the fetch
   fails, the job runs. `cigen explain` shows what each channel resolved to.

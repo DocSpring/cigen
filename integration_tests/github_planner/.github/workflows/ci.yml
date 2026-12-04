@@ -365,6 +365,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -379,6 +380,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_MATRIX: ${{ toJSON(matrix) }}
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -389,6 +391,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -397,6 +400,7 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - run: echo "${{ matrix.target }}"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
@@ -413,6 +417,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:

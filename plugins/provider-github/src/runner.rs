@@ -31,18 +31,9 @@ pub(crate) fn determine_runner(image: &str) -> (Option<Value>, Option<Value>) {
         return (Some(Value::String("ubuntu-latest".into())), None);
     }
 
-    if image.trim().starts_with("${{") {
-        return (Some(Value::String(image.to_string())), None);
-    }
-
-    // A runner label (`ubuntu-latest`, `macos-15`) never contains `:` or `/`; an image such as
-    // `ubuntu:24.04` does, and runs in a container on the default runner.
-    let is_runner_label = !image.contains(':') && !image.contains('/');
-    if is_runner_label
-        && (image.starts_with("ubuntu")
-            || image.starts_with("macos")
-            || image.starts_with("windows"))
-    {
+    // A runner label (`ubuntu-latest`, `macos-15`) or an expression (`${{ matrix.os }}`) is
+    // `runs-on`; an image such as `ubuntu:24.04` runs in a container on the default runner.
+    if !cigen::schema::is_container_image(image) {
         return (Some(Value::String(image.to_string())), None);
     }
 

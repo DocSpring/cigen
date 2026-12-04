@@ -90,6 +90,14 @@ pub(crate) fn render_job(
         }
     }
 
+    // A container job runs a step with no `shell:` with `sh` in the container, and `shell: bash`
+    // there fails where the image has no bash, so its steps keep GitHub's default.
+    let shell = if job_map.contains_key("container") {
+        None
+    } else {
+        Some("bash")
+    };
+
     if !job.needs.is_empty() {
         job_map.insert(
             Value::String("needs".into()),
@@ -169,28 +177,34 @@ pub(crate) fn render_job(
     // cigen on PATH: from the install job's artifact (for every job, whose steps may run it), or
     // the release that generated the workflow (for jobs that check their inputs).
     if has_download_step {
-        steps.push(Value::Mapping(download_cigen_step()));
-        steps.push(Value::Mapping(prepare_cigen_step()));
+        steps.push(Value::Mapping(with_shell(shell, download_cigen_step())));
+        steps.push(Value::Mapping(with_shell(shell, prepare_cigen_step())));
     } else if (skip_flow.is_some() || planned)
         && let Install::Release { version } = &context.install
     {
-        steps.push(Value::Mapping(install_release_step(version)));
+        steps.push(Value::Mapping(with_shell(
+            shell,
+            install_release_step(version),
+        )));
     }
 
     // PHASE 2: Skip check (before installing any heavy dependencies)
     if let Some(flow) = &skip_flow {
-        steps.push(Value::Mapping(flow.compute_step.clone()));
+        steps.push(Value::Mapping(with_shell(shell, flow.compute_step.clone())));
         steps.push(Value::Mapping(flow.restore_step.clone()));
-        steps.push(Value::Mapping(flow.skip_step.clone()));
+        steps.push(Value::Mapping(with_shell(shell, flow.skip_step.clone())));
     }
     if planned {
         let expect = format!("${{{{ needs.{PLAN_JOB}.outputs.hash_{} }}}}", job.id);
-        steps.push(Value::Mapping(compute_hash_step(
-            &job.config_id,
-            &context.config_flag,
-            &job.modules_digest,
-            &matrix,
-            Some(&expect),
+        steps.push(Value::Mapping(with_shell(
+            shell,
+            compute_hash_step(
+                &job.config_id,
+                &context.config_flag,
+                &job.modules_digest,
+                &matrix,
+                Some(&expect),
+            ),
         )));
     }
 
@@ -201,7 +215,7 @@ pub(crate) fn render_job(
         if let Some(condition) = skip_condition {
             apply_condition(&mut node_step, condition);
         }
-        steps.push(Value::Mapping(node_step));
+        steps.push(Value::Mapping(with_shell(shell, node_step)));
     }
 
     // PHASE 4: User-defined steps (only if not skipped)
@@ -214,14 +228,14 @@ pub(crate) fn render_job(
 
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {
-        steps.push(Value::Mapping(flow.record_step));
+        steps.push(Value::Mapping(with_shell(shell, flow.record_step)));
         steps.push(Value::Mapping(flow.save_step));
     }
 
     // PHASE 6: A planned job says it passed, for the gate to record (only if every step
     // succeeded: `continue-on-error` on the job hides a failure from the gate's `needs`).
     if planned {
-        steps.push(Value::Mapping(passed_step()));
+        steps.push(Value::Mapping(with_shell(shell, passed_step())));
     }
 
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
@@ -246,6 +260,18 @@ fn passed_step() -> Mapping {
         "run".into(),
         Value::String(format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n")),
     );
+    step
+}
+
+/// `step` with `shell:` if it's a run step and there is one. GitHub runs a step without
+/// `shell:` with PowerShell on Windows runners (Git Bash is `bash` there), and bash already on
+/// Linux and macOS, so every step cigen writes says `shell: bash`, except in a container job.
+fn with_shell(shell: Option<&str>, mut step: Mapping) -> Mapping {
+    if let Some(shell) = shell
+        && step.contains_key("run")
+    {
+        step.insert(Value::String("shell".into()), Value::String(shell.into()));
+    }
     step
 }
 
