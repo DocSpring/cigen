@@ -632,7 +632,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
-  writes.
+  writes. `task ci` (`prettier-check`) and CI's `prettier` job check every other YAML and Markdown file with
+  `prettier --check`; the job uses the `node` module with the root `package.json`'s pinned pnpm.
 
 ## Known problems
 
