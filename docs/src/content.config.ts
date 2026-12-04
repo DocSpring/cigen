@@ -26,7 +26,6 @@ const caseStudies = defineCollection({
   }),
 });
 
-
 /** Honest comparisons with tools people use instead of cigen, one page per tool. */
 const compare = defineCollection({
   loader: glob({ pattern: "**/*.md", base: "./src/content/compare" }),
