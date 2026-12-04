@@ -196,8 +196,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/module_node.rs`: a job using the `node` module installs nothing when it skips, and reruns in mockci when its
   lockfile, `.npmrc`, `pnpm-workspace.yaml`, a workspace package's `package.json`, `patches/`, a pnpmfile (default or
   named in `pnpm-workspace.yaml` or `.npmrc`), Yarn's plugins or cache, a file `.yarnrc.yml` names (`yarnPath`,
-  a plugin, `cacheFolder`, `patchFolder`, including a nested package's `.yarnrc.yml`), the root's package manager config, the root
-  `.nvmrc`, a package-level `.node-version`, `engines.node` or its parameters change.
+  a plugin, `cacheFolder`, `patchFolder`, including a nested package's `.yarnrc.yml`), the root's package manager
+  config, the root `.nvmrc`, a package-level `.node-version`, `engines.node` or its parameters change.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
