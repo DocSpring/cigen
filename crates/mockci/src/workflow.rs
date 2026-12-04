@@ -20,6 +20,8 @@ pub struct Workflow {
 #[derive(Debug, Clone)]
 pub struct Job {
     pub id: String,
+    /// The job's `name:`, which names its check run. Expressions in it aren't evaluated.
+    pub name: Option<String>,
     pub runs_on: String,
     pub container: Option<String>,
     pub needs: Vec<String>,
@@ -31,6 +33,13 @@ pub struct Job {
     /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
     pub has_matrix: bool,
     pub steps: Vec<Step>,
+}
+
+impl Job {
+    /// The name of the check run GitHub reports for the job.
+    pub fn check_name(&self) -> String {
+        self.name.clone().unwrap_or_else(|| self.id.clone())
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -175,8 +184,13 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         Some(Yaml::Mapping(run)) => optional_scalar(run, "shell")?,
         _ => None,
     };
+    let name = optional_scalar(map, "name")?;
+    if name.as_deref().is_some_and(|name| name.contains("${{")) {
+        bail!("mockci doesn't evaluate expressions in a job's `name` yet");
+    }
     Ok(Job {
         id: id.to_string(),
+        name,
         runs_on,
         container,
         needs,
