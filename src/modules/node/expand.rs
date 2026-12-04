@@ -68,10 +68,9 @@ impl Node {
             }
             Version::Given(version) | Version::Engines { range: version, .. } => {
                 let value = match &hashed {
-                    Some(output) => format!(
-                        "${{{{ {output} || '{}' }}}}",
-                        version.replace('\'', "''")
-                    ),
+                    Some(output) => {
+                        format!("${{{{ {output} || '{}' }}}}", version.replace('\'', "''"))
+                    }
                     None => version.clone(),
                 };
                 with.insert("node-version".to_string(), Value::from(value));

@@ -79,7 +79,13 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
             println!("{warning}");
         }
-        if let Some(warning) = expect_warning(job_id, args.expect.as_deref(), &job_hash.hash) {
+        // A hash used once (a version cigen couldn't resolve, a file it can't hash) can't be
+        // the plan's, and that's not a bug.
+        let expect = args
+            .expect
+            .as_deref()
+            .filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
+        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash) {
             println!("{warning}");
         }
         // Before the hash, which a step reads last: the release the job's `setup-node` installs.

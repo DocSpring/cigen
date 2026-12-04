@@ -14,6 +14,7 @@ mod expand;
 mod image;
 mod inputs;
 pub(in crate::modules) mod manager;
+mod manifest;
 mod version;
 
 use manager::{Manager, PackageManager};
@@ -91,6 +92,8 @@ struct Node {
     /// Files at paths the package manager's config names (a pnpmfile, Yarn's `yarnPath`,
     /// plugins, cache and patch folders), relative to the project root.
     custom_inputs: Vec<String>,
+    /// What a manifest points the install at that cigen can't hash: the job always runs.
+    unhashable: Vec<String>,
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
@@ -116,9 +119,14 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     let circleci_image_error = image::circleci_image_error(context.image, &version);
-    let custom_inputs = custom::custom_inputs(root, &path)?;
+    let mut custom_inputs = custom::custom_inputs(root, &path)?;
+    let manifest = manifest::manifest_inputs(root, &path)?;
+    custom_inputs.extend(manifest.patterns);
+    custom_inputs.sort();
+    custom_inputs.dedup();
     Ok(Box::new(Node {
         custom_inputs,
+        unhashable: manifest.problems,
         path,
         version,
         manager,
@@ -169,22 +177,27 @@ impl Module for Node {
     /// setup-node. On CircleCI the job's image decides, and its exact tag is in the hash already;
     /// a CircleCI job of a config that targets both providers resolves too, which can only cost a
     /// rerun.
+    ///
+    /// And each file a manifest points the install at that cigen can't hash, on any provider:
+    /// it makes the job run every time.
     fn floating(
         &self,
         _root: &Path,
         providers: &[String],
     ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
-        let Some(spec) = self.version.spec() else {
-            return Ok(Vec::new());
-        };
-        if !providers.iter().any(|provider| provider == "github") {
-            return Ok(Vec::new());
+        use crate::hashing::floating::{FloatingPin, node_spec};
+        let mut pins: Vec<FloatingPin> = self
+            .unhashable
+            .iter()
+            .map(|problem| FloatingPin::unhashable(problem.clone()))
+            .collect();
+        if let Some(spec) = self.version.spec()
+            && providers.iter().any(|provider| provider == "github")
+        {
+            node_spec(spec)?;
+            pins.push(FloatingPin::node(spec.to_string(), &self.path));
         }
-        crate::hashing::floating::node_spec(spec)?;
-        Ok(vec![crate::hashing::floating::FloatingPin::node(
-            spec.to_string(),
-            &self.path,
-        )])
+        Ok(pins)
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {

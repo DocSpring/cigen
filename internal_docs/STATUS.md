@@ -139,10 +139,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen hash` and `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from
   `CIGEN_RUST_DIST_URL` (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it.
   The `node` module's loose version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as
-  `engines.node`'s `>=20 <23`; `node.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL` (default
-  `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out, that the
-  version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. On GitHub an
-  exact version is a pin too, resolving to itself, and the hash step writes each module's release as
+  `engines.node`'s `>=20 <23`; `src/hashing/floating/node/mod.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL`
+  (default `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out,
+  that the version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. On
+  GitHub an exact version is a pin too, resolving to itself, and the hash step writes each module's release as
   `node_release_<digest of the module's path>`. setup-node's `node-version` reads it (the version as written, with
   `check-latest: true` for a loose one, when it's empty or the job has no hash step), so a version changed without
   regenerating still installs the release the hash names. The planner writes each planned job's releases as
@@ -191,7 +191,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     `package.json` under `path`, and in `path` and each folder above it the lockfiles, workspace and package manager
     config, the pnpmfile, Yarn's plugins, releases and cache, patches and the version files, nested package manager
     config under `path`, and files the config names elsewhere (a `pnpmfile`; Yarn's `yarnPath`, plugin paths,
-    `cacheFolder`, `patchFolder`, read from nested `.yarnrc.yml` files too), to the job's inputs.
+    `cacheFolder`, `patchFolder`, read from nested `.yarnrc.yml` files too), to the job's inputs. It also adds the files
+    the manifests point the install at (`manifest/`): pnpm's `patchedDependencies` and Yarn's `patch:` paths, a
+    `file:` tarball or every tracked file in a `file:` directory (or npm's bare `./` path), a `link:` or `portal:`
+    package's `package.json`, and Yarn's `exec:` scripts, read from the `package.json` files in and above `path` and
+    under it and from `pnpm-workspace.yaml` in and above it, and followed into each local package's own `package.json`.
+    Yarn's percent-encoded `patch:` sources and paths are decoded. Manifests the install reads (in and above `path`,
+    workspace members, followed local packages) are strict: a path outside the project or invalid JSON fails
+    generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a
+    form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
+    package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
   - `playwright` (GitHub only): reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
     the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
@@ -528,6 +537,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   named in `pnpm-workspace.yaml` or `.npmrc`), Yarn's plugins or cache, a file `.yarnrc.yml` names (`yarnPath`,
   a plugin, `cacheFolder`, `patchFolder`, including a nested package's `.yarnrc.yml`), the root's package manager
   config, the root `.nvmrc`, a package-level `.node-version`, `engines.node` or its parameters change.
+  `tests/module_node_manifest_files.rs`: it reruns when a file a manifest points the install at changes: a pnpm patch
+  (from `package.json` or `pnpm-workspace.yaml`), a Yarn `patch:` (relative or `~/`), a `file:` tarball, a file in a
+  `file:` directory or npm's bare path, a `link:` or `portal:` package's `package.json`, a tarball a linked package
+  names, a workspace member's tarball, a patched `file:` tarball (Yarn's percent-encoded source), or an `exec:`
+  script; not when a linked package's source changes outside `inputs`; and every time when a referenced file is
+  gitignored.
 - `tests/module_kache.rs`: a job using the `kache` module sets kache up only when it runs, reruns in mockci when a
   `.kache.toml` or the version changes, and compiles without kache when the action fails after exporting
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
@@ -583,9 +598,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
    moving image tag (`rust:latest`) isn't resolved to a digest. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
-   as words; only the `rust` module's channel is resolved (known problem 31). Patches in a folder of the project's own
-   (outside `patches/` and `.yarn/patches/`) aren't added. Toolchain pins and lockfiles go into every job, so a
-   `yarn.lock` change reruns Rust jobs.
+   as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into
+   every job, so a `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
    still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix always
    runs under the planner (each entry checks its own pass in the job), and the planner costs a runner on the critical
