@@ -197,7 +197,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
-    hit, and a marker is recorded on success. A job with GitHub's own matrix (`github: { strategy }`) passes each
+    hit, and a marker is recorded on success. When a job or its workflow sets `defaults.run.working-directory`, every
+    `run:` step cigen generates gets `working-directory: ${{ github.workspace }}` (`working_directory.rs`), so it
+    still finds the config and the markers; the user's steps keep the default. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
     entry (`JobDefinition.matrix_entry`), and `cigen hash --matrix` hashes the job as that instance runs it
     (`src/hashing/matrix.rs`), so changing one entry reruns only that instance. A job that needs a matrix job hashes
@@ -402,6 +404,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
+- `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too), a
+  job's or the top-level `defaults.run.working-directory`, or after a `cd` makes the job run in mockci, a CircleCI run
+  step's `working_directory` changes the hash, and a file no word names doesn't. `tests/mockci_defaults.rs`: mockci's
+  `defaults.run` (`shell` and `working-directory`, workflow then job then step).
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
   (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
   (`docs/src/content/blog/`) and the README, and the homepage's config, is run through `cigen generate`; examples of
@@ -453,7 +459,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 ## Known problems
 
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
-   steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
+   steps are looked up from the root and from each directory the step may start in (its `working-directory` or a
+   CircleCI run step's `working_directory`, GitHub's `defaults.run.working-directory`, a `cd` or `pushd` target), but
+   a directory given by an expression or a variable (`${{ matrix.dir }}`, `$APP_DIR`) can't be followed. A
    moving image tag (`rust:latest`) isn't resolved to a digest, and neither is a loose Node version in the `node`
    module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes

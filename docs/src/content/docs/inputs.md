@@ -96,8 +96,11 @@ On top of the job's `inputs`, a job's hash covers:
 - **Services** the job names.
 - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
-  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A local action (`uses: ./path`) brings every
-  file in its directory.
+  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A word is looked up from the project root and
+  from each directory the step may start in: its `working-directory` (a CircleCI run step's `working_directory`),
+  GitHub's `defaults.run.working-directory` (the job's, the workflow's or the top-level `github:` block's), and any
+  directory a `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. A local action
+  (`uses: ./path`) brings every file in its directory.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -111,7 +114,8 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 ### Known gaps
 
 - Files that a named script mentions aren't followed.
-- Paths in steps are looked up from the project root, so a step with a different working directory can miss its script.
+- A working directory or `cd` target given by an expression or a variable (`${{ matrix.dir }}`, `$APP_DIR`) can't be
+  followed, so a script named from there can be missed.
 - A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
   the job.
 - A Node version range (`.nvmrc` with `20`, `lts/*`) isn't resolved, so a new Node release doesn't rerun the job.

@@ -7,8 +7,13 @@
 //! - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 //! - **Files its steps name**: any word in a step (a run command, an action's inputs) that is a
 //!   path to a file in the project, such as `sh scripts/test.sh` or
-//!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path`) brings every file
-//!   in its directory. Files those files mention are not followed.
+//!   `require('./.github/wait-for-checks.js')`. A word is looked up from the project root and
+//!   from every directory the step may start in: its `working-directory` (GitHub) or
+//!   `working_directory` (a CircleCI run step), GitHub's `defaults.run.working-directory` (the
+//!   job's, its workflow's or the top-level `github:` block's), and each directory a `cd` or
+//!   `pushd` in the step names. A directory given by an expression or a variable can't be
+//!   followed. A local action (`uses: ./path`) brings every file in its directory. Files those
+//!   files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
@@ -17,15 +22,18 @@
 //!   files it contributes (see `crate::modules`).
 
 mod packages;
+mod paths;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
+pub(crate) use paths::project_path;
+use paths::{cd_targets, default_working_directory, directory, resolve, words};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
-use std::path::{Component, Path};
+use std::path::Path;
 
 /// Toolchain version files, hashed into every job that has them in its project root.
 pub const TOOLCHAIN_PINS: &[&str] = &[
@@ -130,8 +138,23 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     for name in &commands {
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
+    // Where a step starts when it doesn't say: the root, and any default working directory.
+    let workflow = job
+        .workflow
+        .as_ref()
+        .and_then(|name| config.workflows.get(name));
+    let mut dirs = vec![String::new()];
+    dirs.extend(
+        [
+            job.github.as_ref(),
+            workflow.and_then(|workflow| workflow.github.as_ref()),
+            config.github.as_ref(),
+        ]
+        .into_iter()
+        .filter_map(default_working_directory),
+    );
     for value in &steps {
-        files_named(value, project_root, &mut files)?;
+        files_named(value, project_root, &dirs, &mut files)?;
     }
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         if project_root.join(pin).is_file() {
@@ -176,29 +199,51 @@ fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
     }
 }
 
-/// Adds every file in the project that a string in `value` names.
-fn files_named(value: &Value, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
+/// Adds every file in the project that a string in `value` names, from the root or any of
+/// `dirs` (project directories, `""` for the root) or the directories a step in it starts in.
+fn files_named(
+    value: &Value,
+    root: &Path,
+    dirs: &[String],
+    files: &mut BTreeSet<String>,
+) -> Result<()> {
     match value {
         Value::String(text) => {
+            let mut starts = dirs.to_vec();
+            for target in cd_targets(text) {
+                for dir in dirs {
+                    starts.extend(directory(dir, target));
+                }
+            }
             for word in words(text) {
-                let Some(relative) = project_path(word) else {
-                    continue;
-                };
-                let path = root.join(&relative);
-                if path.is_file() {
-                    files.insert(relative);
+                for dir in &starts {
+                    let Some(relative) = resolve(dir, word) else {
+                        continue;
+                    };
+                    if root.join(&relative).is_file() {
+                        files.insert(relative);
+                    }
                 }
             }
         }
         Value::Array(items) => {
             for item in items {
-                files_named(item, root, files)?;
+                files_named(item, root, dirs, files)?;
             }
         }
         Value::Object(map) => {
             local_action(map, root, files)?;
+            // A step's own working directory, from wherever it could start.
+            let mut dirs = dirs.to_vec();
+            for key in ["working-directory", "working_directory"] {
+                if let Some(Value::String(own)) = map.get(key) {
+                    let found: Vec<String> =
+                        dirs.iter().filter_map(|dir| directory(dir, own)).collect();
+                    dirs.extend(found);
+                }
+            }
             for item in map.values() {
-                files_named(item, root, files)?;
+                files_named(item, root, &dirs, files)?;
             }
         }
         _ => {}
@@ -226,27 +271,6 @@ fn local_action(map: &Map<String, Value>, root: &Path, files: &mut BTreeSet<Stri
         }
     }
     Ok(())
-}
-
-/// The words of a step's text: split on whitespace, quotes and shell punctuation, so
-/// `FOO=1 ./bin/run --config=ci/a.yml` gives `./bin/run` and `ci/a.yml`.
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=,{}[]".contains(c))
-        .filter(|word| !word.is_empty())
-}
-
-/// A word as a path inside the project, or None for absolute paths and paths that leave it.
-pub(crate) fn project_path(word: &str) -> Option<String> {
-    let path = Path::new(word.strip_prefix("./").unwrap_or(word));
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => parts.push(part.to_str()?),
-            Component::CurDir => {}
-            _ => return None,
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// JSON with object keys sorted, so equal values always hash the same.

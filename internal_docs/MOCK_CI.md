@@ -16,7 +16,8 @@ what GitHub would do with it.
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`.
 - **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, a job skipped when a job it needs didn't
-  succeed, `continue-on-error` on steps and jobs, `defaults.run.shell`.
+  succeed, `continue-on-error` on steps and jobs, `defaults.run`'s `shell` and `working-directory` (the
+  workflow's, then the job's key by key, then a step's own `working-directory`; any other key is an error).
 - **Service containers** (`src/services.rs`): a job's `services` are parsed strictly (each needs an `image`; `ports`
   must be ports), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given

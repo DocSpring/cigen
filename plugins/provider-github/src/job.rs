@@ -134,6 +134,11 @@ pub(crate) fn render_job(
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 
     let mut steps: Vec<Value> = Vec::new();
+    // Steps cigen generates start in the workspace root when a default working directory would
+    // move them (`working_directory.rs`); the user's steps, kept apart here, don't.
+    let pin =
+        context.workflow_working_directory || crate::working_directory::sets_default(&job_map);
+    let mut user_range = 0..0;
 
     // PHASE 1: Minimal setup for skip check (checkout + cigen binary)
     let checkout_step = build_checkout_step(job);
@@ -168,12 +173,14 @@ pub(crate) fn render_job(
     }
 
     // PHASE 4: User-defined steps (only if not skipped)
+    user_range.start = steps.len();
     for mut rendered in user_steps {
         if let Some(condition) = skip_condition {
             apply_condition(&mut rendered, condition);
         }
         steps.push(Value::Mapping(rendered));
     }
+    user_range.end = steps.len();
 
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {
@@ -181,6 +188,15 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(flow.save_step));
     }
 
+    if pin {
+        for (index, step) in steps.iter_mut().enumerate() {
+            if let Value::Mapping(step) = step
+                && !user_range.contains(&index)
+            {
+                crate::working_directory::pin_to_workspace(step);
+            }
+        }
+    }
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
 
     Ok(job_map)
@@ -210,6 +226,7 @@ mod tests {
             config_file: "cigen.yml".into(),
             config_flag: String::new(),
             install: crate::context::Install::Job("build_cigen".into()),
+            workflow_working_directory: false,
         };
         let rendered = render_job(&job, &context, Some("build_cigen")).unwrap();
 

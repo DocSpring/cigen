@@ -20,6 +20,12 @@ Each release's section is its GitHub release notes.
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
 - A scheduled run (`on: schedule`) never skips, and still records its pass.
+- A script a step names is found from the directory the step runs in, not only the project root: its
+  `working-directory` (a CircleCI run step's `working_directory`), GitHub's `defaults.run.working-directory`, or a `cd`
+  earlier in the step (`cd tools && sh check.sh`). Editing such a script used to leave the job skipping.
+- With GitHub's `defaults.run.working-directory` on a job or workflow, cigen's own steps (installing cigen, hashing,
+  the skip check, recording) start in the workspace root (`working-directory: ${{ github.workspace }}`). They started
+  in the default directory, where they couldn't find the config, and the job failed.
 - `cigen replay` resolves floating channels as of each commit's date. `--no-resolve` treats them as never changing, for
   offline use, and says that overstates skips.
 - CircleCI jobs skip when their inputs already passed. The generated setup workflow installs cigen, looks up each job's
