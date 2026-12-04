@@ -74,6 +74,15 @@ pub fn config_to_proto(
             schema::CigenInstall::Release => String::new(),
             schema::CigenInstall::Job(job) => job.clone(),
         },
+        pass_store_url: config
+            .pass_store
+            .as_ref()
+            .map(|store| store.url.clone())
+            .unwrap_or_default(),
+        pass_store_generation: config
+            .pass_store
+            .as_ref()
+            .map_or(0, |store| store.generation),
     }
 }
 

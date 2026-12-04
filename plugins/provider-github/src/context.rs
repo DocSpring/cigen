@@ -30,6 +30,16 @@ pub(crate) struct Context<'a> {
     /// The workflow being rendered sets `defaults.run.working-directory` (itself, or through
     /// the top-level `github:` block). Set per workflow.
     pub(crate) workflow_working_directory: bool,
+    /// The HTTP pass-record store `skip: planner` workflows use, if the config names one; the
+    /// GitHub Actions cache otherwise.
+    pub(crate) pass_store: Option<PassStore>,
+}
+
+/// `pass_store:` from the config.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PassStore {
+    pub(crate) url: String,
+    pub(crate) generation: u32,
 }
 
 impl<'a> Context<'a> {
@@ -67,6 +77,10 @@ impl<'a> Context<'a> {
             config_flag: config_flag(&schema.config_file)?,
             install: install(schema, core_version)?,
             workflow_working_directory: false,
+            pass_store: (!schema.pass_store_url.is_empty()).then(|| PassStore {
+                url: schema.pass_store_url.clone(),
+                generation: schema.pass_store_generation,
+            }),
         })
     }
 }

@@ -21,6 +21,7 @@ fn builder_job_does_not_receive_download_step() {
         config_flag: String::new(),
         install: crate::context::Install::Job("build_cigen".into()),
         workflow_working_directory: false,
+        pass_store: None,
     };
     let rendered = render_job(&job, &context, Some("build_cigen"), None).unwrap();
 

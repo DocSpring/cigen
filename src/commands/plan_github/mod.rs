@@ -90,6 +90,22 @@ impl GithubPlanArgs {
     pub fn requested(&self) -> bool {
         self.github_hashes || self.github_decide
     }
+
+    /// A flag given that only `--github-hashes` or `--github-decide` reads, if there is one.
+    pub fn ci_only_flag(&self) -> Option<&'static str> {
+        [
+            (!self.github_jobs.is_empty(), "--github-job"),
+            (!self.github_matrix.is_empty(), "--github-matrix"),
+            (!self.hits.is_empty(), "--hit"),
+            (!self.always.is_empty(), "--always"),
+            (!self.needs.is_empty(), "--needs"),
+            (self.run_attempt != "1", "--run-attempt"),
+            (!self.force.is_empty(), "--force"),
+            (!self.event.is_empty(), "--event"),
+        ]
+        .into_iter()
+        .find_map(|(given, flag)| given.then_some(flag))
+    }
 }
 
 pub fn run(args: &GithubPlanArgs, base_dir: &Path, config: Option<&Path>) -> Result<()> {

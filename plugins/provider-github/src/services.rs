@@ -93,6 +93,7 @@ mod tests {
             config_flag: String::new(),
             install: crate::context::Install::Job("build_cigen".into()),
             workflow_working_directory: false,
+            pass_store: None,
         }
     }
 

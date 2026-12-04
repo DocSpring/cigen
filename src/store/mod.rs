@@ -13,7 +13,7 @@ mod http;
 mod key;
 mod oidc;
 
-pub use http::{Auth, CALL_TIMEOUT, HttpStore, LOOKUP_DEADLINE, MAX_LOOKUP_KEYS};
+pub use http::{Auth, CALL_TIMEOUT, HttpStore, LOOKUP_DEADLINE, MAX_LOOKUP_KEYS, may_carry_token};
 pub use key::PassKey;
 pub use oidc::{AUDIENCE, github_oidc_token, request_oidc_token};
 

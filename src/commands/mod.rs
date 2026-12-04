@@ -6,6 +6,7 @@ mod pipeline_args;
 mod plan;
 mod plan_circleci;
 mod plan_github;
+mod plan_local;
 mod record;
 mod replay;
 pub mod report;

@@ -146,17 +146,18 @@ steps:
 
 ## Top-level keys
 
-| Key             | What it is                                                                                    |
-| --------------- | --------------------------------------------------------------------------------------------- |
-| `provider`      | Required. `github`, `circleci`, or a list of both.                                            |
-| `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).             |
-| `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                           |
-| `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                          |
-| `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner). |
-| `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                    |
-| `github`        | Passed to the GitHub provider untouched.                                                      |
-| `circleci`      | Passed to the CircleCI provider untouched.                                                    |
-| `$schema`       | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                     |
+| Key             | What it is                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `provider`      | Required. `github`, `circleci`, or a list of both.                                                           |
+| `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                            |
+| `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                          |
+| `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                         |
+| `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                |
+| `pass_store`    | An HTTP pass-record store for `skip: planner` workflows. See [skipping](/docs/skipping/#an-http-pass-store). |
+| `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                   |
+| `github`        | Passed to the GitHub provider untouched.                                                                     |
+| `circleci`      | Passed to the CircleCI provider untouched.                                                                   |
+| `$schema`       | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                                    |
 
 A config with no `provider` is an error:
 
