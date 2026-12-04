@@ -30,9 +30,9 @@ exe=""
 case "$(uname -s)" in
   Linux) os="unknown-linux-musl" ;;
   Darwin) os="apple-darwin" ;;
-  MINGW32*) fail "no build for 32-bit Windows ($(uname -s)). Use 64-bit Git Bash, or build from source: cargo install --git https://github.com/${repo} cigen" ;;
-  MINGW* | MSYS* | CYGWIN*)
-    # Git Bash, MSYS2 or Cygwin on Windows.
+  MINGW32* | CLANG32*) fail "no build for 32-bit Windows ($(uname -s)). Use 64-bit Git Bash, or build from source: cargo install --git https://github.com/${repo} cigen" ;;
+  MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*)
+    # Git Bash (MINGW64), MSYS2's shells (UCRT64 is its default) or Cygwin on Windows.
     os="pc-windows-msvc"
     exe=".exe"
     ;;
@@ -40,9 +40,9 @@ case "$(uname -s)" in
 esac
 if [ -n "$exe" ]; then
   # On Arm, Git Bash runs emulated as x64: `uname -m` says x86_64 there, and only `uname -s`
-  # (MINGW64_NT-10.0-26200-ARM64) names the machine.
+  # (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
   case "$(uname -s)" in
-    *-ARM64) arch="aarch64" ;;
+    *-ARM64 | CLANGARM64*) arch="aarch64" ;;
     *) arch="x86_64" ;;
   esac
 else

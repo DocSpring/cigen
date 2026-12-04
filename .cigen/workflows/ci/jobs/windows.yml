@@ -1,7 +1,7 @@
 # Windows (#45): the hashing, path and glob tests on a real Windows runner, with CRLF checkouts,
 # `\` separators and Windows symlinks, which mockci can't fake. No `inputs`, so it has no skip
-# flow (cigen has no Windows release to install yet) and runs on every commit. Every step says
-# `shell: bash`: without it GitHub runs a step with PowerShell on Windows.
+# flow (there's no Windows release of the commit under test to install) and runs on every commit.
+# Every step says `shell: bash`: without it GitHub runs a step with PowerShell on Windows.
 image: windows-latest
 
 steps:
@@ -38,3 +38,9 @@ steps:
       name: Symlink input tests
       shell: bash
       command: cargo test -p cigen --test symlink_inputs
+  - run:
+      # The generated install step installs a release of this build, and the generated hash
+      # step runs twice and after an input changes, all in Git Bash.
+      name: Install and hash step tests
+      shell: bash
+      command: cargo test -p cigen --test install_step_scripts
