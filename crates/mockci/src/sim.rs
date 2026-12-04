@@ -36,6 +36,8 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
+    /// Whether pull requests come from a fork: their jobs get no secrets and no OIDC token.
+    pub(crate) fork_pull_requests: bool,
     /// Where the next run is cancelled or times out.
     pub(crate) interrupt: Option<Interrupt>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
@@ -70,6 +72,7 @@ impl Simulator {
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
+            fork_pull_requests: false,
             interrupt: None,
             keep,
             _state: state,
@@ -137,6 +140,19 @@ impl Simulator {
     pub fn oidc_provider(&mut self, provider: impl OidcProvider + 'static) -> &mut Self {
         self.oidc = Some(Box::new(provider));
         self
+    }
+
+    /// Makes pull requests come from a fork, as GitHub runs them for a contributor without write
+    /// access: their jobs see no secrets (`secrets.*` is empty) and get no OIDC token request,
+    /// even with `id-token: write`. Pushes and other events are unchanged.
+    pub fn fork_pull_requests(&mut self, fork: bool) -> &mut Self {
+        self.fork_pull_requests = fork;
+        self
+    }
+
+    /// Whether a run of `event` is a fork pull request's.
+    pub(crate) fn is_fork_run(&self, event: &crate::Event) -> bool {
+        self.fork_pull_requests && matches!(event, crate::Event::PullRequest { .. })
     }
 
     /// The repository's `repository_id` and `repository_owner_id`, as OIDC claims carry them.

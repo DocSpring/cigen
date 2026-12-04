@@ -40,8 +40,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 --store-url <url> --hash <name>=<hash>` looks the planned jobs up through it (`plan_github/store.rs`; no token and no
   `GITHUB_REPOSITORY_ID`, or any lookup error, makes every job a miss, with a warning), and `cigen record --store-url
 <url> --job <name>=<hash>` (`src/commands/record.rs`) records through it, only under the five events and always
-  exiting 0, with a warning for a pass the store didn't keep or couldn't take. No generated workflow uses either yet: the
-  GitHub planner still looks up and records through the Actions cache.
+  exiting 0, with a warning for a pass the store didn't keep or couldn't take. With `pass_store: { url, generation }` in the
+  config (`src/schema/pass_store.rs`; an HTTPS URL, or plain HTTP to `localhost`, and a GitHub workflow with
+  `skip: planner`, or `cigen validate` fails), the planner's decide step looks up through it in place of its cache
+  restores, and the gate installs cigen and runs one `cigen record` (`continue-on-error`, only under the five events)
+  in place of its cache saves, before the check step; both jobs get `id-token: write` (the planner also
+  `contents: read`, and `actions: read` with a `cigen_install` job). Without it, generation is unchanged (the goldens),
+  and with it no job's hash or definition changes (`tests/github_pass_store.rs`).
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
@@ -454,7 +459,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
   `main`'s; repositories are apart; a repository with no default branch set has no trusted scope; only `push`,
   `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` may record (`issue_comment` and the rest can't);
-  grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; and the down,
+  grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; a fork's
+  pull request gets no token and no secrets, so it records nothing, while a tokenless lookup reads a public
+  repository's trusted passes only (never a pull request's, and nothing of a private repository); and the down,
   slow, garbage, wrong-key, error and quota modes each leave the job running and green. The scenario's steps play a
   client with curl. `tests/store_http.rs`: cigen's own client (`HttpStore`) against the same store: `main`'s pass is
   found by `main` and pull requests, a pull request's only by itself; untrusted events and tokenless runs never record;
@@ -468,6 +475,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/cigen_store_plan.rs`: the same through the `cigen` binary with a job's environment: `main`'s recorded pass
   skips on `main` and pull requests, a pull request's never on `main`, untrusted events and tokenless runs record
   nothing, every failure mode plans the job to run within the deadline, and every failed record still exits 0.
+- `tests/github_pass_store.rs`: `pass_store:` changes no job's hash or definition; without it the planner uses the
+  Actions cache and nothing names a store; with it the planner looks up with `--store-url`, `--generation` and every
+  job's `--hash`, and no cache step, and the gate records with `cigen record` (`continue-on-error`) before the check
+  that alone fails it, both with `id-token: write`; a plain-HTTP URL, a config with no planned workflow and an unknown
+  key are errors.
 - `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
   skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
   record.
