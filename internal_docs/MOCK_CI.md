@@ -14,7 +14,8 @@ what GitHub would do with it.
   `RUSTUP_HOME` still pointing at the host's Rust toolchain.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
-  `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`.
+  `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
+  values or an array's items, then a property of each item that has it).
 - **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, `continue-on-error` on steps and jobs,
   `defaults.run.shell`. A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
   say ("a failure or skip applies to all jobs in the dependency chain from the point of failure or skip onwards";

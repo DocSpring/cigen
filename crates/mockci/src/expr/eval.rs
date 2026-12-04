@@ -48,6 +48,39 @@ pub fn evaluate(expr: &Expr, scope: &Scope) -> Result<Value> {
         }
         Expr::Property(target, name) => evaluate(target, scope)?.get(name),
         Expr::Index(target, index) => evaluate(target, scope)?.index(&evaluate(index, scope)?),
+        Expr::Filter(target) => {
+            let items = match evaluate(target, scope)? {
+                // A filter of a filtered array takes each item's children.
+                Value::Array(items)
+                    if matches!(**target, Expr::Filter(_) | Expr::FilteredProperty(..)) =>
+                {
+                    items
+                        .into_iter()
+                        .flat_map(|item| match item {
+                            Value::Array(children) => children,
+                            Value::Object(children) => children.into_values().collect(),
+                            _ => Vec::new(),
+                        })
+                        .collect()
+                }
+                Value::Array(items) => items,
+                Value::Object(entries) => entries.into_values().collect(),
+                _ => Vec::new(),
+            };
+            Value::Array(items)
+        }
+        Expr::FilteredProperty(target, name) => match evaluate(target, scope)? {
+            Value::Array(items) => Value::Array(
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Object(entries) => entries.get(name).cloned(),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
+            _ => Value::Array(Vec::new()),
+        },
         Expr::Not(inner) => Value::Bool(!evaluate(inner, scope)?.is_truthy()),
         Expr::Binary(left, BinaryOp::And, right) => {
             let left = evaluate(left, scope)?;
@@ -122,7 +155,9 @@ pub fn uses_status_function(expr: &Expr) -> bool {
                 "success" | "failure" | "always" | "cancelled"
             ) || args.iter().any(uses_status_function)
         }
-        Expr::Property(target, _) => uses_status_function(target),
+        Expr::Property(target, _) | Expr::FilteredProperty(target, _) | Expr::Filter(target) => {
+            uses_status_function(target)
+        }
         Expr::Index(target, index) => uses_status_function(target) || uses_status_function(index),
         Expr::Not(inner) => uses_status_function(inner),
         Expr::Binary(left, _, right) => uses_status_function(left) || uses_status_function(right),

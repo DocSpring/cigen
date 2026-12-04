@@ -159,4 +159,26 @@ mod tests {
         assert!(check_condition("${{ true }} && false").is_err());
         assert!(check_condition("${{ env.ACT != 'true' }}").is_ok());
     }
+
+    #[test]
+    fn object_filters_collect_a_property_of_every_item() {
+        let job = |result: &str| Value::object([("result", Value::string(result))]);
+        let scope = scope(Value::object([(
+            "needs",
+            Value::object([
+                ("build", job("success")),
+                ("test", job("cancelled")),
+                ("docs", Value::object::<&str>([])),
+            ]),
+        )]));
+        let eval = |source: &str| interpolate(&format!("${{{{ {source} }}}}"), &scope).unwrap();
+        assert_eq!(
+            eval("toJSON(needs.*.result)"),
+            "[\n  \"success\",\n  \"cancelled\"\n]"
+        );
+        assert_eq!(eval("contains(needs.*.result, 'cancelled')"), "true");
+        assert_eq!(eval("contains(needs.*.result, 'failure')"), "false");
+        assert_eq!(eval("contains(needs.build.*, 'success')"), "true");
+        assert!(parser::parse("needs.*[0]").is_err());
+    }
 }
