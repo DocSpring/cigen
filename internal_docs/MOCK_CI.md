@@ -16,9 +16,11 @@ what GitHub would do with it.
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`.
 - **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, a job skipped when a job it needs didn't
   succeed, `continue-on-error` on steps and jobs, `defaults.run.shell`.
-- **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters.
+- **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
+  a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
+  and whose branch filters match its base branch, as a pull request's do.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
-  request's base branch, then the default branch, each by exact key, then prefix; `cache-hit` is `'true'` only for an
+  request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
   exact hit, and go to the run's own ref; entries unused for 7 days are evicted. Symlinks are cached as symlinks, and a
   restore never writes through a symlink to outside the workspace. `actions/cache/restore` and `actions/cache/save` work

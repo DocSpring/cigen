@@ -230,6 +230,29 @@ pull request's to use. Scoping has to be enforced by the store:
   passes into trusted, so `main` doesn't rerun the tree it just tested. If the trees differ because `main` moved,
   nothing is promoted.
 
+### Merge queues
+
+GitHub runs a merge group on a temporary branch, `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`, with event
+`merge_group`, and moves the base branch to the commit it tested when the group passes. The default `on:` includes
+`merge_group` (without it the queue's required checks never report), and the in-job skip flow works there unchanged:
+it's safe, and every job still reports success under its own name. `tests/merge_queue.rs` pins what follows from
+GitHub's cache scopes: a merge group reads its own branch and the default branch, so it skips on `main`'s passes, never
+on the pull request's or another group's; its records go to a branch nobody reads afterwards. A job the pull request
+changed therefore runs three times: on the pull request, in the queue, and on `main` (STATUS known problem 25).
+
+- **Queue after the pull request.** The GitHub Actions cache can't fix this: GitHub enforces the scopes. A store that
+  speaks the protocol can: the merge group's OIDC token has `event_name: merge_group` and its own ref, and VisualCI
+  could let a merge group read the passes of the pull request it contains when the trees are equal (the same check as
+  promotion on merge).
+- **`main` after the queue** (planned, works with any store). On a push to the default branch, the planner asks the
+  Actions API for runs of the same workflow file with `event=merge_group` and `head_sha` equal to the pushed commit,
+  and counts a job as passed when its run there concluded `success`. It then records `main`'s pass without running the
+  job. That's trustworthy because the merge group ran exactly this commit, workflow file included, and a run started
+  by any other event can't claim `event=merge_group`. It needs `actions: read`, and errors fail open (the job runs).
+  A job is matched by its generated name; the same commit gives the same job and the same hash, since the hash
+  doesn't depend on the ref. Until the planner exists this could be one extra in-job step before the cache restore.
+- `cigen_gate` lives in the same workflow, so it runs for merge groups too and stays the only required check.
+
 ### Why it can't skip falsely
 
 - **One binary.** The planner and the jobs install the same pinned release, or take the same `cigen_install` artifact.

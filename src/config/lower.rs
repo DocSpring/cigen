@@ -2,11 +2,11 @@
 
 use super::error::{ConfigError, ConfigErrors};
 use super::layout::Document;
+use super::parse::{parse, parse_all};
 use super::suggest;
 use crate::schema::{
     CigenConfig, CigenInstall, CommandDefinition, ConfigDocument, Job, WorkflowConfig,
 };
-use serde::de::DeserializeOwned;
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,8 +16,11 @@ const PROVIDERS: &[&str] = &["github", "circleci"];
 /// so one bad job doesn't hide the problems in the others; checks across jobs (`needs`, input
 /// groups) run on the jobs that parsed.
 pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
-    let top: ConfigDocument = parse(Value::Mapping(document.root.clone()), document, &[])?;
-    let mut errors = Vec::new();
+    // Unknown top-level keys are reported, and the rest is still checked.
+    let (top, mut errors) = parse_all(Value::Mapping(document.root.clone()), document, &[]);
+    let Some(top): Option<ConfigDocument> = top else {
+        return Err(ConfigErrors(errors));
+    };
     let mut config = CigenConfig {
         providers: providers(top.provider.as_ref(), document).unwrap_or_else(|error| {
             errors.push(error);
@@ -39,7 +42,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Ok(command) => {
                 config.commands.insert(name, command);
             }
-            Err(error) => errors.push(error),
+            Err(found) => errors.extend(found),
         }
     }
 
@@ -72,7 +75,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Ok(workflow) => {
                 config.workflows.insert(name.clone(), workflow);
             }
-            Err(error) => errors.push(error),
+            Err(found) => errors.extend(found),
         }
 
         let jobs_path = ["workflows", name.as_str(), "jobs"];
@@ -116,8 +119,8 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                     });
                     config.jobs.insert(id, job);
                 }
-                Err(error) => {
-                    errors.push(error);
+                Err(found) => {
+                    errors.extend(found);
                     broken.insert(id);
                 }
             }
@@ -147,24 +150,6 @@ fn locate(error: ConfigError, document: &Document) -> ConfigError {
     let path: Vec<&str> = error.path.iter().map(String::as_str).collect();
     let file = document.source(&path).to_path_buf();
     error.in_file(&file)
-}
-
-/// Deserializes the value at `at`, turning unknown-key errors into advice.
-fn parse<T: DeserializeOwned>(
-    value: Value,
-    document: &Document,
-    at: &[&str],
-) -> Result<T, ConfigError> {
-    serde_yaml::from_value(value).map_err(|error| {
-        let explained = suggest::explain(&error.to_string());
-        let mut path = at.to_vec();
-        path.extend(explained.key.as_deref());
-        let error = document.error_at(&path, explained.message);
-        match explained.suggestion {
-            Some(suggestion) => error.suggest(suggestion),
-            None => error,
-        }
-    })
 }
 
 fn name_of(
