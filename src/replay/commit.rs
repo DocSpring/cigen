@@ -29,7 +29,7 @@ pub(super) struct State {
     pub windows: bool,
 }
 
-const WINDOWS: &str = "a Windows runner can't run the skip steps yet (DocSpring/cigen#45)";
+const WINDOWS: &str = "Windows runners can't run the skip steps yet, DocSpring/cigen#45";
 
 /// Replays `config` at one commit, checked out at `root`. `workflows` are the ones named with
 /// `--workflow` (all of them, triggers permitting, when empty).

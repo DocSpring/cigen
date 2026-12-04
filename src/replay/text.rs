@@ -128,14 +128,22 @@ impl Report {
         );
         for (id, job) in &self.jobs {
             let reasons: Vec<&str> = job.always_runs_because.iter().map(String::as_str).collect();
-            let mut note = match (job.always_runs, reasons.is_empty()) {
-                (_, true) => String::new(),
-                (true, false) => format!("  (always runs: {})", reasons.join("; ")),
-                (false, false) => format!("  (some runs can't skip: {})", reasons.join("; ")),
-            };
+            let mut parts: Vec<String> = Vec::new();
             if let Some(entries) = job.entries {
-                note = format!("  ({entries} matrix entries per push){note}");
+                parts.push(format!("{entries} matrix entries per push"));
             }
+            match (job.always_runs, reasons.is_empty()) {
+                (_, true) => {}
+                (true, false) => parts.push(format!("always runs: {}", reasons.join("; "))),
+                (false, false) => {
+                    parts.push(format!("some runs can't skip: {}", reasons.join("; ")));
+                }
+            }
+            let note = if parts.is_empty() {
+                String::new()
+            } else {
+                format!("  ({})", parts.join("; "))
+            };
             let _ = writeln!(
                 out,
                 "{id:width$}  {:>6}  {:>7}  {:>9}{note}",
