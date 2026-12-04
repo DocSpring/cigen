@@ -16,6 +16,13 @@ pub fn substitute(text: &str, values: &Values) -> Result<String> {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find("<<") {
+        // `\<<` is CircleCI's escape: a literal `<<`, without the backslash.
+        if let Some(before) = rest[..start].strip_suffix('\\') {
+            out.push_str(before);
+            out.push_str("<<");
+            rest = &rest[start + 2..];
+            continue;
+        }
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
         let end = after
@@ -195,6 +202,19 @@ fn expand_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_escaped_tag_stays_as_written_without_its_backslash() {
+        let values = Values::from([("pipeline.git.branch".to_string(), "main".to_string())]);
+        assert_eq!(
+            substitute(
+                r"a \<< pipeline.git.branch >> << pipeline.git.branch >> x >> y \<< z",
+                &values
+            )
+            .unwrap(),
+            "a << pipeline.git.branch >> main x >> y << z"
+        );
+    }
 
     #[test]
     fn substitutes_with_and_without_spaces_and_rejects_unknown_names() {
