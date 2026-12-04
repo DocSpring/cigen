@@ -168,6 +168,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
+- **Releases** (`.github/workflows/release.yml`, from `.cigen/workflows/release/`): a `v*` tag builds
+  `cigen-<target>.tar.gz` for `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and
+  `aarch64-apple-darwin`, each holding `cigen` and both providers with a `.sha256` beside it, installs each native
+  build with `install.sh` and generates a fixture with it, then publishes a release whose notes are the version's
+  section of `CHANGELOG.md`, and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
+  only. `install.sh` (POSIX sh) installs the latest release or a given version into `~/.local/bin` after checking
+  the SHA-256. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step.
@@ -306,13 +313,14 @@ What the code does today, checked against the code in December 2026. Where cigen
 4. Templating was removed in the October 2025 plugin rewrite, so `{{ ... }}` in commands passes through literally (see
    the `set_env` command in the `circleci_rails` fixture output).
 5. Resolved (PR #9): the JSON schemas in `schemas/v1/` are generated from the schema types.
-6. The plugin directory falls back to the compile-time `CARGO_MANIFEST_DIR`, a development path baked into the binary.
+6. Resolved (PR #RELEASE): cigen finds its providers in `CIGEN_PLUGIN_DIR`, beside its own executable, or in
+   `/usr/local/lib/cigen/plugins`, never in a compile-time path.
 7. Resolved (PR #7, #11): both providers are split into modules under 300 lines.
 8. Resolved (PR #19, #22): the README and the docs site described old keys and features that don't exist.
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
-10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) downloads release assets that the v0.1.0
-    release doesn't have, so it can't be built until the next release. With act's default image, jobs in a
+10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs cigen v0.2.0 with `install.sh`, so
+    it can't be built until v0.2.0 is released. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
     because the runner provides Node to container jobs.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,

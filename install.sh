@@ -1,0 +1,101 @@
+#!/bin/sh
+# Installs cigen (https://github.com/DocSpring/cigen) from a GitHub release.
+#
+#   curl -fsSL https://raw.githubusercontent.com/DocSpring/cigen/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/DocSpring/cigen/main/install.sh | sh -s -- 0.2.0
+#
+# The argument, or CIGEN_VERSION, picks a version; without one it installs the latest release.
+# CIGEN_INSTALL_DIR is where the binaries go (default: ~/.local/bin). CIGEN_DOWNLOAD_URL replaces
+# the release's download URL, for a mirror or a local test: the assets are read from
+# $CIGEN_DOWNLOAD_URL/<asset>, and file:// URLs work with curl.
+#
+# It installs cigen and its provider plugins (cigen-provider-github, cigen-provider-circleci) side
+# by side, after checking the archive against its published SHA-256.
+
+set -eu
+
+repo="DocSpring/cigen"
+
+fail() {
+  echo "cigen install: $*" >&2
+  exit 1
+}
+
+version="${1:-${CIGEN_VERSION:-latest}}"
+version="${version#v}"
+install_dir="${CIGEN_INSTALL_DIR:-${HOME}/.local/bin}"
+
+case "$(uname -s)" in
+  Linux) os="unknown-linux-musl" ;;
+  Darwin) os="apple-darwin" ;;
+  *) fail "no build for $(uname -s). Build from source: cargo install --git https://github.com/${repo} cigen" ;;
+esac
+case "$(uname -m)" in
+  x86_64 | amd64) arch="x86_64" ;;
+  aarch64 | arm64) arch="aarch64" ;;
+  *) fail "no build for $(uname -m). Build from source: cargo install --git https://github.com/${repo} cigen" ;;
+esac
+asset="cigen-${arch}-${os}.tar.gz"
+
+if [ -n "${CIGEN_DOWNLOAD_URL:-}" ]; then
+  base="${CIGEN_DOWNLOAD_URL%/}"
+elif [ "$version" = "latest" ]; then
+  base="https://github.com/${repo}/releases/latest/download"
+else
+  base="https://github.com/${repo}/releases/download/v${version}"
+fi
+
+download() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$1" -o "$2"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q "$1" -O "$2"
+  else
+    fail "needs curl or wget to download cigen"
+  fi
+}
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    fail "needs sha256sum or shasum to verify the download"
+  fi
+}
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+echo "Downloading ${base}/${asset}"
+download "${base}/${asset}" "${tmp}/${asset}" ||
+  fail "couldn't download ${base}/${asset}. Check the version at https://github.com/${repo}/releases"
+download "${base}/${asset}.sha256" "${tmp}/${asset}.sha256" ||
+  fail "couldn't download ${base}/${asset}.sha256, so the archive can't be verified"
+
+expected="$(awk '{print $1}' "${tmp}/${asset}.sha256")"
+actual="$(sha256 "${tmp}/${asset}")"
+if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+  fail "${asset} doesn't match its checksum (expected ${expected:-nothing}, got ${actual}). Nothing was installed."
+fi
+
+mkdir -p "${tmp}/unpacked"
+tar -xzf "${tmp}/${asset}" -C "${tmp}/unpacked"
+binaries="cigen cigen-provider-github cigen-provider-circleci"
+for bin in $binaries; do
+  [ -f "${tmp}/unpacked/${bin}" ] || fail "${asset} has no ${bin}. Nothing was installed."
+done
+mkdir -p "$install_dir"
+for bin in $binaries; do
+  # Copy beside the target and rename, so a running cigen is never half overwritten.
+  cp "${tmp}/unpacked/${bin}" "${install_dir}/.${bin}.new"
+  chmod 755 "${install_dir}/.${bin}.new"
+  mv -f "${install_dir}/.${bin}.new" "${install_dir}/${bin}"
+done
+
+echo "Installed $("${install_dir}/cigen" --version) to ${install_dir}"
+case ":${PATH}:" in
+  *":${install_dir}:"*) ;;
+  *) echo "${install_dir} isn't on your PATH. Add it: export PATH=\"${install_dir}:\$PATH\"" ;;
+esac
