@@ -8,6 +8,7 @@
 
 mod actions;
 mod cache;
+mod circleci;
 mod db;
 mod event;
 pub mod expr;
@@ -19,6 +20,7 @@ mod sim;
 pub mod workflow;
 mod yaml;
 
+pub use circleci::PipelineReport;
 pub use db::CacheEvent;
 pub use event::Event;
 pub use report::{JobReport, Outcome, RunReport, StepReport};
