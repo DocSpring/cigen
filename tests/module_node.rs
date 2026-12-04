@@ -170,6 +170,17 @@ fn yarn_files_at_paths_yarnrc_names_rerun_the_job() {
             "yarnPath: web/tools/yarn.cjs\n",
             "web/tools/yarn.cjs",
         ),
+        // A nested package's own `.yarnrc.yml`, which Yarn reads when a step runs it there.
+        (
+            "web/packages/a/.yarnrc.yml",
+            "yarnPath: tools/yarn.cjs\n",
+            "web/packages/a/tools/yarn.cjs",
+        ),
+        (
+            "web/packages/a/.yarnrc.yml",
+            "plugins:\n  - ../../plugins/a.cjs\n",
+            "web/plugins/a.cjs",
+        ),
     ] {
         let repo = node_fixture("");
         repo.write(config, contents).write(file, "one\n");
@@ -186,6 +197,38 @@ fn yarn_files_at_paths_yarnrc_names_rerun_the_job() {
             "{config} {contents}: changing {file} must rerun the job\n{run}"
         );
     }
+}
+
+#[test]
+fn at_the_root_a_nested_yarnrc_names_paths_from_its_own_folder() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "modules:\n  - node\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: pnpm test\n",
+        )
+        .write(".nvmrc", "22\n")
+        .write(
+            "package.json",
+            "{\"packageManager\": \"pnpm@9.15.0\", \"scripts\": {\"test\": \"echo ok\"}}\n",
+        )
+        .write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+        .write("packages/a/.yarnrc.yml", "yarnPath: tools/yarn.cjs\n")
+        .write("packages/a/tools/yarn.cjs", "one\n")
+        .write("src/index.js", "export const one = 1;\n")
+        .generate();
+    let mut sim = node_simulator(&repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write("packages/a/tools/yarn.cjs", "two\n");
+    let changed = repo.commit("change the nested package's Yarn");
+    let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+    assert!(
+        tests_ran(&run),
+        "changing packages/a/tools/yarn.cjs must rerun the job\n{run}"
+    );
 }
 
 #[test]
