@@ -23,7 +23,8 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 /// Whether `job` takes part: the core gives it a skip flow (`cigen::skip_flow`: it has inputs,
-/// and isn't a cigen `matrix:` job or the install job), and it uses no pipeline values, since one
+/// and isn't the install job; each instance of a cigen `matrix:` job hashes with its entry), and
+/// it uses no pipeline values, since one
 /// that does could run differently with the same hash (`pipeline_values.rs`). The setup job looks
 /// its pass up, and `cigen plan` can leave it out.
 pub(crate) fn is_planned(job: &JobDefinition, context: &CircleciContext) -> bool {
@@ -66,14 +67,23 @@ fn pass_key(job: &str, branch: &str) -> String {
     format!("cigen-pass-v2-{job}-{{{{ checksum \"/tmp/cigen/hashes/{job}\" }}}}-branch:{branch}:")
 }
 
-/// `cigen hash --job <config id>` as the job runs it, with its modules digest. A job in a
+/// `cigen hash --job <config id>` as the job runs it, with its modules digest and, for one
+/// instance of a cigen `matrix:` job, its entry, so each instance has its own hash. A job in a
 /// subdirectory runs as `test` but is `build/test` in the config, which is all `cigen hash` knows.
 fn hash_command(job: &JobDefinition, config_flag: &str) -> String {
     let mut command = format!("cigen hash --job {}{config_flag}", job.config_id);
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --modules-digest {}", job.modules_digest));
     }
+    if !job.matrix_entry.is_empty() {
+        command.push_str(&format!(" --matrix {}", shell_quote(&job.matrix_entry)));
+    }
     command
+}
+
+/// `value` as one single-quoted shell word.
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 /// `--job <name>[:<config id>][=<digest>]` for `cigen plan`, matching `hash_command`: it hashes
@@ -85,6 +95,10 @@ pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
     }
     if !job.modules_digest.is_empty() {
         arg.push_str(&format!("={}", job.modules_digest));
+    }
+    if !job.matrix_entry.is_empty() {
+        let entry = format!("{}={}", job.id, job.matrix_entry);
+        arg.push_str(&format!(" --matrix {}", shell_quote(&entry)));
     }
     arg
 }
