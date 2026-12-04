@@ -138,8 +138,8 @@ impl HashCache {
 
     fn lookup(&self, relative: &Path, metadata: &fs::Metadata) -> Result<Option<Vec<u8>>> {
         let (modified, size) = signature(metadata);
-        let key = relative.to_string_lossy();
-        if let Some(entry) = self.entries.get(key.as_ref())
+        let key = crate::pathspec::slash(relative);
+        if let Some(entry) = self.entries.get(&key)
             && entry.modified == modified
             && entry.size == size
         {
@@ -151,7 +151,7 @@ impl HashCache {
     fn store(&mut self, relative: &Path, metadata: &fs::Metadata, hash: &[u8]) {
         let (modified, size) = signature(metadata);
         self.entries.insert(
-            relative.to_string_lossy().to_string(),
+            crate::pathspec::slash(relative),
             CacheEntry {
                 modified,
                 size,

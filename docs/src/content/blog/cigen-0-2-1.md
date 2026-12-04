@@ -1,8 +1,8 @@
 ---
 title: cigen 0.2.1
 description:
-  A skipped GitHub job no longer needs a runner, CircleCI jobs skip, and a new Rust release reruns the jobs that build
-  with it. What's in cigen 0.2.1, and what still doesn't work.
+  A skipped GitHub job no longer needs a runner, CircleCI jobs skip, and a new Rust or Node release reruns the jobs that
+  use it. What's in cigen 0.2.1, and what still doesn't work.
 published: 2026-12-05
 draft: true
 ---
@@ -15,12 +15,14 @@ Draft until 0.2.1 is tagged. Before publishing:
 
 cigen 0.2.1 is out. In the [0.2.0 release](/blog/cigen-0-2-0/), a skipped job still started a GitHub runner, and
 CircleCI jobs didn't skip at all. This one adds a planner that decides before any GitHub job starts, adds skipping on
-CircleCI, fixes the false skip we warned about in 0.2.0's limits (a new Rust release didn't rerun anything), and makes
-matrix entries skip one by one.
+CircleCI, fixes the false skip we warned about in 0.2.0's limits (a new Rust or Node release didn't rerun anything), and
+makes matrix entries skip one by one.
 
 ```sh
 curl -fsSL https://cigen.dev/install.sh | sh
 ```
+
+Releases now include Windows builds (x86_64 and arm64), and the same script installs them under Git Bash.
 
 ## Skipped GitHub jobs never start
 
@@ -51,17 +53,24 @@ saves the job's pass, so a job whose containers didn't all pass records nothing.
 A job's `circleci:` block now reaches the generated job (`working_directory`, `shell`, `machine` and the rest), and a
 job with no `image` runs in `cimg/base`, where 0.2.0 wrote a GitHub runner label as its image. The shallow checkout
 (`checkout: { shallow: true }`) fails when it can't check out the pipeline's commit, where it used to check out the
-branch's tip, which can be a newer commit.
+branch's tip, which can be a newer commit. Pipeline parameters reach the continued pipeline unchanged: a string with a
+`"` or a newline used to stop the pipeline from continuing, and a backslash could arrive changed.
 
-## A new Rust release reruns the jobs that use it
+## A new Rust or Node release reruns the jobs that use it
 
 In 0.2.0, a floating toolchain such as `stable` was hashed as the word `stable`, so a job kept skipping after a new Rust
 release (#46). Now the `rust` module resolves the channel when it hashes a job: `cigen hash` fetches the channel's
 current manifest checksum from `static.rust-lang.org`. If the fetch fails, the job runs. `cigen explain` shows what each
 channel resolved to, and `cigen replay` resolves channels as of each commit's date.
 
-This covers the `rust` module's toolchain. A toolchain a step installs itself, a loose Node version (`22`, an
-`engines.node` range) and a moving image tag (`rust:latest`) are still hashed as written, so pin those
+On GitHub, the `node` module does the same for a loose Node version (`22`, `lts/*`, an `engines.node` range): it hashes
+the newest release the version takes in, read from `nodejs.org/dist/index.json`, so a new matching Node release reruns
+the job. If the index can't be fetched, or no release satisfies the version, the job runs with a warning. Replay
+resolves it as of each commit's date, and the module sets `check-latest: true` on `actions/setup-node` for a loose
+version, so the job installs the newest release rather than an older one in the runner's tool cache.
+
+This covers the `rust` module's toolchain and the `node` module's version. A toolchain or Node version a step installs
+itself and a moving image tag (`rust:latest`) are still hashed as written, so pin those
 ([known gaps](/docs/inputs/#known-gaps)).
 
 ## Matrix entries skip one by one
@@ -89,6 +98,14 @@ Changing a link's target reruns the job, even when the target is outside the job
 directory stopped `cigen hash` ("Is a directory"), so every job whose inputs included one failed (#97). A link that
 leaves the project or dangles now hashes instead of failing.
 
+## The node module follows patches and local packages
+
+The `node` module now hashes the files that `package.json` and `pnpm-workspace.yaml` point the install at, wherever they
+are in the project: pnpm's `patchedDependencies`, Yarn's `patch:` paths, `file:` tarballs and directories, a `link:` or
+`portal:` package's `package.json`, and Yarn's `exec:` scripts, followed into each local package's own manifest. In
+0.2.0, a patch outside `patches/` or a vendored tarball could change without rerunning the job. A referenced file git
+doesn't track, or a reference cigen can't read, makes the job run every time, with a warning.
+
 ## New modules
 
 - **`services`** runs Postgres, Redis or MySQL beside the job, waits until each accepts connections, and sets the
@@ -107,6 +124,15 @@ and step `env` values may be numbers or booleans. The full list is in the
 
 - Every job runs once after upgrading: cigen's version is part of every hash. Jobs that use the `rust` module with a
   floating toolchain will also rerun with each Rust release from now on.
+- The `node` module fails generation when a dependency spec, patch or override names a path outside the project
+  (`file:/opt/lib`, `link:~/lib`), since cigen can't hash it. Move it into the project.
+- Jobs whose `node` module has a loose Node version get a new hash once, and again with each matching Node release.
+- On CircleCI, the `node` module needs the job's image tagged with an exact version the pin takes in
+  (`cimg/node:22.12.0`): a moving tag (`cimg/node:22`, `node:lts`) fails generation, since the job would keep skipping
+  on a Node it never ran on. A digest-pinned image only has to match.
+- A `\` in an `inputs` glob or input group is an error, unless it escapes a glob character. `docs\guide` or `src\*.rs`
+  silently matched nothing, since `\` escapes the next character, so editing those files never reran the job. Write
+  paths with `/`.
 - The `rust` module refuses a `rust-toolchain.toml` with no `channel`, because rustup would fall back to whatever the
   runner has. Add `channel = "stable"` (or a version) under `[toolchain]`.
 - To use the planner on GitHub, add `skip: planner` to the workflow and make `cigen_gate` the branch's required check
@@ -124,7 +150,12 @@ and step `env` values may be numbers or booleans. The full list is in the
 - On CircleCI, a job that uses pipeline values (`<< pipeline.* >>`) or needs a job that does always runs. CircleCI's
   cache is shared by every branch, so anyone who can push can still write a pass that `main` will trust.
 - A CircleCI scheduled pipeline still skips jobs that passed: the never-skip-on-schedule rule is GitHub's only.
-- A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)).
+- On GitHub, `actions/setup-node` installs the newest release in its own manifest, which can lag nodejs.org by hours. A
+  job that runs in that window passes on the older Node, then skips on the newer one. Pin an exact Node version where
+  that matters.
+- A Windows runner never skips ([#45](https://github.com/DocSpring/cigen/issues/45)). 0.2.1 has the groundwork: Windows
+  builds of cigen, run steps that say `shell: bash`, and paths matched and hashed with `/` on Windows, as git writes
+  them. The generated install step doesn't fetch the Windows build yet, so skipping there waits for that.
 - Passes live in each provider's cache: scoped by branch, evicted after 7 days unused on GitHub and 15 days after saving
   on CircleCI.
 
