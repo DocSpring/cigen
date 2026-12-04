@@ -123,7 +123,8 @@ workflows:
 The `rust` module installs the toolchain your project pins, caches cargo's downloads and build output, and adds
 `Cargo.toml`, `Cargo.lock` and the toolchain file to the job's hash. The `node` module does the same for
 Node with npm, pnpm or Yarn, and the `playwright` module installs Playwright's browsers and system packages with
-both cached. A `services` module for Postgres, Redis and MySQL is on `main` and comes in 0.2.1.
+both cached. The `services` module (Postgres, Redis, MySQL) and the `kache` module, which caches Rust
+compiles with [kache](https://github.com/kunobi-ninja/kache), are on `main` and come in 0.2.1.
 
 ## Install
 

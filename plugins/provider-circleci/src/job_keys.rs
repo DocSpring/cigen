@@ -37,12 +37,16 @@ const EXECUTOR_KEYS: &[&str] = &["docker", "machine", "macos", "executor"];
 /// The `image` a job gets when it sets none: a GitHub runner label, not a Docker image.
 const DEFAULT_IMAGE: &str = "ubuntu-latest";
 
-/// Whether cigen writes `docker` from the job's `image`: not when the job left `image` unset and
-/// sets its own executor in its `circleci:` block.
-pub(crate) fn writes_image(job: &JobDefinition) -> bool {
-    !job.image.is_empty()
-        && !(job.image == DEFAULT_IMAGE
-            && EXECUTOR_KEYS.iter().any(|key| job.extra.contains_key(*key)))
+/// The Docker image cigen writes from the job's `image`. A job that left `image` unset runs on
+/// the setup job's pinned `cimg/base`, or on no image at all when it sets its own executor in its
+/// `circleci:` block.
+pub(crate) fn docker_image(job: &JobDefinition) -> Option<&str> {
+    match job.image.as_str() {
+        "" => None,
+        DEFAULT_IMAGE if EXECUTOR_KEYS.iter().any(|key| job.extra.contains_key(*key)) => None,
+        DEFAULT_IMAGE => Some(crate::setup_job::SETUP_IMAGE),
+        image => Some(image),
+    }
 }
 
 /// Adds the block's job keys to `map`, the job's definition as cigen wrote it so far (`docker`

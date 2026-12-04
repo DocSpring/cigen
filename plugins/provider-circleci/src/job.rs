@@ -47,12 +47,9 @@ pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Re
     let mut map = Mapping::new();
 
     let mut docker_entries = Vec::new();
-    if crate::job_keys::writes_image(job) {
+    if let Some(image) = crate::job_keys::docker_image(job) {
         let mut image_map = Mapping::new();
-        image_map.insert(
-            Value::String("image".into()),
-            Value::String(job.image.clone()),
-        );
+        image_map.insert(Value::String("image".into()), Value::String(image.into()));
         docker_entries.push(Value::Mapping(image_map));
     }
 

@@ -20,6 +20,10 @@ Each release's section is its GitHub release notes.
   GitHub `strategy`.
 - A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
   mapping or an empty value is an error that names the key (#48).
+- The `kache` module caches Rust compiles with [kache](https://github.com/kunobi-ninja/kache), at a pinned release:
+  the store is in the Actions cache on GitHub and in CircleCI's cache, one per job, saved only on `save_branch` (on
+  GitHub, only under a trigger that runs its own ref's code). The CircleCI download is checked against pinned
+  checksums. A setup that fails compiles without kache, and a change to the version or a `.kache.toml` reruns the job.
 
 ### Skipping
 
@@ -45,6 +49,8 @@ Each release's section is its GitHub release notes.
 - A job's `circleci:` block reaches the generated job (`working_directory`, `shell`, `machine` and the rest), its
   `environment` merges with `env:`, and `context` and `serial-group` go on the workflow entry. 0.1.0 kept only
   `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
+- A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.1.0 wrote `ubuntu-latest`, a GitHub
+  runner label, as its Docker image.
 
 ## 0.2.0
 
