@@ -7,19 +7,25 @@
 //! because something was silently ignored. See `internal_docs/MOCK_CI.md`.
 
 mod actions;
+mod artifacts;
 mod cache;
+mod checks;
 mod circleci;
 mod db;
 mod event;
 pub mod expr;
 pub mod git;
+mod graph;
 mod job;
+mod job_env;
 mod report;
+mod rerun;
 mod shell;
 mod sim;
 pub mod workflow;
 mod yaml;
 
+pub use checks::{Check, Checks};
 pub use circleci::PipelineReport;
 pub use db::CacheEvent;
 pub use event::Event;

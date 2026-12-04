@@ -139,6 +139,7 @@ impl JobRun<'_> {
         }
         Ok(JobReport {
             id: name.to_string(),
+            name: name.to_string(),
             result: if failed {
                 Outcome::Failure
             } else {

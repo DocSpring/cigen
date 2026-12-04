@@ -120,7 +120,7 @@ impl Simulator {
         let ordered = order(workflow, &branch)?;
         let layers = self.runs_dir.join(run_id.to_string()).join("workspace");
         for &entry in &ordered {
-            let job_row = self.db.start_job(run_id, &entry.name)?;
+            let job_row = self.db.start_job(run_id, 1, &entry.name)?;
             // A required job the branch filters left out has no report and is ignored.
             let blocked = entry.requires.iter().any(|need| {
                 reports
@@ -130,6 +130,7 @@ impl Simulator {
             let report = if blocked {
                 JobReport {
                     id: entry.name.clone(),
+                    name: entry.name.clone(),
                     result: Outcome::Skipped,
                     steps: Vec::new(),
                     outputs: BTreeMap::new(),
@@ -210,9 +211,11 @@ impl Simulator {
         self.db.finish_run(run_id, conclusion.as_str())?;
         Ok(RunReport {
             run_id,
+            attempt: 1,
             triggered: true,
             conclusion,
             jobs: reports,
+            origin: None,
         })
     }
 }

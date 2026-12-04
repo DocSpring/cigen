@@ -285,10 +285,9 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 What mockci needs first. It already has job `if:`, `needs.<job>.result` and outputs, status functions, and the
 skip-when-a-need-failed rule.
 
-- `lookup-only` on `actions/cache/restore` (accepted today, but it restores anyway), and `github.run_attempt` with
-  "re-run all" and "re-run failed" runs.
-- A checks report: each check name with what branch protection would see (success, skipped, failure or pending), so
-  scenarios can assert that the gate is the only required check and is never skipped.
+- Built: `lookup-only` on `actions/cache/restore`, `github.run_attempt` with "re-run all" and "re-run failed" runs, and
+  a checks report of what branch protection sees (success, skipped, failure or pending), so scenarios can assert that
+  the gate is the only required check and is never skipped. See MOCK_CI.md.
 - Fork pull requests (no secrets, no OIDC token, a read-only token), `pull_request_target`, and environments with
   deployment-branch rules.
 - The reference store, with a down mode, a slow mode and a garbage mode, plus OIDC-style claims set per run.
