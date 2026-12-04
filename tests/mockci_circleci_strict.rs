@@ -192,6 +192,28 @@ fn a_host_tmp_path_older_than_the_job_is_not_blamed_on_it() {
     assert!(log.contains("No files to save for key: k"), "{report}");
 }
 
+/// A write deep inside an old host directory changes only its own parent's time, so the check
+/// looks at the newest change anywhere under the path.
+#[test]
+fn a_write_deep_inside_an_old_host_tmp_directory_is_still_blamed() {
+    let unique = format!("mockci-deep-{}", std::process::id());
+    let host = format!("/tmp/{unique}");
+    std::fs::create_dir_all(format!("{host}/sub")).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    for dir in [host.clone(), format!("{host}/sub")] {
+        std::fs::File::open(&dir)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    let steps = format!(
+        "      - run: touch {host}/sub/x\n      - save_cache: {{ key: k, paths: [{host}] }}\n"
+    );
+    let error = error_for(&job("", &steps));
+    let _ = std::fs::remove_dir_all(&host);
+    assert!(error.contains("TMPDIR"), "{error}");
+}
+
 /// "If filters exclude all dependencies of a job, that job doesn't execute either", and that
 /// carries on down the workflow. A job with one requirement left still runs.
 #[test]

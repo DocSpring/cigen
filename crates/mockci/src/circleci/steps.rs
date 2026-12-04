@@ -67,7 +67,7 @@ fn checkout(job: &JobRun, body: &Yaml) -> Result<(String, StepResult)> {
         &target,
     )?;
     for (destination, source) in &job.sim.files {
-        copy_tree(source, &target.join(destination))?;
+        copy_tree(source, &target.join(destination), &target)?;
     }
     let name = optional_scalar(&settings, "name")?.unwrap_or_else(|| "Checkout code".into());
     Ok((

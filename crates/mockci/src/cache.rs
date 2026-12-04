@@ -82,7 +82,7 @@ impl Cache<'_> {
         for (index, path) in paths.iter().enumerate() {
             let stored = self.blob_path(entry.id, index);
             if stored.exists() {
-                copy_tree(&stored, &workspace.join(path))?;
+                copy_tree(&stored, &workspace.join(path), workspace)?;
             }
         }
         let exact = entry.key == key;
@@ -131,7 +131,7 @@ impl Cache<'_> {
         for (index, path) in paths.iter().enumerate() {
             let source = workspace.join(path);
             if source.exists() {
-                copy_tree(&source, &self.blob_path(id, index))?;
+                copy_tree(&source, &self.blob_path(id, index), self.blobs)?;
             }
         }
         self.record("save", key, None, Some(scope), "saved")
@@ -162,12 +162,39 @@ impl Cache<'_> {
     }
 }
 
-/// Copies a file or a directory tree, replacing files that exist at the destination. Symlinks
-/// are copied as symlinks, never followed, and nothing is written through a symlink already at
-/// the destination: a restore can't land outside the directory it restores to.
-pub fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
+/// Copies a file or a directory tree to `destination`, which must stay inside `root` (a job's
+/// workspace or directory, or the cache's own store), replacing files that exist there.
+/// Symlinks are copied as symlinks, never followed, as tar does for caches. Nothing is written
+/// through a symlink: a symlink at the destination is replaced, and the destination's nearest
+/// existing ancestor, and each entry's parent, must resolve inside `root`.
+pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
     let metadata = std::fs::symlink_metadata(source)
         .with_context(|| format!("reading {}", source.display()))?;
+    std::fs::create_dir_all(root)?;
+    let root = root
+        .canonicalize()
+        .with_context(|| format!("resolving {}", root.display()))?;
+    if destination
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        std::fs::remove_file(destination)?;
+    }
+    let inside = |path: &Path| -> Result<()> {
+        let existing = path
+            .ancestors()
+            .find(|ancestor| ancestor.symlink_metadata().is_ok())
+            .context("a path with no existing ancestor")?;
+        if !existing.canonicalize()?.starts_with(&root) {
+            bail!(
+                "writing {} would go through a symlink to outside {}",
+                path.display(),
+                root.display()
+            );
+        }
+        Ok(())
+    };
+    inside(destination)?;
     if !metadata.is_dir() {
         if let Some(parent) = destination.parent() {
             std::fs::create_dir_all(parent)?;
@@ -175,22 +202,12 @@ pub fn copy_tree(source: &Path, destination: &Path) -> Result<()> {
         return copy_entry(source, destination, metadata.file_type().is_symlink());
     }
     std::fs::create_dir_all(destination)?;
-    let root = destination
-        .canonicalize()
-        .with_context(|| format!("resolving {}", destination.display()))?;
     // Directories come before their contents, so each entry's parent exists by the time it's
     // copied, and is checked first.
     for entry in walkdir::WalkDir::new(source).min_depth(1) {
         let entry = entry?;
         let target = destination.join(entry.path().strip_prefix(source)?);
-        let parent = target.parent().context("a copied entry has a parent")?;
-        if !parent.canonicalize()?.starts_with(&root) {
-            bail!(
-                "copying {} would write through a symlink to outside {}",
-                entry.path().display(),
-                destination.display()
-            );
-        }
+        inside(target.parent().context("a copied entry has a parent")?)?;
         if entry.file_type().is_dir() {
             if target
                 .symlink_metadata()

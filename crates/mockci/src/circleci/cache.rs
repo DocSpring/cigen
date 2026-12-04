@@ -46,7 +46,13 @@ impl Cache<'_> {
             for (index, path) in manifest.lines().enumerate() {
                 let stored = dir.join(index.to_string());
                 if stored.exists() {
-                    copy_tree(&stored, &resolve_path(path, &self.dirs)?)?;
+                    let target = resolve_path(path, &self.dirs)?;
+                    let root = if target.starts_with(self.dirs.tmp) {
+                        self.dirs.tmp
+                    } else {
+                        self.dirs.home
+                    };
+                    copy_tree(&stored, &target, root)?;
                 }
             }
             self.record("restore", key, Some(&entry.key), "hit")?;
@@ -93,7 +99,7 @@ impl Cache<'_> {
         for (index, (path, logical)) in paths.iter().zip(&logical).enumerate() {
             manifest.push_str(&format!("{logical}\n"));
             if path.exists() {
-                copy_tree(path, &dir.join(index.to_string()))?;
+                copy_tree(path, &dir.join(index.to_string()), self.blobs)?;
             }
         }
         std::fs::write(dir.join("paths"), manifest)?;
@@ -101,12 +107,16 @@ impl Cache<'_> {
         Ok(format!("Stored cache for key: {key}"))
     }
 
-    /// Whether the host's `path` changed after the job started (a step wrote it), rather than
-    /// being left there by something else.
+    /// Whether anything at or under the host's `path` changed after the job started (a step
+    /// wrote it), rather than being left there by something else.
+    /// The newest change anywhere under `path` counts: a write deep inside an old directory
+    /// changes only its own parent's time.
     fn changed_on_host(&self, path: &str) -> bool {
-        std::fs::symlink_metadata(path)
-            .and_then(|metadata| metadata.modified())
-            .is_ok_and(|modified| modified >= self.started)
+        walkdir::WalkDir::new(path)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.metadata().ok()?.modified().ok())
+            .any(|modified| modified >= self.started)
     }
 
     fn blob_dir(&self, id: i64) -> PathBuf {

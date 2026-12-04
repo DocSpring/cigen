@@ -20,10 +20,12 @@ what GitHub would do with it.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch, each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
-  exact hit, and go to the run's own ref; entries unused for 7 days are evicted. `actions/cache/restore` and
-  `actions/cache/save` work too.
+  exact hit, and go to the run's own ref; entries unused for 7 days are evicted. Symlinks are cached as symlinks, and a
+  restore never writes through a symlink to outside the workspace. `actions/cache/restore` and `actions/cache/save` work
+  too.
 - **Artifacts:** `actions/upload-artifact` (a file as itself, a directory's contents, hidden files under a directory
-  left out unless `include-hidden-files: true`) and `actions/download-artifact` by name, within a run.
+  left out unless `include-hidden-files: true`, symlinks followed and broken ones left out, as its search does) and
+  `actions/download-artifact` by name, within a run.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -86,14 +88,14 @@ and the parameters they saw. It shares the simulator's repository, clock, record
 Steps run on the host, so every path a config names (cache paths, `checksum` files, `checkout` and step directories,
 `working_directory`, the continuation's `configuration_path` and parameters file) resolves through one function
 (`src/circleci/paths.rs`), which refuses `..`, `//` and any absolute path outside `/tmp`, and checks that the result
-stays inside the job, following any symlink a step made. Caches and artifacts keep symlinks as symlinks, and a restore
-never writes through a symlink to outside the directory it restores to. A job's `working_directory` must start with `~`.
-A step that writes to a literal `/tmp` path reaches the host's: config meant to run in mockci writes to
+stays inside the job, following any symlink a step made. Caches keep symlinks as symlinks, as tar does, and a restore
+replaces a symlink at its path and never writes through one to outside the job. A job's `working_directory` must start
+with `~`. A step that writes to a literal `/tmp` path reaches the host's: config meant to run in mockci writes to
 `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a `/tmp` path that's missing from the job's `/tmp` but changed on
-the host since the job started is an error that says so. It also fails on unknown keys, orbs other than `continuation`,
-executors other than `docker`, job parameters, glob cache paths, regular expressions in branch filters, logic statements
-in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't render. The `docker` image
-is checked but not used.
+the host since the job started (anything under it) is an error that says so. It also fails on unknown keys, orbs other
+than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular expressions in branch
+filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't
+render. The `docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this.
 
