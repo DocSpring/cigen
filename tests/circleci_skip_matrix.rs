@@ -205,3 +205,33 @@ fn instances_with_the_same_inputs_get_different_keys() {
     assert_eq!(looked_up(&report, "build-linux")[0], linux, "{report}");
     assert_eq!(looked_up(&report, "build-mac")[0], mac, "{report}");
 }
+
+/// Typed matrix values (a boolean, an integer) reach the setup job's `cigen plan --matrix` and
+/// the instance's `cigen hash --matrix` as the same JSON, so each instance skips on its own pass.
+#[test]
+fn typed_matrix_values_hash_the_same_in_the_setup_job_and_the_instance() {
+    let build = "image: cimg/base:current\nmatrix:\n  debug: [true, false]\n  level: [1]\ninputs: \"src/**\"\nsteps:\n  - run: echo debug ${{ matrix.debug }} level ${{ matrix.level }}\n";
+    let repo = alone(build);
+    let mut sim = simulator(&repo);
+    let first = repo.commit("initial");
+    let report = run(&mut sim, &first);
+    let instances: Vec<String> = report
+        .workflows
+        .values()
+        .flat_map(|run| run.jobs.keys())
+        .filter(|name| name.starts_with("build-"))
+        .cloned()
+        .collect();
+    assert_eq!(instances.len(), 2, "{report}");
+    for job in &instances {
+        assert_eq!(
+            looked_up(&report, job)[0],
+            saved(&report, job),
+            "{job}: {report}"
+        );
+    }
+    let report = run(&mut sim, &first);
+    for job in &instances {
+        assert!(!report.ran(job), "{job}: {report}");
+    }
+}

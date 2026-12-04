@@ -313,7 +313,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/circleci_skip_matrix.rs`: each instance of a cigen `matrix:` job saves exactly the key the setup job looks up
   (branch-scoped v2), instances with the same inputs still get different keys, an unchanged tree skips every instance,
   one instance's changed input or matrix value reruns only that instance, a job that needs the matrix job reruns when
-  one instance does and keeps them all, and a parallel instance records through its recorder. `tests/cigen_plan.rs`:
+  one instance does and keeps them all, a parallel instance records through its recorder, and typed matrix values
+  (booleans, integers) hash the same in the setup job and the instance. `tests/cigen_plan.rs`:
   `cigen plan --matrix` hashes each instance as `cigen hash --matrix` does, and one naming no `--job` is an error.
 - `tests/circleci_skip_parallelism.rs`: a job with `parallelism` whose containers all pass records one pass, saved by
   its recorder under exactly the key the setup job looks up (also for a job that needs a cigen `matrix:` job), and next
@@ -562,15 +563,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
-32. Resolved (PR #117): on CircleCI, the instances of a cigen `matrix:` job hashed without their entry, as the matrix
-    job is written (its `${{ matrix.* }}` inputs unexpanded), so two instances got one hash. The setup job's hash
-    didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
-    false skip.
-
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
     not the link. Outside git, symlinks weren't listed at all. Links now hash by their text and their target (see
     "Symlinks" above).
+33. Resolved (PR #117): on CircleCI, the instances of a cigen `matrix:` job hashed without their entry, as the matrix
+    job is written (its `${{ matrix.* }}` inputs unexpanded), so two instances got one hash. The setup job's hash
+    didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
+    false skip.
 
 ## Next
 
