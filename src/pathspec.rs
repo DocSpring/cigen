@@ -18,7 +18,6 @@
 use anyhow::{Context, Result, bail};
 use globset::{GlobBuilder, GlobSetBuilder};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
 pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
@@ -59,12 +58,11 @@ fn tracked_files(
     pattern: &str,
     globs: &[String; 2],
 ) -> Result<Option<Vec<PathBuf>>> {
-    let output = Command::new("git")
+    let output = crate::git::command(base_dir)
         .args(["ls-files", "-z", "--"])
         .args(globs.iter().map(|glob| format!(":(glob){glob}")))
         // Untranslated, so "not a git repository" can be recognised.
         .env("LC_ALL", "C")
-        .current_dir(base_dir)
         .output()
         .with_context(|| format!("running git ls-files for the glob `{pattern}`"))?;
     if !output.status.success() {

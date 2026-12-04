@@ -30,7 +30,8 @@ workflows:
 
 Globs are relative to the project root, the directory that holds `cigen.yml` or `.cigen/`. In a git repository they match
 the files git tracks (`git ls-files`), so build output and untracked files never change a hash. Outside one, the same
-rules apply to the files on disk.
+rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails for
+any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
 The rules are gitignore's, which err towards matching more files: a glob that matches too little would skip a job whose
 inputs changed.

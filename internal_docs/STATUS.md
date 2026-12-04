@@ -53,7 +53,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
   staying in one directory, `**/` is zero or more directories, and a glob that matches a directory matches everything
   under it. In git that's `git ls-files -z -- ':(glob)<glob>' ':(glob)<glob>/**'` (tracked files only); outside git
-  the same globs are applied to the files on disk with `globset`.
+  the same globs are applied to the files on disk with `globset`. Any other git error fails the command.
+- **Running git** (`src/git.rs`): every git command cigen runs carries `-c safe.directory=<repository root>`, so it
+  works in a checkout owned by another user, as in CI container jobs.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
   Before a provider sees the config, each module expands into ordinary steps around the job's own (after the checkout
   and the skip check, and after the job's steps for CircleCI's `save_cache`). Unknown modules and parameters are errors
@@ -117,7 +119,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   of a YAML syntax error, and prints the same text as `generate` and `hash --job`.
 - `tests/glob_inputs.rs`: what a glob matches, inside git and outside it (the two must agree): `**/*.md` includes root
   files, `docs/**/*.md` includes `docs/a.md`, `*.md` matches at any depth, `/*.md` only at the root, `docs/*.md` only
-  directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case changes a file and checks whether the hash changes.
+  directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
+  changes a file and checks whether the hash changes.
+- `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
+  (`GIT_TEST_ASSUME_DIFFERENT_OWNER`), at the repository root and in a subdirectory, matches the hash computed as its
+  owner.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses or a toolchain pin makes the job
   run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -182,6 +188,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     gitignore's rules (`*.md` still matches every directory; `/*.md` is the root only). The fix changes which
     files many globs match, so most job hashes changed once: every job with `inputs` runs again on its first push
     after upgrading.
+21. Resolved (PR #28): when `git ls-files` failed, `cigen hash` silently fell back to globbing the files on disk,
+    untracked files and build output included, with different matching rules. In a CI container job the checkout is
+    owned by another user, so git always failed ("detected dubious ownership") and the job hashed a different file
+    list from the one computed anywhere else. cigen now passes git `-c safe.directory=<repository root>` and fails
+    with git's message on any other git error.
 
 ## Next
 
