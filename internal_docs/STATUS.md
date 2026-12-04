@@ -91,14 +91,19 @@ What the code does today, checked against the code in December 2026. Where cigen
 11. The GitHub provider drops the `name:` of `uses:` steps (the docs workflow's `Setup Node.js` step has no name).
 12. The GitHub provider silently drops steps it doesn't recognise, including steps that use a command (`- setup_db`),
     and ignores `services` and the top-level `github:` block. The CircleCI provider handles all three.
-13. CircleCI skipping can't run end to end. The generated setup job runs `cigen generate main`, which the CLI rejects
-    (`unexpected argument 'main'`), and passes the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing reads. Its image,
-    `cimg/rust:1.76`, has no `cigen` on it either (`plugins/provider-circleci/src/main.rs`).
+13. CircleCI skipping can't run end to end. The CircleCI provider's setup job runs `cigen generate main`, which the
+    CLI rejects (`unexpected argument 'main'`), and passes the skip list in `CIGEN_SKIP_JOBS_FILE`, which nothing
+    reads. Its image, `cimg/rust:1.76`, has no `cigen` on it either.
 14. Both providers' generated steps run `cigen hash --config .cigen`, so in a project that uses `cigen.yml` the hash
     step fails.
 15. The header of every generated GitHub workflow says `Source: .cigen/workflows/` and
     `Regenerate with: cargo run -- --config .cigen generate`, whatever the layout. That command has the flag in the
     wrong place and assumes a checkout of cigen itself.
+16. `matrix` expands a job into one job per combination, named `<job>-<value>`, but the values never reach the job's
+    steps. On CircleCI a value with a dot (`1.90`) gives a job name (`test-1.90`) that `circleci config validate`
+    rejects. The CircleCI provider runs that validation only when the `circleci` CLI is installed, so the same config
+    generates on one machine and fails on another.
+17. A job's `artifacts:` loads, but neither provider generates anything from it.
 
 ## Next
 
