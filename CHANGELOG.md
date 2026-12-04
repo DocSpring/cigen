@@ -21,6 +21,16 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   `github:` block.
 - Keys for features that were never built are now errors: `skip_if`, `trigger`, `runner`, `docker_build` and others.
 - JSON schemas for editors in `schemas/v1/`, generated from the types the loader uses.
+- Steps keep every key they're given (`name`, `if`, `id`, `shell` and the rest), and those keys are hashed. 0.1.0
+  dropped the keys it didn't model.
+
+### GitHub Actions
+
+- A step that names a command is replaced by the command's steps, with `<< parameters.x >>` filled in. A missing or
+  undeclared parameter is an error.
+- A job's `services` become service containers, from the top-level `services` definitions.
+- The top-level `github:` block is merged into every workflow, and a key the workflow's own `github:` block sets wins.
+- A step the provider can't render is an error naming the job and step, where 0.1.0 silently dropped it.
 
 ### Skipping
 
