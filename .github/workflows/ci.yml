@@ -365,9 +365,6 @@ jobs:
         unzip -q "$dir/protoc.zip" -d "$dir"
         echo "$dir/bin" >> "$GITHUB_PATH"
       shell: bash
-    - name: Library tests
-      run: cargo test -p cigen --lib
-      shell: bash
     - name: Glob input tests
       run: cargo test -p cigen --test glob_inputs
       shell: bash

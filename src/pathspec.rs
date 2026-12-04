@@ -118,10 +118,8 @@ fn tracked_files(
 /// matches the same whether git listed it or a directory walk did (`docs\guide\b.md` on
 /// Windows). A `\` inside a name on Linux or macOS is part of the name and stays.
 pub fn slash(path: &Path) -> String {
-    path.components()
-        .map(|component| component.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
+    // EXPERIMENT: the normalisation reverted, to see the windows job's glob test fail.
+    path.to_string_lossy().into_owned()
 }
 
 /// Every file under the directory `dir` (relative to `base_dir`; empty for the root), relative
