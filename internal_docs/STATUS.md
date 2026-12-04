@@ -74,8 +74,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. Jobs with `inputs` get a skip flow: `cigen hash`
     computes the job hash, an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
-    hit, and a marker is recorded on success. Generated `cigen` commands pass `--config` only when the config isn't
-    `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate` command.
+    hit, and a marker is recorded on success. A job with GitHub's own matrix (`github: { strategy }`) passes each
+    entry to `cigen hash --matrix`, so entries get separate keys. Generated `cigen` commands pass `--config` only
+    when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
+    command.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
       release's `.sha256`, and puts it on `PATH`; a checksum mismatch fails the job. `cigen_install: { job: <id> }`
@@ -124,6 +126,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   files, `docs/**/*.md` includes `docs/a.md`, `*.md` matches at any depth, `/*.md` only at the root, `docs/*.md` only
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
   changes a file and checks whether the hash changes.
+- `tests/matrix_skip.rs`: a job with GitHub's own matrix runs its generated hash step once per entry: two entries get
+  different skip keys, and after one entry passes and another fails, the failed one runs again with unchanged inputs.
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
   (`GIT_TEST_ASSUME_DIFFERENT_OWNER`), at the repository root and in a subdirectory, matches the hash computed as its
   owner.
@@ -199,6 +203,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     with git's message on any other git error.
 22. Resolved (PR #30): a job's hash didn't include the jobs it `needs`, so a change to `build`'s inputs alone left a
     `test` that uses its artifact skipping.
+23. Resolved (PR #51): a job running GitHub's own matrix through `github: { strategy }` gave every entry the
+    same hash and skip key, so an entry that failed reused the pass of one that succeeded (#43). The generated hash
+    step now passes `toJSON(matrix)` to `cigen hash --matrix`, which mixes the entry into the job's hash. The CircleCI
+    provider can't express a matrix or job parameters through its passthrough, and cigen's own `matrix:` gives each
+    combination its own job, so neither has the hole.
 
 ## Next
 
