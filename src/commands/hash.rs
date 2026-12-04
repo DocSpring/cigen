@@ -225,11 +225,11 @@ fn emit(args: &HashArgs, digest: &str) -> Result<()> {
     Ok(())
 }
 
-fn canonicalize_path(path: &Path) -> Result<PathBuf> {
+pub(super) fn canonicalize_path(path: &Path) -> Result<PathBuf> {
     fs::canonicalize(path).with_context(|| format!("Failed to resolve path {}", path.display()))
 }
 
-fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
+pub(super) fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
     } else {

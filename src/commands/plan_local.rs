@@ -1,0 +1,155 @@
+//! `cigen plan` run locally, with none of a CI planner's flags: what the GitHub planner would do
+//! with each job, read-only. It prints each job's hash and the key the planner looks its pass
+//! up under, or why the job runs anyway (`cigen::planning::local`).
+
+use super::hash::{ToHash, canonicalize_path, job_hashes, resolve_path};
+use super::report::{OutputFormat, print_json};
+use anyhow::{Context, Result, bail};
+use cigen::planning::local::{
+    Hashed, WorkflowPlan, github_workflows, only_scheduled, plan_workflow, render,
+};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+
+pub fn run(
+    base_dir: &Path,
+    config: Option<&Path>,
+    workflow: Option<&str>,
+    format: OutputFormat,
+) -> Result<()> {
+    let root = canonicalize_path(base_dir)?;
+    let config_path = match config {
+        Some(path) => resolve_path(&root, path),
+        None => cigen::config::find(base_dir)?,
+    };
+    // As `cigen hash` loads it, so each hash is the one `cigen hash --job` gives.
+    let loaded = cigen::config::load_for(&config_path, &root)?;
+    if !loaded.providers.iter().any(|provider| provider == "github") {
+        bail!(
+            "`cigen plan` plans GitHub Actions workflows locally, and this config generates none (its providers: {}). `cigen explain <job>` shows any job's hash.",
+            loaded.providers.join(", ")
+        );
+    }
+    let config_file = config_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .with_context(|| {
+            format!(
+                "the config path has no file name: {}",
+                config_path.display()
+            )
+        })?;
+    if let Some(warning) = tree_warning(&root)? {
+        eprintln!("warning: {warning}");
+    }
+    let mut workflows = github_workflows(&loaded, config_file, &root)?;
+    if let Some(name) = workflow {
+        let names: Vec<String> = workflows.keys().cloned().collect();
+        workflows.retain(|workflow, _| workflow == name);
+        if workflows.is_empty() {
+            bail!(
+                "no workflow `{name}`: the workflows are {}",
+                names
+                    .iter()
+                    .map(|name| format!("`{name}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    }
+    let install = match &loaded.cigen_install {
+        cigen::schema::CigenInstall::Job(id) => Some(id.as_str()),
+        cigen::schema::CigenInstall::Release => None,
+    };
+
+    let jobs: Vec<_> = workflows
+        .values()
+        .flatten()
+        .filter(|job| job.skip_flow)
+        .collect();
+    let requests: Vec<ToHash> = jobs
+        .iter()
+        .map(|job| ToHash {
+            config_id: job.config_id.clone(),
+            modules_digest: (!job.modules_digest.is_empty()).then(|| job.modules_digest.clone()),
+            matrix_entry: (!job.matrix_entry.is_empty()).then(|| job.matrix_entry.clone()),
+        })
+        .collect();
+    // GitHub Actions has no pipeline values, so the planner hashes with none.
+    let hashed = job_hashes(
+        &root,
+        Some(&config_path),
+        &requests,
+        &cigen::hashing::PipelineValues::default(),
+    )?;
+    let hashes: BTreeMap<String, Hashed> = jobs
+        .iter()
+        .zip(hashed)
+        .map(|(job, hashed)| {
+            let hashed = hashed
+                .map(|job_hash| job_hash.hash)
+                .map_err(|error| format!("{error:#}"));
+            (job.id.clone(), hashed)
+        })
+        .collect();
+
+    let plans: Vec<WorkflowPlan> = workflows
+        .iter()
+        .map(|(name, jobs)| {
+            let scheduled = only_scheduled(&loaded, name);
+            plan_workflow(name, jobs, install, &hashes, scheduled)
+        })
+        .collect::<Result<_>>()?;
+    match format {
+        OutputFormat::Json => print_json(&serde_json::json!({ "workflows": plans })),
+        OutputFormat::Text => {
+            print!("{}", render(&plans));
+            Ok(())
+        }
+    }
+}
+
+/// Why the keys may not be the ones CI computes: CI hashes a git checkout of a commit, so keys
+/// from outside a repository, or from tracked files edited or deleted since the last commit,
+/// differ from CI's for every job those files reach.
+fn tree_warning(root: &Path) -> Result<Option<String>> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["status", "--porcelain=v1", "-z", "--untracked-files=no"])
+        .output()
+        .context("running git status")?;
+    if !output.status.success() {
+        return Ok(Some(
+            "this isn't a git repository: CI hashes a git checkout, so it won't compute these keys"
+                .to_string(),
+        ));
+    }
+    let status = String::from_utf8_lossy(&output.stdout);
+    let mut entries = status.split('\0').filter(|entry| !entry.is_empty());
+    let mut changed = Vec::new();
+    while let Some(entry) = entries.next() {
+        let (code, path) = entry.split_at(entry.len().min(3));
+        changed.push(path.to_string());
+        // A rename or copy names its source next.
+        if code.contains(['R', 'C']) {
+            entries.next();
+        }
+    }
+    if changed.is_empty() {
+        return Ok(None);
+    }
+    const SHOWN: usize = 5;
+    let mut list: Vec<String> = changed
+        .iter()
+        .take(SHOWN)
+        .map(|path| format!("`{path}`"))
+        .collect();
+    if changed.len() > SHOWN {
+        list.push(format!("{} more", changed.len() - SHOWN));
+    }
+    Ok(Some(format!(
+        "tracked files differ from the last commit ({}): CI hashes the committed files, so a job they reach has a different key there, and one that can't hash a deleted file here may still skip in CI. Commit to see CI's keys.",
+        list.join(", ")
+    )))
+}

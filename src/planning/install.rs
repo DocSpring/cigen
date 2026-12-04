@@ -1,0 +1,118 @@
+//! Which jobs take cigen from the workflow's `cigen_install` job: only those whose every run is
+//! on the install job's OS and architecture, since another runner can't run its build.
+use crate::plugin::protocol::JobDefinition;
+use crate::schema::{self, Platform, build_platform};
+use anyhow::{Result, bail};
+use serde_yaml::Value;
+
+/// The workflow's `cigen_install` job (by the name it's generated as), which builds the cigen
+/// its other jobs use, if it has one. `install` is the config id `cigen_install` names, or
+/// None when jobs install a release. A job that checks its inputs but can't run that build
+/// (`can_run_build`) is an error, since its hash step runs it.
+pub fn install_job<'a>(
+    jobs: &'a [JobDefinition],
+    install: Option<&str>,
+) -> Result<Option<&'a str>> {
+    // `cigen_install` names the job's config id (`tools/build`); the workflow uses the name it's
+    // generated as (`build`).
+    let Some(id) = install else {
+        return Ok(None);
+    };
+    if let Some(builder) = jobs.iter().find(|job| job.config_id == id) {
+        if let Some(job) = jobs
+            .iter()
+            .find(|job| job.skip_flow && job.id != builder.id && !can_run_build(job, builder))
+        {
+            bail!("{}", cant_run_build(job, builder, id));
+        }
+        return Ok(Some(builder.id.as_str()));
+    }
+    if let Some(job) = jobs.iter().find(|job| !job.source_files.is_empty()) {
+        bail!(
+            "job '{}' needs cigen to check its inputs, but the `cigen_install` job '{id}' is in another workflow. Jobs take cigen from the install job in their own workflow.",
+            job.id
+        );
+    }
+    Ok(None)
+}
+
+/// The platform of each run of `job` (`cigen::schema::runner_platforms`): one, or one per entry
+/// of its GitHub matrix, from its `runs-on` or else its `image`; `None` where an expression hides
+/// it.
+pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
+    let key = |key: &str| {
+        job.extra.get(key).map(|value| {
+            serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone()))
+        })
+    };
+    schema::runner_platforms(
+        key("runs-on").as_ref(),
+        &job.image,
+        job.extra.contains_key("container"),
+        key("strategy").as_ref(),
+    )
+}
+
+/// The one platform every run of `builder` builds on, if cigen can tell.
+fn built_on(builder: &JobDefinition) -> Option<Platform> {
+    build_platform(&runner_platforms(builder))
+}
+
+/// Whether every run of `job` can run the cigen `builder` builds (`cigen::schema::can_run_build`):
+/// on the builder's OS and architecture, or on Linux when cigen can't tell the builder's.
+fn can_run_build(job: &JobDefinition, builder: &JobDefinition) -> bool {
+    let built = built_on(builder);
+    runner_platforms(job)
+        .iter()
+        .all(|run| schema::can_run_build(*run, built))
+}
+
+/// The error for a job that checks its inputs but can't run the install job's build. It names
+/// the job as the config does (`test`, not a matrix instance's `test-windows`).
+fn cant_run_build(job: &JobDefinition, builder: &JobDefinition, id: &str) -> String {
+    let name = if job.config_id.is_empty() {
+        &job.id
+    } else {
+        &job.config_id
+    };
+    let built = built_on(builder);
+    let fix =
+        "or remove `cigen_install` so that every job installs the cigen release for its own runner";
+    let run = runner_platforms(job)
+        .into_iter()
+        .find(|run| !schema::can_run_build(*run, built));
+    match (run.flatten(), built) {
+        (None, _) => format!(
+            "job '{name}' checks its inputs, but its runner is an expression cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), remove its `inputs` (it then runs on every commit), {fix}.",
+            built.map_or("its runner".to_string(), Platform::name)
+        ),
+        (Some(run), None) => format!(
+            "job '{name}' runs on {} and checks its inputs, but cigen can't tell which platform the `cigen_install` job '{id}' builds cigen on (its runner is an expression, or a matrix over several platforms), so only a Linux job may take that build. Give the install job one runner label, remove this job's `inputs` (it then runs on every commit), {fix}.",
+            run.os.name()
+        ),
+        (Some(run), Some(built)) => {
+            // The architecture only when it's what differs.
+            let (run, built) = if run.os == built.os {
+                (run.name(), built.name())
+            } else {
+                (run.os.name().to_string(), built.os.name().to_string())
+            };
+            format!(
+                "job '{name}' runs on {run} and checks its inputs, but the `cigen_install` job '{id}' builds cigen on {built}, which a {run} runner can't run. Either remove its `inputs` (it then runs on every commit), {fix}."
+            )
+        }
+    }
+}
+
+/// The install job `job` takes cigen from and waits for: the workflow's install job, unless
+/// `job` is that job, or a run of it is on another platform (`can_run_build`), since it couldn't run
+/// that build. Such a job gets no cigen; one that checks its inputs is an error (`install_job`).
+pub fn cigen_from<'a>(
+    job: &JobDefinition,
+    jobs: &[JobDefinition],
+    install_job: Option<&'a str>,
+) -> Option<&'a str> {
+    let install = install_job?;
+    let builder = jobs.iter().find(|builder| builder.id == install)?;
+    (job.id != install && can_run_build(job, builder)).then_some(install)
+}
