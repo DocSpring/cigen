@@ -150,10 +150,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
-  (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`) and the
-  README, and the homepage's config, is run through
-  `cigen generate`; examples of errors must fail with the error they show. Every file it reads must be an input of
-  cigen's own `test` job.
+  (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
+  (`docs/src/content/blog/`) and the README, and the homepage's config, is run through `cigen generate`; examples of
+  errors must fail with the error they show. Every file it reads must be an input of cigen's own `test` job.
 - `tests/module_scenarios.rs`: a job using the `rust` module installs nothing when it skips, and reruns in mockci when
   a file the module contributes or its parameters change; the generated `--modules-digest` changes the hash, and a
   local `hash --job` without it gives the CI step's hash; unknown modules and parameters fail generation with a fix.
