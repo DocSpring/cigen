@@ -122,7 +122,7 @@ Each combination becomes its own job, named after the job and its values: `test-
 keeps only letters, digits, `-` and `_`, the characters both GitHub and CircleCI accept, so any other character in a
 value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations that would get the same name are an error,
 and so is a name that doesn't start with a letter. Today the values aren't passed into the job's steps, and a matrix job
-with `inputs` fails at its hash step.
+gets no skip flow, so it runs on every commit: `cigen hash` doesn't know its instances (`test-1_90`) yet.
 
 GitHub's own matrix also works, passed through the `github:` block (`github: { strategy: { matrix: … } }`), with
 `${{ matrix.x }}` in the steps. Every entry runs the same job definition, so the generated hash step passes the entry
