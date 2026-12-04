@@ -36,8 +36,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   isn't 2xx, a body that isn't the protocol's, a pass for a key nobody asked about or twice, a scope other than
   `trusted` or `ref`) is an error, which means no passes. A record is refused under events other than the five that may
   record and without an OIDC token; a 429 or `"recorded": false` is `Recorded::No`, and a `recorded` that isn't a bool
-  is an error. The token never goes over plain HTTP except to `localhost`, and `Debug` output redacts it. Nothing uses
-  it yet: the GitHub planner still looks up and records through the Actions cache.
+  is an error. The token never goes over plain HTTP except to `localhost`, and `Debug` output redacts it. `cigen plan --github-decide
+--store-url <url> --hash <name>=<hash>` looks the planned jobs up through it (`plan_github/store.rs`; no token and no
+  `GITHUB_REPOSITORY_ID`, or any lookup error, makes every job a miss, with a warning), and `cigen record --store-url
+<url> --job <name>=<hash>` (`src/commands/record.rs`) records through it, only under the five events and always
+  exiting 0, with a warning for a pass the store didn't keep or couldn't take. No generated workflow uses either yet: the
+  GitHub planner still looks up and records through the Actions cache.
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
@@ -391,7 +395,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `Recorded::No`; a lookup of 602 keys goes in batches and is a miss when the batches run past the deadline; a redirect
   to a server claiming a pass is a miss and never reaches it; another scope, a duplicate key and a missing or non-string
   `sha` or `ref` are misses; `recorded` must be a bool; a tokenless record, an out-of-time lookup and a token over plain
-  HTTP to another host send nothing; `Debug` never prints the token.
+  HTTP to another host send nothing; `Debug` never prints the token. `tests/cigen_store_plan.rs`: the same
+  through the `cigen` binary with a job's environment: `main`'s recorded pass skips on `main` and pull requests, a pull
+  request's never on `main`, untrusted events and tokenless runs record nothing, every failure mode plans the job to run
+  within the deadline, and every failed record still exits 0.
 - `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
   skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
   record.

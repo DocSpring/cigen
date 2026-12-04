@@ -10,6 +10,7 @@
 //! whose output is missing runs.
 
 mod decide;
+mod store;
 
 use super::hash::{ToHash, job_hashes};
 use anyhow::{Context, Result, bail};
@@ -46,8 +47,21 @@ pub struct GithubPlanArgs {
     pub github_matrix: Vec<String>,
 
     /// A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
-    #[arg(long = "hit", value_name = "NAME=VALUE")]
+    #[arg(long = "hit", value_name = "NAME=VALUE", conflicts_with = "store_url")]
     pub hits: Vec<String>,
+
+    /// Look the planned jobs up in the HTTP pass-record store at this base URL, instead of
+    /// taking `--hit`s. Needs each job's `--hash`
+    #[arg(long = "store-url", requires = "github_decide")]
+    pub store_url: Option<String>,
+
+    /// A planned job's hash, `<name>=<hash>`, for `--store-url`
+    #[arg(long = "hash", value_name = "NAME=HASH", requires = "store_url")]
+    pub store_hashes: Vec<String>,
+
+    /// The key generation (`skip.generation`), for `--store-url`
+    #[arg(long = "generation", default_value_t = 0)]
+    pub generation: u32,
 
     /// A job the planner doesn't plan, which always runs: `<name>=<reason>`
     #[arg(long = "always", value_name = "NAME=REASON")]
@@ -174,7 +188,14 @@ fn pairs(values: &[String], flag: &str) -> Result<Vec<(String, String)>> {
 }
 
 fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
-    let hits: BTreeMap<String, String> = pairs(&args.hits, "hit")?.into_iter().collect();
+    let hits: BTreeMap<String, String> = match &args.store_url {
+        Some(url) => {
+            let hashes: BTreeMap<String, String> =
+                pairs(&args.store_hashes, "hash")?.into_iter().collect();
+            store::store_hits(url, args.generation, &hashes)
+        }
+        None => pairs(&args.hits, "hit")?.into_iter().collect(),
+    };
     let mut lookups = Lookups {
         always: pairs(&args.always, "always")?.into_iter().collect(),
         // Anything but a plain number (empty, an expression GitHub didn't expand) is attempt 1.
