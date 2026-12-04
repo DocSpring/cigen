@@ -40,11 +40,12 @@ Each release's section is its GitHub release notes.
 - The install step's checksum check fails when the `.sha256` file is empty or isn't 64 characters long. Before, an
   empty `.sha256` matched a sha tool that printed nothing.
 
-- With `cigen_install: { job: ... }` on GitHub, a job on another OS than the install job (Windows or macOS, when it
-  builds on Linux; each entry of a matrix that picks the runner counts), or whose runner is an expression cigen can't
-  resolve, no longer waits for the install job or downloads its `cigen-bin` artifact, which it couldn't run (#45). It
-  starts at once. Giving such a job `inputs` is a generate error, since its hash step would run that build: run it on
-  every commit, or remove `cigen_install` so every job installs the cigen release for its own runner.
+- With `cigen_install: { job: ... }` on GitHub, a job on another OS or architecture than the install job (Windows,
+  macOS or an Arm runner, when it builds on Linux x64; each entry of a matrix that picks the runner counts), or whose
+  runner is an expression cigen can't resolve, no longer waits for the install job or downloads its `cigen-bin`
+  artifact, which it couldn't run (#45). It starts at once. Giving such a job `inputs` is a generate error, since its
+  hash step would run that build: run it on every commit, or remove `cigen_install` so every job installs the cigen
+  release for its own runner. When cigen can't tell the install job's own platform, only Linux jobs may have `inputs`.
 
 - On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
   outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux

@@ -21,7 +21,10 @@ pub use github_runner::is_container_image;
 pub use install::CigenInstall;
 pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
-pub use runner_os::{RunnerOs, labels as runner_labels, matrix_entries, runner_oses};
+pub use runner_os::{
+    Arch, Platform, RunnerOs, build_platform, can_run_build, labels as runner_labels,
+    matrix_entries, runner_oses, runner_platforms,
+};
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
