@@ -9,10 +9,9 @@ draft: true
 
 <!--
 Draft until 0.2.1 is tagged. Before publishing:
-- Check the "Pending" items against what merged: the GitHub planner (#90), the CircleCI shallow checkout (#109), the
-  ruby module (#108). Move each one that landed into its section (with its CHANGELOG entry as the source) and out of
-  the list; delete the list if all of them did. mockci changes (#101, #112) are test-harness only and stay out of the
-  post.
+- Check the "Pending" items against what merged: the GitHub planner (#90), the CircleCI shallow checkout (#109). Move
+  each one that landed into its section (with its CHANGELOG entry as the source) and out of the list; delete the list
+  if both did. mockci changes (#101, #112) are test-harness only and stay out of the post.
 - If #90 landed, rewrite the first known limit (a skipped GitHub job still starts a runner).
 - Check every link and the install line against the released docs, and set `published` to the release date.
 -->
@@ -81,6 +80,9 @@ leaves the project or dangles now hashes instead of failing.
   variables a job connects with ([services](/docs/modules/#the-services-module)).
 - **`kache`** caches Rust compiles with [kache](https://github.com/kunobi-ninja/kache), at a pinned release
   ([kache](/docs/modules/#the-kache-module)).
+- **`ruby`** installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI), runs a frozen
+  `bundle install` and caches the gems. `.ruby-version`, `Gemfile`, the lockfile and the gemspecs are inputs, and a
+  nightly Ruby (`head`) is refused, since it changes under one name ([ruby](/docs/modules/#the-ruby-module)).
 
 `cigen validate` now expands modules for every provider, as `generate` does, so a config that validates generates. Job
 and step `env` values may be numbers or booleans. The full list is in the
@@ -104,8 +106,6 @@ These are in review and may make 0.2.1:
   ([#90](https://github.com/DocSpring/cigen/pull/90)).
 - On CircleCI, the shallow checkout fails when it can't check out the pipeline's commit, where it currently checks out
   the branch's tip, which can be a newer commit ([#109](https://github.com/DocSpring/cigen/pull/109)).
-- A `ruby` module: installs Ruby, runs a frozen `bundle install` and caches the gems
-  ([#108](https://github.com/DocSpring/cigen/pull/108)).
 
 ## What doesn't work yet
 
