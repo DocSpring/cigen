@@ -142,7 +142,13 @@ matrix: `if: matrix.target != ''` (GitHub reads an `if:` as an expression withou
 `if: 'aarch64' != ''` in that instance, and `${{ matrix.os == 'linux' }}` becomes `${{ 'linux' == 'linux' }}`. A value
 keeps its YAML type: `experimental: [true, false]` gives `if: ${{ !matrix.experimental }}` a boolean to negate, and a
 string such as `'true'` stays a string. A number with a fraction is an error, since YAML reads `3.10` as 3.1: quote it.
-So is a value with `${{` or `}}` in it.
+So is any other plain value YAML reads as something else (`0x10` and `+5` as numbers, `True` as `true`, `~` or an
+empty value as nothing), and a value with `${{` or `}}` in it.
+
+A condition is a step's `if:` or the job's `github: { if: }`. In one, write the whole condition without `${{ }}`
+(`if: matrix.os == 'linux'`), or put all of it inside one (`if: ${{ matrix.os == 'linux' }}`). A
+`${{ matrix.<key> }}` with other text around it (`if: ${{ matrix.os }} == 'linux'`) is an error: spliced in, the value
+would become part of the expression's code. Any other key named `if`, such as an action's input, is text.
 
 A [command](/docs/steps-and-commands/#commands) whose steps read the matrix gets each instance's values too: the
 instance runs the command's steps in place of the reference. A command with parameters can't be given them that way, so
