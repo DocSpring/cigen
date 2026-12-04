@@ -7,3 +7,4 @@ pub mod orchestrator;
 pub mod pathspec;
 pub mod plugin;
 pub mod schema;
+pub mod yaml11;

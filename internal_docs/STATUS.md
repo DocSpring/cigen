@@ -24,6 +24,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`src/hashing/matrix.rs` mixes the entry into the job's hash, for `hash --matrix` too).
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
+  `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
+  config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
+  left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
+  (`--circleci-continue`; with `--hash-dir`, a pass counts only if it holds the job's current hash). Both fail open: a
+  matrix entry, one name for different jobs in two workflows, a `requires` the plan would leave dangling, or a plain
+  scalar YAML 1.1 reads differently (`src/yaml11/`, with saphyr-parser for scalar styles) means the config continues
+  unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
+  `cigen_` are config errors. No generated config calls it yet.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -144,6 +152,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
+- `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
+  gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
+  running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none
+  leave the hash directory. `tests/cigen_plan_circleci.rs`: merge keys, matrix entries, unresolvable `requires`,
+  values YAML 1.1 would reread (quoted, kept as written; unquoted, config unchanged), one name in two workflows, a
+  user job named like a gate, approvals with nothing after them, and passes checked against current hashes.
 - `tests/mockci_reruns.rs` and `tests/mockci_checks.rs`: mockci's groundwork for the planner. `lookup-only` restores
   report a match without downloading; "re-run all jobs" and "re-run failed jobs" make the next attempt (failed jobs and
   their dependents run again, the rest keep their outputs and artifacts); the checks report shows what branch

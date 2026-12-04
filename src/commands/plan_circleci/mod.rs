@@ -1,0 +1,256 @@
+//! `cigen plan --circleci-continue`: the config to continue a CircleCI pipeline with, without
+//! the jobs whose passes were found. A job is left out only if every job that requires it is
+//! left out too (a job that runs may need what an upstream job produces), and an approval is
+//! left out when everything waiting on it is. The gate (`cigen_gate`, or
+//! `cigen_gate_<workflow>` with several workflows) always stays, requiring only the jobs that
+//! remain.
+//!
+//! It plans only what it can model, and continues with the config unchanged otherwise: a
+//! `matrix` entry, or the same name for different jobs in two workflows. Before writing, it
+//! checks that every remaining `requires` names an entry still in its workflow.
+
+mod entries;
+mod rewrite;
+
+use anyhow::{Context, Result, bail};
+use entries::{Entry, workflows};
+use serde_yaml::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+/// The job that stands for the whole workflow in required checks.
+pub const GATE: &str = "cigen_gate";
+/// The gate's variable listing the jobs it checks, space-separated.
+pub const GATE_JOBS: &str = "CIGEN_GATE_JOBS";
+
+/// The gates in `root`: a job named `cigen_gate`, or `cigen_gate_<workflow>` for one of its
+/// workflows, that has `CIGEN_GATE_JOBS` in its `environment`. Anything else is the user's job,
+/// whose `requires` keep the jobs it needs (cigen reserves `cigen_` ids, but the plan doesn't
+/// rely on that).
+fn gates(root: &Value) -> BTreeSet<String> {
+    let workflows: Vec<&str> = root
+        .get("workflows")
+        .and_then(Value::as_mapping)
+        .map(|workflows| workflows.keys().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let Some(jobs) = root.get("jobs").and_then(Value::as_mapping) else {
+        return BTreeSet::new();
+    };
+    jobs.iter()
+        .filter_map(|(name, job)| {
+            let name = name.as_str()?;
+            let named = name == GATE
+                || name
+                    .strip_prefix("cigen_gate_")
+                    .is_some_and(|workflow| workflows.contains(&workflow));
+            let checks = job
+                .get("environment")
+                .and_then(|env| env.get(GATE_JOBS))
+                .is_some_and(Value::is_string);
+            (named && checks).then(|| name.to_string())
+        })
+        .collect()
+}
+
+/// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
+/// if its file holds the job's hash from there. If it can't plan, it writes `main` unchanged,
+/// so every job runs.
+pub fn continue_config(
+    main: &Path,
+    passed_dir: &Path,
+    hash_dir: Option<&Path>,
+    output: &Path,
+) -> Result<()> {
+    let original =
+        std::fs::read_to_string(main).with_context(|| format!("reading {}", main.display()))?;
+    let passed = passed_jobs(passed_dir, hash_dir);
+    let planned = match plan(&original, &passed) {
+        Ok(planned) => {
+            if planned.skipped.is_empty() {
+                println!("cigen plan: every job runs");
+            } else {
+                let names: Vec<_> = planned.skipped.into_iter().collect();
+                println!("cigen plan: skipping {} (passed)", names.join(", "));
+            }
+            if !planned.dropped_approvals.is_empty() {
+                let names: Vec<_> = planned.dropped_approvals.into_iter().collect();
+                println!(
+                    "cigen plan: leaving out {} (nothing left waits on it)",
+                    names.join(", ")
+                );
+            }
+            planned.text
+        }
+        Err(error) => {
+            eprintln!(
+                "warning: cigen plan can't plan {}, so every job runs: {error:#}",
+                main.display()
+            );
+            original
+        }
+    };
+    std::fs::write(output, planned).with_context(|| format!("writing {}", output.display()))
+}
+
+/// The jobs with a file in `dir` (holding the job's hash from `hash_dir`, when given). A
+/// missing directory means none passed.
+fn passed_jobs(dir: &Path, hash_dir: Option<&Path>) -> BTreeSet<String> {
+    let read = |path: &Path| std::fs::read_to_string(path).map(|text| text.trim().to_string());
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .filter(|entry| {
+            let Some(hashes) = hash_dir else {
+                return true;
+            };
+            match (read(&entry.path()), read(&hashes.join(entry.file_name()))) {
+                (Ok(passed), Ok(hash)) if !hash.is_empty() && passed == hash => true,
+                _ => {
+                    eprintln!(
+                        "cigen plan: the pass found for {} isn't for its current hash, so it runs",
+                        entry.file_name().to_string_lossy()
+                    );
+                    false
+                }
+            }
+        })
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+pub struct Planned {
+    /// The config to continue with.
+    pub text: String,
+    /// The passed jobs it leaves out.
+    pub skipped: BTreeSet<String>,
+    /// The approval jobs it leaves out, since everything after them was.
+    pub dropped_approvals: BTreeSet<String>,
+}
+
+/// Plans `text` with the `passed` jobs left out.
+pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
+    let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;
+    root.apply_merge().context("applying `<<` merge keys")?;
+
+    let gates = gates(&root);
+    let (names, approvals, dependents) = {
+        let workflows = workflows(&root)?;
+        check_names(&workflows)?;
+        let mut names = BTreeSet::new();
+        let mut approvals = BTreeSet::new();
+        // Who requires whom; the gate requires everything, so it doesn't count.
+        let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (_, entries) in &workflows {
+            for entry in entries.iter().filter(|entry| !gates.contains(&entry.name)) {
+                for required in entry.requires()? {
+                    dependents
+                        .entry(required)
+                        .or_default()
+                        .insert(entry.name.clone());
+                }
+                if entry.is_approval() {
+                    approvals.insert(entry.name.clone());
+                }
+                names.insert(entry.name.clone());
+            }
+        }
+        (names, approvals, dependents)
+    };
+
+    // Passed jobs, and approvals something waits on, can go; then keep each one that something
+    // staying requires, until nothing changes.
+    let mut leaving: BTreeSet<String> = names.intersection(passed).cloned().collect();
+    leaving.extend(
+        approvals
+            .iter()
+            .filter(|name| dependents.contains_key(*name))
+            .cloned(),
+    );
+    loop {
+        let kept: Vec<String> = leaving
+            .iter()
+            .filter(|job| {
+                dependents
+                    .get(*job)
+                    .is_some_and(|deps| deps.iter().any(|dep| !leaving.contains(dep)))
+            })
+            .cloned()
+            .collect();
+        if kept.is_empty() {
+            break;
+        }
+        for job in kept {
+            leaving.remove(&job);
+        }
+    }
+    let (dropped_approvals, skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
+        .iter()
+        .cloned()
+        .partition(|name| approvals.contains(name));
+    if skipped.is_empty() {
+        return Ok(Planned {
+            text: text.to_string(),
+            skipped,
+            dropped_approvals: BTreeSet::new(),
+        });
+    }
+
+    // Rewriting writes every value as YAML 1.2 read it; a plain scalar CircleCI's YAML 1.1
+    // reads differently (`default: no`, `RETRIES: 1_000`) would change meaning.
+    let ambiguous = cigen::yaml11::plain_scalars_read_differently(text)?;
+    if !ambiguous.is_empty() {
+        let listed: Vec<String> = ambiguous
+            .iter()
+            .take(5)
+            .map(|found| format!("`{}` (line {})", found.value, found.line))
+            .collect();
+        bail!(
+            "it has unquoted values that CircleCI's YAML 1.1 reads differently from YAML 1.2: {}",
+            listed.join(", ")
+        );
+    }
+    rewrite::without(&mut root, &leaving, &gates)?;
+    rewrite::check_requires(&root)?;
+    // JSON is YAML, and quotes every string: re-serialised YAML would write `"yes"`, `"1:20"`
+    // or `"1_000"` bare, and CircleCI reads YAML 1.1, where those are a boolean and numbers.
+    let text = serde_json::to_string_pretty(&root).context("writing the planned config")?;
+    Ok(Planned {
+        text: format!("{text}\n"),
+        skipped,
+        dropped_approvals,
+    })
+}
+
+/// Refuses what the name model can't plan: a `matrix` entry (its instances and its `alias`
+/// have names cigen doesn't derive), or one name for different entries, since a pass is
+/// recorded by name.
+fn check_names(workflows: &[(String, Vec<Entry<'_>>)]) -> Result<()> {
+    let mut seen: BTreeMap<&str, (&str, &Entry<'_>)> = BTreeMap::new();
+    for (workflow, entries) in workflows {
+        let mut in_workflow = BTreeSet::new();
+        for entry in entries {
+            if entry.has("matrix") {
+                bail!(
+                    "workflow `{workflow}` runs `{}` with `matrix`, which cigen plan doesn't model",
+                    entry.job
+                );
+            }
+            if !in_workflow.insert(entry.name.as_str()) {
+                bail!("workflow `{workflow}` has two jobs named `{}`", entry.name);
+            }
+            if let Some((other, earlier)) = seen.get(entry.name.as_str()) {
+                if earlier.job != entry.job || earlier.settings != entry.settings {
+                    bail!(
+                        "workflows `{other}` and `{workflow}` both have a job named `{}`, running different jobs or settings",
+                        entry.name
+                    );
+                }
+            } else {
+                seen.insert(&entry.name, (workflow, entry));
+            }
+        }
+    }
+    Ok(())
+}
