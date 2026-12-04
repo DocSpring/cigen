@@ -35,7 +35,7 @@ useful escape hatch.
 3. **Never skip on doubt.** If the pass-record store is unreachable or returns garbage, everything runs. Skipping is an
    optimisation and must never fail or block a build.
 4. **Trustworthy pass records.** Fork pull requests can't write them. A forced rerun never needs caches deleted by hand.
-5. **Readable, deterministic output.** Generated files are committed and byte-for-byte reproducible. Provider features
+5. **Readable, deterministic output.** Generated files are committed and reproducible. Provider features
    cigen doesn't model stay available as escape hatches and are passed through untouched, never dropped.
 6. **Fail fast with a fix.** Unknown keys are errors with a suggestion. Errors are available as JSON and say what to do
    next. No silent defaults.
