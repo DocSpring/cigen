@@ -1,5 +1,5 @@
 //! What a plain scalar means under YAML 1.1's types (yaml.org/type, as CircleCI reads them) and
-//! YAML 1.2's core schema (as serde_yaml reads them).
+//! to serde_yaml, the YAML 1.2 parser cigen reads configs with.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -16,6 +16,10 @@ enum Meaning {
     Bool(bool),
     Int(i128),
     Float(String),
+    /// A 1.1 timestamp (`2026-12-04`, `2001-12-14t21:59:43.10-05:00`).
+    Timestamp,
+    /// The 1.1 value key `=`, which a 1.1 parser may refuse to construct.
+    ValueKey,
 }
 
 fn regex(pattern: &str) -> Regex {
@@ -35,15 +39,18 @@ static FLOAT11: Lazy<Regex> = Lazy::new(|| {
         r"^([-+]?([0-9][0-9_]*)?\.[0-9_]*([eE][-+][0-9]+)?|[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN))$",
     )
 });
-static INT12: Lazy<Regex> = Lazy::new(|| regex(r"^([-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"));
-static FLOAT12: Lazy<Regex> = Lazy::new(|| {
+static TIMESTAMP11: Lazy<Regex> = Lazy::new(|| {
     regex(
-        r"^([-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN))$",
+        r"^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}([Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(\.[0-9]*)?([ \t]*(Z|[-+][0-9]{1,2}(:[0-9]{2})?))?)$",
     )
 });
 
 fn yaml11(value: &str) -> Meaning {
-    if NULL.is_match(value) {
+    if value == "=" {
+        Meaning::ValueKey
+    } else if TIMESTAMP11.is_match(value) {
+        Meaning::Timestamp
+    } else if NULL.is_match(value) {
         Meaning::Null
     } else if BOOL11_TRUE.is_match(value) {
         Meaning::Bool(true)
@@ -58,19 +65,30 @@ fn yaml11(value: &str) -> Meaning {
     }
 }
 
+/// What serde_yaml makes of `value` alone. A plain scalar can't hold anything that would
+/// parse as more than one scalar, but anything else counts as a string.
 fn yaml12(value: &str) -> Meaning {
-    if NULL.is_match(value) {
-        Meaning::Null
-    } else if matches!(value, "true" | "True" | "TRUE") {
-        Meaning::Bool(true)
-    } else if matches!(value, "false" | "False" | "FALSE") {
-        Meaning::Bool(false)
-    } else if INT12.is_match(value) {
-        int12(value).map_or(Meaning::Str, Meaning::Int)
-    } else if FLOAT12.is_match(value) {
-        Meaning::Float(float(value, false))
-    } else {
-        Meaning::Str
+    use serde_yaml::Value;
+    match serde_yaml::from_str::<Value>(value) {
+        Ok(Value::Null) => Meaning::Null,
+        Ok(Value::Bool(b)) => Meaning::Bool(b),
+        Ok(Value::Number(n)) => {
+            if let Some(i) = n.as_i64() {
+                Meaning::Int(i.into())
+            } else if let Some(u) = n.as_u64() {
+                Meaning::Int(u.into())
+            } else {
+                let f = n.as_f64().unwrap_or(f64::NAN);
+                Meaning::Float(if f.is_nan() {
+                    "nan".to_string()
+                } else if f.is_infinite() {
+                    if f < 0.0 { "-inf" } else { "inf" }.to_string()
+                } else {
+                    format!("{f}")
+                })
+            }
+        }
+        _ => Meaning::Str,
     }
 }
 
@@ -122,18 +140,6 @@ fn int11(value: &str) -> Option<i128> {
     Some(if negative { -magnitude } else { magnitude })
 }
 
-fn int12(value: &str) -> Option<i128> {
-    if let Some(oct) = value.strip_prefix("0o") {
-        return i128::from_str_radix(oct, 8).ok();
-    }
-    if let Some(hex) = value.strip_prefix("0x") {
-        return i128::from_str_radix(hex, 16).ok();
-    }
-    let (negative, digits) = sign(value);
-    let magnitude: i128 = digits.parse().ok()?;
-    Some(if negative { -magnitude } else { magnitude })
-}
-
 fn sign(value: &str) -> (bool, String) {
     match value.strip_prefix('-') {
         Some(rest) => (true, rest.to_string()),
@@ -167,13 +173,23 @@ mod tests {
             "1_000",
             "1:20",
             "0755",
-            "0b101",
             "0o17",
             "1e3",
             "1.0e3",
             "1_0.5",
             "190:20:30.15",
             "0x_ff",
+            "00",
+            "007",
+            "0001",
+            "-007",
+            "+0o17",
+            "-0o7",
+            "2026-12-04",
+            "2001-12-14t21:59:43.10-05:00",
+            "2001-12-14 21:59:43.10 -5",
+            "2001-12-15T02:59:43.1Z",
+            "=",
         ] {
             assert!(reads_differently(value), "{value}");
         }
@@ -206,6 +222,10 @@ mod tests {
             "10:30am",
             "0.0.0.0",
             "a:b",
+            "2026-12",
+            "2026-12-04x",
+            "==",
+            "0b101",
         ] {
             assert!(!reads_differently(value), "{value}");
         }

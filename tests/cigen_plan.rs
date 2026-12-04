@@ -56,9 +56,9 @@ fn hashes_match_cigen_hash_and_a_job_it_cant_hash_gets_a_value_nothing_matches()
         ],
     );
     let read = |job: &str| std::fs::read_to_string(path.join("hashes").join(job)).unwrap();
-    // The same text, newline included: CircleCI's cache key is the checksum of the file, and a
-    // job writes its own with `cigen hash --job <id> > <file>`.
-    let hash = |args: &[&str]| stdout(&cigen(path, args));
+    // CircleCI's cache key is the file's checksum, and a job writes its own file with
+    // `printf '%s' "$JOB_HASH"`: the hash without `cigen hash`'s newline.
+    let hash = |args: &[&str]| stdout(&cigen(path, args)).trim_end().to_string();
     assert_eq!(read("build"), hash(&["hash", "--job", "build"]));
     assert_eq!(
         read("test"),
@@ -267,4 +267,38 @@ fn a_job_running_githubs_matrix_gets_a_warning() {
     let log = String::from_utf8_lossy(&output.stderr);
     assert!(log.contains("job `test` runs GitHub's own matrix"), "{log}");
     assert!(!log.contains("job `lint` runs"), "{log}");
+}
+
+/// Runs the job step's own commands (`JOB_HASH=$(cigen hash … | tr -d '\r')` and
+/// `printf '%s' "$JOB_HASH" > <file>`) and compares the two files' checksums, as CircleCI's
+/// `{{ checksum }}` would.
+#[test]
+fn plans_hash_file_has_the_checksum_of_the_one_the_job_writes() {
+    use sha2::{Digest, Sha256};
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", CONFIG)
+        .write("src/lib.rs", "one\n")
+        .write("tests/a.rs", "a\n");
+    repo.commit("initial");
+    let path = repo.path();
+    cigen(path, &["plan", "--hash-dir", "hashes", "--job", "build"]);
+    let cigen_bin = assert_cmd::cargo::cargo_bin("cigen");
+    let mut sh = std::process::Command::new("sh");
+    // As in `support::cigen`: inside a git hook, GIT_DIR would point git at this repository.
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            sh.env_remove(name);
+        }
+    }
+    let status = sh
+        .current_dir(path)
+        .arg("-c")
+        .arg(r#"set -eu; JOB_HASH=$("$CIGEN" hash --job build | tr -d '\r'); printf '%s' "$JOB_HASH" > job_hash"#)
+        .env("CIGEN", &cigen_bin)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let checksum =
+        |file: &str| hex::encode(Sha256::digest(std::fs::read(path.join(file)).unwrap()));
+    assert_eq!(checksum("hashes/build"), checksum("job_hash"));
 }

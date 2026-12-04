@@ -106,8 +106,8 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Writes `<dir>/<id>`: the bytes `cigen hash --job` prints, newline included, since CircleCI
-/// keys on the file's checksum and each job writes its own file from that command. An id with
+/// Writes `<dir>/<id>`: the hash with no newline, as each job writes its own file
+/// (`printf '%s' "$JOB_HASH"`), since CircleCI keys on the file's checksum. An id with
 /// `/` (a job in a subdirectory) gets subdirectories; one that could leave `dir` is refused.
 fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
     if id.is_empty()
@@ -123,8 +123,7 @@ fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("creating {}", parent.display()))?;
     }
-    std::fs::write(&path, format!("{value}\n"))
-        .with_context(|| format!("writing {}", path.display()))
+    std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))
 }
 
 /// A value no job records a pass under, so the job's lookup misses and it runs.

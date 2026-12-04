@@ -244,8 +244,8 @@ cigen plan --circleci-continue .circleci/main.yml --passed /tmp/cigen/passed --h
   --output .circleci/planned.yml
 ```
 
-With `--hash-dir` and `--job`, it writes each job's hash to `<dir>/<job>`: the bytes `cigen hash --job` prints, newline
-included. Give a job as `<id>=<digest>` when its hash step passes `--modules-digest <digest>`. A job in a subdirectory
+With `--hash-dir` and `--job`, it writes each job's hash to `<dir>/<job>`, with no newline, as the job's own step writes
+it (`printf '%s'`), so the two files have the same checksum. Give a job as `<id>=<digest>` when its hash step passes `--modules-digest <digest>`. A job in a subdirectory
 (`build/compile`) gets a file in a subdirectory. A job it can't hash, or a config that doesn't load, gets a one-off
 value that no pass is recorded under, so the job runs; an id that would leave the directory gets no file, and its job
 runs. There's no `--matrix`: a job that runs GitHub's own matrix hashes each entry with `cigen hash --matrix`.
@@ -260,7 +260,7 @@ meaning.
 
 It writes the config unchanged, so every job runs, when it can't plan it: a workflow entry with `matrix`, one name for
 different jobs in two workflows, a planned `requires` that would name a job no longer in its workflow, or an unquoted
-value that CircleCI's YAML 1.1 reads differently from YAML 1.2 (`no`, `on`, `1_000`, `1:20`, `0755`). A gate is a job
+value that CircleCI's YAML 1.1 reads differently from YAML 1.2 (`no`, `on`, `1_000`, `1:20`, `0755`, `2026-12-04`, a bare `=` or `<<` value). A gate is a job
 named `cigen_gate` or `cigen_gate_<workflow>` with `CIGEN_GATE_JOBS` in its `environment`. With `--hash-dir`, a job that
 runs GitHub's own matrix gets a warning: its hash is the job's, which no entry's pass matches.
 
