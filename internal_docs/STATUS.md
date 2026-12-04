@@ -67,6 +67,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/derived_inputs.rs`: changing a script a step runs or a toolchain pin makes the job run in mockci, and
   changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
+- `tests/docs_examples.rs`: every YAML example in the README is run through `cigen generate`; examples of errors must
+  fail with the error they show.
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
   writes.
