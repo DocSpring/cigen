@@ -13,8 +13,8 @@ passing one, and nobody finds out until the failure turns up somewhere more expe
 
 That asymmetry is the main rule in cigen's codebase: "A false skip is the worst bug cigen can have." Any change to
 hashing, keys or skip conditions has to come with a test that changes an input and checks that the job runs. In December
-2026, while rebuilding cigen in the open, we found eight false skips. None could reach another project's CI: generated
-workflows install cigen from its v0.2.0 release, which isn't out yet. Here is each one, what caused it, and the test
+2026, while rebuilding cigen in the open, we found eight false skips. None reached another project's CI: generated workflows
+install cigen from a release, and the first one they could install, v0.2.0, shipped with all eight fixed. Here is each one, what caused it, and the test
 that now catches it.
 
 ## 1. The cache key that never changed

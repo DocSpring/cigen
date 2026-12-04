@@ -17,6 +17,8 @@ use std::path::PathBuf;
 pub struct JobContext<'a> {
     pub sim: &'a Simulator,
     pub event: &'a Event,
+    /// The workflow file's path, as `job_workflow_ref` names it.
+    pub workflow_path: &'a str,
     pub run_id: i64,
     /// `github.run_attempt`: 1, then one more for each re-run.
     pub attempt: u32,
@@ -63,8 +65,9 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
     let github =
         ctx.event
             .github_context(&ctx.workspace.to_string_lossy(), ctx.run_id, ctx.attempt);
+    let (defaults, _grant) = job_env::defaults(ctx, job);
     let mut state = State {
-        defaults: job_env::defaults(ctx, job),
+        defaults,
         env: BTreeMap::new(),
         // Commands the simulator provides come first, like tools in the runner image.
         path: if ctx.sim.bin_dir.is_dir() {
