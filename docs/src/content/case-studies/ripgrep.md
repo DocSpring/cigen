@@ -397,8 +397,8 @@ And gaps, filed as issues:
   compiler release never reran a job. Fixed in [#83](https://github.com/DocSpring/cigen/pull/83): the `rust` module's
   channel resolves to the release it points to when hashing, and a scheduled run never skips, so ripgrep's nightly
   schedule still catches toolchain breakage. The `test` job installs Rust from `matrix.rust` without the module, so its
-  `stable`, `beta` and `nightly` entries still hash as words until the module takes a toolchain per entry (#47);
-  the nightly schedule still runs them. `cargo install cargo-fuzz` is unpinned, and nothing resolves it.
+  `stable`, `beta` and `nightly` entries still hash as words; the nightly schedule still runs them. Moving `test`
+  to a cigen `matrix:` with the module would resolve them too. `cargo install cargo-fuzz` is unpinned, and nothing resolves it.
 - [#45](https://github.com/DocSpring/cigen/issues/45): the generated skip steps assume bash, and cigen has no Windows
   release. As generated today, the three Windows entries would fail at the install step, so this config can't go into
   ripgrep until that's fixed.

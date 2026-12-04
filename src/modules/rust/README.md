@@ -27,7 +27,7 @@ directory above it, up to the project root. Two files in one directory, or a fil
 
 In a [`matrix:` job](/docs/jobs/#matrix), `toolchain: '${{ matrix.rust }}'` gives each instance its own toolchain.
 Each value is checked like a literal one, and each instance's hash covers its own, so changing one entry reruns only
-that entry.
+that entry. A floating value resolves per instance, so a new stable release reruns only the `stable` instance.
 
 ## What it adds to a job
 
