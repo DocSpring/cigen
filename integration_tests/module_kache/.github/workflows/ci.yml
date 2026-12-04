@@ -63,7 +63,7 @@ jobs:
         cigen hash \
           --job release \
           --base-dir . \
-          --modules-digest f6b52860bc74e695 \
+          --modules-digest d46c3dcf99708c60 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -98,9 +98,10 @@ jobs:
     - name: Set up kache
       uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
       with:
+        cache-key-prefix: kache-release
         github-cache: 'true'
         pr-comment: 'false'
-        save-cache: ${{ github.ref == 'refs/heads/release' }}
+        save-cache: ${{ github.ref == 'refs/heads/release' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
         version: 2.5.0
       continue-on-error: true
       id: kache
@@ -187,7 +188,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest ae2513412d8e3304 \
+          --modules-digest 32526d658ddb4373 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -222,9 +223,10 @@ jobs:
     - name: Set up kache
       uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
       with:
+        cache-key-prefix: kache-test
         github-cache: 'true'
         pr-comment: 'false'
-        save-cache: ${{ github.ref == 'refs/heads/main' }}
+        save-cache: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
         version: 2.5.0
       continue-on-error: true
       id: kache

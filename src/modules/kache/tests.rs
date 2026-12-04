@@ -29,6 +29,9 @@ fn command(step: &Step) -> String {
     run.run.command().to_string()
 }
 
+/// The triggers that run their own ref's code (`crate::github_events`).
+const TRUSTED: &str = "(github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')";
+
 #[test]
 fn github_pins_the_action_and_the_version_and_saves_only_on_the_save_branch() {
     let expansion = kache("{}").unwrap().expand("github").unwrap();
@@ -42,8 +45,11 @@ fn github_pins_the_action_and_the_version_and_saves_only_on_the_save_branch() {
     assert_eq!(setup.with["version"], Value::from(VERSION));
     assert_eq!(
         setup.with["save-cache"],
-        Value::from("${{ github.ref == 'refs/heads/main' }}")
+        Value::from(format!(
+            "${{{{ github.ref == 'refs/heads/main' && {TRUSTED} }}}}"
+        ))
     );
+    assert_eq!(setup.with["cache-key-prefix"], Value::from("kache-test"));
     assert_eq!(setup.with["pr-comment"], Value::from("false"));
     assert_eq!(setup.extra["continue-on-error"], Value::from(true));
     assert_eq!(setup.extra["id"], Value::from("kache"));
@@ -77,7 +83,9 @@ fn github_pins_the_action_and_the_version_and_saves_only_on_the_save_branch() {
     assert_eq!(setup.with["version"], Value::from("2.4.0"));
     assert_eq!(
         setup.with["save-cache"],
-        Value::from("${{ github.ref == 'refs/heads/release/1' }}")
+        Value::from(format!(
+            "${{{{ github.ref == 'refs/heads/release/1' && {TRUSTED} }}}}"
+        ))
     );
 }
 
@@ -90,7 +98,7 @@ fn circleci_restores_only_the_save_branchs_store_and_sets_the_wrapper_after_the_
     };
     assert_eq!(
         restore_cache.keys,
-        [format!("kache-v1-{{{{ arch }}}}-{VERSION}-main~")]
+        [format!("kache-v1-{{{{ arch }}}}-test-{VERSION}-main~")]
     );
 
     let install = command(step(&expansion.before, "Set up kache"));
@@ -128,7 +136,7 @@ fn circleci_restores_only_the_save_branchs_store_and_sets_the_wrapper_after_the_
     assert_eq!(
         save_cache.key.as_deref(),
         Some(
-            format!("kache-v1-{{{{ arch }}}}-{VERSION}-{{{{ .Branch }}}}~{{{{ .Revision }}}}")
+            format!("kache-v1-{{{{ arch }}}}-test-{VERSION}-{{{{ .Branch }}}}~{{{{ .Revision }}}}")
                 .as_str()
         )
     );
@@ -169,4 +177,39 @@ fn bad_parameters_are_errors_with_a_fix() {
         let error = format!("{:#}", kache(params).err().expect("an error"));
         assert!(error.contains(expected), "{params}: {error}");
     }
+}
+
+/// The default version's archives are checked against checksums the module pins, never against
+/// the `.sha256` from the same release; another version can only use the release's own.
+#[test]
+fn the_default_version_is_checked_against_pinned_checksums() {
+    let checksums = super::expand::CHECKSUMS
+        .iter()
+        .find(|(release, _)| *release == VERSION)
+        .map(|(_, checksums)| *checksums)
+        .expect("the default version has pinned checksums");
+    let install = command(step(
+        &kache("{}").unwrap().expand("circleci").unwrap().before,
+        "Set up kache",
+    ));
+    for (target, sha) in checksums {
+        assert_eq!(sha.len(), 64, "{target}");
+        assert!(
+            install.contains(&format!("target={target}; expected={sha} ;;")),
+            "{target}\n{install}"
+        );
+    }
+    assert_eq!(checksums.len(), 4, "every target the script knows");
+    assert!(!install.contains(".sha256"), "{install}");
+
+    let other = command(step(
+        &kache("{ version: '2.4.0' }")
+            .unwrap()
+            .expand("circleci")
+            .unwrap()
+            .before,
+        "Set up kache",
+    ));
+    assert!(other.contains("\"$url.sha256\""), "{other}");
+    assert!(!other.contains("; expected="), "{other}");
 }

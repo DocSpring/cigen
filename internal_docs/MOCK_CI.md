@@ -90,7 +90,7 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 - unknown inputs to the actions it simulates;
 - any other action, unless the test stubs it with `Simulator::stub_action` (which succeeds with the outputs given) or
   `Simulator::stub_failing_action` (which fails after exporting the variables given, as an action whose setup breaks
-  halfway does);
+  halfway does). A stub logs each input it got, after `${{ }}`, as `with.<name>: <value>`;
 - running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
   branch patterns and glob cache paths, which it doesn't model yet.
 

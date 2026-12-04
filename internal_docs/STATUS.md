@@ -153,10 +153,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     error.
   - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
     pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
-    cache, saved only on `save_branch` (`main`), no PR comment, and `continue-on-error: true` with a next step that
+    cache under `kache-<job>`, saved only on `save_branch` (`main`) under a trigger in `cigen::github_events` (the
+    same list as pass records), no PR comment, and `continue-on-error: true` with a next step that
     clears `RUSTC_WRAPPER` when it failed, so a failed setup compiles without kache. CircleCI: `restore_cache` of
-    `save_branch`'s store, a run step that downloads the release archive and its `.sha256`, checks it and only then
-    sets `RUSTC_WRAPPER`, and after the steps `kache daemon stop` and `save_cache` under the branch and revision; on
+    `save_branch`'s store, a run step that downloads the release archive, checks it against the checksum pinned for
+    the default version (the release's `.sha256` for another) and only then sets `RUSTC_WRAPPER`, and after the steps
+    `kache daemon stop` and `save_cache` under the job, branch and revision; on
     other branches the shell (`$CIRCLE_BRANCH`, no pipeline value) empties the store before the save. Both set
     `KACHE_ADAPTIVE_INCREMENTAL=0`. Every `.kache.toml` is an input. No remote stores or Windows yet.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
@@ -371,7 +373,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   config, the root `.nvmrc`, a package-level `.node-version`, `engines.node` or its parameters change.
 - `tests/module_kache.rs`: a job using the `kache` module sets kache up only when it runs, reruns in mockci when a
   `.kache.toml` or the version changes, and compiles without kache when the action fails after exporting
-  `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values.
+  `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
+  planned; only a trusted trigger on `save_branch` saves the store (never `pull_request_target`, `issue_comment` or
+  `workflow_run` on `main`); and two jobs save under different keys.
 - `tests/module_playwright.rs`: a job using the `playwright` module installs nothing when it skips, and reruns in
   mockci when `playwright.config.*`, the lockfile, `package.json` or its parameters change.
 - `tests/module_playwright_debs.rs`: a pull request before

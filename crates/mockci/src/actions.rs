@@ -80,12 +80,13 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         .split_once('@')
         .with_context(|| format!("`uses: {uses}` needs a version (`@v4`)"))?;
     if let Some(env) = ctx.sim.failing_stubs.get(name) {
-        let mut result = ActionResult::failed(format!("stubbed {name}@{version}, failing"));
+        let mut result =
+            ActionResult::failed(format!("stubbed {name}@{version}, failing{}", inputs(with)));
         result.env = env.clone();
         return Ok(result);
     }
     if let Some(outputs) = ctx.sim.stubs.get(name) {
-        let mut result = ActionResult::ok(format!("stubbed {name}@{version}"));
+        let mut result = ActionResult::ok(format!("stubbed {name}@{version}{}", inputs(with)));
         result.outputs = outputs.clone();
         return Ok(result);
     }
@@ -225,4 +226,12 @@ impl JobContext<'_> {
             home: &self.home,
         }
     }
+}
+
+/// A stub's inputs as it got them, after `${{ }}`, one `with.<name>: <value>` per line, so a
+/// test can check what a generated step passes.
+fn inputs(with: &BTreeMap<String, String>) -> String {
+    with.iter()
+        .map(|(name, value)| format!("\nwith.{name}: {value}"))
+        .collect()
 }

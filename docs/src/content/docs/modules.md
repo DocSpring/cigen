@@ -278,9 +278,14 @@ workflows:
 | `version`     | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                   |
 | `save_branch` | `main`                                | the only branch that saves the kache store; other branches read it |
 
-On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. On
-CircleCI it restores `save_branch`'s store with `restore_cache`, installs the release after checking its checksum, and
-saves the store after the job's steps; other branches save an empty one, so nothing they compiled reaches `save_branch`.
+On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
+saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
+`issue_comment` or `workflow_run`). On CircleCI it restores `save_branch`'s store with `restore_cache`, installs the
+release after checking it against a checksum the module pins, and saves the store after the job's steps; other
+branches save an empty one, so nothing their generated config compiled reaches `save_branch`. A branch that changes its
+own config can still write under `save_branch`'s key
+([known problem 28](https://github.com/DocSpring/cigen/blob/main/internal_docs/STATUS.md#known-problems)). Each job
+keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
 
 The store never decides a skip: `cigen hash` runs before kache is installed, and the store isn't an input. Every

@@ -57,9 +57,12 @@ fn main() -> String {
 struct Kache {
     version: String,
     save_branch: String,
+    /// The job's generated name, in the store's cache key: each job compiles its own crates,
+    /// and a cache key is written once, so jobs sharing one would keep only the first store.
+    job: String,
 }
 
-fn load(params: &Mapping, _context: &Context) -> Result<Box<dyn Module>> {
+fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let params: Params = parse_params(params)?;
     let version = params.version.unwrap_or_else(|| VERSION.to_string());
     let release = version.split('.').collect::<Vec<_>>();
@@ -76,6 +79,7 @@ fn load(params: &Mapping, _context: &Context) -> Result<Box<dyn Module>> {
     Ok(Box::new(Kache {
         version,
         save_branch: params.save_branch,
+        job: context.job.to_string(),
     }))
 }
 

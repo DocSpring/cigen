@@ -107,6 +107,7 @@ fn load_all(job_id: &str, job: &Job, root: &Path) -> Result<Vec<(String, Box<dyn
         let job_context = Context {
             root,
             image: &job.image,
+            job: job_id,
         };
         let configured =
             load(module, &job_context).with_context(|| context(job_id, &module.name))?;
