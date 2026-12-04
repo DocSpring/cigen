@@ -1,0 +1,3 @@
+static.rust-lang.org/dist/2025-12-11/channel-rust-stable.toml
+static.rust-lang.org/dist/2025-12-11/channel-rust-beta.toml
+static.rust-lang.org/dist/2025-12-11/channel-rust-nightly.toml

@@ -19,7 +19,8 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    `stage_prefix`), and hashed as `build/test`.
 2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
    counts.
-3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green.
+3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
+   [scheduled run](#scheduled-runs) never skips.
 4. **Record job completion** and **Save skip cache.** If every step passed, a marker is saved under that key
    (`actions/cache/save`), so the next run with the same hash skips. From 0.2.1 (unreleased, on `main`), only runs that
    test their own branch's code record: `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`.
@@ -42,10 +43,10 @@ The generated steps look like this (trimmed):
     path: .cigen/skip-cache/test
     key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
 - name: Skip job (cached)
-  if: steps.job_skip_cache.outputs.cache-hit == 'true'
+  if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
   run: echo 'Job cache hit; skipping remaining steps.' && exit 0
 - run: cargo test
-  if: steps.job_skip_cache.outputs.cache-hit != 'true'
+  if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
 ```
 
 The hash step finds a `cigen.yml` or `.cigen/` config by itself. For a config with any other name, such as
@@ -106,6 +107,38 @@ workflows:
           - run: cargo test
 ```
 
+## Floating toolchains
+
+A job that uses the [`rust` module](/docs/modules/) with a channel that moves (`stable`, `beta`, `nightly`, or a version
+without its patch number, such as `1.80`) would keep its hash when a new Rust comes out, and keep skipping even if the
+new compiler breaks it. So when cigen hashes the job, it asks the Rust dist server what the channel is today
+(`static.rust-lang.org/dist/channel-rust-<channel>.toml.sha256`) and hashes the answer. A new release, point releases
+and each nightly included, changes the hash, and the job runs. The channel comes from `toolchain:` or from the toolchain
+file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with neither, is `stable`.
+
+- An exact toolchain (`1.80.1`, `nightly-2026-12-01`) names one release and isn't fetched.
+- A toolchain file must name a `channel`; without one rustup uses the runner's default toolchain, which moves, so
+  cigen refuses the file. The install step updates the channel, so the job builds with the release its hash covers
+  even when the runner image already has an older one.
+- Each channel is fetched once per `cigen hash`, with a 5-second timeout.
+- If the fetch fails, the hash step prints a warning and uses a value no other run has, so the job runs: an unreachable
+  dist server can only cost a rerun, never a false skip.
+- `cigen explain` shows what each channel resolved to, under the inputs it hashed. It resolves the same way as
+  `cigen hash`, so the two give the same hash.
+- [`cigen replay`](/docs/replay/) resolves each channel as of each commit's date instead.
+- `CIGEN_RUST_DIST_URL` points at a mirror with the same layout (tests use a `file://` directory).
+
+Only the module's toolchain is resolved: a toolchain a step installs itself still hashes as words. Node version ranges
+and moving image tags (`rust:latest`) aren't resolved yet either; see [known gaps](/docs/inputs/#known-gaps).
+
+## Scheduled runs
+
+A run started by `on: schedule` never skips: every job runs, and a pass records as usual. A nightly run is how a project
+finds out that something outside its hash changed under it, such as a new nightly compiler, a yanked dependency or a
+service image republished under the same tag. Pushes and pull requests after it skip as before.
+
+This is GitHub Actions only for now: a CircleCI scheduled pipeline still skips jobs that passed.
+
 ## Merge queues
 
 A [merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
@@ -134,6 +167,8 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
 - A pass expires after 7 days without use.
+- A scheduled run runs every job, even one that passed with the same hash.
+- A new release of a job's floating Rust channel reruns it.
 
 ## Limits today
 
@@ -148,6 +183,8 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.
+- **Floating channels need the network.** The hash step fetches a floating Rust channel's checksum from
+  `static.rust-lang.org`. Without access to it, every job that uses one runs.
 
 ## On CircleCI
 
@@ -203,6 +240,8 @@ What to know:
   fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
   job that needs one, directly or through other jobs, since it may use what that job made.
 - **Each instance of a cigen `matrix:` job** always runs, as on GitHub Actions.
+- **A scheduled pipeline** skips jobs whose pass it finds, unlike a scheduled run on GitHub Actions, so a nightly
+  pipeline doesn't yet catch a new compiler or a republished image.
 - **Markers expire** 15 days after they're saved, like every CircleCI cache.
 - **If planning goes wrong** (a config that doesn't load, a job it can't hash), every job runs. Installing cigen is
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing

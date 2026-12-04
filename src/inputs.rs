@@ -71,6 +71,8 @@ pub struct Derived {
     pub patterns: Vec<String>,
     /// The digest of the job's module expansions (see `crate::modules::for_job`).
     pub modules_digest: String,
+    /// Pins whose toolchain the hash resolves (see `crate::hashing::floating`).
+    pub floating: Vec<crate::hashing::floating::FloatingPin>,
 }
 
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
@@ -112,6 +114,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.config.extend(modules.entries);
     derived.patterns = modules.inputs;
     derived.modules_digest = modules.digest;
+    derived.floating = modules.floating;
     derived
         .patterns
         .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));

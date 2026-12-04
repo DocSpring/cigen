@@ -33,7 +33,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
   `cigen_` are config errors. The CircleCI provider's setup job calls both.
   `cigen replay (<from>..<to> | --last N) [--config <path>] [--repo <dir>] [--workflow <name>] [--no-expiry]
-[--durations <file>] [--format text|json]` (`src/replay/`) estimates skipping from git history. It checks each
+[--no-resolve] [--durations <file>] [--format text|json]` (`src/replay/`) estimates skipping from git history. It checks each
   first-parent commit out in a temporary worktree (locked with its pid; hooks off, `GIT_LFS_SKIP_SMUDGE=1`), hashes
   every job with `hashing::hash_job` (modules and `needs` included, as in CI), and counts a run as skipped when the same
   job and hash ran on an earlier commit and its marker hasn't gone 7 days unused (by commit date; a hit refreshes it).
@@ -51,7 +51,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   for projects whose history has none, with its modules checked against the replayed repository and then each commit
   (`config::load_for`; a commit they don't fit counts every job as ran, as CI's hash step would fail, and carries
   `module_error`); otherwise commits with no config, or one this cigen can't load, are listed and left out of the
-  counts.
+  counts. A floating Rust channel resolves as of each commit's UTC date from `static.rust-lang.org/manifests.txt`
+  (fetched once per replay; `src/replay/channels.rs`), so its jobs rerun after each release; without the list replay
+  fails and names `--no-resolve`, which treats channels as fixed and says that overstates skips.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -99,6 +101,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
+  A module's floating pins (`Module::floating`; today the `rust` module's `stable`, `beta`, `nightly` or `X.Y`, from
+  `toolchain:` or the toolchain file) are resolved at hash time (`src/hashing/floating/`): `cigen hash` and
+  `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from `CIGEN_RUST_DIST_URL`
+  (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it, so a new release
+  reruns the job. A failed fetch warns and hashes a value used once, so the job runs. Exact toolchains (`1.80.1`,
+  `nightly-2026-12-01`) aren't fetched.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
@@ -141,7 +149,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
     every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
     `.cargo/config.toml` in `path` and each directory above it, and the same files at any depth under `path` (a nested
-    workspace such as a fuzz crate reads its own), to the job's inputs.
+    workspace such as a fuzz crate reads its own), to the job's inputs. A floating toolchain (the default `stable`
+    included) is resolved when hashing (see derived inputs).
   - `services`: Postgres, Redis and MySQL as service containers (an `Expansion` can add services, which
     `src/modules/service.rs` defines in the config and names in the job). A version (the official image's tag, never a
     default) or an image is required; the tag is hashed as written, not resolved. GitHub gets TCP health checks, a
@@ -180,7 +189,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     each of its instances the same way, folded in by instance name, so it reruns when any one of them does. Generated `cigen` commands pass `--config` only
     when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
     command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
-    waits for its required checks, which report only on `merge_group`.
+    waits for its required checks, which report only on `merge_group`. A scheduled run never skips, and still
+    records its pass.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
       release's `.sha256`, and puts it on `PATH`; a checksum mismatch fails the job. `cigen_install: { job: <id> }`
@@ -242,8 +252,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 - `cargo test --workspace` passes from a clean checkout. `tests/support` builds the provider binaries the integration
   tests spawn.
-- `tests/golden_fixtures.rs`: every fixture in `integration_tests/` is generated into a temp dir and compared byte for
-  byte with the output committed beside it (`<fixture>/.circleci/`, `<fixture>/.github/`). After an intended change, run
+- `tests/golden_fixtures.rs`: every fixture in `integration_tests/` is generated into a temp dir and compared exactly
+  with the output committed beside it (`<fixture>/.circleci/`, `<fixture>/.github/`). After an intended change, run
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff. It also checks that generation is
   deterministic and that split and inline configs generate the same files.
 - `tests/skip_scenarios.rs`: end-to-end skip tests. Each generates a GitHub workflow for a throwaway repository, runs
@@ -404,6 +414,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   `127.0.0.1` and the published ports on the runner, and for the services' names and own ports in a container job, and
   reruns in mockci when a version, an image (a digest), a name, the environment or the list of services changes.
   `tests/mockci_services.rs`: mockci's `job` context for service containers.
+- `tests/floating_toolchains.rs`: with a `file://` dist server, a new release of a job's floating Rust channel (the
+  default `stable`, `toolchain:` or the toolchain file's `1.80`) changes its hash and reruns it in mockci; a failed
+  fetch gives a hash used once; an exact version isn't fetched; `explain` and `hash` agree; replay reruns after a
+  release by commit date, `--no-resolve` doesn't, and replay without the release list fails naming `--no-resolve`. No
+  test reaches the network.
+- `tests/scheduled_runs.rs`: a scheduled run (mockci's `OnBranch` event named `schedule`) runs a job that passed with the same hash,
+  and pushes after it still skip.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
@@ -417,7 +434,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
    steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
    moving image tag (`rust:latest`) isn't resolved to a digest, and neither is a loose Node version in the `node`
-   module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. Patches in a folder of the project's own
+   module (`22`, `lts/*`, an `engines.node` range): only the spec is hashed. A Rust toolchain a step installs itself
+   (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
+   as words; only the `rust` module's channel is resolved (known problem 31). Patches in a folder of the project's own
    (outside `patches/` and `.yarn/patches/`) aren't added. Toolchain pins and lockfiles go into every job, so a
    `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping happens per step inside a started job, so a skipped job still gets a runner and a checkout.
@@ -507,6 +526,14 @@ What the code does today, checked against the code in December 2026. Where cigen
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
+31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed, so on a runner that
+    can't reach it every job using one runs (with a warning). A toolchain file must name a `channel` (the module
+    refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
+    keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
+    resolved. Replay resolves by commit date, not push time, and
+    needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
+    problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
+    passed.
 
 ## Next
 

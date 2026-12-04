@@ -532,6 +532,20 @@ modules' toolchains plus what it visibly runs; where that isn't true, set `narro
 other module, or add the files to `inputs`. `cigen explain <job>` shows, for each family, whether the job got its files
 and why (the default, a module, a command word and where it is, something opaque, or narrowed away).
 
+### Floating toolchains (#46)
+
+Floating Rust channels are resolved at hash time, and scheduled runs never skip: built in PR #83 and described in
+STATUS.md and the skipping docs. What's left:
+
+- **Node version ranges** (`lts/*`, `22`, `engines.node`) resolve the same way, from `https://nodejs.org/dist/index.json`,
+  as their own PR.
+- **Outside the hash, and documented:** the runner image (`ubuntu-latest`), floating container tags (`rust:latest`),
+  and tools a step installs without a version (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe.
+
+A time bucket in the hash was rejected: a release inside the bucket false-skips until it ends. Refusing to skip any job
+with a floating pin can't false-skip either, but the rust module's default is `stable`, so most Rust jobs would never
+skip.
+
 ### The catalogue
 
 The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.rs` checks that every module:
