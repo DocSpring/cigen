@@ -42,3 +42,6 @@ pnpm --dir docs build    # writes docs/dist
   cigen fits better, when to pick which, and what cigen can't do yet. `checked` is the date its claims were last
   checked against the tool's docs: recheck them, and update the date, when you edit a page. Name other tools in plain
   text, without their logos.
+- **Blog posts** are Markdown in `src/content/blog/`, served at `/blog/<name>/` and listed in `/rss.xml`. A post with
+  `draft: true` is built by the dev server only. Every claim must hold today (STATUS.md), and every number needs its
+  source or command.

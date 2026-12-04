@@ -10,6 +10,7 @@ use support::doc_examples::{Example, examples_in, markdown_files};
 const DOCS_DIR: &str = "docs/src/content/docs";
 const CASE_STUDIES_DIR: &str = "docs/src/content/case-studies";
 const COMPARE_DIR: &str = "docs/src/content/compare";
+const BLOG_DIR: &str = "docs/src/content/blog";
 const SITE_EXAMPLES_DIR: &str = "docs/src/examples";
 
 fn pages() -> Vec<(String, String)> {
@@ -18,6 +19,7 @@ fn pages() -> Vec<(String, String)> {
     assert!(!files.is_empty(), "no docs found in {DOCS_DIR}");
     files.extend(markdown_files(&root.join(CASE_STUDIES_DIR)));
     files.extend(markdown_files(&root.join(COMPARE_DIR)));
+    files.extend(markdown_files(&root.join(BLOG_DIR)));
     files.push(root.join("README.md"));
     files
         .into_iter()

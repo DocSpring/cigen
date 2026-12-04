@@ -371,6 +371,7 @@ name = "cigen-mockci"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "globset",
  "hex",
  "rusqlite",

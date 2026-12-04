@@ -18,7 +18,7 @@ pub struct Simulator {
     pub(crate) db: Db,
     pub(crate) cache_dir: PathBuf,
     pub(crate) artifacts_dir: PathBuf,
-    runs_dir: PathBuf,
+    pub(crate) runs_dir: PathBuf,
     /// Seconds since the simulation started.
     pub(crate) now: i64,
     pub(crate) default_branch: String,

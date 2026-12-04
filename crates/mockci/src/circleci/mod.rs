@@ -1,0 +1,18 @@
+//! A CircleCI mode: runs a CircleCI 2.1 config (setup workflows and dynamic config included)
+//! with the same simulator, repository, clock and record as the GitHub Actions mode. See
+//! `internal_docs/MOCK_CI.md`.
+
+mod cache;
+mod config;
+mod continuation;
+mod job;
+mod order;
+mod params;
+mod paths;
+mod pipeline;
+mod report;
+mod steps;
+mod template;
+mod workflow_config;
+
+pub use report::PipelineReport;

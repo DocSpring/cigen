@@ -135,7 +135,7 @@ fn checkout(ctx: &JobContext) -> Result<ActionResult> {
     )?;
     for (destination, source) in &ctx.sim.files {
         let target = ctx.workspace.join(destination);
-        copy_tree(source, &target)?;
+        copy_tree(source, &target, &ctx.workspace)?;
         make_executable(&target)?;
     }
     Ok(ActionResult::ok(format!("checked out {}", ctx.event.sha())))
@@ -208,29 +208,32 @@ fn upload(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionRes
     }
     let destination = ctx.artifact_dir(name);
     if source.is_file() {
-        copy_tree(
-            &source,
-            &destination.join(
-                source
-                    .file_name()
-                    .context("artifact path has no file name")?,
-            ),
-        )?;
+        let name = source
+            .file_name()
+            .context("artifact path has no file name")?;
+        copy_followed(&source, &destination.join(name))?;
     } else {
         let include_hidden = with
             .get("include-hidden-files")
             .is_some_and(|v| v == "true");
-        for entry in walkdir::WalkDir::new(&source)
+        // upload-artifact globs with `followSymbolicLinks: true` and `omitBrokenSymbolicLinks:
+        // true`: a link uploads what it points to, and a broken one is left out.
+        let walk = walkdir::WalkDir::new(&source)
+            .follow_links(true)
             .into_iter()
             .filter_entry(|entry| {
                 include_hidden
                     || entry.depth() == 0
                     || !entry.file_name().to_string_lossy().starts_with('.')
-            })
-        {
-            let entry = entry?;
+            });
+        for entry in walk {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) if error.path().is_some_and(is_broken_link) => continue,
+                Err(error) => return Err(error.into()),
+            };
             if entry.file_type().is_file() {
-                copy_tree(
+                copy_followed(
                     entry.path(),
                     &destination.join(entry.path().strip_prefix(&source)?),
                 )?;
@@ -255,9 +258,25 @@ fn download(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionR
     }
     let source = ctx.artifact_dir(name);
     if source.exists() {
-        copy_tree(&source, &target)?;
+        copy_tree(&source, &target, &ctx.workspace)?;
     }
     Ok(ActionResult::ok(format!("downloaded artifact {name}")))
+}
+
+/// Copies a file's contents, following a symlink to it, as an artifact upload stores it.
+fn copy_followed(source: &Path, destination: &Path) -> Result<()> {
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::copy(source, destination)
+        .with_context(|| format!("copying {} to {}", source.display(), destination.display()))?;
+    Ok(())
+}
+
+fn is_broken_link(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+        && !path.exists()
 }
 
 fn make_executable(path: &Path) -> Result<()> {
