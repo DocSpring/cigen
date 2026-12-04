@@ -72,8 +72,30 @@ keep the dependencies.
 Define each service once at the top level with an `image` (and optionally `environment`), then name it in the jobs that
 use it.
 
+```yaml
+# cigen.yml
+provider: github
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: postgres
+
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ruby:3.4
+        services: [postgres]
+        steps:
+          - run: bundle exec rspec
+```
+
+- **GitHub Actions:** each service becomes a service container. `environment` becomes `env`, and `ports`, `volumes`,
+  `options` and `credentials` pass through. A container job (like `test` above) reaches the service by its name
+  (`postgres`); a job that runs on the runner itself needs `ports`, and reaches it on `localhost`.
 - **CircleCI:** each service becomes an extra Docker image in the job's executor.
-- **GitHub Actions:** not generated yet. The GitHub provider ignores `services`.
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
 

@@ -186,7 +186,8 @@ A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`
 
 Anything only one provider understands goes in a `github:` or `circleci:` block: at the top level, in a workflow, or in a
 job. When cigen generates for that provider, it merges the block in as if its keys were written beside it, unchanged.
-Other providers never see it.
+Other providers never see it. On GitHub, the top-level `github:` block is merged into every workflow, and a key the
+workflow's own `github:` block sets wins, as a whole value (not merged key by key).
 
 ```yaml
 # cigen.yml

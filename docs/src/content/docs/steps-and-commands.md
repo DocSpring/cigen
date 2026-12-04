@@ -34,15 +34,32 @@ steps:
       path: reports/lint.json
 ```
 
-| Form                                         | GitHub Actions     | CircleCI                                |
-| -------------------------------------------- | ------------------ | --------------------------------------- |
-| `- run: <command>`                           | A `run` step       | A `run` step                            |
-| `- run: {name, command, env, if}`            | A named `run` step | A named `run` step                      |
-| `- uses: <action>` with `with:` and `if:`    | The action         | Passed through, and CircleCI rejects it |
-| A command name, such as `- setup_db`         | Dropped            | The command                             |
-| A CircleCI step, such as `- store_artifacts` | Dropped            | Passed through unchanged                |
+| Form                                         | GitHub Actions      | CircleCI                                |
+| -------------------------------------------- | ------------------- | --------------------------------------- |
+| `- run: <command>`                           | A `run` step        | A `run` step                            |
+| `- run: {name, command, env, if}`            | A named `run` step  | A named `run` step                      |
+| `- uses: <action>` with `with:` and `if:`    | The action          | Passed through, and CircleCI rejects it |
+| A command name, such as `- setup_db`         | The command's steps | The command                             |
+| A CircleCI step, such as `- store_artifacts` | An error            | Passed through unchanged                |
 
-On GitHub Actions, steps it doesn't recognise (commands and CircleCI steps) are dropped without an error for now.
+On GitHub Actions, a step that's neither a GitHub step nor a command is an error that names the job and the step, and
+says what to use instead where there's an equivalent:
+
+```yaml
+# cigen.yml
+# error: `restore_cache` is a CircleCI step. On GitHub, use the `actions/cache` action
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        steps:
+          - restore_cache:
+              keys: [deps-v1]
+          - run: make test
+```
 
 ### Other step keys
 
@@ -122,8 +139,20 @@ workflows:
           - run: bundle exec rspec
 ```
 
-On CircleCI, commands become CircleCI commands, with their parameters. The GitHub Actions provider doesn't support
-commands yet.
+On CircleCI, commands become CircleCI commands, with their parameters. On GitHub Actions, which has no commands, a
+step that names a command is replaced by the command's steps (and the steps of any command it uses), with
+`<< parameters.x >>` filled in from the values the step gives or the parameter's default. Pass values the CircleCI way:
+
+```yaml
+# fragment
+steps:
+  - install_gems # path is vendor/bundle, the default
+  - install_gems:
+      path: gems
+```
+
+On GitHub these are errors: a parameter with no value and no default, a value for a parameter the command doesn't
+declare, a parameter of type `steps`, a command that uses itself, and `<< pipeline.x >>`.
 
 A command a job uses, and every command that command uses, is part of the job's [hash](/docs/inputs/#derived-inputs):
 changing a command reruns the jobs that use it, and no others.
