@@ -18,11 +18,13 @@ use std::collections::BTreeMap;
 pub const CONFIG_PATH: &str = ".circleci/config.yml";
 
 /// The branch CircleCI builds: a pull request builds its head branch's commit, so pass the
-/// head commit as the event's `sha`.
+/// head commit as the event's `sha`. A merge group is a push of its `gh-readonly-queue/...`
+/// branch.
 fn branch(event: &Event) -> String {
     match event {
         Event::Push { branch, .. } => branch.clone(),
         Event::PullRequest { head, .. } => head.clone(),
+        Event::MergeGroup { .. } => event.ref_name(),
     }
 }
 
