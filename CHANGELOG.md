@@ -6,8 +6,15 @@ Each release's section is its GitHub release notes.
 
 ### Upgrading
 
+- The `node` module fails generation when a dependency spec, patch or override names a path outside the project
+  (`file:/opt/lib`, `link:~/lib`): cigen can't hash it. Move it into the project.
 - A job that uses the `rust` module with a floating toolchain (`stable`, the default, or `beta`, `nightly`, `1.80`) now
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
+- A job whose `node` module has a loose Node version (`22`, `lts/*`, an `engines.node` range) on GitHub now hashes the
+  newest release it takes in, so its hash changes once on upgrading and again with each matching Node release.
+- On CircleCI the `node` module needs the job's image tagged with an exact version the pin takes in
+  (`cimg/node:22.12.0`): a moving tag (`cimg/node:22`, `node:lts`) fails generation, since the job would keep skipping
+  on a Node it never ran on. A digest-pinned image only has to match.
 - The `rust` module refuses a `rust-toolchain.toml` (or `rust-toolchain`) that names no `channel`: rustup would use the
   runner's default toolchain, which moves. Add `channel = "stable"` (or a version) under `[toolchain]`.
 - In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
@@ -16,6 +23,13 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
+  outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
+  or macOS, except that `cigen explain` now shows a file named `a\b` as `a\b` where it showed `a/b`. A `\` in an
+  `inputs` glob or input group is an error unless it escapes a glob character in a glob that matches files (`\\` is
+  always refused): `docs\guide` or `src\*.rs` silently matched nothing, since `\` escapes the next character, so
+  editing those files never reran the job. cigen looks for its provider plugins with the platform's executable suffix,
+  `cigen-provider-github.exe` on Windows.
 - `skip: planner` on a GitHub workflow decides which jobs run before any starts: a `cigen_plan` job hashes every
   planned job and looks its pass up, a job whose pass exists gets no runner at all, and a `cigen_gate` job, the one
   check to require, fails when any job failed or was cancelled and records the passes. A planner that fails runs every
@@ -30,9 +44,19 @@ Each release's section is its GitHub release notes.
   step without one with PowerShell on Windows runners; this is the first step towards skipping there (#45), which still
   needs a Windows release. A job with a `container:` is the exception: its steps say no `shell:`, so they run with `sh`
   in the container as before, and an image without bash (alpine, busybox) keeps working.
+- The `node` module hashes the files `package.json` and `pnpm-workspace.yaml` point the install at, wherever they are
+  in the project: pnpm's `patchedDependencies`, Yarn's `patch:` paths, `file:` tarballs and directories, a `link:` or
+  `portal:` package's `package.json`, and Yarn's `exec:` scripts, followed into each local package's own manifest.
+  Before, a patch outside `patches/` or a vendored tarball changed without rerunning the job. A referenced file git
+  doesn't track (gitignored or missing), or a reference cigen can't read, makes the job run every time, with a warning.
 - A floating Rust channel is resolved when a job is hashed: `cigen hash` fetches the channel's current manifest checksum
   from `static.rust-lang.org`, so a new release reruns the jobs that use it instead of letting them skip. If the fetch
   fails, the job runs. `cigen explain` shows what each channel resolved to.
+- A loose Node version in the `node` module is resolved on GitHub too, from `nodejs.org/dist/index.json`
+  (`CIGEN_NODE_DIST_URL` for a mirror): a new Node release that the version takes in reruns the jobs that use it. If
+  the index can't be fetched, or no release satisfies the version, the job runs with a warning. Replay resolves it as
+  of each commit's date. The module sets `check-latest: true` on `actions/setup-node` for a loose version, so the job
+  installs the newest release rather than an older Node in the runner's tool cache.
 - With a toolchain file, the `rust` module's install step also runs `rustup update` on the file's channel:
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
@@ -107,6 +131,9 @@ Each release's section is its GitHub release notes.
   `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
 - A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.2.0 wrote `ubuntu-latest`, a GitHub
   runner label, as its Docker image.
+- The setup job passes pipeline parameters on to the continued pipeline unchanged. It used to build their JSON by
+  putting each value in quotes, so a string holding a `"` or a newline stopped the pipeline from continuing, and a
+  backslash could arrive changed (`a\tb` as a tab). It now writes the JSON with `jq`.
 - The shallow checkout (`checkout: { shallow: true }`) fails when it can't check out the pipeline's commit, where it
   used to check out the branch's tip, which can be a newer commit. A tag pipeline fails when the tag has moved since,
   and a pull request from a fork fetches `refs/pull/<number>/head`.

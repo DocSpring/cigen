@@ -153,7 +153,9 @@ impl WorkflowOrchestrator {
         let mut plugin_ids = Vec::new();
 
         for provider in providers {
-            let plugin_path = self.plugin_dir.join(format!("cigen-provider-{provider}"));
+            let plugin_path = self
+                .plugin_dir
+                .join(crate::plugin::provider_binary(provider));
 
             if !plugin_path.is_file() {
                 bail!(
