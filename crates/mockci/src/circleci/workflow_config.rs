@@ -1,0 +1,73 @@
+//! A workflow in a CircleCI config: its `when` and its jobs with `requires`, `name` and branch
+//! filters.
+
+use super::config::{Workflow, WorkflowJob, as_mapping};
+use crate::yaml::{check_keys, optional_scalar, scalar};
+use anyhow::{Context, Result, bail};
+use serde_yaml::Value as Yaml;
+
+pub fn workflow(body: &Yaml) -> Result<Workflow> {
+    let body = as_mapping(body, "a workflow")?;
+    check_keys(body, &["jobs", "when"], "workflow")?;
+    let Some(Yaml::Sequence(entries)) = body.get("jobs") else {
+        bail!("`jobs` must be a list");
+    };
+    let jobs = entries
+        .iter()
+        .map(|entry| match entry {
+            Yaml::String(job) => Ok(WorkflowJob {
+                job: job.clone(),
+                name: job.clone(),
+                requires: Vec::new(),
+                branches_only: Vec::new(),
+                branches_ignore: Vec::new(),
+            }),
+            Yaml::Mapping(single) if single.len() == 1 => {
+                let (job, settings) = single.iter().next().unwrap();
+                let job = scalar(job)?;
+                workflow_job(job.clone(), settings).with_context(|| format!("in `{job}`"))
+            }
+            other => bail!("a workflow job must be a name or a one-key mapping, found {other:?}"),
+        })
+        .collect::<Result<_>>()?;
+    Ok(Workflow {
+        when: body.get("when").cloned(),
+        jobs,
+    })
+}
+
+fn workflow_job(job: String, settings: &Yaml) -> Result<WorkflowJob> {
+    let settings = as_mapping(settings, "a workflow job's settings")?;
+    check_keys(settings, &["requires", "name", "filters"], "workflow job")?;
+    let requires = match settings.get("requires") {
+        None => Vec::new(),
+        Some(Yaml::Sequence(names)) => names.iter().map(scalar).collect::<Result<_>>()?,
+        Some(other) => bail!("`requires` must be a list of job names, found {other:?}"),
+    };
+    let (mut only, mut ignore) = (Vec::new(), Vec::new());
+    if let Some(filters) = settings.get("filters") {
+        let filters = as_mapping(filters, "`filters`")?;
+        check_keys(filters, &["branches"], "filters")?;
+        if let Some(branches) = filters.get("branches") {
+            let branches = as_mapping(branches, "`filters.branches`")?;
+            check_keys(branches, &["only", "ignore"], "branch filter")?;
+            only = string_list(branches.get("only"))?;
+            ignore = string_list(branches.get("ignore"))?;
+        }
+    }
+    Ok(WorkflowJob {
+        name: optional_scalar(settings, "name")?.unwrap_or_else(|| job.clone()),
+        job,
+        requires,
+        branches_only: only,
+        branches_ignore: ignore,
+    })
+}
+
+fn string_list(value: Option<&Yaml>) -> Result<Vec<String>> {
+    match value {
+        None => Ok(Vec::new()),
+        Some(Yaml::Sequence(items)) => items.iter().map(scalar).collect(),
+        Some(single) => Ok(vec![scalar(single)?]),
+    }
+}
