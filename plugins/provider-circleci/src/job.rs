@@ -42,12 +42,12 @@ pub(crate) fn convert_job(
 }
 
 /// Everything in the job's definition but its steps: its images and services, environment,
-/// executor, resource class and parallelism.
+/// executor, resource class, parallelism and the rest of its `circleci:` block (`job_keys.rs`).
 pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Result<Mapping> {
     let mut map = Mapping::new();
 
     let mut docker_entries = Vec::new();
-    if !job.image.is_empty() {
+    if crate::job_keys::writes_image(job) {
         let mut image_map = Mapping::new();
         image_map.insert(
             Value::String("image".into()),
@@ -116,6 +116,7 @@ pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Re
             parse_yaml_value(parallelism_value)?,
         );
     }
+    crate::job_keys::add_job_keys(job, &mut map)?;
 
     Ok(map)
 }

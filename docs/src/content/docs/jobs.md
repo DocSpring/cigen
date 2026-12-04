@@ -58,7 +58,9 @@ Any other key is an error that says what to write instead.
 
 - **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15` or `windows-latest` becomes `runs-on`. Anything
   else is a container image, and the job runs in it on `ubuntu-latest`.
-- **CircleCI:** a Docker image for the job's executor.
+- **CircleCI:** a Docker image for the job's executor. To use a machine or macOS executor instead, leave `image` unset
+  and set `machine`, `macos` or `executor` in the job's `circleci:` block. A job with neither runs in the default
+  `ubuntu-latest` as a Docker image, which CircleCI can't pull, so set one.
 
 To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block.
 

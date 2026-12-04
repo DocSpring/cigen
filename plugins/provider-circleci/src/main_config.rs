@@ -107,13 +107,13 @@ pub(crate) fn build_workflow_def(
 
     workflow_map.insert(
         Value::String("jobs".into()),
-        Value::Sequence(build_workflow_jobs_sequence(variants)),
+        Value::Sequence(build_workflow_jobs_sequence(variants)?),
     );
 
     Ok(Value::Mapping(workflow_map))
 }
 
-pub(crate) fn build_workflow_jobs_sequence(variants: &[JobVariant]) -> Vec<Value> {
+pub(crate) fn build_workflow_jobs_sequence(variants: &[JobVariant]) -> Result<Vec<Value>> {
     let mut entries = Vec::new();
     for variant in variants {
         let job = variant.job;
@@ -142,15 +142,15 @@ pub(crate) fn build_workflow_jobs_sequence(variants: &[JobVariant]) -> Vec<Value
             continue;
         }
 
-        if job.needs.is_empty() {
+        let mut job_config = Mapping::new();
+        if !job.needs.is_empty() {
+            let requires = job.needs.iter().cloned().map(Value::String).collect();
+            job_config.insert(Value::String("requires".into()), Value::Sequence(requires));
+        }
+        job_config.extend(crate::job_keys::workflow_entry_keys(job)?);
+        if job_config.is_empty() {
             entries.push(Value::String(variant.variant_name.clone()));
         } else {
-            let mut requires = Vec::new();
-            for need in &job.needs {
-                requires.push(Value::String(need.clone()));
-            }
-            let mut job_config = Mapping::new();
-            job_config.insert(Value::String("requires".into()), Value::Sequence(requires));
             let mut wrapper = Mapping::new();
             wrapper.insert(
                 Value::String(variant.variant_name.clone()),
@@ -159,7 +159,7 @@ pub(crate) fn build_workflow_jobs_sequence(variants: &[JobVariant]) -> Vec<Value
             entries.push(Value::Mapping(wrapper));
         }
     }
-    entries
+    Ok(entries)
 }
 
 /// Whether the job is a CircleCI approval job (`type: approval`), which has no steps.
