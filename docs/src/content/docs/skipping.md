@@ -203,7 +203,10 @@ they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that 
 (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the `cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
 that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
-[`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip.
+[`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip. That doesn't help a Windows job: whatever
+it needs (a Linux build job that feeds a Windows test job, say) runs on every commit, while the Windows job itself
+still skips when its inputs are unchanged. To let such a build job skip, give it `skip: in_job`: it then starts on
+every commit but checks its own pass and stops early on a hit.
 
 A job whose `if:` calls `always()`, `failure()` or `cancelled()` decides for itself what its needs' results mean, so
 the planner leaves it out and its `if:` alone, and doesn't run the jobs it needs for it: a notify job with
