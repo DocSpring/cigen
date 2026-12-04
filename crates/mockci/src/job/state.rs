@@ -25,6 +25,8 @@ pub(super) struct State {
     pub(super) posts: Vec<(String, PostStep)>,
     pub(super) container: Option<String>,
     pub(super) services: BTreeMap<String, Service>,
+    /// `runner.os`, from the job's runner label.
+    pub(super) runner_os: &'static str,
 }
 
 impl State {
@@ -56,7 +58,7 @@ impl State {
                 (
                     "runner",
                     Value::object([
-                        ("os", Value::string("Linux")),
+                        ("os", Value::string(self.runner_os)),
                         ("arch", Value::string("X64")),
                     ]),
                 ),

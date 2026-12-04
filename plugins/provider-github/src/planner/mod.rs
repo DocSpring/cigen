@@ -43,6 +43,22 @@ pub(crate) fn plans_any(jobs: &[JobDefinition], install_job: Option<&str>) -> bo
         .any(|job| matches!(unplanned_reason(job, install_job), Ok(None)))
 }
 
+/// Gives every run step of the planner or the gate `shell: bash`, which its scripts are written
+/// for: a workflow's `defaults.run.shell` (`sh`, `pwsh`) would otherwise apply to them.
+fn bash_steps(job: &mut Mapping) {
+    let Some(serde_yaml::Value::Sequence(steps)) = job.get_mut("steps") else {
+        return;
+    };
+    for step in steps
+        .iter_mut()
+        .filter_map(serde_yaml::Value::as_mapping_mut)
+    {
+        if step.contains_key("run") {
+            step.insert("shell".into(), "bash".into());
+        }
+    }
+}
+
 /// Where job `name`'s pass marker goes before the cache saves it.
 fn marker_path(name: &str) -> String {
     format!(".cigen/skip-cache/{name}")
@@ -163,11 +179,15 @@ impl<'a> Planning<'a> {
     }
 
     pub(crate) fn plan_job(&self, context: &Context) -> Result<Mapping> {
-        plan_job::render(self, context)
+        let mut job = plan_job::render(self, context)?;
+        bash_steps(&mut job);
+        Ok(job)
     }
 
     pub(crate) fn gate_job(&self) -> Mapping {
-        gate::render(self)
+        let mut job = gate::render(self);
+        bash_steps(&mut job);
+        job
     }
 
     /// Makes a rendered job a planned one: it waits for the planner, runs unless the plan is

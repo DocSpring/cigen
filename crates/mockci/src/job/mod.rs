@@ -13,7 +13,7 @@ use crate::report::{JobReport, Outcome, StepReport};
 use crate::shell;
 use crate::sim::Simulator;
 use crate::workflow::{Job, Step, Workflow};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use state::State;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -76,6 +76,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         posts: Vec::new(),
         container: job.container.clone(),
         services: job.services.clone(),
+        runner_os: job.runner_os(),
     };
     for (name, value) in workflow.env.iter().chain(&job.env) {
         let scope = state.scope(ctx, &github, needs, &BTreeMap::new());
@@ -197,6 +198,13 @@ fn run_step(
             None => ctx.workspace.clone(),
         };
         let shell = step.shell.as_deref().or(job.shell.as_deref());
+        if shell.is_none() && job.runner_os() == "Windows" {
+            // GitHub runs it with PowerShell there, which mockci can't.
+            bail!(
+                "step `{name}` of job `{}` has no `shell:` on a Windows runner, where GitHub runs it with PowerShell; mockci runs only `shell: bash` (Git Bash) there",
+                job.id
+            );
+        }
         let result = shell::run(&script, shell, &cwd, &env, &state.path, &ctx.temp)?;
         state.env.extend(result.env);
         state.path.extend(result.path);

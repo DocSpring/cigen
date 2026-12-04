@@ -102,6 +102,7 @@ pub fn parse(text: &str) -> Result<Workflow> {
         bail!("workflow has no `jobs:` mapping");
     };
     let workflow_id_token = grants_id_token(root.get("permissions"))?.unwrap_or(false);
+    let workflow_shell = default_shell(&root).context("in the workflow's `defaults`")?;
     let mut jobs = BTreeMap::new();
     for (id, job) in jobs_map {
         let id = scalar(id).context("job ids must be strings")?;
@@ -110,6 +111,8 @@ pub fn parse(text: &str) -> Result<Workflow> {
         parsed.id_token = grants_id_token(job.get("permissions"))
             .with_context(|| format!("in job `{id}`"))?
             .unwrap_or(workflow_id_token);
+        // GitHub takes the most specific `defaults.run.shell`: the job's, then the workflow's.
+        parsed.shell = parsed.shell.or_else(|| workflow_shell.clone());
         jobs.insert(id, parsed);
     }
     for job in jobs.values() {
@@ -125,6 +128,14 @@ pub fn parse(text: &str) -> Result<Workflow> {
         env: string_map(&root, "env")?,
         jobs,
     })
+}
+
+/// `defaults.run.shell` of a workflow or job mapping.
+fn default_shell(map: &Mapping) -> Result<Option<String>> {
+    match map.get("defaults").and_then(|d| d.get("run")) {
+        Some(Yaml::Mapping(run)) => optional_scalar(run, "shell"),
+        _ => Ok(None),
+    }
 }
 
 fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
@@ -157,10 +168,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
             parse_step(index, step).with_context(|| format!("in step {}", index + 1))
         })
         .collect::<Result<Vec<_>>>()?;
-    let shell = match map.get("defaults").and_then(|d| d.get("run")) {
-        Some(Yaml::Mapping(run)) => optional_scalar(run, "shell")?,
-        _ => None,
-    };
+    let shell = default_shell(map)?;
     let name = optional_scalar(map, "name")?;
     if name.as_deref().is_some_and(|name| name.contains("${{")) {
         bail!("mockci doesn't evaluate expressions in a job's `name` yet");

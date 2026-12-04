@@ -63,6 +63,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Hash the planned jobs
       id: hashes
       run: |
@@ -74,6 +75,7 @@ jobs:
           --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
           --github-job toolchains-stable:toolchains \
           --github-matrix 'toolchains-stable={"toolchain":"stable"}'
+      shell: bash
     - name: Look up build
       id: lookup_build
       if: ${{ env.ACT != 'true' }}
@@ -136,6 +138,7 @@ jobs:
           --needs notify=test \
           --needs platforms=build \
           --needs test=build
+      shell: bash
   build:
     runs-on: ubuntu-latest
     container:
@@ -365,6 +368,7 @@ jobs:
         fi
         tar -xzf "$dir/$asset" -C "$dir/bin"
         echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -379,6 +383,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_MATRIX: ${{ toJSON(matrix) }}
+      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -389,6 +394,7 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
@@ -397,6 +403,7 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+      shell: bash
     - run: echo "${{ matrix.target }}"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
@@ -413,6 +420,7 @@ jobs:
         date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
@@ -661,6 +669,7 @@ jobs:
         set -e
         mkdir -p .cigen/skip-cache/build
         date > ".cigen/skip-cache/build/$JOB_HASH"
+      shell: bash
     - name: Save build
       if: env.ACT != 'true' && needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
@@ -676,6 +685,7 @@ jobs:
         set -e
         mkdir -p .cigen/skip-cache/test
         date > ".cigen/skip-cache/test/$JOB_HASH"
+      shell: bash
     - name: Save test
       if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
@@ -691,6 +701,7 @@ jobs:
         set -e
         mkdir -p .cigen/skip-cache/toolchains-beta
         date > ".cigen/skip-cache/toolchains-beta/$JOB_HASH"
+      shell: bash
     - name: Save toolchains-beta
       if: env.ACT != 'true' && needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
@@ -706,6 +717,7 @@ jobs:
         set -e
         mkdir -p .cigen/skip-cache/toolchains-stable
         date > ".cigen/skip-cache/toolchains-stable/$JOB_HASH"
+      shell: bash
     - name: Save toolchains-stable
       if: env.ACT != 'true' && needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
@@ -724,3 +736,4 @@ jobs:
         echo 'toolchains-beta: ${{ needs.toolchains-beta.result }}'
         echo 'toolchains-stable: ${{ needs.toolchains-stable.result }}'
         exit 1
+      shell: bash
