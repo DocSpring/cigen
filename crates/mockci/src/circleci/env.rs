@@ -73,14 +73,36 @@ pub fn pipeline_values(
     config: &Config,
     given: &serde_json::Map<String, serde_json::Value>,
     event: &Event,
+    id: &str,
 ) -> Result<(Values, BTreeMap<String, String>)> {
     let resolved = params::resolve(&config.parameters, &json_to_yaml(given)?, "the pipeline")?;
     let mut values = Values::from([
         ("pipeline.git.branch".to_string(), branch(event)),
         ("pipeline.git.revision".to_string(), event.sha().to_string()),
+        ("pipeline.id".to_string(), id.to_string()),
     ]);
     for (name, value) in &resolved {
         values.insert(format!("pipeline.parameters.{name}"), value.clone());
     }
     Ok((values, resolved))
+}
+
+/// A pipeline's `pipeline.id`: new for each pipeline, and the same in its continued config.
+pub fn pipeline_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    let mixed = nanos ^ (u128::from(std::process::id()) << 64) ^ (u128::from(n) << 96);
+    let hex = format!("{mixed:032x}");
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
 }

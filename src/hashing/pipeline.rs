@@ -30,6 +30,9 @@ impl PipelineValues {
         for arg in values {
             match arg.split_once('=') {
                 Some((name, value)) if is_name(name) => {
+                    if parsed.values.contains_key(name) {
+                        bail!("`--pipeline-value {name}=...` is given twice: give each value once");
+                    }
                     parsed.values.insert(name.to_string(), value.to_string());
                 }
                 _ => bail!(
@@ -55,6 +58,20 @@ impl PipelineValues {
         Ok(parsed)
     }
 
+    /// Refuses a use naming a job the config doesn't have: ignoring it would hash that job
+    /// without its value, so a pass with one value would skip a run with another. A job is named
+    /// by its config id (`build/test`, a cigen `matrix:` job's own id), not the name it runs as.
+    pub(crate) fn check_jobs(&self, config: &crate::schema::CigenConfig) -> Result<()> {
+        for job in self.uses.keys() {
+            if !config.jobs.contains_key(job) {
+                bail!(
+                    "`--uses-pipeline-value {job}=...` names no job in the config: name a job by its config id (`build/test`, a `matrix:` job's own id), not the name it runs as"
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// The values `job_id` uses, by name, sorted. A value it uses that wasn't given is an error:
     /// hashing without it could match a pass recorded with any value.
     pub(super) fn used_by(&self, job_id: &str) -> Result<BTreeMap<String, String>> {
@@ -73,9 +90,14 @@ impl PipelineValues {
     }
 }
 
+/// `pipeline.` and the rest, with no `=`, whitespace or control character.
 fn is_name(name: &str) -> bool {
-    name.strip_prefix("pipeline.")
-        .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
+    name.strip_prefix("pipeline.").is_some_and(|rest| {
+        !rest.is_empty()
+            && !rest
+                .chars()
+                .any(|c| c == '=' || c.is_whitespace() || c.is_control())
+    })
 }
 
 /// Mixes `used` into `hasher` as its own section: each name, then its value's length and bytes,
@@ -90,5 +112,53 @@ pub(super) fn mix(hasher: &mut Sha256, used: &BTreeMap<String, String>) {
         hasher.update([0u8]);
         hasher.update((value.len() as u64).to_le_bytes());
         hasher.update(value.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn digest(used: &[(&str, &str)]) -> Vec<u8> {
+        let used = used
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let mut hasher = Sha256::new();
+        mix(&mut hasher, &used);
+        hasher.finalize().to_vec()
+    }
+
+    #[test]
+    fn a_value_cant_pass_for_a_name_and_another_value() {
+        assert_ne!(
+            digest(&[("pipeline.a", "xpipeline.b\0y")]),
+            digest(&[("pipeline.a", "x"), ("pipeline.b", "y")])
+        );
+        assert_ne!(
+            digest(&[("pipeline.a", "x\0pipeline.b")]),
+            digest(&[("pipeline.a", "x"), ("pipeline.b", "")])
+        );
+    }
+
+    #[test]
+    fn names_hold_no_equals_sign_whitespace_or_control_character() {
+        for name in [
+            "pipeline.a=b",
+            "pipeline.a b",
+            "pipeline.a\nb",
+            "pipeline.",
+            "a.b",
+        ] {
+            assert!(!is_name(name), "{name:?}");
+        }
+        assert!(is_name("pipeline.parameters.suite-1"));
+        assert!(PipelineValues::parse(&[], &["build=pipeline.a=b".into()]).is_err());
+    }
+
+    #[test]
+    fn a_value_given_twice_is_an_error() {
+        let twice = ["pipeline.a=1".to_string(), "pipeline.a=1".to_string()];
+        assert!(PipelineValues::parse(&twice, &[]).is_err());
     }
 }

@@ -24,6 +24,15 @@ workflows:
       lint:
         inputs: ["src/**"]
         steps: [{ run: make lint }]
+      mx:
+        matrix:
+          os: [linux, mac]
+        inputs: ["src/**"]
+        steps: [{ run: make }]
+      after_mx:
+        needs: mx
+        inputs: ["tests/**"]
+        steps: [{ run: make test }]
 "#;
 
 const SUITE: &str = "pipeline.parameters.suite";
@@ -257,4 +266,90 @@ fn explain_shows_the_values_a_job_hashed() {
         text.contains(&hash(path, "build", &strs(&build_with("say \"hi\"")))),
         "{text}"
     );
+}
+
+/// A use naming no job in the config would hash that job without its value: an instance's
+/// name, the name a job runs as, or a typo.
+#[test]
+fn a_use_naming_no_job_in_the_config_is_an_error() {
+    let repo = repo();
+    let path = repo.path();
+    let cases: [&[&str]; 3] = [
+        &[
+            "hash",
+            "--job",
+            "mx",
+            "--matrix",
+            r#"{"os":"linux"}"#,
+            "--pipeline-value",
+            "pipeline.a=quick",
+            "--uses-pipeline-value",
+            "mx-linux=pipeline.a",
+        ],
+        &[
+            "hash",
+            "--job",
+            "build",
+            "--pipeline-value",
+            "pipeline.a=quick",
+            "--uses-pipeline-value",
+            "biuld=pipeline.a",
+        ],
+        &[
+            "explain",
+            "build",
+            "--pipeline-value",
+            "pipeline.a=quick",
+            "--uses-pipeline-value",
+            "b=pipeline.a",
+        ],
+    ];
+    for args in cases {
+        let output = run(path, args);
+        assert!(!output.status.success(), "{args:?}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("names no job in the config"), "{stderr}");
+    }
+
+    // `plan` names a job as it runs (`b`) and by config id (`build`): a use by the run name
+    // leaves every job unplanned, so they run.
+    let output = run(
+        path,
+        &[
+            "plan",
+            "--hash-dir",
+            "hashes",
+            "--job",
+            "b:build",
+            "--pipeline-value",
+            "pipeline.a=quick",
+            "--uses-pipeline-value",
+            "b=pipeline.a",
+        ],
+    );
+    assert!(output.status.success(), "plan fails open: {output:?}");
+    let written = std::fs::read_to_string(path.join("hashes").join("b")).unwrap();
+    assert!(written.starts_with("unplanned-"), "{written}");
+}
+
+/// A job that needs a cigen `matrix:` job hashes each instance, each with the matrix job's
+/// values.
+#[test]
+fn a_job_that_needs_a_matrix_job_using_a_value_changes_with_it() {
+    let repo = repo();
+    let path = repo.path();
+    let with = |suite: &str| {
+        hash(
+            path,
+            "after_mx",
+            &[
+                "--pipeline-value",
+                &value(SUITE, suite),
+                "--uses-pipeline-value",
+                &uses("mx", SUITE),
+            ],
+        )
+    };
+    assert_ne!(with("quick"), with("full"));
+    assert_eq!(with("quick"), with("quick"));
 }

@@ -234,7 +234,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`), and continues with the config from
     `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter), passing the pipeline's
-    parameters on as JSON that `jq` writes, each value read from a quoted heredoc (`build_continuation_steps`). A job with `inputs` and
+    parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
+    `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
+    fails the step loudly (it's one argument to `jq`), so the pipeline doesn't continue. A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job
@@ -290,7 +292,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   a value a job uses changes its hash and the same value gives the same one (an empty value differs from none; quotes,
   newlines, backslashes, `=` and `<nil>` are distinct values), a job that needs it changes with it, a job using none is
   unchanged, a missing value is an error, and `plan` writes `cigen hash`'s hashes and keeps a job with a missing value and
-  the jobs that need it.
+  the jobs that need it; a use naming no job in the config (an instance's name, a run name, a typo) and a value given
+  twice are errors, and a job that needs a cigen `matrix:` job using a value changes with it.
 - `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
   gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
   running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none
@@ -319,7 +322,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
 - `tests/circleci_continuation_parameters.rs`: pipeline parameters reach the continued pipeline unchanged: strings
-  holding a double quote, a newline, a backslash or JSON, an empty string, a boolean, an integer and an enum.
+  holding a double quote, a newline, a backslash or JSON, an empty string, a boolean, an integer and an enum; a value
+  holding a line that could end its heredoc arrives intact and runs nothing; a parameter name that can't be quoted
+  safely is a generate error.
 - `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
   `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
@@ -589,7 +594,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     false skip.
 34. Resolved (PR #125): the setup job built the continuation's parameters JSON by putting each string value inside
     quotes, so a value holding `"` or a newline made the JSON invalid and the pipeline never continued, and a backslash
-    arrived as a JSON escape (`a\tb` as a tab). Each value is now read from a quoted heredoc and written with `jq`; not
+    arrived as a JSON escape (`a\tb` as a tab). Each value is now read from a quoted heredoc (ended by a line holding `<< pipeline.id >>`) and written with
+    `jq`; not
     through `environment:`, where CircleCI sets an empty value to `<nil>`.
 35. On CircleCI, a job that uses an orb's command (`node/install`) skips like any other, but the orb's commands aren't
     in the generated config, so whether they use a pipeline value can't be seen: a latent false skip. The design

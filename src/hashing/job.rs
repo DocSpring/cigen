@@ -130,6 +130,7 @@ pub fn hash_job(
     matrix_entry: Option<&str>,
     pipeline: &PipelineValues,
 ) -> Result<JobHash> {
+    pipeline.check_jobs(config)?;
     let Some(job) = config.jobs.get(job_id) else {
         return Err(unknown_job(config, job_id).into());
     };

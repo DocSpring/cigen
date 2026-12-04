@@ -100,3 +100,53 @@ fn empty_strings_booleans_integers_and_enums_arrive_unchanged() {
         "{report}"
     );
 }
+
+/// A value holding a line that could end its heredoc (the delimiter #125 first used, or a guess
+/// at today's) arrives intact and runs nothing: the delimiter ends with the pipeline's id,
+/// which the value's author can't know.
+#[test]
+fn a_value_holding_a_delimiter_line_arrives_intact_and_runs_nothing() {
+    let (repo, sha) = fixture();
+    for line in [
+        "CIGEN_PARAMETER_VALUE_END_5f0c2a9e",
+        "CIGEN_PARAMETER_VALUE_END_",
+        "CIGEN_PARAMETER_VALUE_END_<< pipeline.id >>",
+    ] {
+        let suite = format!("harmless\n{line}\necho INJECTED >&2; touch PWNED\ncat <<'{line}'");
+        let report = run(&repo, &sha, serde_json::json!({ "suite": suite }));
+        assert_eq!(report.parameters["suite"], suite, "{report}");
+        let setup: String = report
+            .job("setup")
+            .steps
+            .iter()
+            .map(|step| step.log.as_str())
+            .collect();
+        // The value itself shows in the continuation's log; a line of its own would be the
+        // injected `echo` running.
+        assert!(
+            !setup.lines().any(|line| line.trim() == "INJECTED"),
+            "{report}"
+        );
+    }
+}
+
+#[test]
+fn a_parameter_name_that_cant_be_quoted_safely_is_a_generate_error() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\ncircleci:\n  parameters:\n    \"it's\":\n      type: string\n      default: x\n",
+    )
+    .write(".cigen/workflows/ci/jobs/show.yml", "image: cimg/base:current\nsteps:\n  - run: echo hi\n");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate", "--config", ".cigen"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("it's") && stderr.contains("letters, digits"),
+        "{stderr}"
+    );
+}

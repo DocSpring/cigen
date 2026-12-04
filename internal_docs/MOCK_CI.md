@@ -128,9 +128,11 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
   `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
-  or without spaces; a name with no value is an error. Under `environment:` (a job's, an image's or a step's), an empty pipeline value becomes `<nil>`, as
-  CircleCI's pipeline values reference says. `\<<` is CircleCI's escape: it stays a literal `<<`, without
-  the backslash.
+  or without spaces; a name with no value is an error. `\<<` is CircleCI's escape: it stays a literal `<<`, without
+  the backslash. Under `environment:`, an empty pipeline value becomes `<nil>`, as CircleCI's pipeline values reference
+  says. mockci applies that under any key named `environment` and to a tag inside a longer value; CircleCI's docs show
+  only a whole value in a job's `environment`, so both are on the throwaway-project checklist (sc-8527). `pipeline.id`
+  is new for each pipeline, and the same in its continued config.
 - **Each job gets its own home directory and its own `/tmp`**, and the working directory defaults to `~/project` inside
   the home. Steps reach the job's `/tmp` through `TMPDIR`; cache paths, `checksum` files and step directories under
   `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on CircleCI. A job sees

@@ -8,6 +8,7 @@ mod job;
 mod links;
 mod matrix;
 mod needs;
+mod patterns;
 mod pipeline;
 
 pub use files::{FileHasher, HashCache};
