@@ -175,6 +175,21 @@
       },
       "additionalProperties": true
     },
+    "EnvValue": {
+      "description": "An `env` value as the schema allows it: text, a number or a boolean.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
     "InstallJob": {
       "type": "object",
       "properties": {
@@ -224,10 +239,10 @@
           "additionalProperties": true
         },
         "env": {
-          "description": "Environment variables",
+          "description": "Environment variables: text, numbers or booleans, each passed on as text",
           "type": "object",
           "additionalProperties": {
-            "type": "string"
+            "$ref": "#/$defs/EnvValue"
           },
           "default": {}
         },
@@ -518,10 +533,10 @@
       "type": "object",
       "properties": {
         "env": {
-          "description": "Environment variables for this step",
+          "description": "Environment variables for this step: text, numbers or booleans, each passed on as text",
           "type": "object",
           "additionalProperties": {
-            "type": "string"
+            "$ref": "#/$defs/EnvValue"
           }
         },
         "if": {
@@ -557,10 +572,10 @@
           "type": "string"
         },
         "env": {
-          "description": "Environment variables for this step",
+          "description": "Environment variables for this step: text, numbers or booleans, each passed on as text",
           "type": "object",
           "additionalProperties": {
-            "type": "string"
+            "$ref": "#/$defs/EnvValue"
           }
         },
         "if": {
@@ -630,7 +645,7 @@
       ]
     },
     "Step": {
-      "description": "Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are\npassed to the provider untouched, never dropped.",
+      "description": "Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are\npassed to the provider untouched, never dropped. Read by `step_parse`.",
       "anyOf": [
         {
           "description": "A provider's own reference, such as a GitHub action",
