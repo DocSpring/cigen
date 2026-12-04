@@ -12,7 +12,18 @@ use std::collections::BTreeMap;
 pub type Values = BTreeMap<String, String>;
 
 /// Replaces every `<< name >>` in `text`. A name with no value is an error, as in CircleCI.
+#[cfg(test)]
 pub fn substitute(text: &str, values: &Values) -> Result<String> {
+    substitute_as(text, values, false)
+}
+
+/// `substitute` for a value under `environment:`, where CircleCI sets an empty pipeline value
+/// to `<nil>` (its pipeline values reference, read 4 December 2026).
+pub fn substitute_env(text: &str, values: &Values) -> Result<String> {
+    substitute_as(text, values, true)
+}
+
+fn substitute_as(text: &str, values: &Values, environment: bool) -> Result<String> {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find("<<") {
@@ -35,26 +46,41 @@ pub fn substitute(text: &str, values: &Values) -> Result<String> {
                 values.keys().cloned().collect::<Vec<_>>().join(", ")
             )
         })?;
-        out.push_str(value);
+        if environment && value.is_empty() && name.starts_with("pipeline.") {
+            out.push_str("<nil>");
+        } else {
+            out.push_str(value);
+        }
         rest = &after[end + 2..];
     }
     out.push_str(rest);
     Ok(out)
 }
 
-/// `substitute` over every string in a YAML value, keys included.
+/// `substitute` over every string in a YAML value, keys included, and `substitute_env` under
+/// an `environment` key.
 pub fn substitute_yaml(value: &Yaml, values: &Values) -> Result<Yaml> {
+    substitute_yaml_as(value, values, false)
+}
+
+fn substitute_yaml_as(value: &Yaml, values: &Values, environment: bool) -> Result<Yaml> {
     Ok(match value {
-        Yaml::String(text) => Yaml::String(substitute(text, values)?),
+        Yaml::String(text) => Yaml::String(substitute_as(text, values, environment)?),
         Yaml::Sequence(items) => Yaml::Sequence(
             items
                 .iter()
-                .map(|item| substitute_yaml(item, values))
+                .map(|item| substitute_yaml_as(item, values, environment))
                 .collect::<Result<_>>()?,
         ),
         Yaml::Mapping(map) => Yaml::Mapping(
             map.iter()
-                .map(|(k, v)| Ok((substitute_yaml(k, values)?, substitute_yaml(v, values)?)))
+                .map(|(k, v)| {
+                    let inner = environment || k.as_str() == Some("environment");
+                    Ok((
+                        substitute_yaml_as(k, values, false)?,
+                        substitute_yaml_as(v, values, inner)?,
+                    ))
+                })
                 .collect::<Result<Mapping>>()?,
         ),
         other => other.clone(),
@@ -202,6 +228,27 @@ fn expand_into(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_pipeline_value_under_environment_is_nil() {
+        let values = Values::from([
+            ("pipeline.parameters.note".to_string(), String::new()),
+            ("pipeline.parameters.suite".to_string(), "quick".to_string()),
+        ]);
+        let step: Yaml = serde_yaml::from_str(
+            "run:\n  environment:\n    NOTE: << pipeline.parameters.note >>\n    SUITE: << pipeline.parameters.suite >>\n  command: echo '<< pipeline.parameters.note >>'\n",
+        )
+        .unwrap();
+        let expected: Yaml = serde_yaml::from_str(
+            "run:\n  environment:\n    NOTE: <nil>\n    SUITE: quick\n  command: echo ''\n",
+        )
+        .unwrap();
+        assert_eq!(substitute_yaml(&step, &values).unwrap(), expected);
+        assert_eq!(
+            substitute_env("<< pipeline.parameters.note >>", &values).unwrap(),
+            "<nil>"
+        );
+    }
 
     #[test]
     fn an_escaped_tag_stays_as_written_without_its_backslash() {
