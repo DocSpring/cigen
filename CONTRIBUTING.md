@@ -13,8 +13,9 @@ open an issue first so we can agree on the approach.
 - `protoc` (the protobuf compiler): `brew install protobuf` on macOS, `apt-get install protobuf-compiler` on Debian
   and Ubuntu. The plugin protocol is generated from `proto/plugin.proto`.
 - [Task](https://taskfile.dev) runs the checks.
-- Optional: `pnpm install` sets up the git hooks (lefthook), which format staged files and run the checks before each
-  commit. Never skip them with `--no-verify`; fix what they report.
+- Node and pnpm, then `pnpm install`. It installs the git hooks (lefthook) and the formatters they run (prettier and
+  biome). The hooks format staged files and run the checks before each commit. Never skip them with `--no-verify`; fix
+  what they report.
 
 ## The dev loop
 
