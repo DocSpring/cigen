@@ -268,6 +268,70 @@ fn a_planned_job_that_times_out_fails_the_gate_and_runs_again() {
     assert_eq!(ran(&again), ["build", "test"], "{again}");
 }
 
+/// A job others need that times out: they're skipped (their implicit `success()` is false and
+/// the run isn't cancelled), the gate fails, and only the job that passed is recorded.
+#[test]
+fn a_needed_job_that_times_out_skips_its_dependents() {
+    let repo = fixture();
+    let sha = break_planner(&repo, "  build:\n", "  build:\n    timeout-minutes: 10\n");
+    let mut sim = simulator(&repo);
+    sim.time_out_during("build", "Build");
+    let timed_out = run(&mut sim, &push(&sha));
+    assert_eq!(timed_out.conclusion, Outcome::Failure, "{timed_out}");
+    assert_eq!(
+        timed_out.job("build").result,
+        Outcome::Cancelled,
+        "{timed_out}"
+    );
+    assert_eq!(
+        timed_out.job("test").result,
+        Outcome::Skipped,
+        "{timed_out}"
+    );
+    let gate = timed_out.job("cigen_gate");
+    assert_eq!(gate.result, Outcome::Failure, "{timed_out}");
+    assert!(!gate.ran("Record build"), "{timed_out}");
+    assert!(!gate.ran("Record test"), "{timed_out}");
+    assert!(gate.ran("Record docs"), "{timed_out}");
+
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    assert_eq!(ran(&again), ["build", "test"], "{again}");
+}
+
+/// A job with job-level `continue-on-error` that times out reports `success` to the gate (as
+/// on GitHub), so the gate passes, but the job never marked itself passed: no pass is recorded,
+/// and it runs again.
+#[test]
+fn a_timeout_hidden_by_continue_on_error_is_never_recorded() {
+    let repo = fixture_with(
+        "        github:\n          continue-on-error: true\n          timeout-minutes: 10\n",
+        "",
+    );
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    sim.time_out_during("test", "Run tests");
+    let timed_out = run(&mut sim, &push(&sha));
+    assert_eq!(
+        timed_out.job("test").result,
+        Outcome::Success,
+        "{timed_out}"
+    );
+    green(&timed_out);
+    assert!(
+        !timed_out.job("cigen_gate").ran("Record test"),
+        "{timed_out}"
+    );
+    assert!(
+        timed_out.job("cigen_gate").ran("Record build"),
+        "{timed_out}"
+    );
+
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    assert_eq!(ran(&again), ["build", "test"], "{again}");
+}
+
 /// A planner that times out leaves its plan empty, and the run isn't cancelled, so every job
 /// runs (`!cancelled()` holds) and the gate, which doesn't need `cigen_plan`, judges them.
 #[test]

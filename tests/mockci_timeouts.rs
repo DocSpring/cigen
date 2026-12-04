@@ -213,3 +213,77 @@ fn only_a_timeout_minutes_can_run_out() {
         "{error:#}"
     );
 }
+
+/// A job with job-level `continue-on-error` that times out, and a job that needs it.
+const CONTINUE_ON_ERROR: &str = r#"on: push
+jobs:
+  allowed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    continue-on-error: true
+    steps:
+      - name: sleeping
+        run: "true"
+      - name: skipped
+        if: ${{ false }}
+        run: echo never
+  after:
+    needs: allowed
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "allowed=${{ needs.allowed.result }}"
+  dynamic:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON('5') }}
+    steps:
+      - name: sleeping
+        run: "true"
+"#;
+
+/// GitHub tells the jobs that need it that a timed-out `continue-on-error` job succeeded, as it
+/// does for one that fails, and they run.
+#[test]
+fn a_job_timeout_with_continue_on_error_reports_success() {
+    let (_repo, mut sim, event) = simulate(CONTINUE_ON_ERROR);
+    sim.time_out_during("allowed", "sleeping");
+    let run = sim.run(WORKFLOW, &event).unwrap();
+    let allowed = run.job("allowed");
+    assert_eq!(allowed.result, Outcome::Success, "{run}");
+    assert_eq!(allowed.step("sleeping").conclusion, Outcome::Cancelled);
+    assert_eq!(allowed.check_conclusion(), Outcome::Cancelled, "{run}");
+    assert!(
+        run.job("after").steps[0].log.contains("allowed=success"),
+        "{run}"
+    );
+    assert_eq!(run.conclusion, Outcome::Success, "{run}");
+}
+
+/// A step its `if` skips never starts, so it can't be stopped: the run fails instead of
+/// pretending it was.
+#[test]
+fn a_skipped_step_cant_be_interrupted() {
+    for cancel in [false, true] {
+        let (_repo, mut sim, event) = simulate(CONTINUE_ON_ERROR);
+        if cancel {
+            sim.cancel_during("allowed", "skipped");
+        } else {
+            sim.time_out_during("allowed", "skipped");
+        }
+        let error = sim.run(WORKFLOW, &event).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("which never ran"),
+            "{error:#}"
+        );
+    }
+}
+
+#[test]
+fn an_expression_timeout_cant_run_out() {
+    let (_repo, mut sim, event) = simulate(CONTINUE_ON_ERROR);
+    sim.time_out_during("dynamic", "sleeping");
+    let error = sim.run(WORKFLOW, &event).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("is an expression, which mockci doesn't evaluate"),
+        "{error:#}"
+    );
+}

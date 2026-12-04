@@ -27,19 +27,29 @@ pub(crate) struct Interrupt {
 }
 
 impl Interrupt {
-    /// A time-out needs a `timeout-minutes` to run out: on the step, or on its job.
+    /// A time-out needs a `timeout-minutes` to run out: the step's, else its job's. GitHub's
+    /// default of 360 minutes for a job isn't modelled, so one must be written, and as a number:
+    /// mockci doesn't evaluate an expression there, so it can't tell the timeout is set.
     pub(crate) fn check_timeout(&self, workflow: &Workflow) -> Result<()> {
         let job = workflow
             .jobs
             .get(&self.job)
             .with_context(|| format!("the workflow has no job `{}` to time out", self.job))?;
-        let step_has_one = job
+        let step_timeout = job
             .steps
             .iter()
-            .any(|step| step.display_name() == self.step && step.timeout_minutes.is_some());
-        if !step_has_one && job.timeout_minutes.is_none() {
+            .find(|step| step.display_name() == self.step)
+            .and_then(|step| step.timeout_minutes.as_deref());
+        let Some(minutes) = step_timeout.or(job.timeout_minutes.as_deref()) else {
             bail!(
-                "step `{}` of job `{}` can't time out: neither it nor its job sets `timeout-minutes`",
+                "step `{}` of job `{}` can't time out: neither it nor its job sets `timeout-minutes` (mockci doesn't model GitHub's 360-minute default)",
+                self.step,
+                self.job
+            );
+        };
+        if minutes.contains("${{") {
+            bail!(
+                "step `{}` of job `{}` can't time out: its `timeout-minutes` is an expression, which mockci doesn't evaluate",
                 self.step,
                 self.job
             );

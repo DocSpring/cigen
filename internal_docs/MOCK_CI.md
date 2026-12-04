@@ -40,8 +40,13 @@ what GitHub would do with it.
   `continue-on-error` makes its conclusion `success`), and the job goes on as after any failure. Otherwise the job's
   runs out: the step and the job end `cancelled`, and the job's later steps run only with `always()` or
   `cancelled()` (`job.status` is `cancelled`). The run isn't cancelled: jobs that need the timed-out job are skipped
-  unless their `if` has `always()` or `!cancelled()`, and the run concludes `failure`. A time-out where neither the
-  step nor its job sets `timeout-minutes` is an error. Nothing is timed: mockci never stops a slow step.
+  unless their `if` has `always()` or `!cancelled()`, and the run concludes `failure`. A job with job-level
+  `continue-on-error` that times out reports `success` to the jobs that need it, as one that fails does (checked on
+  GitHub); its check run is taken to say `cancelled`, which hasn't been checked. Only a step that starts can be
+  stopped: interrupting (by cancel or time-out) a step its `if` skips is an error. `timeout-minutes` must be a number
+  of minutes above 0 or an expression; mockci doesn't evaluate an expression there, so it can't time one out. GitHub's
+  default 360-minute job timeout isn't modelled: a time-out where neither the step nor its job sets `timeout-minutes`
+  is an error. Nothing is timed: mockci never stops a slow step.
 - **Service containers** (`src/services.rs`): a job's `services` are parsed strictly (each needs an `image`; `ports`
   must be ports), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given

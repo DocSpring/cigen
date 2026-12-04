@@ -7,6 +7,7 @@
 //! because something was silently ignored. See `internal_docs/MOCK_CI.md`.
 
 mod actions;
+mod attempt;
 mod artifacts;
 mod cache;
 mod checks;

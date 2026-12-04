@@ -1,17 +1,20 @@
 //! Runs one job: its steps in order with GitHub's `if:`, `continue-on-error`, outputs and
 //! environment rules, then the post steps actions left behind.
 
+mod interrupt;
+mod state;
+
 use crate::actions::{self, PostStep};
 use crate::event::Event;
-use crate::expr::{self, Scope, Status, Value};
+use crate::expr::{self, Value};
 use crate::interrupt::Interruption;
 use crate::job_env;
 use crate::report::{JobReport, Outcome, StepReport};
-use crate::services::{self, Service};
 use crate::shell;
 use crate::sim::Simulator;
 use crate::workflow::{Job, Step, Workflow};
 use anyhow::{Context, Result};
+use state::State;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -47,22 +50,6 @@ impl JobContext<'_> {
     }
 }
 
-struct State {
-    /// Variables every runner sets in the process environment. Not in the `env` context.
-    defaults: BTreeMap<String, String>,
-    /// The `env` context: workflow and job `env`, plus what steps wrote to `GITHUB_ENV`.
-    env: BTreeMap<String, String>,
-    path: Vec<String>,
-    steps: BTreeMap<String, Value>,
-    failed: bool,
-    /// The run was cancelled, or the job timed out, while this job ran.
-    cancelled: bool,
-    reports: Vec<StepReport>,
-    posts: Vec<(String, PostStep)>,
-    container: Option<String>,
-    services: BTreeMap<String, Service>,
-}
-
 pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> Result<JobReport> {
     std::fs::create_dir_all(&ctx.workspace)?;
     std::fs::create_dir_all(&ctx.temp)?;
@@ -84,6 +71,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         steps: BTreeMap::new(),
         failed: false,
         cancelled: false,
+        timed_out: false,
         reports: Vec::new(),
         posts: Vec::new(),
         container: job.container.clone(),
@@ -126,7 +114,14 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         .map(|(name, value)| Ok((name.clone(), expr::interpolate(value, &scope)?)))
         .collect::<Result<_>>()?;
     let result = if state.cancelled {
-        Outcome::Cancelled
+        // A job with job-level `continue-on-error` that times out still reports `success` to
+        // the jobs that need it, as one that fails does (seen on GitHub). A cancelled run
+        // cancels it whatever it says.
+        if state.timed_out && job.continue_on_error {
+            Outcome::Success
+        } else {
+            Outcome::Cancelled
+        }
     } else if state.failed && !job.continue_on_error {
         Outcome::Failure
     } else {
@@ -151,13 +146,6 @@ fn run_step(
     state: &mut State,
 ) -> Result<()> {
     let name = step.display_name();
-    if let Some((_, kind)) = ctx
-        .interrupt
-        .filter(|(at, _)| !state.cancelled && *at == name)
-    {
-        interrupt(job, step, name, kind, state);
-        return Ok(());
-    }
     let scope = state.scope(ctx, github, needs, &BTreeMap::new());
     if !expr::evaluate_condition(step.condition.as_deref(), &scope)? {
         state.record(
@@ -168,6 +156,15 @@ fn run_step(
             String::new(),
             BTreeMap::new(),
         );
+        return Ok(());
+    }
+    // Only a step that starts can be stopped: one its `if` skips never runs, and the run then
+    // fails, saying the interruption never happened.
+    if let Some((_, kind)) = ctx
+        .interrupt
+        .filter(|(at, _)| !state.cancelled && *at == name)
+    {
+        interrupt::interrupt(job, step, name, kind, state);
         return Ok(());
     }
     let step_env = step
@@ -221,146 +218,4 @@ fn run_step(
     }
     state.record(step, name, outcome, conclusion, log, outputs);
     Ok(())
-}
-
-/// The step is stopped (observed on GitHub; see MOCK_CI.md). A cancel, or the job's
-/// `timeout-minutes`, cancels it, and the rest are evaluated with `cancelled()` true. The step's
-/// own `timeout-minutes` fails it, and the rest are evaluated as after any failure.
-fn interrupt(job: &Job, step: &Step, name: String, kind: Interruption, state: &mut State) {
-    let step_timeout = step
-        .timeout_minutes
-        .as_deref()
-        .filter(|_| kind == Interruption::TimeOut);
-    if let Some(minutes) = step_timeout {
-        let conclusion = if step.continue_on_error {
-            Outcome::Success
-        } else {
-            state.failed = true;
-            Outcome::Failure
-        };
-        let log = format!("##[error]The action '{name}' has timed out after {minutes} minutes.");
-        state.record(
-            step,
-            name,
-            Outcome::Failure,
-            conclusion,
-            log,
-            BTreeMap::new(),
-        );
-        return;
-    }
-    let log = match kind {
-        Interruption::Cancel => "the run was cancelled during this step".to_string(),
-        Interruption::TimeOut => format!(
-            "the job's timeout-minutes ({}) ran out during this step",
-            job.timeout_minutes.as_deref().unwrap_or_default()
-        ),
-    };
-    state.cancelled = true;
-    state.record(
-        step,
-        name,
-        Outcome::Cancelled,
-        Outcome::Cancelled,
-        log,
-        BTreeMap::new(),
-    );
-}
-
-impl State {
-    fn scope(
-        &self,
-        ctx: &JobContext,
-        github: &Value,
-        needs: &Value,
-        step_env: &BTreeMap<String, String>,
-    ) -> Scope {
-        let env = self
-            .env
-            .iter()
-            .chain(step_env)
-            .map(|(k, v)| (k.clone(), Value::string(v.clone())));
-        let status = if self.failed {
-            Status::Failure
-        } else if self.cancelled {
-            Status::Incomplete
-        } else {
-            Status::Success
-        };
-        Scope {
-            contexts: Value::object([
-                ("github", github.clone()),
-                ("env", Value::object(env)),
-                ("steps", Value::Object(self.steps.clone())),
-                ("needs", needs.clone()),
-                (
-                    "runner",
-                    Value::object([
-                        ("os", Value::string("Linux")),
-                        ("arch", Value::string("X64")),
-                    ]),
-                ),
-                (
-                    "secrets",
-                    Value::object(
-                        ctx.sim
-                            .secrets
-                            .iter()
-                            .map(|(k, v)| (k.clone(), Value::string(v.clone()))),
-                    ),
-                ),
-                ("vars", Value::object::<&str>([])),
-                ("matrix", Value::object::<&str>([])),
-                ("inputs", Value::object::<&str>([])),
-                (
-                    "job",
-                    services::job_context(
-                        if self.failed {
-                            "failure"
-                        } else if self.cancelled {
-                            "cancelled"
-                        } else {
-                            "success"
-                        },
-                        self.container.as_deref(),
-                        &self.services,
-                    ),
-                ),
-            ]),
-            status,
-            cancelled: self.cancelled,
-            workspace: Some(ctx.workspace.clone()),
-        }
-    }
-
-    fn record(
-        &mut self,
-        step: &Step,
-        name: String,
-        outcome: Outcome,
-        conclusion: Outcome,
-        log: String,
-        outputs: BTreeMap<String, String>,
-    ) {
-        if let Some(id) = &step.id {
-            let outputs = outputs
-                .iter()
-                .map(|(k, v)| (k.clone(), Value::string(v.clone())));
-            self.steps.insert(
-                id.clone(),
-                Value::object([
-                    ("outputs", Value::object(outputs)),
-                    ("outcome", Value::string(outcome.as_str())),
-                    ("conclusion", Value::string(conclusion.as_str())),
-                ]),
-            );
-        }
-        self.reports.push(StepReport {
-            name,
-            id: step.id.clone(),
-            outcome,
-            conclusion,
-            log,
-        });
-    }
 }
