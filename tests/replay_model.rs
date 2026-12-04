@@ -178,7 +178,7 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
 }
 
 /// Each entry of a GitHub matrix is a run. A Windows entry skips like the others: the install
-/// step installs cigen's Windows build, and a Windows job checks its own pass (#45).
+/// step installs cigen's Windows build (from 0.2.1), and a Windows job checks its own pass (#45).
 #[test]
 fn a_github_matrix_counts_its_entries_and_windows_entries_skip_too() {
     let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
@@ -186,12 +186,65 @@ fn a_github_matrix_counts_its_entries_and_windows_entries_skip_too() {
     let report = report(
         five_commits(&config("github", "", &jobs)).path(),
         &["--last", "5"],
-        &[],
+        &[("CIGEN_REPLAY_VERSION", "0.2.1")],
     );
     // Three entries a commit; on c2 to c5 every entry skips.
     assert_eq!(counts(&report, "test"), (3, 12));
     assert_eq!(report["jobs"]["test"]["entries"], 3);
     assert!(!notes(&report).contains("Windows"), "{}", notes(&report));
+}
+
+/// Before 0.2.1 there's no Windows release: the release install step fails on Windows, so a
+/// Windows run never skips.
+#[test]
+fn without_a_windows_release_windows_runs_always_run() {
+    let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
+    let jobs = job("test", strategy).replace("image: rust:latest", "image: '${{ matrix.os }}'");
+    let report = report(
+        five_commits(&config("github", "", &jobs)).path(),
+        &["--last", "5"],
+        &[("CIGEN_REPLAY_VERSION", "0.2.0")],
+    );
+    assert_eq!(counts(&report, "test"), (3 + 4, 8));
+    let notes = notes(&report);
+    assert!(
+        notes.contains("cigen 0.2.0 has no Windows release"),
+        "{notes}"
+    );
+}
+
+/// When cigen can't tell the install job's platform, only Linux runs can take its build; and a
+/// run on another architecture can't either.
+#[test]
+fn a_run_that_cant_run_the_install_jobs_build_always_runs() {
+    let unknown = job(
+        "build_cigen",
+        "        github:\n          runs-on: '${{ vars.BUILDER }}'\n",
+    ) + &job("lint", "").replace("image: rust:latest", "image: ubuntu-latest")
+        + &job("win", "").replace("image: rust:latest", "image: windows-latest");
+    let unknown_report = report(
+        five_commits(&install_job_config(&unknown)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    assert_eq!(counts(&unknown_report, "lint"), (1, 4));
+    assert_eq!(counts(&unknown_report, "win"), (5, 0));
+
+    let arm = job("build_cigen", "")
+        + &job("arm", "").replace("image: rust:latest", "image: ubuntu-24.04-arm");
+    let report = report(
+        five_commits(&install_job_config(&arm)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    assert_eq!(counts(&report, "arm"), (5, 0));
+}
+
+fn install_job_config(jobs: &str) -> String {
+    config("github", "", jobs).replace(
+        "workflows:",
+        "cigen_install:\n  job: build_cigen\nworkflows:",
+    )
 }
 
 /// With `cigen_install: { job }`, a run on another OS than the install job can't run its cigen

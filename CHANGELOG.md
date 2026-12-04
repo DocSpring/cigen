@@ -83,8 +83,10 @@ Each release's section is its GitHub release notes.
   than the one its hash covered.
 - A scheduled run (`on: schedule`) never skips, and still records its pass.
 - `cigen replay` counts a job or matrix entry on Windows as skipping like any other, now that the install step installs
-  cigen's Windows build (#45). With `cigen_install: { job }`, a run on another OS than the install job (or on a runner
-  cigen can't resolve) always runs, and the notes say why.
+  cigen's Windows build (#45), when the release it models has one (from 0.2.1; `CIGEN_REPLAY_VERSION` picks the
+  release, replay's own by default). With `cigen_install: { job }`, a run on another OS or architecture than the
+  install job (or on a runner cigen can't resolve) always runs, as does every run but a Linux one when cigen can't tell
+  the install job's platform, and the notes say why.
 - `cigen replay` resolves floating channels as of each commit's date. `--no-resolve` treats them as never changing, for
   offline use, and says that overstates skips.
 - CircleCI jobs skip when their inputs already passed. The generated setup workflow installs cigen, looks up each job's

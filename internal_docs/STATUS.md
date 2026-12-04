@@ -91,8 +91,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   `if:`, and every job that needs it, is left out and listed (`src/replay/runs.rs`). Each instance of a cigen
   `matrix:` job counts as a job of its own, hashed with its entry, a GitHub `strategy.matrix` job counts one run per entry
   (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
-  and with `cigen_install: { job }` a run on another OS than the install job never skips (`runs::install_os`, from
-  `cigen::schema::runner_oses`; Windows runs otherwise skip like any other, #45). A `container:` job, or one whose image
+  and a run that can't run the cigen its skip steps would get never skips (`runs::CigenSource`, with
+  `cigen::schema::can_run_build`): with `cigen_install: { job }` a run on another OS or architecture than the install
+  job, or every run but a Linux one when cigen can't tell the install job's platform; with the release install, a
+  Windows run when the release replay models (`CIGEN_REPLAY_VERSION`, else its own version) is older than
+  `FIRST_WINDOWS_RELEASE` (0.2.1). Windows runs otherwise skip like any other (#45). A `.gitattributes` change doesn't
+  rerun a Windows job in replay, though on a runner it can change the bytes checked out. A `container:` job, or one whose image
   is a container image, runs every matrix entry on Linux, so a run counted as Linux here can be a Windows one on GitHub
   in three cases: `image: windows-latest` with a `container:`, `runs-on: windows-latest` with a `container:` (both fail
   on GitHub, which runs container jobs only on Linux), and an image with a tag or a registry such as
@@ -572,8 +576,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   runs, each cigen `matrix:` instance skips on its own, a workflow behind a path filter or cigen's default trigger on another branch is left
   out unless named, a job it can't hash at one commit counts as ran there, a job with inputs at some commits isn't
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
-  entries skip too; one from an expression counts as one and says so), with an install job a run on another OS always
-  runs, a container job counts every entry of its matrix (and a matrix with no entries none), and a job with an `if:`
+  entries skip too; one from an expression counts as one and says so), without a Windows release (before 0.2.1) Windows
+  runs always run, with an install job a run on another OS or architecture, or any but a Linux run when the install
+  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no entries none), and a job with an `if:`
   and the jobs that need it are left out.
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.

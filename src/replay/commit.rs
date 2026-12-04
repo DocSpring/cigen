@@ -25,8 +25,11 @@ pub(super) struct State {
     pub left_out_jobs: BTreeMap<String, String>,
     /// GitHub `strategy.matrix` jobs whose entries come from an expression, counted as one run
     pub unlisted_matrix: BTreeSet<String>,
-    /// Some run was on another OS than the `cigen_install` job, so it couldn't run its cigen build
+    /// Some run couldn't run the `cigen_install` job's build (another platform)
     pub no_cigen: bool,
+    /// The cigen release replay models, when some Windows run couldn't install it (it has no
+    /// Windows build)
+    pub no_windows_release: Option<String>,
 }
 
 const NO_CIGEN: &str = "its runner can't run the cigen the `cigen_install` job builds";
@@ -48,7 +51,8 @@ pub(super) fn replay_commit(
     let mut files = FileHasher::new(None);
     let mut result = CommitResult::new(commit);
     let left_out_jobs = runs::left_out_jobs(config);
-    let install_os = runs::install_os(config);
+    let version = runs::modeled_version();
+    let source = runs::CigenSource::of(config, &version);
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or("ci");
         state.seen_workflows.insert(workflow.to_string());
@@ -78,7 +82,7 @@ pub(super) fn replay_commit(
         });
         for instance in instances {
             let name = instance.name;
-            let entries = runs::entries(&instance.job, install_os);
+            let entries = runs::entries(&instance.job, source);
             let outcome = match eligible {
                 Err(reason) => {
                     state.always_runs.insert(reason);
@@ -132,9 +136,18 @@ pub(super) fn replay_commit(
                 }
             }
             if entries.no_cigen > 0 && can_skip {
-                state.no_cigen = true;
                 totals.always_ran += entries.no_cigen;
-                totals.always_runs_because.insert(NO_CIGEN.to_string());
+                let reason = match source {
+                    runs::CigenSource::Job(_) => {
+                        state.no_cigen = true;
+                        NO_CIGEN.to_string()
+                    }
+                    runs::CigenSource::Release { .. } => {
+                        state.no_windows_release = Some(version.clone());
+                        format!("cigen {version} has no Windows release to install")
+                    }
+                };
+                totals.always_runs_because.insert(reason);
             }
         }
     }
