@@ -42,7 +42,8 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 Jobs check out with CircleCI's `checkout` step, or with the shallow-checkout command when the top-level `circleci:`
 block sets `checkout: { shallow: true }`. The shallow checkout fetches the pipeline's commit (`$CIRCLE_SHA1`) and fails
 if it can't check it out, as when the commit was force-pushed away or is deeper than `fetch_options` reach: the branch's
-tip would be another commit, and a job that tested or hashed it would report on the wrong code.
+tip would be another commit, and a job that tested or hashed it would report on the wrong code. A tag pipeline fails
+the same way when the tag has moved to another commit since the pipeline started.
 
 A job's `circleci:` block goes into the generated job: `working_directory`, `shell`, `resource_class`, `parallelism` and
 any other CircleCI job key, unchanged. Its `environment` merges with the job's `env:`, and a variable set in both is an

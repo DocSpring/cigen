@@ -70,3 +70,24 @@ fn a_commit_the_remote_doesnt_have_fails_instead_of_checking_out_the_branch() {
         "{report}"
     );
 }
+
+#[test]
+fn a_tag_moved_since_the_pipeline_started_fails() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    let tagged = repo.commit("initial");
+    repo.write("README.md", "# later\n");
+    let later = repo.commit("a later commit");
+    // The pipeline ran for v1 at `tagged`; by the time a job checks out, v1 points at `later`.
+    repo.git_output(&["tag", "-f", "v1", &later]);
+    sim.runner_env("CIRCLE_TAG", "v1");
+    let report = sim.run_circleci(&push(&tagged)).expect("run the pipeline");
+    let setup = report.job("setup");
+    assert_eq!(setup.result, Outcome::Failure, "{report}");
+    let checkout = &setup.steps[0];
+    assert!(
+        checkout.log.contains("The tag v1 has moved") && checkout.log.contains(&tagged),
+        "{report}"
+    );
+    assert!(!checkout.log.contains("Checked out to:"), "{report}");
+}
