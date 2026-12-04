@@ -8,6 +8,20 @@ cigen was rebuilt from 0.1.0 as a CI compiler whose job is skipping work that al
 so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 [STATUS.md](https://github.com/DocSpring/cigen/blob/main/internal_docs/STATUS.md) lists what works and what doesn't yet.
 
+### Upgrading
+
+- Input globs now match with gitignore's rules, and job hashes cover more than before (below), so most job hashes change
+  once. Every job with `inputs` runs on its first push after upgrading, and skips again from then on.
+- A job that needs a job with `modules` gets a new hash once, so it also runs once.
+
+### Commands
+
+- `cigen validate` checks a config without generating anything and lists every problem, each with its file, key path
+  and what to change. `--format json` prints them as data.
+- `cigen explain <job>` shows what a job's hash covers: each input and the files it matched, what cigen adds on its own
+  and why, the hashes of the jobs it needs, and the hash itself, which is what `cigen hash --job` prints.
+- `cigen expand` prints the whole config, from either layout, as one `cigen.yml`.
+
 ### Config
 
 - One schema in two layouts. `cigen.yml` holds the whole config. `.cigen/` is the same document split into files:
@@ -23,6 +37,12 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 - JSON schemas for editors in `schemas/v1/`, generated from the types the loader uses.
 - Steps keep every key they're given (`name`, `if`, `id`, `shell` and the rest), and those keys are hashed. 0.1.0
   dropped the keys it didn't model.
+- Modules: a job's `modules:` list adds steps and inputs from a registered module. The first is `rust`, which installs
+  the toolchain, caches cargo's downloads and `target/`, and makes the Cargo files and toolchain pins inputs.
+- With `stage_prefix` on, a job needs the instances of a job in its own stage when there are any, and every instance in
+  the other stages otherwise.
+- Matrix job names are valid on both GitHub and CircleCI: other characters become `_` (`1.90` gives `test-1_90`), and
+  two names that come out the same are an error.
 
 ### GitHub Actions
 
@@ -31,12 +51,25 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 - A job's `services` become service containers, from the top-level `services` definitions.
 - The top-level `github:` block is merged into every workflow, and a key the workflow's own `github:` block sets wins.
 - A step the provider can't render is an error naming the job and step, where 0.1.0 silently dropped it.
+- Jobs that skip install the cigen release that generated the workflow, checked against its `.sha256`, or take cigen
+  from a job that builds it (`cigen_install: { job: <id> }`). `CIGEN_RELEASE_URL` on the runner points the download at
+  a mirror.
+- Hash steps and the generated header name the config the workflow came from (`cigen.yml` or `.cigen`).
 
 ### Skipping
 
 - A job's hash covers more than its declared `inputs`: the commands it uses, the services it names, the top-level
   provider blocks, every project file its steps name (scripts, local actions), and the root toolchain pins, lockfiles
   and `package.json` `packageManager`.
+- A job's hash covers the hashes of the jobs it `needs`, transitively, since a job usually uses what the jobs before it
+  made.
+- Every `package.json` is an input, since `npm run` runs the scripts in it.
+- Each entry of a GitHub `strategy` matrix has its own hash and skip key, so one entry passing no longer skips the
+  others.
+- Input globs match with gitignore's rules: a glob with no `/` matches at any depth, so `**/*.md` and `*.md` include the
+  root's files, and a glob naming a directory matches everything under it.
+- cigen's own `test` job now lists the docs case studies as inputs, so a change to one runs the test that checks it. A
+  test requires every file the docs test reads to be among the job's inputs.
 - The GitHub Actions skip-cache key was a constant string, so a job could skip after its inputs changed. It's now the
   job's hash, and end-to-end tests run the generated workflows in a GitHub Actions simulator to check that changed
   inputs run and unchanged ones skip.
@@ -46,9 +79,16 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 
 - Release archives for Linux (static musl builds, x86_64 and arm64) and macOS (x86_64 and arm64). Each holds `cigen`
   and its provider plugins, with a `.sha256` beside it.
-- `install.sh` installs the latest release or a given version, after checking the archive's SHA-256.
+- `install.sh` installs the latest release or a given version, after checking the archive's SHA-256:
+  `curl -fsSL https://cigen.dev/install.sh | sh`.
+- The `docspringcom/cigen` Docker image has cigen and both providers, tagged with the version and `latest`.
 - cigen finds its provider plugins in `CIGEN_PLUGIN_DIR` when that's set, otherwise beside its own executable. It no
   longer falls back to a path from the machine that compiled it.
+
+### Docs
+
+- The site and docs moved to [cigen.dev](https://cigen.dev). Every page is also served as Markdown (add `.md` to its
+  address), with `/llms-full.txt` holding them all, for agents.
 
 ## 0.1.0
 
