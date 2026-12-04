@@ -798,9 +798,12 @@ Actions only; CircleCI's Windows executors come later (below).
   `uname -s` tells them apart.
 
 **The generated steps.** Every step cigen adds to a GitHub job (install, hash, skip, record, and the run steps modules
-add) gets `shell: bash`, on every runner. Linux and macOS already run `run:` steps with bash, so their behaviour stays
-the same, and a job whose runner is a matrix expression (`runs-on: ${{ matrix.os }}`, GitHub's matrix passed through)
-needn't be told apart. Steps the user wrote keep their own shell. The scripts are written for Git Bash too: paths
+add) gets `shell: bash`, on every runner, except in a job with a `container:`. Linux and macOS already run `run:` steps
+outside a container with bash, so their behaviour stays the same, and a job whose runner is a matrix expression
+(`runs-on: ${{ matrix.os }}`, GitHub's matrix passed through) needn't be told apart. A container job (GitHub runs them
+only on Linux) runs a step without `shell:` with `sh` in the container, while `shell: bash` there fails if the image
+has no bash (alpine, busybox), so its steps say no shell and stay `sh`-compatible (`Job::runs_in_github_container`;
+the modules digest covers the difference). Steps the user wrote keep their own shell. The scripts are written for Git Bash too: paths
 through `$RUNNER_TEMP`, which Git Bash accepts as a Windows path, and no tools Git Bash lacks (it has `curl`, `tar`, `sha256sum` and `cut`). A self-hosted Windows runner without Git for Windows fails at the install step, with a
 message that names it.
 
@@ -854,7 +857,7 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 **Order.** Small PRs, each test first:
 
 1. Confirm the runner facts with a throwaway workflow run. Done: see "Confirmed on both images" above.
-2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it.
+2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it. Done.
 3. Paths made `/` before matching and hashing, with Windows unit tests, and the `windows-latest` CI job running them.
 4. The Windows release targets and `install.sh` (archive check under Git Bash).
 5. The generated install step for Windows, and the smoke script in the `windows-latest` job.

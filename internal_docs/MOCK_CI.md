@@ -10,7 +10,9 @@ what GitHub would do with it.
 - **Real work:** each run clones the repository at the event's commit, runs `run:` steps with the shell GitHub would
   use (`bash -e {0}` by default, `bash --noprofile --norc -eo pipefail {0}` for `shell: bash`, `sh -e {0}`), and
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
-  is recorded but not used. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with `CARGO_HOME` and
+  is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*`:
+  `macOS`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
+  of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with `CARGO_HOME` and
   `RUSTUP_HOME` still pointing at the host's Rust toolchain.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
@@ -200,7 +202,8 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, cache size limits, concurrency groups, reusable workflows, and
+Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
+(`[self-hosted, windows]` is an error), cache size limits, concurrency groups, reusable workflows, and
 running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's

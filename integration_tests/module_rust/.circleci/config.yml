@@ -225,7 +225,7 @@ jobs:
           set -eu
           dir="${TMPDIR:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job app=f07e6b9560973ef2 --job clippy=04288998a4c73535 --job fmt=72f8ee79acbee79f || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job app=0fcab3321240136f --job clippy=71eff9682fdeca18 --job fmt=6db55a9739c964ad || echo "cigen plan failed, so every job runs"
           [ -s "$dir/app" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/app"
           [ -s "$dir/clippy" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/clippy"
           [ -s "$dir/fmt" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/fmt"
