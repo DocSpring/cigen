@@ -140,3 +140,18 @@ fn hash_patterns_match_like_inputs() {
     repo.commit("change");
     assert_ne!(before, pattern(repo.path()));
 }
+
+/// A file's path goes into the hash as git writes it, with `/`, whichever way it was listed:
+/// on Windows, a directory walk gives `docs\guide\b.md`. So the same tree hashes the same in a
+/// git repository and outside one, on every OS (the `windows-latest` CI job runs this).
+#[test]
+fn the_same_tree_hashes_the_same_in_git_and_outside_it() {
+    for inputs in ["'docs/**'", "'*.md'", "docs/guide"] {
+        let repo = FixtureRepo::new();
+        tree(repo.path(), inputs);
+        repo.commit("tree");
+        let dir = tempfile::tempdir().unwrap();
+        tree(dir.path(), inputs);
+        assert_eq!(hash(repo.path()), hash(dir.path()), "{inputs}");
+    }
+}

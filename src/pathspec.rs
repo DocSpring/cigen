@@ -86,6 +86,17 @@ fn tracked_files(
     ))
 }
 
+/// `path` as git writes it: its components joined with `/`, whatever the OS's separator. A
+/// path goes into a hash, a cache key or a glob match this way, so the same file hashes and
+/// matches the same whether git listed it or a directory walk did (`docs\guide\b.md` on
+/// Windows). A `\` inside a name on Linux or macOS is part of the name and stays.
+pub fn slash(path: &Path) -> String {
+    path.components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// Every file under the directory `dir` (relative to `base_dir`; empty for the root), relative
 /// to `base_dir` and sorted: tracked files in a git repository, else the files on disk. Links
 /// count as files and aren't followed, as in `git ls-files`.
@@ -163,7 +174,7 @@ fn files_on_disk(base_dir: &Path, pattern: &str, globs: &[String; 2]) -> Result<
             .path()
             .strip_prefix(base_dir)
             .expect("walkdir yields paths under its root");
-        if set.is_match(relative) {
+        if set.is_match(slash(relative)) {
             files.push(relative.to_path_buf());
         }
     }
@@ -172,7 +183,19 @@ fn files_on_disk(base_dir: &Path, pattern: &str, globs: &[String; 2]) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::globs;
+    use super::{globs, slash};
+    use std::path::Path;
+
+    #[test]
+    fn slash_joins_components_with_slashes() {
+        assert_eq!(slash(Path::new("docs/guide/b.md")), "docs/guide/b.md");
+        assert_eq!(slash(Path::new("README.md")), "README.md");
+        // On Linux and macOS a backslash is part of a name.
+        #[cfg(unix)]
+        assert_eq!(slash(Path::new("odd\\name/b.md")), "odd\\name/b.md");
+        #[cfg(windows)]
+        assert_eq!(slash(Path::new("docs\\guide\\b.md")), "docs/guide/b.md");
+    }
 
     #[test]
     fn globs_follow_gitignore() {

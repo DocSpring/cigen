@@ -286,7 +286,7 @@ impl PatternHasher {
         }
         for rel in &matched {
             let digest = files.hash_file(&base_dir.join(rel), rel)?;
-            aggregate.update(rel.to_string_lossy().as_bytes());
+            aggregate.update(crate::pathspec::slash(rel).as_bytes());
             aggregate.update([0u8]);
             aggregate.update(&digest);
         }
@@ -296,7 +296,7 @@ impl PatternHasher {
                 pattern: pattern.to_string(),
                 files: matched
                     .iter()
-                    .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+                    .map(|rel| crate::pathspec::slash(rel))
                     .collect(),
             },
         );

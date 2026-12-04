@@ -117,9 +117,7 @@ impl Simulator {
         std::fs::create_dir_all(&self.bin_dir)?;
         let path = self.bin_dir.join(name);
         std::fs::write(&path, format!("#!/bin/sh\n{script}"))?;
-        let mut permissions = std::fs::metadata(&path)?.permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(&path, permissions)?;
+        crate::make_executable(&path)?;
         Ok(self)
     }
 
