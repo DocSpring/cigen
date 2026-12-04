@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen validate, cigen generate and cigen hash, with every option.
+description: cigen validate, cigen generate, cigen hash and cigen explain, with every option.
 ---
 
 ```text
@@ -100,6 +100,83 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--matrix <json>`        | The job's matrix entry (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. Each entry gets its own hash.                  |
 
 Patterns that match no files hash to the word `empty`.
+
+## `cigen explain`
+
+Shows what a job's hash covers: each declared input with the files it matches, the inputs cigen derived from the job,
+and the hash. Use it to see why a job ran or skipped, or to check that a new job's `inputs` match the files you meant.
+
+```sh
+cigen explain test
+cigen explain test --format json   # the same, as data
+```
+
+| Option                  | What it does                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------- |
+| `<job>`                 | The job's id.                                                                     |
+| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`.                                     |
+| `--base-dir <dir>`      | The project root, where input patterns and step paths are looked up. Default `.`. |
+| `--format <format>`     | `text` (the default) or `json`.                                                   |
+
+For this config:
+
+```yaml
+# cigen.yml
+provider: github
+input_groups:
+  rust:
+    - 'src/**/*.rs'
+    - Cargo.toml
+    - Cargo.lock
+workflows:
+  ci:
+    jobs:
+      test:
+        image: rust:1.85
+        inputs:
+          - '@rust'
+          - scripts/test.sh
+        steps:
+          - run: ./scripts/test.sh
+```
+
+```text
+$ cigen explain test
+Job `test` in workflow `ci`
+
+Declared inputs:
+  @rust
+    Cargo.lock (1 file)
+      Cargo.lock
+    Cargo.toml (1 file)
+      Cargo.toml
+    src/**/*.rs (1 file)
+      src/main.rs
+  scripts/test.sh (1 file)
+    scripts/test.sh
+
+Derived inputs:
+  Cargo.lock (lockfile)
+  rust-toolchain (toolchain pin)
+  scripts/test.sh (named in a step)
+
+Also hashed:
+  cigen 0.1.0
+  the job's definition (workflows.ci.jobs.test)
+  the settings of workflow `ci`
+
+Hash: dec443e28689907db942cae54a59bf3fc5fa66b844566d78ca428ae749c7af77
+```
+
+A pattern that matches no files shows `(no files)`, which usually means a typo. Derived inputs are the files cigen adds
+on its own (see [derived inputs](/docs/inputs/#derived-inputs)); commands and services the job uses are listed by their
+config path, and the patterns a job's modules contribute are marked `from a module`. The hash is the one
+`cigen hash --job test` prints. For a job without modules it's also the one the generated workflow looks up; for a job
+with modules, the workflow also passes `--modules-digest`, which explain leaves out.
+
+With `--format json`, it prints one object with `job`, `workflow`, `inputs` (each `entry` with its `patterns` and their
+`files`), `derived` (`config` paths, `files` with a `reason`, and `modules`, each pattern with its `files`),
+`also_hashed` and `hash`. An unknown job is an error that suggests the closest id.
 
 ## Environment
 
