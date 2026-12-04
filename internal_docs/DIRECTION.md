@@ -774,12 +774,25 @@ Actions only; CircleCI's Windows executors come later (below).
   [Rust's CI](https://rust.googlesource.com/rust/+/HEAD/src/ci/scripts/disable-git-crlf-conversion.sh), which turns
   it off because the Windows image has it on, agree; the first implementation step confirms it on a runner.
 
+**Confirmed on both images** by a throwaway run on 4 December 2026
+([run 47351477475](https://github.com/DocSpring/cigen/actions/runs/47351477475)):
+
+- `core.autocrlf` is `true` and `core.symlinks` is `true`, both from `C:/Program Files/Git/etc/gitconfig`; a checkout
+  sets `core.ignorecase` to `true` in `.git/config`. Checked-out text files have CRLF (`install.sh` starts
+  `#!/bin/sh\r\n`).
+- `bash` in a step is `C:\Program Files\Git\bin\bash.exe`, Bash 5.3.15, on both, and PowerShell is 7.6.10 on both
+  (the Arm readme lags: it lists Bash 5.2 and PowerShell 7.4).
+- Git Bash has `curl`, `tar` (GNU tar 1.35), `sha256sum`, `cut`, `awk` and `unzip`; it has no `wget` or `shasum`.
+- `RUNNER_TEMP` is `D:\a\_temp`, and `mkdir -p "$RUNNER_TEMP/cigen/bin"` works.
+- `uname -s` is `MINGW64_NT-10.0-26100` on `windows-latest` and `MINGW64_NT-10.0-26200-ARM64` on `windows-11-arm`.
+  On Arm, Git Bash runs emulated as x64: `uname -m` says `x86_64` and `PROCESSOR_ARCHITECTURE` says `AMD64`. Only
+  `uname -s` tells them apart.
+
 **The generated steps.** Every step cigen adds to a GitHub job (install, hash, skip, record, and the run steps modules
 add) gets `shell: bash`, on every runner. Linux and macOS already run `run:` steps with bash, so their behaviour stays
 the same, and a job whose runner is a matrix expression (`runs-on: ${{ matrix.os }}`, GitHub's matrix passed through)
 needn't be told apart. Steps the user wrote keep their own shell. The scripts are written for Git Bash too: paths
-through `$RUNNER_TEMP`, which Git Bash accepts as a Windows path, and no tools Git for Windows lacks (it has `curl`,
-`tar`, `sha256sum` and `cut`; step 1 checks). A self-hosted Windows runner without Git for Windows fails at the install step, with a
+through `$RUNNER_TEMP`, which Git Bash accepts as a Windows path, and no tools Git Bash lacks (it has `curl`, `tar`, `sha256sum` and `cut`). A self-hosted Windows runner without Git for Windows fails at the install step, with a
 message that names it.
 
 **The release.** `release.yml` builds two more targets: `x86_64-pc-windows-msvc` on `windows-latest` and
@@ -788,8 +801,9 @@ message that names it.
 as the other targets do.
 
 **The install step and `install.sh`.** Both read `uname -s`: `MINGW*`, `MSYS*` and `CYGWIN*` are Windows, giving
-`pc-windows-msvc`. The architecture comes from `PROCESSOR_ARCHITECTURE` (`AMD64`, `ARM64`) on Windows, since an x64
-Git Bash on an Arm machine reports `x86_64`. The binaries end in `.exe`, and `cigen generate` looks for its plugins
+`pc-windows-msvc`. On Windows the architecture comes from `uname -s`: one ending in `-ARM64` is Arm. `uname -m` and
+`PROCESSOR_ARCHITECTURE` report the emulated x64 Git Bash there, not the machine (the x64 build would still run,
+emulated, but slower). The binaries end in `.exe`, and `cigen generate` looks for its plugins
 with the platform's executable suffix.
 
 **False skips particular to Windows.** Passes are already scoped by `runner.os` (it's in the skip cache key), so a
@@ -818,8 +832,7 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
 - **mockci** models a Windows runner on Linux: a `windows-*` label sets `runner.os` and `RUNNER_OS` to `Windows`, a
   step with `shell: bash` runs in bash on the host, and a run step with no `shell:` is PowerShell, which mockci refuses
   to run, failing the job. A generated step missing `shell: bash` fails the existing skip scenarios when they run on a
-  `windows-latest` job. The install step is tested with a stub `uname` (`MINGW64_NT-10.0-26100`) and
-  `PROCESSOR_ARCHITECTURE`, against a local release directory through `CIGEN_RELEASE_URL`.
+  `windows-latest` job. The install step is tested with a stub `uname` (`MINGW64_NT-10.0-26100`, and `MINGW64_NT-10.0-26200-ARM64` with `-m` still `x86_64`), against a local release directory through `CIGEN_RELEASE_URL`.
 - **cigen's own CI** gets a `windows-latest` job: `cargo test` for the hashing, path and glob tests, then a smoke
   script under Git Bash. It builds `cigen.exe`, packages it as a release archive in a local directory, and runs a
   fixture's generated install, hash and record scripts twice: the second hash must equal the first, and after an input
@@ -831,8 +844,7 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 
 **Order.** Small PRs, each test first:
 
-1. Confirm the runner facts above with a throwaway workflow run (`git config --show-origin core.autocrlf`,
-   `core.symlinks`, `uname -s`, `PROCESSOR_ARCHITECTURE`, where `bash` is, and that Git Bash has `curl`, `tar`, `sha256sum` and `cut`, on both images).
+1. Confirm the runner facts with a throwaway workflow run. Done: see "Confirmed on both images" above.
 2. `shell: bash` on every generated step; the golden fixtures change, and mockci's Windows runner model lands with it.
 3. Paths made `/` before matching and hashing, with Windows unit tests, and the `windows-latest` CI job running them.
 4. The Windows release targets and `install.sh` (archive check under Git Bash).
