@@ -23,7 +23,12 @@ use std::path::Path;
 #[derive(Debug, Args)]
 pub struct GithubPlanArgs {
     /// Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
-    #[arg(long = "github-hashes", conflicts_with = "github_decide")]
+    // GitHub Actions has no pipeline values, so `--pipeline-value` and `--uses-pipeline-value`
+    // are errors here rather than silently left out.
+    #[arg(
+        long = "github-hashes",
+        conflicts_with_all = ["github_decide", "values", "uses"]
+    )]
     pub github_hashes: bool,
 
     /// Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
@@ -125,14 +130,19 @@ fn hashes(
     if let Some(name) = entries.keys().next() {
         bail!("`--github-matrix {name}=...` names no `--github-job`");
     }
-    let mut hashes = job_hashes(base_dir, config, &requests)
-        .unwrap_or_else(|error| {
-            println!(
-                "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
-            );
-            Vec::new()
-        })
-        .into_iter();
+    let mut hashes = job_hashes(
+        base_dir,
+        config,
+        &requests,
+        &cigen::hashing::PipelineValues::default(),
+    )
+    .unwrap_or_else(|error| {
+        println!(
+            "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
+        );
+        Vec::new()
+    })
+    .into_iter();
     Ok(jobs
         .into_iter()
         .map(|(name, id, _)| {
