@@ -27,8 +27,8 @@ cigen replay --last 100 --format json   # the same, as data
 5. Hashes every other job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
    everything cigen [derives](/docs/inputs/#derived-inputs): lockfiles, toolchain pins, files the steps name, the files
    its modules contribute, the job's definition, and the hashes of the jobs it `needs`. So a job reruns when a job it
-   needs would have run, as in CI. A [floating Rust channel](/docs/skipping/#floating-toolchains) is resolved as of the
-   commit's date rather than today (see [the model](#the-model)).
+   needs would have run, as in CI. A [floating Rust channel or loose Node version](/docs/skipping/#floating-toolchains)
+   is resolved as of the commit's date rather than today (see [the model](#the-model)).
 6. Counts the job as **skipped** if a run of the same job with the same hash already passed on an earlier commit of the
    replay and its marker hasn't expired; otherwise as **ran**.
 
@@ -131,8 +131,8 @@ Everything the estimate assumes, and which way each assumption moves the number:
   counted, so it counts as one run per commit, and the output names it.
 - **A cigen `matrix:` job is one job per instance** (`test-1_80`, `test-1_81`), as generated, each hashed with its
   entry as its hash step does.
-- **A job or matrix entry on a Windows runner always runs**: there's no Windows release of cigen yet for the generated
-  skip steps to install. A runner counts as Windows when any of its `runs-on` labels starts with `windows`
+- **A job or matrix entry on a Windows runner always runs**: no cigen release has Windows builds for the install step
+  yet. A runner counts as Windows when any of its `runs-on` labels starts with `windows`
   (`windows-latest`, or `[self-hosted, windows]`).
 - **A job cigen can't hash at a commit counts as ran there**, as CI's hash step would fail and record no pass. The
   output lists each one with its commit (`hash_errors` in JSON).
@@ -141,6 +141,9 @@ Everything the estimate assumes, and which way each assumption moves the number:
   (`static.rust-lang.org/manifests.txt`, fetched once per replay). So a job that uses one reruns after each release, as
   it would in CI. Replay can't fetch the list offline: it stops and says so, and `--no-resolve` treats every channel as
   never changing, which **overstates** the skips. The channels met are listed (`floating_channels` in JSON).
+- **A loose Node version resolves the same way**: `22` at a commit of 3 March is the newest Node 22 released by then,
+  from the release dates in `nodejs.org/dist/index.json` (fetched once per replay, only if a job needs it). It's
+  listed as `node 22`.
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
 
@@ -167,18 +170,18 @@ whose config has no GitHub provider is listed with `no_github` and left out.
 
 ## Options
 
-| Option                | What it does                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------ |
-| `<from>..<to>`        | The commits to replay, as git reads a range. Only first-parent commits are replayed.       |
-| `--last <N>`          | The last N first-parent commits of HEAD, in place of a range.                              |
-| `-c`, `--config`      | A `cigen.yml` or `.cigen/` to apply to every commit, in place of each commit's own.        |
-| `--repo <dir>`        | The repository to replay. Default: the current directory.                                  |
-| `--workflow <name>`   | Replay only this workflow, whatever its triggers. Repeat it for several.                   |
-| `--no-expiry`         | Never expire a pass.                                                                       |
-| `--no-resolve`        | Don't resolve floating Rust channels: treat `stable` as never changing (overstates skips). |
-| `--durations <file>`  | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved. |
-| `--commits`           | List every commit with the jobs it ran and skipped (text output).                          |
-| `--format text\|json` | Text (the default) or JSON.                                                                |
+| Option                | What it does                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `<from>..<to>`        | The commits to replay, as git reads a range. Only first-parent commits are replayed.                                |
+| `--last <N>`          | The last N first-parent commits of HEAD, in place of a range.                                                       |
+| `-c`, `--config`      | A `cigen.yml` or `.cigen/` to apply to every commit, in place of each commit's own.                                 |
+| `--repo <dir>`        | The repository to replay. Default: the current directory.                                                           |
+| `--workflow <name>`   | Replay only this workflow, whatever its triggers. Repeat it for several.                                            |
+| `--no-expiry`         | Never expire a pass.                                                                                                |
+| `--no-resolve`        | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
+| `--durations <file>`  | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
+| `--commits`           | List every commit with the jobs it ran and skipped (text output).                                                   |
+| `--format text\|json` | Text (the default) or JSON.                                                                                         |
 
 With `--durations`, minutes are counted only for the jobs in the file; the others are named in the output
 (`minutes_unknown` in JSON) rather than guessed.

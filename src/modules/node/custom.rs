@@ -119,7 +119,7 @@ fn yarnrc(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-fn resolve(dir: &str, file: &str, key: &str, config: &str) -> Result<String> {
+pub(super) fn resolve(dir: &str, file: &str, key: &str, config: &str) -> Result<String> {
     let outside = || {
         anyhow::anyhow!(
             "`{key}: {file}` in `{config}` isn't a plain path inside the project, so cigen can't hash it; move it into the project and name it by a relative path"
@@ -140,8 +140,9 @@ fn resolve(dir: &str, file: &str, key: &str, config: &str) -> Result<String> {
             part => parts.push(part),
         }
     }
+    // The project's root itself.
     if parts.is_empty() {
-        return Err(outside());
+        return Ok(".".to_string());
     }
     Ok(parts.join("/"))
 }

@@ -1,7 +1,8 @@
-//! Floating Rust channels in a replay. CI resolves `stable`, `nightly` or `1.80` when it
-//! hashes (`crate::hashing::floating`), so a job using one reruns after each release. Replay
-//! resolves each as of the commit's date (UTC) from the dist server's list of every dated
-//! manifest, or, with `--no-resolve`, treats it as never changing.
+//! Floating toolchains in a replay. CI resolves Rust's `stable`, `nightly` or `1.80`, and Node's
+//! `22` or `lts/*`, when it hashes (`crate::hashing::floating`), so a job using one reruns after
+//! each release. Replay resolves each as of the commit's date (UTC), from Rust's list of every
+//! dated manifest and Node's release index, or, with `--no-resolve`, treats it as never
+//! changing.
 
 use crate::hashing::floating::{ReplayChannels, Source, utc_date};
 use anyhow::{Result, bail};
@@ -26,9 +27,9 @@ pub(super) fn source(resolve: bool, channels: &Rc<ReplayChannels>, time: i64) ->
 pub(super) fn check(channels: &ReplayChannels) -> Result<()> {
     if let Some(error) = channels.error() {
         bail!(
-            "couldn't fetch Rust's release list, which replay needs to resolve floating channels \
-             ({}) as of each commit: {error}. Rerun with network access, or pass `--no-resolve` to \
-             treat them as never changing (that overstates skips).",
+            "couldn't fetch {error}, which replay needs to resolve floating toolchains ({}) as of \
+             each commit. Rerun with network access, or pass `--no-resolve` to treat them as never \
+             changing (that overstates skips).",
             channels.seen().join(", ")
         );
     }
@@ -45,8 +46,8 @@ pub(super) fn note(resolve: bool, channels: &ReplayChannels) -> Option<String> {
     Some(if resolve {
         format!(
             "floating toolchains ({names}) resolve as of each commit's date (UTC) from \
-             static.rust-lang.org/manifests.txt, so a job using one reruns after each release, as \
-             in CI."
+             static.rust-lang.org/manifests.txt and nodejs.org/dist/index.json, so a job using one \
+             reruns after each release, as in CI."
         )
     } else {
         format!(

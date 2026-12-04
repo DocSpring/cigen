@@ -1,48 +1,71 @@
-//! Floating toolchains: a pin that names a moving target (`toolchain: stable`, `nightly`,
-//! `1.80`). Hashing the name would keep a job's hash when a new release ships, so a job that
-//! only fails with the new compiler would keep skipping. Instead the hash covers what the name
-//! resolves to: the channel's current manifest, fetched from the Rust dist server.
+//! Floating toolchains: a pin that names a moving target (Rust's `toolchain: stable`, `nightly`,
+//! `1.80`; Node's `22`, `lts/*`, an `engines.node` range). Hashing the name would keep a job's
+//! hash when a new release ships, so a job that only fails with the new release would keep
+//! skipping. Instead the hash covers what the name resolves to: for Rust, the channel's current
+//! manifest from the Rust dist server; for Node, the newest release it takes in from Node's
+//! release index.
 //!
 //! - A failed fetch never skips: the hash gets a value used once, so no pass matches it.
-//! - Each channel is fetched once per process, so hashing many jobs costs one request.
-//! - Replay resolves a channel as of each commit's date instead (`Source::AsOf`), or not at all
+//! - Each channel, and Node's index, is fetched once per process, so hashing many jobs costs
+//!   one request each.
+//! - Replay resolves a pin as of each commit's date instead (`Source::AsOf`), or not at all
 //!   with `--no-resolve` (`Source::Fixed`).
 
 mod channel;
 mod index;
+mod node;
+mod rust;
 
 pub use channel::{floating as floating_rust_channel, from_file as rust_channel_from_file};
 pub use index::{ManifestIndex, utc_date};
+pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde::Serialize;
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-/// Where the dist server is: `CIGEN_RUST_DIST_URL` (a `file://` directory in tests), else
-/// `https://static.rust-lang.org`. Channel checksums are under `dist/`.
-const DIST_URL_VAR: &str = "CIGEN_RUST_DIST_URL";
-const DIST_URL: &str = "https://static.rust-lang.org";
-const TIMEOUT: Duration = Duration::from_secs(5);
-const INDEX_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const INDEX_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A pin whose toolchain cigen resolves when hashing.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct FloatingPin {
-    /// The toolchain family (`rust`).
+    /// The toolchain family (`rust`, `node`).
     pub toolchain: String,
-    /// The channel to resolve (`stable`, `nightly`, `1.80`).
+    /// What to resolve: a Rust channel (`stable`, `1.80`) or a loose Node version (`22`,
+    /// `lts/*`, `>=20 <23`).
     pub channel: String,
 }
+
+/// The `toolchain` of a pin that stands for something the job depends on that cigen can't hash.
+const UNHASHABLE: &str = "unhashable";
 
 impl FloatingPin {
     pub fn rust(channel: String) -> Self {
         Self {
             toolchain: "rust".to_string(),
             channel,
+        }
+    }
+
+    /// Something the job depends on that cigen can't hash (an untracked file a manifest names,
+    /// a reference it can't read), said in `reason`. It resolves to a value used once, so the
+    /// job runs every time, with a warning, in CI and in replay alike.
+    pub fn unhashable(reason: String) -> Self {
+        Self {
+            toolchain: UNHASHABLE.to_string(),
+            channel: reason,
+        }
+    }
+
+    /// A loose Node version, already checked with `node_spec`.
+    pub fn node(spec: String) -> Self {
+        Self {
+            toolchain: "node".to_string(),
+            channel: spec,
         }
     }
 }
@@ -54,18 +77,31 @@ pub struct Resolution {
     pub described: String,
 }
 
-/// What one replay knows about floating channels: the manifest index, fetched the first time a
-/// commit needs it, and every channel it met.
+/// What one replay knows about floating pins: Rust's manifest index and Node's release index,
+/// each fetched the first time a commit needs it, and every pin it met.
 #[derive(Default)]
 pub struct ReplayChannels {
     index: OnceCell<std::result::Result<ManifestIndex, String>>,
+    node_index: OnceCell<std::result::Result<NodeIndex, String>>,
     seen: RefCell<BTreeSet<String>>,
 }
 
 impl ReplayChannels {
-    /// Why fetching the index failed, if it was needed and did.
-    pub fn error(&self) -> Option<&str> {
-        self.index.get()?.as_ref().err().map(String::as_str)
+    /// Why fetching a release list failed, if one was needed and did: which list, and the
+    /// error.
+    pub fn error(&self) -> Option<String> {
+        let failed =
+            |list: &str, error: Option<&String>| error.map(|error| format!("{list} ({error})"));
+        failed(
+            "Rust's release list",
+            self.index.get().and_then(|index| index.as_ref().err()),
+        )
+        .or_else(|| {
+            failed(
+                "Node's release index",
+                self.node_index.get().and_then(|index| index.as_ref().err()),
+            )
+        })
     }
 
     /// The channels met, as `<toolchain> <channel>`.
@@ -75,7 +111,14 @@ impl ReplayChannels {
 
     fn index(&self) -> std::result::Result<&ManifestIndex, &str> {
         self.index
-            .get_or_init(|| fetch_index().map_err(|error| format!("{error:#}")))
+            .get_or_init(|| rust::fetch_index().map_err(|error| format!("{error:#}")))
+            .as_ref()
+            .map_err(String::as_str)
+    }
+
+    pub(super) fn node_index(&self) -> std::result::Result<&NodeIndex, &str> {
+        self.node_index
+            .get_or_init(|| node::fetch_index(INDEX_TIMEOUT).map_err(|error| format!("{error:#}")))
             .as_ref()
             .map_err(String::as_str)
     }
@@ -117,58 +160,53 @@ pub fn with_source<T>(source: Source, f: impl FnOnce() -> T) -> T {
 /// What `pin` resolves to now, from the thread's source.
 pub fn resolve(pin: &FloatingPin) -> Resolution {
     let source = SOURCE.with(|current| current.borrow().clone());
+    if pin.toolchain == UNHASHABLE {
+        let resolution = Resolution {
+            described: format!("{}; this hash is used once and the job runs", pin.channel),
+            ..unresolved(&pin.channel, "")
+        };
+        if matches!(source, Source::Live) {
+            eprintln!("warning: {}", resolution.described);
+        }
+        return resolution;
+    }
     if let Source::AsOf { channels, .. } | Source::Fixed { channels } = &source {
         channels.meet(pin);
     }
     let FloatingPin { toolchain, channel } = pin;
-    let name = format!("the {toolchain} `{channel}` channel");
+    if toolchain == "node" {
+        return node::resolve(channel, &source);
+    }
     match source {
-        Source::Live => live(channel, &name),
+        Source::Live => rust::live(channel),
         Source::AsOf { date, channels } => match channels.index() {
-            Ok(index) => match index.as_of(channel, &date) {
-                Some(published) => Resolution {
-                    value: format!("manifest of {published}"),
-                    described: format!("{name} as of {date} (its manifest of {published})"),
-                },
-                None => Resolution {
-                    value: "no manifest".to_string(),
-                    described: format!("{name}, which had no release by {date}"),
-                },
-            },
-            Err(error) => unresolved(&name, error),
+            Ok(index) => rust::as_of(channel, &date, index),
+            Err(error) => unresolved(&rust::name(channel), error),
         },
-        Source::Fixed { .. } => Resolution {
-            value: "not resolved".to_string(),
-            described: format!("{name}, by name only (not resolved)"),
-        },
+        Source::Fixed { .. } => fixed(&rust::name(channel)),
     }
 }
 
-/// The channel's current checksum, fetched once per process.
-fn live(channel: &str, name: &str) -> Resolution {
-    static CACHE: OnceLock<Mutex<BTreeMap<String, Resolution>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    let mut cache = cache
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    cache
-        .entry(channel.to_string())
-        .or_insert_with(|| match fetch_checksum(channel) {
-            Ok(checksum) => Resolution {
-                described: format!("{name}'s current manifest (sha256 {})", &checksum[..12]),
-                value: checksum,
-            },
-            Err(error) => {
-                let resolution = unresolved(name, &format!("{error:#}"));
-                eprintln!("warning: {}", resolution.described);
-                resolution
-            }
-        })
-        .clone()
+pub(super) fn fixed(name: &str) -> Resolution {
+    Resolution {
+        value: "not resolved".to_string(),
+        described: format!("{name}, by name only (not resolved)"),
+    }
+}
+
+thread_local! {
+    static USED_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether anything hashed on this thread so far, a needed job's pins included, got a value
+/// used once: a hash that holds one matches no other, the planner's included.
+pub fn hashed_a_value_used_once() -> bool {
+    USED_ONCE.with(std::cell::Cell::get)
 }
 
 /// A value no other run hashes, so no pass matches it and the job runs.
-fn unresolved(name: &str, error: &str) -> Resolution {
+pub(super) fn unresolved(name: &str, error: &str) -> Resolution {
+    USED_ONCE.with(|used| used.set(true));
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
@@ -182,23 +220,14 @@ fn unresolved(name: &str, error: &str) -> Resolution {
     }
 }
 
-fn fetch_checksum(channel: &str) -> Result<String> {
-    let body = fetch(&format!("dist/channel-rust-{channel}.toml.sha256"), TIMEOUT)?;
-    let checksum = body.split_whitespace().next().unwrap_or_default();
-    if checksum.len() != 64 || !checksum.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("the checksum file for channel `{channel}` doesn't hold a sha256");
-    }
-    Ok(checksum.to_ascii_lowercase())
-}
-
-fn fetch_index() -> Result<ManifestIndex> {
-    let text = fetch("manifests.txt", INDEX_TIMEOUT)?;
-    Ok(ManifestIndex::parse(&text))
-}
-
-/// The text at `path` on the dist server.
-fn fetch(path: &str, timeout: Duration) -> Result<String> {
-    let base = std::env::var(DIST_URL_VAR).unwrap_or_else(|_| DIST_URL.to_string());
+/// The text at `path` under the base URL in `base_var`, else `default`.
+pub(super) fn fetch(
+    base_var: &str,
+    default: &str,
+    path: &str,
+    timeout: Duration,
+) -> Result<String> {
+    let base = std::env::var(base_var).unwrap_or_else(|_| default.to_string());
     let url = format!("{}/{path}", base.trim_end_matches('/'));
     if let Some(local) = url.strip_prefix("file://") {
         return std::fs::read_to_string(local).with_context(|| format!("reading {url}"));
@@ -216,3 +245,6 @@ fn fetch(path: &str, timeout: Duration) -> Result<String> {
         .read_to_string()
         .with_context(|| format!("reading {url}"))
 }
+
+#[cfg(test)]
+mod tests;

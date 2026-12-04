@@ -164,7 +164,10 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
   `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
   or without spaces; a name with no value is an error. `\<<` is CircleCI's escape: it stays a literal `<<`, without
-  the backslash.
+  the backslash. Under `environment:`, an empty pipeline value becomes `<nil>`, as CircleCI's pipeline values reference
+  says. mockci applies that under any key named `environment` and to a tag inside a longer value; CircleCI's docs show
+  only a whole value in a job's `environment`, so both are on the throwaway-project checklist (sc-8527). `pipeline.id`
+  is new for each pipeline, and the same in its continued config.
 - **Each job gets its own home directory and its own `/tmp`**, and the working directory defaults to `~/project` inside
   the home. Steps reach the job's `/tmp` through `TMPDIR`; cache paths, `checksum` files and step directories under
   `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on CircleCI. A job sees
@@ -238,7 +241,7 @@ put back, four of the scenarios fail.
 
 Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
 (`[self-hosted, windows]` is an error), cache size limits, concurrency groups, reusable workflows, and
-running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
+running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
 default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same

@@ -208,9 +208,8 @@ fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
 }
 
 fn make_executable(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     if path.is_file() {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+        crate::make_executable(path)?;
     }
     Ok(())
 }
