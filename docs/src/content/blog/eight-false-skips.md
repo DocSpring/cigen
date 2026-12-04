@@ -1,8 +1,8 @@
 ---
-title: Five false skips we fixed before cigen ran in anyone else's CI
+title: Eight false skips we fixed before cigen ran in anyone else's CI
 description:
-  A CI job that skips when its inputs changed turns a real failure into a green check. We found five ways cigen could do
-  that, and fixed each one with a test that fails on the old code.
+  A CI job that skips when its inputs changed turns a real failure into a green check. We found eight ways cigen could
+  do that, and fixed each one with a test that fails on the old code.
 published: 2026-12-04
 ---
 
@@ -13,9 +13,9 @@ passing one, and nobody finds out until the failure turns up somewhere more expe
 
 That asymmetry is the main rule in cigen's codebase: "A false skip is the worst bug cigen can have." Any change to
 hashing, keys or skip conditions has to come with a test that changes an input and checks that the job runs. In December
-2026, while rebuilding cigen in the open, we found five false skips. None could reach another project's CI: until the
-v0.2.0 release, generated workflows had no way to install cigen outside cigen's own repository. Here is each one, what
-caused it, and the test that now catches it.
+2026, while rebuilding cigen in the open, we found eight false skips. None could reach another project's CI: generated
+workflows install cigen from its v0.2.0 release, which isn't out yet. Here is each one, what caused it, and the test
+that now catches it.
 
 ## 1. The cache key that never changed
 
@@ -73,13 +73,45 @@ skipped on its own unchanged hash, so the new artifact was never tested. A job's
 job it needs, transitively. A mockci scenario changes only `build`'s input and checks that `test` runs
 ([#30](https://github.com/DocSpring/cigen/pull/30)).
 
+## 6. Scripts in `package.json`
+
+Of `package.json`, only the `packageManager` field was a derived input. A job that runs `npm run test` depends on the
+`test` script, so editing the script left the job skipping. Every tracked `package.json` is now in every job's hash, the
+same over-inclusive rule as lockfiles, because cigen can't tell which job runs a package manager in which package. A
+mockci scenario changes the root's `test` script, then a sub-package's, and checks that the job runs both times
+([#38](https://github.com/DocSpring/cigen/pull/38)).
+
+## 7. Matrix entries that shared one pass
+
+A job can pass GitHub's own `strategy: matrix` through its `github:` block. Every entry of the matrix got the same hash
+and the same skip key, so when `nightly` failed and `stable` passed on one commit, the next commit with unchanged inputs
+had `nightly` restore `stable`'s pass and turn green. We found it converting ripgrep's CI for a case study, where 14
+Linux entries of one job would have shared a key.
+
+Each entry now goes into the job's hash: the hash step receives `toJSON(matrix)` in an environment variable, and
+`cigen hash --matrix` mixes the entry's canonical JSON into the digest, so the hash, the cache key and the pass all name
+one entry ([#51](https://github.com/DocSpring/cigen/pull/51)).
+
+## 8. Our own test job
+
+The last one was in cigen's own CI. We taught the docs test to run the configs in the case studies, but didn't add the
+case studies to the inputs of cigen's `test` job. A commit that broke only a case study would have skipped the test that
+checks it. We found it while checking that a different skip was legitimate (it was).
+
+The fix was one line of config. The guard is a test that expands the `test` job's inputs and fails if any file the docs
+test reads isn't among them, so the next directory someone adds to the docs test has to be an input too
+([#53](https://github.com/DocSpring/cigen/pull/53)). The posts on this blog are inputs for the same reason.
+
 ## What they have in common
 
-Four of the five came from the same assumption: that the hash covered what someone had written down. The `format!` bug
+Seven of the eight have the same shape: the job's result depended on something its hash didn't cover. The `format!` bug
 is the odd one out, a rendering mistake, and it was the easiest to miss because the output looked right at a glance.
+Number 8 shows the shape doesn't go away when you know about it: we wrote the rule, and still broke it in our own
+config.
 
 Each of them is the kind of bug a hand-written skip system is likely to have, and most of them are silent: CI stays
 green. That's the case for one shared, tested implementation over a few hundred lines of hashing copied into each repo.
 cigen still has known gaps, and they're listed rather than hidden: a moving image tag such as `rust:latest` isn't
-resolved to a digest, and files that a named script mentions aren't followed ([derived inputs](/docs/inputs/)). On GitHub Actions
-a skipped job still starts a runner today; a planner job that decides before any job starts is [next](/docs/roadmap/).
+resolved to a digest, and files that a named script mentions aren't followed ([derived inputs](/docs/inputs/)). On
+GitHub Actions a skipped job still starts a runner today; a planner job that decides before any job starts is
+[next](/docs/roadmap/).

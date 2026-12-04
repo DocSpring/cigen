@@ -7,9 +7,9 @@ published: 2026-12-04
 draft: true
 ---
 
-cigen's job is to skip CI jobs whose inputs already passed. The question people ask first is what that's worth. We
-tried to answer it on a real project, Bootstrap, whose CI is public, and the answer turned out to depend as much on how
-GitHub bills as on how often jobs skip.
+cigen's job is to skip CI jobs whose inputs already passed. The question people ask first is what that's worth. We tried
+to answer it on a real project, Bootstrap, whose CI is public, and the answer turned out to depend as much on how GitHub
+bills as on how often jobs skip.
 
 ## The estimate
 
@@ -19,8 +19,8 @@ December 2026. Replay walks git history, hashes every job's inputs at each commi
 hash already passed earlier in the window.
 
 It's an estimate from git history, not a measurement of real runs. It assumes every run passed, it doesn't model
-triggers or pull request branches, and it expires a pass after 7 idle days, as the GitHub Actions cache does. `cigen
-replay` isn't in a release yet.
+triggers or pull request branches, and it expires a pass after 7 idle days, as the GitHub Actions cache does.
+`cigen replay` isn't in a release yet.
 
 | Job         | Ran | Skipped | Median duration |
 | ----------- | --: | ------: | --------------: |
@@ -53,8 +53,8 @@ How much of that skipping saves depends on whether a skipped job starts at all:
   minute. The four 1-minute jobs save nothing billed; the three 2-minute jobs save one minute a skip. That's about 184
   minutes of 1,020, 18%, or $1.10.
 - **With a planner job, skipped jobs never start.** One job hashes everything up front, and jobs that already passed
-  never take a runner. Then every skipped run saves its whole billed time: about 429 minutes, 42%, or $2.57. The
-  planner is [next on the roadmap](/docs/roadmap/).
+  never take a runner. Then every skipped run saves its whole billed time: about 429 minutes, 42%, or $2.57. The planner
+  is [next on the roadmap](/docs/roadmap/).
 
 ## What this says, and what it doesn't
 
@@ -67,5 +67,5 @@ The time matters even when the minutes are free. Every skipped job is a runner t
 check nobody waits for, and that's the part that applies to Bootstrap as it is.
 
 The numbers come from replaying history. Real runs fail, rerun and land on branches, which replay doesn't model, so
-treat 44% as an estimate for this window, not a promise. The method is written down so you can check it: the config, the replay command,
-and the durations from the Actions API.
+treat 44% as an estimate for this window, not a promise. The method is written down so you can check it: the config, the
+replay command, and the durations from the Actions API.

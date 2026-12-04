@@ -4,13 +4,12 @@ description:
   When a coding agent edits CI config, the dangerous mistakes are the silent ones. How cigen turns them into errors an
   agent can read and fix, and the gaps it still has.
 published: 2026-12-04
-draft: true
 ---
 
 Coding agents edit CI config as readily as any other file. An agent is good at YAML that looks right, and that's the
-problem: CI config that looks right and is wrong often runs anyway. A misspelled key is ignored, a path filter misses the
-file that changed, a job skips, and the check is green. Nobody reads the workflow closely enough to notice, because it
-passed.
+problem: CI config that looks right and is wrong often runs anyway. A misspelled key is ignored, a path filter misses
+the file that changed, a job skips, and the check is green. Nobody reads the workflow closely enough to notice, because
+it passed.
 
 cigen is built for that reader. The aim is that every mistake an agent can make in the config either fails with a
 message it can act on or can't happen in the first place. It isn't all the way there, and the gaps are listed at the
@@ -79,14 +78,14 @@ An agent reads JSON more reliably than prose. `cigen validate --format json` pri
 }
 ```
 
-`line` is set for YAML syntax errors. Every command (`generate`, `validate`, `hash`) reports config errors the same
-way, and the JSON schemas in the repository's `schemas/v1/` are generated from the same types as the loader, so an
-editor or an agent that validates against them agrees with cigen about what's allowed.
+`line` is set for YAML syntax errors. Every command (`generate`, `validate`, `hash`) reports config errors the same way,
+and the JSON schemas in the repository's `schemas/v1/` are generated from the same types as the loader, so an editor or
+an agent that validates against them agrees with cigen about what's allowed.
 
 ## Inputs an agent doesn't have to list
 
-The quietest mistake in skipping CI is an input nobody listed. If a job's `inputs` miss the script it runs, changing
-the script leaves the job skipping. Asking an agent to list every file just moves the mistake to the agent.
+The quietest mistake in skipping CI is an input nobody listed. If a job's `inputs` miss the script it runs, changing the
+script leaves the job skipping. Asking an agent to list every file just moves the mistake to the agent.
 
 So cigen adds the inputs that are easy to forget to every job's hash: the job's own definition, the commands it uses,
 the project files its steps name (`sh scripts/check.sh`), local actions, the root toolchain pins and the lockfiles
@@ -95,17 +94,18 @@ rerun and a missing one costs a false green check.
 
 ## The generated files aren't the source
 
-cigen writes `.github/workflows/` from the config in `.cigen/`, so there's one place to change and the output is
-checked by tests. In cigen's own repository the agent instructions say it plainly: never edit the generated workflows by
-hand, change `.cigen/` and regenerate. Output is deterministic, so a regenerated file only changes when the config did,
-and a diff an agent produces is easy to review.
+cigen writes `.github/workflows/` from the config in `.cigen/`, so there's one place to change and the output is checked
+by tests. In cigen's own repository the agent instructions say it plainly: never edit the generated workflows by hand,
+change `.cigen/` and regenerate. Output is deterministic, so a regenerated file only changes when the config did, and a
+diff an agent produces is easy to review.
 
 ## What it doesn't catch yet
 
-- Within one job, only the first unknown key is reported. Fix it, and the next one appears.
+- Within one job, only the first unknown key is reported. Fix it, and the next one appears
+  ([#61](https://github.com/DocSpring/cigen/issues/61)).
 - Commands still accept unknown keys.
-- Some inputs are still easy to miss: files that a named script mentions aren't followed, and a moving image tag such
-  as `rust:latest` isn't resolved to a digest ([known gaps](/docs/inputs/#known-gaps)).
+- Some inputs are still easy to miss: files that a named script mentions aren't followed, and a moving image tag such as
+  `rust:latest` isn't resolved to a digest ([known gaps](/docs/inputs/#known-gaps)).
 - A wrong value of the right type, such as a glob that matches nothing you meant, isn't an error.
 
 The [docs](/docs/) are also served as plain Markdown for agents, with `/llms.txt` as the index, so an agent can read the
