@@ -220,5 +220,7 @@ GitHub's `on`, `permissions`, `concurrency`, `timeout-minutes`, `if` and `output
 
 ## Job ids
 
-Job ids are unique across all workflows: two workflows can't both have a `test` job. A job in a subdirectory can name a
-sibling without its directory: in `build/test`, `needs: [compile]` means `build/compile` when that job exists.
+Job ids are unique across all workflows: two workflows can't both have a `test` job. Ids starting with `cigen_` (or a
+last part that does, like `build/cigen_x`) are reserved for the jobs cigen adds, such as `cigen_gate`. A job in a
+subdirectory can name a sibling without its directory: in `build/test`, `needs: [compile]` means `build/compile` when
+that job exists.

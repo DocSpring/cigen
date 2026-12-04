@@ -1,7 +1,8 @@
 //! Files the package manager's config names at paths of the project's choosing: a pnpmfile
 //! named in `pnpm-workspace.yaml` or `.npmrc`, and Yarn's `yarnPath`, plugins, cache and patch
-//! folders in `.yarnrc.yml`. They're read in `path` and every folder above it, and each path is
-//! relative to the folder of the config that names it.
+//! folders in `.yarnrc.yml`. They're read in `path` and every folder above it, and from every
+//! tracked `.yarnrc.yml` under `path`; each path is relative to the folder of the config that
+//! names it.
 use super::inputs::dirs_up;
 use crate::modules::in_path;
 use anyhow::{Result, bail};
@@ -11,11 +12,22 @@ use std::path::Path;
 /// Input patterns for every such file, relative to the project root.
 pub fn custom_inputs(root: &Path, path: &str) -> Result<Vec<String>> {
     let mut found = Vec::new();
-    for dir in dirs_up(path) {
-        pnpm_workspace(root, &dir, &mut found)?;
-        npmrc(root, &dir, &mut found)?;
-        yarnrc(root, &dir, &mut found)?;
+    let above = dirs_up(path);
+    for dir in &above {
+        pnpm_workspace(root, dir, &mut found)?;
+        npmrc(root, dir, &mut found)?;
+        yarnrc(root, dir, &mut found)?;
     }
+    // A step can run Yarn inside a nested package, which reads that package's `.yarnrc.yml`.
+    for file in crate::pathspec::list_files(root, &in_path(path, "**/.yarnrc.yml"))? {
+        let file = file.to_string_lossy().replace('\\', "/");
+        let dir = file.strip_suffix("/.yarnrc.yml").unwrap_or(".").to_string();
+        if !above.contains(&dir) {
+            yarnrc(root, &dir, &mut found)?;
+        }
+    }
+    found.sort();
+    found.dedup();
     Ok(found)
 }
 
@@ -157,11 +169,11 @@ mod tests {
         assert_eq!(
             custom_inputs(dir.path(), "web").unwrap(),
             [
-                "web/.yarn/releases/yarn.cjs",
-                "web/cache/**",
                 "patches/**",
-                "web/plugins/a.cjs",
+                "web/.yarn/releases/yarn.cjs",
                 "web/b.cjs",
+                "web/cache/**",
+                "web/plugins/a.cjs",
             ]
         );
     }

@@ -2,7 +2,7 @@
 //! components and targets, and caches cargo's downloads and `target/`.
 use super::shell::check_token;
 use super::{
-    Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params,
+    Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params, paths,
 };
 use crate::schema::{
     RestoreCacheDefinition, RunCommand, RunStep, SaveCacheDefinition, Step, UsesStep,
@@ -253,20 +253,27 @@ impl Module for Rust {
     }
 
     fn inputs(&self) -> Vec<String> {
-        let mut inputs: Vec<String> = [
+        // Cargo reads the workspace's manifest and lockfile and every `.cargo/config.toml` from
+        // `path` up to the root, and rustup the nearest toolchain file.
+        const FILES: &[&str] = &[
             "Cargo.toml",
-            "**/Cargo.toml",
             "Cargo.lock",
             "rust-toolchain",
             "rust-toolchain.toml",
             ".cargo/config.toml",
             ".cargo/config",
-        ]
-        .iter()
-        .map(|file| in_path(&self.path, file))
-        .collect();
+        ];
+        let mut inputs = paths::in_dirs_up(&self.path, FILES);
+        // Under `path`, at any depth too: a step can `cd` into a nested workspace (a fuzz
+        // crate) that reads its own lockfile, config and toolchain file.
+        inputs.extend(
+            FILES
+                .iter()
+                .map(|file| in_path(&self.path, &format!("**/{file}"))),
+        );
         if let Toolchain::File(file) = &self.toolchain {
-            inputs.push(file.clone());
+            let (dir, name) = file.rsplit_once('/').unwrap_or((".", file));
+            inputs.push(paths::anchored(dir, name));
         }
         inputs.sort();
         inputs.dedup();

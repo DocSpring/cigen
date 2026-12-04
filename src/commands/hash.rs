@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use cigen::hashing::{FileHasher, HashCache, JobHash, hash_job};
 use clap::Args;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -167,4 +167,35 @@ fn write_github_output(name: &str, value: &str) -> Result<()> {
         println!("{name}={value}");
     }
     Ok(())
+}
+
+/// Hashes several jobs with one config load and one file cache, for `cigen plan --hash-dir`.
+/// Each job is `(id, modules digest)`, and gets the hash `cigen hash --job` gives it; a job it
+/// can't hash gets its error, so the others still get theirs.
+pub fn job_hashes(
+    base_dir: &Path,
+    config: Option<&Path>,
+    jobs: &[(String, Option<String>)],
+) -> Result<BTreeMap<String, Result<JobHash>>> {
+    let root = canonicalize_path(base_dir)?;
+    let config_path = match config {
+        Some(path) => resolve_path(&root, path),
+        None => cigen::config::find(base_dir)?,
+    };
+    let config = cigen::config::load(&config_path)?;
+    let mut file_hasher = FileHasher::new(None);
+    Ok(jobs
+        .iter()
+        .map(|(job_id, modules_digest)| {
+            let hash = hash_job(
+                &config,
+                job_id,
+                &root,
+                &mut file_hasher,
+                modules_digest.as_deref(),
+                None,
+            );
+            (job_id.clone(), hash)
+        })
+        .collect())
 }

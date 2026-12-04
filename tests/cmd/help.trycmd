@@ -11,6 +11,7 @@ Commands:
   hash      Compute hashes for file patterns or jobs
   explain   Show what a job's hash covers: its inputs, the files they match, and the hash
   expand    Print the whole config as one cigen.yml document, the way the loader sees it
+  plan      Plan a setup job: hash jobs, then write the config to continue with, without the jobs that already passed
   validate  Check the config and list every problem in it
   help      Print this message or the help of the given subcommand(s)
 
@@ -87,10 +88,10 @@ Options:
           Base directory the patterns are evaluated relative to (defaults to current dir) [default: .]
       --cache <CACHE_PATH>
           Optional cache file path to persist per-file hashes
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --modules-digest <MODULES_DIGEST>
           The digest of the job's module expansions when its CI config was generated. It goes into the hash, so the hash covers the steps that config runs
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --matrix <MATRIX>
           The job's matrix entry as JSON (`${{ toJSON(matrix) }}`), for a job that runs GitHub's own matrix. It goes into the hash, so each entry has its own hash and pass marker
   -h, --help
@@ -109,5 +110,24 @@ Options:
   -o, --output <OUTPUT>  Output directory for generated files (default: .)
   -v, --verbose...       Enable verbose output (use -vv for debug output)
   -h, --help             Print help
+
+```
+
+```console
+$ cigen plan --help
+Plan a setup job: hash jobs, then write the config to continue with, without the jobs that already passed
+
+Usage: cigen plan [OPTIONS]
+
+Options:
+      --hash-dir <DIR>            Write each `--job`'s hash to `<dir>/<job id>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
+      --job <ID[=DIGEST]>         A job to hash, as `<id>` or `<id>=<modules digest>` (the digest its own hash step passes)
+      --config <CONFIG>           The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+      --base-dir <BASE_DIR>       The directory job inputs are relative to [default: .]
+      --circleci-continue <FILE>  The CircleCI config to continue with (the generated `.circleci/main.yml`)
+      --passed <DIR>              A directory holding a file named after each job whose pass was found
+      --output <FILE>             Where to write the planned config
+  -v, --verbose...                Enable verbose output (use -vv for debug output)
+  -h, --help                      Print help
 
 ```
