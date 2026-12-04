@@ -9,6 +9,7 @@
 pub mod catalogue;
 mod expand;
 pub mod node;
+mod paths;
 mod problem;
 pub mod rust;
 mod shell;
