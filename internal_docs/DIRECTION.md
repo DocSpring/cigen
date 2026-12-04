@@ -646,7 +646,7 @@ The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.r
 
 The index, `src/modules/README.md` (each module's name, summary, family, providers and parameters), is generated from
 the registry and checked like a golden file (`CIGEN_UPDATE_GOLDEN=1`). The cigen.dev docs and the skills shipped with
-the CLI come from the module directories; `cigen modules list` and `cigen modules show <name>` belong to the agent tools.
+the CLI come from the module directories; `cigen modules list` and `cigen modules show <name>` print the registry.
 
 Every module has scenarios in `tests/module_scenarios.rs`: changing an input the module contributes reruns a job that
 uses it; without `narrow_inputs`, changing another family's lockfile reruns it; with `narrow_inputs: true`, the same

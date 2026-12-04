@@ -27,6 +27,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`src/hashing/pipeline.rs`): each CircleCI pipeline value a job uses goes into that job's own digest, so the jobs that
   need it change with it too, and a value a job uses that wasn't given makes it unhashable. The CircleCI provider passes
   them from every hash step, recorder and the setup job's `cigen plan` (DIRECTION.md, "Pipeline values on CircleCI").
+  `cigen modules list|show <name> [--format text|json]` (`src/commands/modules.rs`) prints the module registry, as
+  `src/modules/catalogue.rs` describes it for the generated index too: name, summary, family, providers, the modules it
+  requires, parameters with their defaults and meanings, and with `show` the README; an unknown name suggests the
+  closest.
   `cigen expand [--config <path>] [--format yaml|json]` checks the config and prints it as one `cigen.yml` document,
   a `.cigen/` directory's files merged the way the loader merges them (comments aren't kept).
   `src/store/` is the pass-record store seam (DIRECTION.md, "The store trait"): the `PassStore` trait, `PassKey`
@@ -686,6 +690,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   a newer one is in the index by the time it runs, and records its pass under the plan's hash.
 - `tests/scheduled_runs.rs`: a scheduled run (mockci's `OnBranch` event named `schedule`) runs a job that passed with the same hash,
   and pushes after it still skip.
+- `tests/modules_command.rs`: `cigen modules list --format json` matches the generated index row for row, `show` gives
+  each module's README and documented parameters, the text forms name modules and parameters, and an unknown name
+  suggests the closest.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
