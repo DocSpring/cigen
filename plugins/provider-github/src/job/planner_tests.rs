@@ -35,6 +35,7 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
         install: Install::Release {
             version: "9.9.9".into(),
         },
+        pass_store: None,
     };
     let mapping = build_jobs_mapping(&jobs, &context, "cigen_gate".into()).unwrap();
     let text = serde_yaml::to_string(&mapping).unwrap();
@@ -90,6 +91,7 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
         install: Install::Release {
             version: "9.9.9".into(),
         },
+        pass_store: None,
     };
     let mapping = build_jobs_mapping(&jobs, &context, "cigen_gate".into()).unwrap();
     let plan = serde_yaml::to_string(mapping.get(PLAN_JOB).unwrap()).unwrap();
