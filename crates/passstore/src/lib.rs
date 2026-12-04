@@ -135,6 +135,12 @@ impl PassStore {
         self.state().set_default_branch(repository_id, branch);
     }
 
+    /// Makes the repository public: a lookup without a token that names it gets its trusted
+    /// passes, as a fork pull request's does.
+    pub fn set_public(&self, repository_id: u64) {
+        self.state().set_public(repository_id);
+    }
+
     /// Trusts pushes to `git_ref` too, as an account's trusted refs (release branches).
     pub fn trust_ref(&self, repository_id: u64, git_ref: &str) {
         self.state().trust_ref(repository_id, git_ref);

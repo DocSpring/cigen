@@ -31,6 +31,10 @@ pub(crate) fn defaults<'a>(
         ("GITHUB_EVENT_NAME".into(), ctx.event.name().into()),
         ("GITHUB_JOB".into(), job.id.clone()),
         ("GITHUB_REF".into(), ctx.event.git_ref()),
+        (
+            "GITHUB_REPOSITORY_ID".into(),
+            ctx.sim.repository_ids.0.to_string(),
+        ),
         ("GITHUB_RUN_ID".into(), ctx.run_id.to_string()),
         ("GITHUB_RUN_ATTEMPT".into(), ctx.attempt.to_string()),
         ("GITHUB_SHA".into(), ctx.event.sha().into()),
@@ -43,7 +47,8 @@ pub(crate) fn defaults<'a>(
         ),
     ]);
     let mut guard = GrantGuard(None);
-    if let (true, Some(provider)) = (job.id_token, &ctx.sim.oidc) {
+    let fork = ctx.sim.is_fork_run(ctx.event);
+    if let (true, false, Some(provider)) = (job.id_token, fork, &ctx.sim.oidc) {
         let grant = provider.grant(&claims(ctx));
         env.insert(
             "ACTIONS_ID_TOKEN_REQUEST_URL".into(),
