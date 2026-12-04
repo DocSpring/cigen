@@ -52,7 +52,11 @@ pub(super) fn shell_named(shell: &str) -> Shell {
                 })
         }
     };
-    Shell { windows, errexit }
+    Shell {
+        windows,
+        errexit,
+        subshell_pipes: matches!(program, "bash" | "sh"),
+    }
 }
 
 /// The shell a job's steps run in with no `shell:` set, from its runner: PowerShell on Windows,
@@ -73,6 +77,7 @@ pub(super) fn runner_shell(job: &Job) -> Option<Shell> {
         Some(Shell {
             windows: true,
             errexit: false,
+            subshell_pipes: false,
         })
     } else if labels.iter().any(|label| label.contains("${{")) {
         None
@@ -80,6 +85,7 @@ pub(super) fn runner_shell(job: &Job) -> Option<Shell> {
         Some(Shell {
             windows: false,
             errexit: true,
+            subshell_pipes: true,
         })
     }
 }

@@ -131,22 +131,34 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 ### Known gaps
 
 - Files that a named script mentions aren't followed.
-- A job with a working directory or `cd` target cigen can't place always runs, and `cigen generate` warns about it: a
-  script there could be any file. That's a variable or an expression (`${{ matrix.dir }}`, `cd "$APP_DIR"`,
-  `cd "$(dirname "$0")"`, and the workspace followed by one: `${{ github.workspace }}/${{ matrix.package }}`), a glob
-  (`cd build-*`), a path that leaves the project (`cd ..` from the root), an absolute, home or temporary path
-  (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but the checkout's), and more than 64 directory changes in
-  one step, or more than 16 places the script may be in. So does a change of directory anywhere cigen doesn't model
-  exactly: it follows only plain sequences, `&&` and `||` lists, `if`, subshells, `pushd` and `popd`. A `cd` in a
-  loop, a `case` branch or a `{ }` group, in a pipeline or a list sent to the background (`cd a && make &`), inside a
-  quoted script, `eval` or a substitution (`bash -c 'cd a && make'`, `eval "cd a"`, `x=$(cd a && pwd)`), in an alias,
-  or in a here-doc's body makes the job always run, as does any change of directory after a function definition (the
-  function may run it), a quote or substitution that never closes, a here-doc that never ends, `CDPATH`, sourcing a project script (`. ./tools/enter.sh`), `env -C`,
-  `make -C`, `git -C`, `pnpm -C`, `docker run -w`, `pushd -n`, a `popd` or `cd -` with nowhere to go back to,
-  PowerShell's `Set-Location`, and, on a runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a
-  backslash in a path. Write the directory as a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let
-  the job skip. This errs towards running: the word `cd` anywhere in a command's arguments
-  (`git commit -m "cd fix"`), in a here-doc, or after cmd's `&` makes the job always run too.
+- A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
+  about it: a script there could be any file. cigen reads a step's command in three layers, so the way it splits shell
+  words never decides a skip. It reads the text as the shell will (continued lines joined; on CircleCI, `\<<` as
+  `<<`). It looks in the raw text for anything that could change directory: `cd`, `pushd`, `popd`, `chdir`, `eval`,
+  `source`, `.`, an alias or `trap` holding one, PowerShell's `Set-Location`, even split by quotes (`c'd'`), `$'…'`,
+  `/dev/stdin`, `CDPATH` or `HOME`, `-C`, `--dir` or `-w` beside `env`, `make`, `git`, `pnpm`, `docker` or `podman`, or
+  a command word that expands (`$GO tools`, `${{ matrix.cmd }}`, a glob or brace that could spell `cd`). A step with
+  none of these can't move. A step with one is placed only if a small strict grammar reads all of it: plain commands
+  and words, simple quotes, `$NAME` and `$( )` in arguments, `;`, `&&`, `||`, comments, pipes of commands that don't
+  move, `if`, subshells, output redirections, `set -e`, `exit`, and `cd`, `pushd` and `popd`. Anything else beside a
+  move makes the job always run: a loop, a `case`, a `{ }` group or a function, a here-doc or here-string, a list sent
+  to the background (`cd a && make &`), a move in a pipeline, `eval`, `trap`, an alias, sourcing a script
+  (`. ./tools/enter.sh`), a quoted script or substitution holding a `cd` (`bash -c 'cd a && make'`,
+  `x=$(cd a && pwd)`), a command word that expands (under bash and sh a piped one may, as it runs in a subshell; not
+  with `lastpipe`, zsh or PowerShell), an expression other than `${{ github.workspace }}`, a backslash escape, a `$`,
+  `\` or backtick in single quotes, `CDPATH` or `HOME` set, `env -C`, `make -C`, `git -C`, `pnpm -C` and
+  `docker run -w`. So does a directory cigen can't place: a variable or an expression (`${{ matrix.dir }}`,
+  `cd "$APP_DIR"`, `cd "$(dirname "$0")"`, and the workspace followed by one:
+  `${{ github.workspace }}/${{ matrix.package }}`), a glob (`cd build-*`), a path that leaves the project (`cd ..`
+  from the root), an absolute, home or temporary path (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but
+  the checkout's), more than 64 directory changes in one step, more than 16 places the script may be in, `pushd -n`,
+  a `popd` or `cd -` with nowhere to go back to, and, on a runner cigen can't tell is Windows or not
+  (`runs-on: ${{ matrix.os }}`), a backslash in a path. Write the directory as a project path (on GitHub,
+  `${{ github.workspace }}/<path>` too) to let the job skip. This errs towards running: any of these beside a `cd`,
+  even a harmless one (an apostrophe in a here-doc, `git commit -m "cd fix"`), makes the job always run.
+- A variable, an expression or a CircleCI parameter that expands to another command's directory option or to shell
+  syntax isn't seen in a step with no other change of directory (`make $ARGS` with `ARGS="-C tools"`,
+  `echo ${{ inputs.text }}` holding `; cd tools`). Write the option and the commands into the step itself.
 - A `cd` in a script the step runs isn't seen.
 - A command that runs something in another directory through its own option (`find -execdir`, `sudo -D`,
   PowerShell's `Start-Process -WorkingDirectory`; only `env -C`, `make -C`, `git -C`, `pnpm -C` and `docker run -w`

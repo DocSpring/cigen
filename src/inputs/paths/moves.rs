@@ -4,6 +4,9 @@
 //! a quoted script or a substitution), or anything else that changes directory (sourcing a
 //! project script, `CDPATH`, `env -C`, `make -C`, `git -C`), is [`Move::Lost`]: what follows it
 //! can't be placed, so the job always runs.
+//!
+//! It reads only text that can't decide a skip: a script whose raw text can't change directory
+//! ([`super::guard`]) and a step's other strings. A script that may is read by [`super::strict`].
 
 use super::shell::{HERE_DOC, SEPARATORS, UNREADABLE};
 use once_cell::sync::Lazy;
@@ -62,13 +65,16 @@ impl Move {
     }
 }
 
-/// The shell a script runs in: whether a backslash separates paths (PowerShell, cmd), and
+/// The shell a script runs in: whether a backslash separates paths (PowerShell, cmd),
 /// whether a failing command stops it (`errexit`, as GitHub's `bash -e` and `sh -e` and
 /// CircleCI's `bash -eo pipefail` do).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::inputs) struct Shell {
     pub windows: bool,
     pub errexit: bool,
+    /// Every command of a pipeline runs in a subshell (bash and sh); false for zsh and
+    /// PowerShell, where the last one runs in this shell, and when cigen can't tell
+    pub subshell_pipes: bool,
 }
 
 /// What a script is inside at some word.
@@ -88,7 +94,7 @@ const PREFIXES: &[&str] = &["!", "time", "builtin", "command", "exec"];
 /// A word that holds a command changing directory: a `cd` inside a quoted script (`bash -c
 /// 'cd a && …'`), a substitution (`$(cd a && pwd)`) or an alias (`alias go='cd tools'`), which
 /// cigen doesn't look into.
-static CHANGES_DIRECTORY: Lazy<Regex> = Lazy::new(|| {
+pub(super) static CHANGES_DIRECTORY: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r#"(?i)(?:^|[\s;&|(`'"{=])(?:cd|pushd|popd|chdir|set-location|push-location|pop-location|sl)(?:$|[\s;&|)`'"}])"#,
     )
@@ -282,10 +288,8 @@ fn read_moves(tokens: &[String], windows: bool) -> Vec<Move> {
 }
 
 mod commands;
-use commands::{
-    changes_directory_otherwise, command_end, directory_move, is_assignment, list_in_background,
-    separator_before, sets_errexit,
-};
+pub(super) use commands::{changes_directory_otherwise, directory_move, sets_errexit};
+use commands::{command_end, is_assignment, list_in_background, separator_before};
 
 #[cfg(test)]
 mod tests;

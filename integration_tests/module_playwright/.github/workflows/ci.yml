@@ -238,7 +238,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest dc37f072ebba7e1a \
+          --modules-digest e99f86378256d6c2 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -316,10 +316,10 @@ jobs:
     - name: Prune Playwright's system packages
       run: |
         SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
-        $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+        env $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
         debs="$HOME/.cache/playwright-debs"
         mkdir -p "$debs"
-        $SUDO chown -R "$(id -u):$(id -g)" "$debs"
+        env $SUDO chown -R "$(id -u):$(id -g)" "$debs"
         rm -rf "$debs/partial" "$debs/lock"
         count=0
         for deb in "$debs"/*.deb; do

@@ -8,7 +8,8 @@ mod support;
 
 use support::fixture_repo::FixtureRepo;
 use support::working_directory::{
-    SCRIPT, always_runs, always_runs_warning, editing_the_script_reruns, fixture, job_hash, step,
+    SCRIPT, always_runs_because, always_runs_warning, editing_the_script_reruns, fixture, job_hash,
+    step,
 };
 
 /// `step` with `command` in single quotes, so YAML keeps it as written.
@@ -52,18 +53,16 @@ fn a_directory_a_circleci_script_creates_is_searched() {
 
 #[test]
 fn a_cd_inside_a_quoted_script_or_a_substitution_always_runs() {
-    for (command, word) in [
-        (
-            "bash -c 'cd tools && sh check.sh'",
-            "cd tools && sh check.sh",
-        ),
-        ("sh -c \"cd tools; sh check.sh\"", "cd tools; sh check.sh"),
-        (
-            "x=$(cd tools && sh check.sh) && echo $x",
-            "x=$(cd tools && sh check.sh)",
-        ),
+    for command in [
+        "bash -c 'cd tools && sh check.sh'",
+        "sh -c \"cd tools; sh check.sh\"",
+        "x=$(cd tools && sh check.sh) && echo $x",
+        "echo $(cd tools && sh check.sh)",
     ] {
-        always_runs(&fixture("", "", &quoted_step(command)), word);
+        always_runs_because(
+            &fixture("", "", &quoted_step(command)),
+            "a quoted command that changes directory",
+        );
     }
 }
 
@@ -78,15 +77,20 @@ fn the_workspace_followed_by_what_cigen_cant_place_always_runs() {
             r#"cd "$GITHUB_WORKSPACE"/too* && sh check.sh"#,
             "<workspace>/too*",
         ),
-        (
-            "cd ${{ github.workspace }}/${{ env.D }} && sh check.sh",
-            "<workspace>/${{ env.D }}",
-        ),
     ] {
         let repo = fixture("", "", &quoted_step(command));
         let warning = always_runs_warning(&repo).expect("a warning");
         assert!(warning.contains(&format!("`{word}`")), "{warning}");
     }
+    // An expression may expand to anything, so the strict grammar reads only the workspace.
+    always_runs_because(
+        &fixture(
+            "",
+            "",
+            &quoted_step("cd ${{ github.workspace }}/${{ env.D }} && sh check.sh"),
+        ),
+        "an expression other than `github.workspace`",
+    );
     // The common monorepo form: a step's working directory from a matrix value.
     let repo = fixture(
         "",
@@ -151,13 +155,13 @@ fn after_a_subshell_popd_or_cd_back_the_script_is_where_it_was() {
 #[test]
 fn a_move_cigen_doesnt_follow_always_runs() {
     for (command, word) in [
-        ("cd tools | cat; sh tools/check.sh", "cd tools"),
+        ("cd tools | cat; sh tools/check.sh", "a pipe beside a move"),
         ("popd; sh tools/check.sh", "`popd` with no `pushd`"),
         ("cd -; sh tools/check.sh", "`cd -` with no directory before"),
     ] {
         let repo = fixture("", "", &quoted_step(command));
         let warning = always_runs_warning(&repo).expect(command);
-        let word = if word.starts_with('`') {
+        let word = if word.starts_with('`') || !word.starts_with("cd") {
             word.to_string()
         } else {
             format!("`{word}`")
@@ -191,7 +195,7 @@ fn windows_shells_keep_backslashes() {
             "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        \
              image: {image}\n        inputs: ['src/**']\n{extra}        steps:\n          \
              - run:\n              name: Run tests\n{step_shell}              \
-             command: 'cd tools\\sub; & ..\\check.sh'\n"
+             command: 'cd tools\\sub; sh ..\\check.sh'\n"
         );
         let hash = |script: &str| {
             job_hash(&[

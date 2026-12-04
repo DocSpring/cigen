@@ -1,6 +1,7 @@
-//! Scripts cigen can't read fully make the job always run: `eval`, a `cd` in the command word,
-//! a quote that never closes, a function of any form, and more places than it follows. A
-//! here-doc's body is read as data, so the script after it is still followed.
+//! Scripts that may change directory but that the strict grammar doesn't read fully make the
+//! job always run: `eval`, `trap`, a `cd` in the command word, a quote that never closes, a
+//! here-doc or a function beside a move, and more places than cigen follows. A script with no
+//! move keeps the job skipping, whatever else it holds.
 
 mod support;
 
@@ -16,40 +17,30 @@ fn quoted_step(command: &str) -> String {
 
 #[test]
 fn eval_trap_and_a_cd_in_the_command_word_always_run() {
-    for (command, word) in [
-        (r#"eval "cd tools"; sh check.sh"#, "eval cd tools"),
-        ("eval 'cd tools'; sh check.sh", "eval cd tools"),
-        (
-            r#"eval "cd tools && sh check.sh""#,
-            "eval cd tools && sh check.sh",
-        ),
-        ("$'cd tools'; sh check.sh", "cd tools"),
+    for (command, why) in [
+        (r#"eval "cd tools"; sh check.sh"#, "`eval`"),
+        ("eval 'cd tools'; sh check.sh", "`eval`"),
         // `trap` runs its quoted command later, like `eval`.
-        ("cd tools/sub; trap 'cd ..' EXIT; sh check.sh", "cd .."),
+        ("cd tools/sub; trap 'cd ..' EXIT; sh check.sh", "a `trap`"),
+        ("$'cd tools'; sh check.sh", "a `$'…'` or `$\"…\"` quote"),
     ] {
-        always_runs(&fixture("", "", &quoted_step(command)), word);
+        always_runs_because(&fixture("", "", &quoted_step(command)), why);
     }
 }
 
-/// An apostrophe in a here-doc doesn't swallow the script: the `cd` after it is followed.
+/// A here-doc with no move beside it is data: an apostrophe in it doesn't hide the script after
+/// it. Beside a move, the strict grammar doesn't read here-docs, so the job always runs.
 #[test]
-fn a_here_doc_is_read_as_data() {
-    let command = "cat <<'EOF' > notes.txt\ndon't skip this\nEOF\ncd tools; sh check.sh";
+fn a_here_doc_is_read_only_without_a_move() {
+    let command = "cat <<'EOF' > notes.txt\ndon't skip this\nEOF\nsh tools/check.sh";
     let repo = fixture("", "", &block_step(command));
     assert_eq!(always_runs_warning(&repo), None);
     editing_the_script_reruns(&repo);
-    // One that never ends, or that may change directory, always runs.
-    for (command, why) in [
-        (
-            "cat <<EOF > notes.txt\ndon't skip\ncd tools; sh check.sh",
-            "a here-doc that never ends",
-        ),
-        (
-            "bash <<EOF\ncd tools\nEOF\nsh check.sh",
-            "a here-doc that mentions `cd`",
-        ),
+    for command in [
+        "cat <<'EOF' > notes.txt\ndon't skip this\nEOF\ncd tools; sh check.sh",
+        "bash <<EOF\ncd tools\nEOF\nsh check.sh",
     ] {
-        always_runs_because(&fixture("", "", &block_step(command)), why);
+        always_runs_because(&fixture("", "", &block_step(command)), "a here-doc");
     }
 }
 
@@ -66,22 +57,25 @@ fn a_quote_that_never_closes_always_runs() {
     }
 }
 
-/// A function's body may be any compound command, run any number of times, so no move after a
-/// function's definition is followed. One with no move after it keeps the job skipping.
+/// A function's body may be any compound command, run any number of times: beside a move, the
+/// job always runs. A function in a script with no move keeps it skipping.
 #[test]
-fn any_function_always_runs() {
+fn a_function_beside_a_move_always_runs() {
     for (command, why) in [
         (
             "cd tools/sub; f() if true; then cd ..; fi; f; f; sh check.sh",
-            "`cd ..` after a function (`f()`), which may run it",
+            "a function",
         ),
+        ("cd tools/sub; f() ( cd .. ); f; sh check.sh", "a function"),
+        // A `{ }` body is refused as the group it is.
         (
             "cd tools/sub; f() { cd ..; }; f; sh check.sh",
-            "`cd ..` after a function (`f()`), which may run it",
+            "a `{ }` group",
         ),
+        ("function f { cd tools; }; f; sh check.sh", "a `{ }` group"),
         (
-            "function f { cd tools; }; f; sh check.sh",
-            "`cd tools` after a function (`function f`), which may run it",
+            "cd tools; install() { echo installing; }; install; sh check.sh",
+            "a `{ }` group",
         ),
     ] {
         always_runs_because(&fixture("", "", &quoted_step(command)), why);
@@ -89,7 +83,7 @@ fn any_function_always_runs() {
     let repo = fixture(
         "",
         "",
-        &quoted_step("cd tools; install() { echo installing; }; install; sh check.sh"),
+        &quoted_step("install() { echo installing; }; install; sh tools/check.sh"),
     );
     assert_eq!(always_runs_warning(&repo), None);
     editing_the_script_reruns(&repo);
@@ -112,15 +106,19 @@ fn more_than_16_places_always_runs() {
     );
 }
 
-/// A warning shows a long or multi-line word on one line, cut short.
+/// A warning shows the line cigen stopped at, on one line, cut short.
 #[test]
-fn a_long_word_is_shown_on_one_line() {
+fn a_long_line_is_cut_short() {
     let command =
-        "bash -c 'cd tools\n  && sh check.sh\n  && echo a long tail that goes on and on and on'";
-    let warning = always_runs_warning(&fixture("", "", &block_step(command))).expect("a warning");
+        "bash -c 'cd tools && sh check.sh && echo a long tail that goes on and on and on'";
+    let warning = always_runs_warning(&fixture("", "", &quoted_step(command))).expect("a warning");
     assert!(
-        warning.contains("`cd tools && sh check.sh && echo a long tail"),
+        warning.contains("(`bash -c 'cd tools && sh check.sh"),
         "{warning}"
     );
     assert!(warning.contains("…`"), "{warning}");
+    always_runs(
+        &fixture("", "", &quoted_step("eval x; cd tools")),
+        "eval x; cd tools",
+    );
 }

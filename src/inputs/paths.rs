@@ -1,15 +1,19 @@
 //! Turning the words of a step into project files: which directories a step's paths may start
 //! from, and how a path resolves from one of them.
 
+mod guard;
 mod moves;
 mod shell;
+mod strict;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
 use std::path::{Component, Path};
 
+pub(super) use guard::{may_change_directory, normalize};
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
+pub(super) use strict::strict_moves;
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
 /// or a variable becomes this, so the path resolves from the root wherever the step is.
@@ -64,6 +68,11 @@ impl Rules {
             spellings
         });
         Self { circleci }
+    }
+
+    /// Whether the job runs on CircleCI.
+    pub(super) fn circleci(&self) -> bool {
+        self.circleci.is_some()
     }
 
     /// `word` (quotes already removed) with the workspace, however it's written, as [`ROOT`].

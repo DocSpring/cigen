@@ -628,16 +628,20 @@ What the code does today, checked against the code in December 2026. Where cigen
   GitHub make the job always run; backslashes are separators under `shell: pwsh`, `shell: cmd` and a
   `defaults.run.shell` of PowerShell. `tests/working_directory_allowlist.rs`: a `cd` that may not run (in an `if`,
   after `&&`) is followed from both places, as is a `cd ..` after one that may fail and a `||` after a failed `if`; a
-  `cd` in a loop, a function (called or not), a `case` branch, a `{ }` group or the background, an alias, `CDPATH`,
-  sourcing a project script, `env -C`, `make -C` and `git -C` make the job always run; redirected `pushd` and `popd`,
+  `cd` beside a loop, a function (called or not), a `case` branch, a `{ }` group or the background, an alias,
+  `CDPATH`, sourcing a project script, `env -C`, `make -C` and `git -C` make the job always run; redirected `pushd` and `popd`,
   a continued line, comments, a step named after a `cd` and `$(git rev-parse --show-toplevel)` give no warning.
   `tests/working_directory_errexit.rs`: with errexit (the default, `bash`, `sh`, `bash -e {0}`) a failed `cd` stops
   the script; without it (`bash {0}`, `sh {0}`, `set +e`, `set +o errexit`) the script carries on where it was; a
   backslash in a `cd` or a `working-directory` on a runner from an expression makes the job always run.
-  `tests/working_directory_unreadable.rs`: `eval`, `$'cd tools'`, a quote that never closes, a here-doc that never
-  ends or mentions `cd`, a `cd` after any function (a `{ }`, an `if` as its body, `function f`) and more than 16 places
-  make the job always run, a function with no `cd` after it doesn't; a here-doc with an apostrophe is skipped and the script after it followed; a long word is shown on
-  one line.
+  `tests/working_directory_unreadable.rs`: `eval`, `trap`, `$'cd tools'`, a quote that never closes, a here-doc or a
+  function beside a move and more than 16 places make the job always run; a here-doc (with an apostrophe) or a
+  function in a script with no move doesn't; a long line is cut short. `tests/working_directory_strict.rs`: the
+  sixth review's false skips each run: a here-doc appending to a file (`cat <<EOF >> "$GITHUB_ENV"`) and CircleCI's
+  `\<<EOF` beside a move, a script from `/dev/stdin`, a command word built at run time (`${CD:-cd}`, `$'\x63d'`,
+  `c''d`, `{c,}d`, `$C$D`, a substitution, after `command` or `time`), sourcing after `!` or in `{ }`, a piped
+  command word under `lastpipe` or zsh, `CDPATH` or `HOME` set however, and a `cd` to an expansion; a continued line
+  (`cd\` then `tools`) is read joined and followed, and a piped command word under bash keeps the job skipping.
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
   (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
   (`docs/src/content/blog/`) and the README, and the homepage's config, is run through `cigen generate`; examples of
@@ -720,17 +724,25 @@ What the code does today, checked against the code in December 2026. Where cigen
    the script in both places, errexit (the step's shell, `defaults.run.shell` or the runner; `set +e`) decides whether
    a failing command stops it, and subshells, `pushd`, `popd` and `cd -` are modelled, with shell quoting,
    backslashes as separators under PowerShell or cmd, and `${{ github.workspace }}`, `$GITHUB_WORKSPACE` and the
-   CircleCI job's `working_directory` in its spellings as the root (`src/inputs/paths/moves.rs`,
-   `src/inputs/paths/shell.rs`). Only those constructs are followed: a job with a directory cigen can't place (a
-   variable or expression, alone or after the workspace, a glob, a path that leaves the project, an absolute, home or
-   temporary path, over 64 directory changes in a step, over 16 places), a change of directory anywhere else (a loop,
-   a `case` branch, a `{ }` group, a pipeline, the background, a quoted script, `eval` or a substitution, a `cd` in
-   the command word, an alias, a here-doc's body, `CDPATH`, sourcing a project script, `env -C`, `make -C`, `git -C`,
-   `pnpm -C`, `docker run -w`, `pushd -n`, a `popd` or `cd -` with nowhere to go back to, `Set-Location`, a
-   backslash on a runner cigen can't tell is Windows or not), a move after a function definition (the body may hold it), or a
-   script it can't read (a quote or substitution that never closes, a here-doc that never ends) always runs
-   (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning from `cigen generate`. Here-doc
-   bodies are skipped as data. A `cd` in a script the step runs isn't seen, nor a command that runs in another
+   CircleCI job's `working_directory` in its spellings as the root. A step's `run` or `command` is read in three
+   layers, so the tokenizer never decides a skip: the text normalized as the shell reads it (continued lines joined,
+   CircleCI's `\<<` as `<<`; `src/inputs/paths/guard.rs`), a raw-text check for anything that could change
+   directory (move words even split by quotes, `eval`, `source`, `.`, `$'…'`, `/dev/stdin`, `CDPATH`, `HOME`, the
+   directory options of `env`, `make`, `git`, `pnpm`, `docker` and `podman`, a command word that expands, outside a
+   pipeline under bash or sh), and, when it fires, a small strict grammar that reads all of the step or refuses it
+   (`src/inputs/paths/strict.rs`). A step the check passes keeps the walker's reading (`src/inputs/paths/moves.rs`,
+   `src/inputs/paths/shell.rs`), which can't move; other strings in a step (`with:`, `env:`) always do. A job with a
+   directory cigen can't place (a variable or expression, alone or after the workspace, a glob, a path that leaves
+   the project, an absolute, home or temporary path, over 64 directory changes in a step, over 16 places), or a step
+   the strict grammar refuses (a loop, a `case`, a `{ }` group or function, a here-doc or here-string, the
+   background, a move in a pipeline, `eval`, `trap`, an alias, sourcing, a quoted script or substitution holding a
+   `cd`, a command word that expands, an expression other than the workspace, a backslash escape, `CDPATH` or `HOME`
+   set, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`, `pushd -n`, a `popd` or `cd -` with nowhere to go
+   back to, `Set-Location`, a backslash on a runner cigen can't tell is Windows or not) always runs
+   (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning from `cigen generate`. A variable,
+   expression or CircleCI parameter that expands to another command's directory option or to shell syntax, in a step
+   with no other change of directory, isn't seen (`make $ARGS`). In a step
+   with no move, here-doc bodies are data. A `cd` in a script the step runs isn't seen, nor a command that runs in another
    directory through its own option (`find -execdir`, `sudo -D`, `Start-Process -WorkingDirectory`), and a `cd`
    through a symbolic link is followed by name, not to where the link points. A moving image tag (`rust:latest`)
    isn't resolved to a digest. A Rust toolchain a step installs itself

@@ -90,11 +90,15 @@ Each release's section is its GitHub release notes.
   script used to leave the job skipping.
 - A job with a working directory or `cd` target cigen can't place (a variable such as `$APP_DIR` or an expression,
   alone or after the workspace, a glob, a path that leaves the project, an absolute, home or temporary path, or more
-  than 64 directory changes in a step), or a change of directory anywhere but a plain sequence, a `&&` or `||` list,
-  an `if`, a subshell, `pushd` or `popd` (a `cd` in a loop, a function, a `case` branch, a pipeline, the background,
-  `bash -c '…'`, `eval` or `$( )`, an alias, a here-doc's body, `CDPATH`, a sourced project script, `env -C`,
-  `make -C`, `git -C`, `pnpm -C`, `docker run -w`, or a backslash on a runner that may or may not be Windows), or a
-  a `cd` after a function definition, or a script it can't read (a quote that never closes), now always runs, and `cigen generate` warns about it.
+  than 64 directory changes in a step) now always runs, and `cigen generate` warns about it. So does a step that may
+  change directory in a way cigen can't follow exactly. Its command is checked as raw text first (continued lines
+  joined, CircleCI's `\<<` read as `<<`) for anything that could move: `cd` and the like even split by quotes,
+  `eval`, `source`, `.`, `$'…'`, `/dev/stdin`, `CDPATH`, `HOME`, another command's directory option (`env -C`,
+  `make -C`, `git -C`, `pnpm -C`, `docker run -w`), or a command word that expands. A step with one is placed only if
+  a small strict grammar reads all of it (plain commands, simple quotes, `&&` and `||` lists, `if`, subshells,
+  `pushd` and `popd`), so a loop, a function, a `case`, a here-doc, the background or a pipeline beside a `cd` makes
+  the job always run, and how cigen splits shell words can't leave a job skipping.
+- The `playwright` module's apt clean-up runs `env $SUDO rm` and `env $SUDO chown`, so its job keeps skipping.
 - With GitHub's `defaults.run.working-directory` on a job or workflow, cigen's own steps (installing cigen, hashing,
   the skip check, recording) start in the workspace root (`working-directory: ${{ github.workspace }}`). They started
   in the default directory, where they couldn't find the config, and the job failed.

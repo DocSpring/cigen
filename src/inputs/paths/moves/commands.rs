@@ -7,7 +7,11 @@ use super::{Move, REDIRECTION};
 /// The move a `cd`, `pushd`, `popd` or `chdir` with `args` makes; None for one cigen doesn't
 /// follow (`pushd -n`, `pushd +1`, `popd` with arguments, two directories). Redirections are left
 /// out, and so are `cd`'s flags (`-P`, cmd's `/d`).
-pub(super) fn directory_move(name: &str, args: &[String], windows: bool) -> Option<Move> {
+pub(in crate::inputs::paths) fn directory_move(
+    name: &str,
+    args: &[String],
+    windows: bool,
+) -> Option<Move> {
     let mut words = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -41,7 +45,7 @@ pub(super) fn directory_move(name: &str, args: &[String], windows: bool) -> Opti
 
 /// `set -e`, `set -o errexit` (Some(true)) and their `+` forms (Some(false)); None for any other
 /// command.
-pub(super) fn sets_errexit(name: &str, args: &[String]) -> Option<bool> {
+pub(in crate::inputs::paths) fn sets_errexit(name: &str, args: &[String]) -> Option<bool> {
     if name != "set" {
         return None;
     }
@@ -63,7 +67,7 @@ pub(super) fn sets_errexit(name: &str, args: &[String]) -> Option<bool> {
 
 /// Whether a command other than `cd`, `pushd` and `popd` changes directory, or what directory
 /// later moves start from, in a way cigen doesn't follow.
-pub(super) fn changes_directory_otherwise(name: &str, args: &[String]) -> bool {
+pub(in crate::inputs::paths) fn changes_directory_otherwise(name: &str, args: &[String]) -> bool {
     let arg = |index: usize| args.get(index).map(String::as_str);
     match name {
         // A sourced project script may `cd`; a home or absolute one (`~/.cargo/env`) is outside.

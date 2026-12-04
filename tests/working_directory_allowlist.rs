@@ -5,8 +5,8 @@
 mod support;
 
 use support::working_directory::{
-    always_runs, always_runs_warning, block_step, editing_reruns, editing_the_script_reruns,
-    fixture, fixture_in, job_hash, step,
+    always_runs_because, always_runs_warning, block_step, editing_reruns,
+    editing_the_script_reruns, fixture, fixture_in, job_hash, step,
 };
 
 /// `step` with `command` in single quotes, so YAML keeps it as written.
@@ -38,69 +38,91 @@ fn a_cd_that_may_not_run_is_followed_from_both_places() {
     );
 }
 
-/// A `cd` in a loop or a function body may run any number of times: the job always runs.
+/// A `cd` beside a loop, a function, a `case`, a group or a list sent to the background: the
+/// strict grammar doesn't read them, so the job always runs.
 #[test]
-fn a_cd_in_a_loop_or_a_function_always_runs() {
-    for command in [
-        "cd tools/sub; for i in 1 2; do cd ..; done; sh check.sh",
-        "cd tools/sub; f() { cd ..; }; f; sh check.sh",
-    ] {
-        always_runs(&fixture("", "", &quoted_step(command)), "cd ..");
-    }
-    for (command, word) in [
+fn a_cd_beside_a_loop_or_a_function_always_runs() {
+    for (command, why) in [
+        (
+            "cd tools/sub; for i in 1 2; do cd ..; done; sh check.sh",
+            "a loop",
+        ),
         (
             "cd tools/sub; while false; do cd ..; done; sh check.sh",
-            "cd ..",
+            "a loop",
         ),
         (
             "cd tools/sub; until true; do cd ..; done; sh check.sh",
-            "cd ..",
+            "a loop",
+        ),
+        (
+            "cd tools/sub; f() { cd ..; }; f; sh check.sh",
+            "a `{ }` group",
         ),
         // Never called, but cigen doesn't track calls.
-        ("f() { cd tools; }; sh tools/check.sh", "cd tools"),
-        ("function f { cd tools; }; sh tools/check.sh", "cd tools"),
-        ("case $X in a) cd tools ;; esac; sh check.sh", "cd tools"),
-        ("{ cd tools; }; sh check.sh", "cd tools"),
+        ("f() { cd tools; }; sh tools/check.sh", "a `{ }` group"),
+        (
+            "function f { cd tools; }; sh tools/check.sh",
+            "a `{ }` group",
+        ),
+        (
+            "case $X in a) cd tools ;; esac; sh check.sh",
+            "a `case` branch",
+        ),
+        ("{ cd tools; }; sh check.sh", "a `{ }` group"),
         // A list sent to the background runs in a subshell, the `cd` with it.
         (
             "mkdir -p out; cd out && echo bg & sh ../tools/check.sh",
-            "cd out",
+            "a list sent to the background",
         ),
     ] {
         let repo = fixture("", "", &quoted_step(command));
         let warning = always_runs_warning(&repo).expect(command);
         assert!(
-            warning.contains(&format!("`{word}`")),
+            warning.contains(&format!("{why} beside a change of directory")),
             "{command}: {warning}"
         );
     }
+    always_runs_because(
+        &fixture(
+            "",
+            "",
+            &quoted_step("cd tools/sub; for i in 1 2; do cd ..; done; sh check.sh"),
+        ),
+        "a loop",
+    );
 }
 
 /// Other ways to change directory, or to run in another one, that cigen doesn't follow.
 #[test]
 fn other_changes_of_directory_always_run() {
-    for (command, word) in [
-        (". ./tools/enter.sh && sh check.sh", ". ./tools/enter.sh"),
-        ("env -C tools sh check.sh", "env -C tools sh check.sh"),
-    ] {
-        always_runs(&fixture("", "", &quoted_step(command)), word);
-    }
-    for (command, word) in [
-        ("alias go='cd tools'; go; sh check.sh", "go=cd tools"),
-        ("CDPATH=tools cd sub; sh ../check.sh", "CDPATH=tools"),
-        ("make -C tools", "make -C tools"),
-        ("make --directory=tools", "make --directory=tools"),
+    always_runs_because(
+        &fixture("", "", &quoted_step(". ./tools/enter.sh && sh check.sh")),
+        "a sourced script",
+    );
+    for (command, why) in [
+        (
+            "env -C tools sh check.sh",
+            "another command's directory option",
+        ),
+        ("alias go='cd tools'; go; sh check.sh", "an alias"),
+        (
+            "CDPATH=tools cd sub; sh ../check.sh",
+            "a variable `cd` reads",
+        ),
+        ("make -C tools", "another command's directory option"),
+        (
+            "make --directory=tools",
+            "another command's directory option",
+        ),
         (
             "git -C tools status && sh tools/check.sh",
-            "git -C tools status",
+            "another command's directory option",
         ),
     ] {
         let repo = fixture("", "", &quoted_step(command));
         let warning = always_runs_warning(&repo).expect(command);
-        assert!(
-            warning.contains(&format!("`{word}`")),
-            "{command}: {warning}"
-        );
+        assert!(warning.contains(why), "{command}: {warning}");
     }
 }
 

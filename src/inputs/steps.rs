@@ -10,11 +10,12 @@
 //! every directory reached so far, keeping only directories that exist, so it stays small.
 
 use super::paths::{
-    Move, Place, Rules, Shell, cd_moves, project_path, resolve, shell_tokens, unquote, words,
+    Move, Place, Rules, Shell, cd_moves, may_change_directory, normalize, resolve, shell_tokens,
+    strict_moves, unquote, words,
 };
 use crate::schema::{CigenConfig, Job};
 use anyhow::Result;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -30,8 +31,10 @@ const BACKSLASH: &str = "a path with a backslash, which separates directories on
 const BASH_WITHOUT_ERREXIT: Shell = Shell {
     windows: false,
     errexit: false,
+    subshell_pipes: false,
 };
 
+mod actions;
 mod follow;
 mod shells;
 use shells::{quoted, runner_shell, shell_named};
@@ -152,7 +155,7 @@ impl<'a> Walk<'a> {
     /// Every file a string in `value` names, from where its step may be.
     fn value(&mut self, value: &Value, starts: &Starts) -> Result<()> {
         match value {
-            Value::String(text) => self.text(text, starts),
+            Value::String(text) => self.text(text, starts, false),
             Value::Array(items) => {
                 for item in items {
                     self.value(item, starts)?;
@@ -185,8 +188,13 @@ impl<'a> Walk<'a> {
                 }
                 // A step's name is a label, not a command.
                 for (key, item) in map {
-                    if key != "name" {
-                        self.value(item, &starts)?;
+                    match (key.as_str(), item) {
+                        ("name", _) => {}
+                        // A script: only these run in the step's shell, where a move matters.
+                        ("run" | "command", Value::String(script)) => {
+                            self.text(script, &starts, true)
+                        }
+                        _ => self.value(item, &starts)?,
                     }
                 }
             }
@@ -195,13 +203,24 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
-    fn text(&mut self, text: &str, starts: &Starts) {
+    /// The files `text` names, from where the script may be when it names them. A `script`
+    /// (a step's `run` or `command`) whose raw text may change directory is placed only if the
+    /// strict grammar reads all of it; any other text keeps the walker's reading.
+    fn text(&mut self, text: &str, starts: &Starts, script: bool) {
+        let normalized = normalize(text, self.rules.circleci());
         let read = |shell: Shell| {
+            // Under `lastpipe` the last command of a pipeline runs in this shell.
+            let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
+            let may_move = script && may_change_directory(&normalized, subshell_pipes).is_some();
             let tokens: Vec<String> = shell_tokens(text, shell.windows)
                 .iter()
                 .map(|token| self.rules.rooted(token))
                 .collect();
-            let moves = cd_moves(&tokens, shell.windows);
+            let moves = if may_move {
+                strict_moves(&normalized, shell.windows, subshell_pipes, &self.rules)
+            } else {
+                cd_moves(&tokens, shell.windows)
+            };
             (tokens, moves)
         };
         let (mut tokens, moves) = read(starts.shell.unwrap_or(BASH_WITHOUT_ERREXIT));
@@ -210,6 +229,7 @@ impl<'a> Walk<'a> {
             let (windows_tokens, windows_moves) = read(Shell {
                 windows: true,
                 errexit: false,
+                subshell_pipes: false,
             });
             if windows_moves != moves {
                 self.unplaced.insert(BACKSLASH.to_string());
@@ -265,30 +285,5 @@ impl<'a> Walk<'a> {
                 }
             }
         }
-    }
-
-    /// `uses: ./path/to/action` depends on every file in the action's directory.
-    fn local_action(&mut self, map: &Map<String, Value>) -> Result<()> {
-        let Some(root) = self.root else {
-            return Ok(());
-        };
-        let Some(Value::String(uses)) = map.get("uses") else {
-            return Ok(());
-        };
-        let Some(relative) = uses.strip_prefix("./").and_then(project_path) else {
-            return Ok(());
-        };
-        let dir = root.join(&relative);
-        if !dir.is_dir() {
-            return Ok(());
-        }
-        for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
-            let entry = entry?;
-            if entry.file_type().is_file() {
-                let path = entry.path().strip_prefix(root)?;
-                self.files.insert(path.to_string_lossy().replace('\\', "/"));
-            }
-        }
-        Ok(())
     }
 }

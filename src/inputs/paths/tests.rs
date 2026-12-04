@@ -156,3 +156,27 @@ fn windows_shells_keep_backslashes_as_separators() {
     assert_eq!(unquote("tools\\sub", true).unwrap(), "tools/sub");
     assert_eq!(unquote("tools\\sub", false).unwrap(), "toolssub");
 }
+
+/// What the tokenizer reads as a here-doc, which only finding file names and steps the guard
+/// passes still depend on.
+#[test]
+fn the_tokenizer_tells_here_docs_from_parameters_and_here_strings() {
+    let here_doc = |text: &str| {
+        shell_tokens(text, false)
+            .iter()
+            .any(|token| token.starts_with(shell::HERE_DOC))
+    };
+    // A CircleCI parameter closes on its own line, and its name is one word.
+    assert!(!here_doc("cd << pipeline.parameters.dir >> && ls"));
+    assert!(here_doc(
+        "cat << pipeline.parameters.dir\nx >>\npipeline.parameters.dir\n"
+    ));
+    assert!(here_doc("cat << a b >> x\nbody\na\n"));
+    assert!(here_doc("cat <<EOF\n>> x\nEOF\n"));
+    // `<<<` is a here-string, at either of its `<<`s.
+    assert!(!here_doc("cat <<<word\nbody\nword\n"));
+    assert!(!here_doc("cat x<<<word\nbody\nword\n"));
+    // A quote that never closes can't be unquoted.
+    assert_eq!(unquote("'open", false), None);
+    assert_eq!(unquote("'tools'/sub", false), Some("tools/sub".to_string()));
+}
