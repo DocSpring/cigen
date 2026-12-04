@@ -7,7 +7,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 - **CLI** (`src/main.rs`): `cigen generate [--config <dir|file>] [--output <dir>]` and `cigen hash` (file-pattern and
   per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support). Without `--output`, generated files go in the
-  project that holds the config, wherever cigen runs. There is no `validate` command.
+  project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
+  the config and exits non-zero with every problem it found; `--format json` prints
+  `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
+  the same way (`src/commands/report.rs`).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -19,6 +22,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   - Steps keep every key they're given. Keys cigen doesn't model (`id`, `shell`, `continue-on-error`, CircleCI's
     `when`) are hashed and passed to the provider untouched; a key can sit beside `run:` or inside it. The GitHub
     provider fails on a key a GitHub step can't have, naming the job and step.
+  - Errors are data (`src/config/error.rs`): file, line (for YAML syntax errors), key path, message and suggestion.
+    The top level is checked first; then each command, workflow and job on its own, so one bad job doesn't hide the
+    problems in the others; then `needs` and input groups across the jobs that parsed. A file that can't be read or
+    parsed as YAML stops loading at that file.
   - A config must name its provider (`provider: github`, `provider: circleci`, or a list).
   - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
     groups; cycles and unknown groups are errors), `services`, `commands`, `workflows.<name>.jobs`.
@@ -80,6 +87,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   reject keys the loader rejects.
 - `tests/github_provider.rs`: what the GitHub provider renders from commands, services and the top-level `github:`
   block, and its errors for steps it can't render.
+- `tests/validate.rs`: `cigen validate` reports several problems at once with their fields in JSON, names the line
+  of a YAML syntax error, and prints the same text as `generate` and `hash --job`.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses or a toolchain pin makes the job
   run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.

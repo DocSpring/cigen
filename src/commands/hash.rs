@@ -101,7 +101,8 @@ fn hash_job(args: &HashArgs, job_id: &str) -> Result<()> {
     let base_dir = canonicalize_path(&args.base_dir)?;
     let config_path = match &args.config {
         Some(path) => resolve_path(&base_dir, path),
-        None => cigen::config::find(&base_dir)?,
+        // As given, so errors name files the way the user wrote the directory.
+        None => cigen::config::find(&args.base_dir)?,
     };
 
     let config = cigen::config::load(&config_path)?;

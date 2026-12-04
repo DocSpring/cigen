@@ -1,0 +1,167 @@
+//! `cigen validate`: every problem in a config, as text or as JSON fields, and `generate`
+//! reporting them the same way.
+
+mod support;
+
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use tempfile::{TempDir, tempdir};
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// A split config with three independent mistakes: a typo in one job, and a typo in an input
+/// group and in `needs` in another.
+fn broken_project() -> TempDir {
+    let dir = tempdir().unwrap();
+    let cigen = dir.path().join(".cigen");
+    write(
+        &cigen.join("config.yml"),
+        "provider: github\ninput_groups:\n  rust: ['src/**']\n",
+    );
+    write(
+        &cigen.join("workflows/ci/jobs/lint.yml"),
+        "stpes:\n  - run: cargo clippy\n",
+    );
+    write(
+        &cigen.join("workflows/ci/jobs/test.yml"),
+        "needs: [lint, buidl]\ninputs: ['@rusty']\nsteps:\n  - run: cargo test\n",
+    );
+    write(
+        &cigen.join("workflows/ci/jobs/build.yml"),
+        "steps:\n  - run: cargo build\n",
+    );
+    dir
+}
+
+fn validate_json(dir: &Path) -> (bool, Value) {
+    let output = support::cigen()
+        .current_dir(dir)
+        .args(["validate", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    (output.status.success(), report)
+}
+
+#[test]
+fn json_errors_carry_file_path_message_and_suggestion_as_fields() {
+    let dir = broken_project();
+    let (success, report) = validate_json(dir.path());
+    assert!(!success, "a broken config exits non-zero");
+    assert_eq!(report["valid"], false);
+    assert_eq!(report["config"], ".cigen");
+    let errors = report["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 3, "{report:#}");
+
+    assert_eq!(errors[0]["file"], ".cigen/workflows/ci/jobs/lint.yml");
+    assert_eq!(
+        errors[0]["path"],
+        serde_json::json!(["workflows", "ci", "jobs", "lint", "stpes"])
+    );
+    assert_eq!(errors[0]["message"], "unknown key `stpes`");
+    assert_eq!(errors[0]["suggestion"], "did you mean `steps`?");
+    assert_eq!(errors[0]["line"], Value::Null);
+
+    assert_eq!(errors[1]["file"], ".cigen/workflows/ci/jobs/test.yml");
+    assert_eq!(errors[1]["suggestion"], "did you mean `@rust`?");
+    // `lint` failed to parse, but it exists: only `buidl` is reported.
+    assert_eq!(
+        errors[2]["message"],
+        "job `test` needs `buidl`, which isn't a job"
+    );
+    assert_eq!(errors[2]["suggestion"], "did you mean `build`?");
+}
+
+#[test]
+fn a_valid_config_passes() {
+    let dir = broken_project();
+    let jobs = dir.path().join(".cigen/workflows/ci/jobs");
+    write(&jobs.join("lint.yml"), "steps:\n  - run: cargo clippy\n");
+    write(
+        &jobs.join("test.yml"),
+        "needs: [lint, build]\ninputs: ['@rust']\nsteps:\n  - run: cargo test\n",
+    );
+    let (success, report) = validate_json(dir.path());
+    assert!(success);
+    assert_eq!(
+        report,
+        serde_json::json!({ "valid": true, "config": ".cigen", "errors": [] })
+    );
+
+    let output = support::cigen()
+        .current_dir(dir.path())
+        .arg("validate")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        ".cigen is valid: 3 job(s) in 1 workflow(s).\n"
+    );
+}
+
+#[test]
+fn yaml_syntax_errors_name_the_line() {
+    let dir = tempdir().unwrap();
+    write(
+        &dir.path().join("cigen.yml"),
+        "provider: github\nworkflows:\n  ci: [\n",
+    );
+    let (success, report) = validate_json(dir.path());
+    assert!(!success);
+    let error = &report["errors"][0];
+    assert_eq!(error["file"], "cigen.yml");
+    assert!(error["line"].as_u64().is_some(), "{report:#}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("invalid YAML")
+    );
+}
+
+#[test]
+fn a_missing_config_is_reported_as_data_too() {
+    let dir = tempdir().unwrap();
+    let (success, report) = validate_json(dir.path());
+    assert!(!success);
+    assert_eq!(report["config"], Value::Null);
+    assert!(
+        report["errors"][0]["suggestion"]
+            .as_str()
+            .unwrap()
+            .contains("cigen.yml")
+    );
+}
+
+#[test]
+fn validate_and_generate_print_the_same_errors() {
+    let dir = broken_project();
+    let stderr = |args: &[&str]| {
+        let output = support::cigen()
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let validate = stderr(&["validate"]);
+    assert!(
+        validate.contains(
+            "error: .cigen/workflows/ci/jobs/lint.yml (at workflows.ci.jobs.lint.stpes): \
+             unknown key `stpes`\n  help: did you mean `steps`?\n"
+        ),
+        "{validate}"
+    );
+    assert!(
+        validate.contains("The config has 3 problems."),
+        "{validate}"
+    );
+    assert_eq!(stderr(&["generate"]), validate);
+    assert_eq!(stderr(&["hash", "--job", "test"]), validate);
+}

@@ -124,3 +124,15 @@ pub enum WorkflowConditionKind {
     Env,
     Expression,
 }
+
+impl WorkflowConditionKind {
+    /// The key that sets this kind of condition.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Parameter => "parameter",
+            Self::Variable => "variable",
+            Self::Env => "env",
+            Self::Expression => "expression",
+        }
+    }
+}

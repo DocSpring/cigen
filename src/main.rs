@@ -1,5 +1,6 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use std::process::ExitCode;
 
 mod commands;
 
@@ -36,12 +37,28 @@ enum Commands {
         #[command(flatten)]
         args: commands::HashArgs,
     },
+    /// Check the config and list every problem in it
+    Validate {
+        #[command(flatten)]
+        args: commands::ValidateArgs,
+    },
 }
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
     let cli = Cli::parse();
     init_logging(cli.verbose);
+    match run(cli) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            commands::report::print_error(&error);
+            ExitCode::FAILURE
+        }
+    }
+}
 
+/// Runs the command. `Ok(false)` means it failed and has already said why.
+fn run(cli: Cli) -> Result<bool> {
     match cli.command {
         Some(Commands::Generate { config, output }) => {
             commands::generate_command(config, output)?;
@@ -49,13 +66,14 @@ fn main() -> Result<()> {
         Some(Commands::Hash { args }) => {
             commands::hash_command(args)?;
         }
+        Some(Commands::Validate { args }) => return commands::validate_command(args),
         None => {
             // Default to generate command
             commands::generate_command(None, None)?;
         }
     }
 
-    Ok(())
+    Ok(true)
 }
 
 fn init_logging(verbose: u8) {

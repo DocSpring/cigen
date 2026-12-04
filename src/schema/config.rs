@@ -1,6 +1,9 @@
 use anyhow::Context;
 use serde_yaml::Mapping;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::config::ConfigError;
+use crate::config::suggest::closest;
 
 use super::command::CommandDefinition;
 use super::job::Job;
@@ -45,50 +48,70 @@ impl CigenConfig {
         }
     }
 
-    /// Validate the configuration
-    pub fn validate(&self) -> anyhow::Result<()> {
-        // Validate at least one job is defined
-        if self.jobs.is_empty() {
-            anyhow::bail!("Configuration must define at least one job");
+    /// Checks across jobs and workflows. `broken` names jobs that exist but failed to parse,
+    /// so naming one in `needs` isn't reported again. Errors carry key paths, not files.
+    pub fn validate(&self, broken: &BTreeSet<String>) -> Vec<ConfigError> {
+        let mut errors = Vec::new();
+        if self.jobs.is_empty() && broken.is_empty() {
+            errors.push(
+                ConfigError::new("the config defines no jobs")
+                    .at(&["workflows"])
+                    .suggest("Add a job under `workflows.<name>.jobs`."),
+            );
         }
 
-        // Validate job references in needs
+        let ids: Vec<&str> = self.jobs.keys().map(String::as_str).collect();
         for (job_id, job) in &self.jobs {
+            let workflow = job.workflow.as_deref().unwrap_or_default();
+            let at = ["workflows", workflow, "jobs", job_id, "needs"];
             for needed_job in &job.needs {
-                if !self.jobs.contains_key(needed_job) {
-                    anyhow::bail!(
-                        "Job '{}' references unknown job '{}' in needs",
-                        job_id,
-                        needed_job
+                if needed_job == job_id {
+                    errors.push(
+                        ConfigError::new(format!("job `{job_id}` needs itself"))
+                            .at(&at)
+                            .suggest(format!("Remove `{job_id}` from its `needs`.")),
                     );
+                } else if !self.jobs.contains_key(needed_job) && !broken.contains(needed_job) {
+                    let error = ConfigError::new(format!(
+                        "job `{job_id}` needs `{needed_job}`, which isn't a job"
+                    ))
+                    .at(&at);
+                    errors.push(match closest(needed_job, &ids) {
+                        Some(close) => error.suggest(format!("did you mean `{close}`?")),
+                        None => error.suggest(format!("Job ids: {}.", ids.join(", "))),
+                    });
                 }
-            }
-
-            // Check for self-reference
-            if job.needs.contains(job_id) {
-                anyhow::bail!("Job '{}' cannot depend on itself", job_id);
             }
         }
 
         let providers = self.get_providers();
         for (workflow_id, workflow) in &self.workflows {
-            for condition in &workflow.run_when {
-                condition.validate().with_context(|| {
-                    format!(
-                        "Invalid condition in workflow '{}': {:?}",
-                        workflow_id, condition
-                    )
-                })?;
-                if matches!(condition.kind(), Some(WorkflowConditionKind::Expression))
+            for (index, condition) in workflow.run_when.iter().enumerate() {
+                let index = index.to_string();
+                let at = [
+                    "workflows",
+                    workflow_id.as_str(),
+                    "run_when",
+                    index.as_str(),
+                ];
+                let Some(kind) = condition.kind() else {
+                    errors.push(
+                        ConfigError::new("a workflow condition needs a kind")
+                            .at(&at)
+                            .suggest("Set one of `parameter`, `variable`, `env` or `expression`."),
+                    );
+                    continue;
+                };
+                if kind == WorkflowConditionKind::Expression
                     && condition
                         .expression
                         .as_ref()
-                        .map(|s| s.trim().is_empty())
-                        .unwrap_or(true)
+                        .is_none_or(|s| s.trim().is_empty())
                 {
-                    anyhow::bail!(
-                        "Workflow '{}' has an expression condition with an empty expression",
-                        workflow_id
+                    errors.push(
+                        ConfigError::new("the expression condition is empty")
+                            .at(&at)
+                            .suggest("Write the expression, or remove the condition."),
                     );
                 }
 
@@ -100,19 +123,26 @@ impl CigenConfig {
                     };
 
                 for provider in target_providers {
-                    if !provider_supports_condition(provider, condition.kind()) {
-                        anyhow::bail!(
-                            "Workflow '{}' uses a {:?} condition that is not supported by provider '{}'",
-                            workflow_id,
-                            condition.kind().unwrap_or(WorkflowConditionKind::Parameter),
-                            provider
+                    if !provider_supports_condition(provider, Some(kind)) {
+                        let supported = match provider {
+                            "circleci" => "CircleCI supports `parameter` conditions.",
+                            "github" => "GitHub Actions supports `expression` conditions.",
+                            _ => "Set `provider:` on the condition to a provider that supports it.",
+                        };
+                        errors.push(
+                            ConfigError::new(format!(
+                                "provider `{provider}` doesn't support {} conditions",
+                                kind.name()
+                            ))
+                            .at(&at)
+                            .suggest(supported),
                         );
                     }
                 }
             }
         }
 
-        Ok(())
+        errors
     }
 
     /// The glob patterns of an input group, with `@group` references expanded. Fails on an
