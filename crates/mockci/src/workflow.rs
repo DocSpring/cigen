@@ -32,6 +32,9 @@ pub struct Job {
     pub outputs: BTreeMap<String, String>,
     pub shell: Option<String>,
     pub continue_on_error: bool,
+    /// `timeout-minutes`, as written. mockci doesn't time anything; `Simulator::time_out_during`
+    /// says when it runs out.
+    pub timeout_minutes: Option<String>,
     /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
     pub has_matrix: bool,
     /// Whether the job may request an OIDC token (`id-token: write`, its own or the workflow's).
@@ -61,6 +64,8 @@ pub struct Step {
     pub shell: Option<String>,
     pub working_directory: Option<String>,
     pub continue_on_error: bool,
+    /// `timeout-minutes`, as written (see `Job::timeout_minutes`).
+    pub timeout_minutes: Option<String>,
 }
 
 impl Step {
@@ -216,6 +221,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         outputs: string_map(map, "outputs")?,
         shell,
         continue_on_error: optional_bool(map, "continue-on-error")?,
+        timeout_minutes: optional_scalar(map, "timeout-minutes")?,
         has_matrix,
         id_token: false,
         steps,
@@ -240,6 +246,7 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
         shell: optional_scalar(map, "shell")?,
         working_directory: optional_scalar(map, "working-directory")?,
         continue_on_error: optional_bool(map, "continue-on-error")?,
+        timeout_minutes: optional_scalar(map, "timeout-minutes")?,
     };
     match (&step.uses, &step.run) {
         (Some(_), Some(_)) => bail!("a step can't have both `uses` and `run`"),

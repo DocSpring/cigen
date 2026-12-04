@@ -34,6 +34,14 @@ what GitHub would do with it.
   skipped an `if: cancelled()` step there). The run concludes `cancelled`. "Re-run failed jobs" refuses a run with a
   cancelled job, since GitHub doesn't document which jobs it would run. GitHub re-evaluates a running job's `if` on
   cancel and force-stops it after 5 minutes; mockci cancels at once.
+- **Timeouts:** `Simulator::time_out_during(job, step)` makes a `timeout-minutes` run out while that step runs,
+  modelling https://github.com/DocSpring/cigen/actions/runs/47341295662 (`tests/mockci_timeouts.rs` replays it). The
+  step's own `timeout-minutes` fails the step (`##[error]The action '<step>' has timed out after <n> minutes.`;
+  `continue-on-error` makes its conclusion `success`), and the job goes on as after any failure. Otherwise the job's
+  runs out: the step and the job end `cancelled`, and the job's later steps run only with `always()` or
+  `cancelled()` (`job.status` is `cancelled`). The run isn't cancelled: jobs that need the timed-out job are skipped
+  unless their `if` has `always()` or `!cancelled()`, and the run concludes `failure`. A time-out where neither the
+  step nor its job sets `timeout-minutes` is an error. Nothing is timed: mockci never stops a slow step.
 - **Service containers** (`src/services.rs`): a job's `services` are parsed strictly (each needs an `image`; `ports`
   must be ports), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
@@ -219,9 +227,7 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, `timeout-minutes` (a job that times out ends `cancelled`, but the run isn't cancelled: its plain and
-`failure()` dependents are skipped and its `!cancelled()` ones run, as
-https://github.com/DocSpring/cigen/actions/runs/47341295662 showed), "re-run failed jobs" after a cancel, expressions in a job's `name`, cache size limits, concurrency groups, reusable workflows, and
+Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, cache size limits, concurrency groups, reusable workflows, and
 running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's

@@ -5,6 +5,7 @@
 use crate::db::Db;
 use crate::event::Event;
 use crate::graph::{job_order, needs_context};
+use crate::interrupt::{Interrupt, Interruption};
 use crate::job::{self, JobContext};
 use crate::job_if;
 use crate::oidc::OidcProvider;
@@ -38,8 +39,8 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
-    /// The next run is cancelled when this job reaches this step: `(job id, step name)`.
-    pub(crate) cancel_at: Option<(String, String)>,
+    /// Where the next run is cancelled or times out.
+    pub(crate) interrupt: Option<Interrupt>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
     _state: TempDir,
@@ -72,7 +73,7 @@ impl Simulator {
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
-            cancel_at: None,
+            interrupt: None,
             keep,
             _state: state,
         })
@@ -157,7 +158,26 @@ impl Simulator {
     /// finished keep their results. Observed on GitHub: see MOCK_CI.md. It applies to the next
     /// run only.
     pub fn cancel_during(&mut self, job: &str, step: &str) -> &mut Self {
-        self.cancel_at = Some((job.to_string(), step.to_string()));
+        self.interrupt(job, step, Interruption::Cancel)
+    }
+
+    /// Times the next run (or re-run) out when job `job` reaches the step named `step`: the
+    /// step's own `timeout-minutes` runs out if it has one, else the job's, and the run fails
+    /// if neither sets one. A step that times out fails (`continue-on-error` applies). A job that
+    /// times out ends `cancelled`, its later steps running only with `always()` or `cancelled()`,
+    /// but the run isn't cancelled: jobs that need it are skipped unless their `if` has
+    /// `always()` or `!cancelled()`, and the run concludes `failure`. Observed on GitHub: see
+    /// MOCK_CI.md.
+    pub fn time_out_during(&mut self, job: &str, step: &str) -> &mut Self {
+        self.interrupt(job, step, Interruption::TimeOut)
+    }
+
+    fn interrupt(&mut self, job: &str, step: &str, kind: Interruption) -> &mut Self {
+        self.interrupt = Some(Interrupt {
+            job: job.to_string(),
+            step: step.to_string(),
+            kind,
+        });
         self
     }
 
@@ -216,8 +236,16 @@ impl Simulator {
         }
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
         let github = event.github_context("", run_id, attempt);
-        let cancel_at = self.cancel_at.take();
+        let interrupt = self.interrupt.take();
+        if let Some(interrupt) = interrupt
+            .as_ref()
+            .filter(|i| i.kind == Interruption::TimeOut)
+        {
+            interrupt.check_timeout(workflow)?;
+        }
+        // The run was cancelled.
         let mut cancelled = false;
+        let mut interrupted = false;
         for id in job_order(workflow)? {
             if let Some(report) = kept.get(&id) {
                 reports.insert(id, report.clone());
@@ -250,10 +278,10 @@ impl Simulator {
                         .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("home"),
-                    cancel_at: cancel_at
+                    interrupt: interrupt
                         .as_ref()
-                        .filter(|(job, _)| *job == id && !cancelled)
-                        .map(|(_, step)| step.as_str()),
+                        .filter(|interrupt| interrupt.job == id && !cancelled)
+                        .map(|interrupt| (interrupt.step.as_str(), interrupt.kind)),
                 };
                 job::run(&ctx, workflow, job, &needs)?
             } else {
@@ -283,17 +311,32 @@ impl Simulator {
             }
             self.db
                 .finish_job(job_row, report.check_conclusion().as_str())?;
-            if report.result == Outcome::Cancelled {
-                cancelled = true;
+            if let Some(interrupt) = interrupt.as_ref().filter(|i| i.job == id) {
+                let stopped = report.steps.iter().any(|step| {
+                    step.name == interrupt.step
+                        && matches!(step.outcome, Outcome::Cancelled | Outcome::Failure)
+                });
+                if stopped && !interrupted {
+                    interrupted = true;
+                    cancelled = interrupt.kind == Interruption::Cancel;
+                }
             }
             reports.insert(id, report);
         }
-        if let Some((job, step)) = cancel_at.filter(|_| !cancelled) {
-            bail!("the run was to be cancelled at step `{step}` of job `{job}`, which never ran");
+        if let Some(interrupt) = interrupt.filter(|_| !interrupted) {
+            bail!(
+                "the run was to be interrupted at step `{}` of job `{}`, which never ran",
+                interrupt.step,
+                interrupt.job
+            );
         }
+        // A job that timed out is `cancelled`, and fails the run as a failure does.
         let conclusion = if cancelled {
             Outcome::Cancelled
-        } else if reports.values().any(|job| job.result == Outcome::Failure) {
+        } else if reports
+            .values()
+            .any(|job| matches!(job.result, Outcome::Failure | Outcome::Cancelled))
+        {
             Outcome::Failure
         } else {
             Outcome::Success

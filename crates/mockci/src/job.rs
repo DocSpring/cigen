@@ -4,6 +4,7 @@
 use crate::actions::{self, PostStep};
 use crate::event::Event;
 use crate::expr::{self, Scope, Status, Value};
+use crate::interrupt::Interruption;
 use crate::job_env;
 use crate::report::{JobReport, Outcome, StepReport};
 use crate::services::{self, Service};
@@ -27,8 +28,8 @@ pub struct JobContext<'a> {
     pub temp: PathBuf,
     /// The job's `HOME`, empty at the start of every job like a fresh hosted runner's.
     pub home: PathBuf,
-    /// The step (by name) during which the run is cancelled, if it's in this job.
-    pub cancel_at: Option<&'a str>,
+    /// The step (by name) during which the run is cancelled or times out, if it's in this job.
+    pub interrupt: Option<(&'a str, Interruption)>,
 }
 
 impl JobContext<'_> {
@@ -54,7 +55,7 @@ struct State {
     path: Vec<String>,
     steps: BTreeMap<String, Value>,
     failed: bool,
-    /// The run was cancelled while this job ran.
+    /// The run was cancelled, or the job timed out, while this job ran.
     cancelled: bool,
     reports: Vec<StepReport>,
     posts: Vec<(String, PostStep)>,
@@ -150,18 +151,11 @@ fn run_step(
     state: &mut State,
 ) -> Result<()> {
     let name = step.display_name();
-    // The cancel arrives while this step runs: it stops, and the rest are evaluated again with
-    // `cancelled()` true (observed on GitHub; see MOCK_CI.md).
-    if !state.cancelled && ctx.cancel_at == Some(name.as_str()) {
-        state.cancelled = true;
-        state.record(
-            step,
-            name,
-            Outcome::Cancelled,
-            Outcome::Cancelled,
-            "the run was cancelled during this step".into(),
-            BTreeMap::new(),
-        );
+    if let Some((_, kind)) = ctx
+        .interrupt
+        .filter(|(at, _)| !state.cancelled && *at == name)
+    {
+        interrupt(job, step, name, kind, state);
         return Ok(());
     }
     let scope = state.scope(ctx, github, needs, &BTreeMap::new());
@@ -227,6 +221,50 @@ fn run_step(
     }
     state.record(step, name, outcome, conclusion, log, outputs);
     Ok(())
+}
+
+/// The step is stopped (observed on GitHub; see MOCK_CI.md). A cancel, or the job's
+/// `timeout-minutes`, cancels it, and the rest are evaluated with `cancelled()` true. The step's
+/// own `timeout-minutes` fails it, and the rest are evaluated as after any failure.
+fn interrupt(job: &Job, step: &Step, name: String, kind: Interruption, state: &mut State) {
+    let step_timeout = step
+        .timeout_minutes
+        .as_deref()
+        .filter(|_| kind == Interruption::TimeOut);
+    if let Some(minutes) = step_timeout {
+        let conclusion = if step.continue_on_error {
+            Outcome::Success
+        } else {
+            state.failed = true;
+            Outcome::Failure
+        };
+        let log = format!("##[error]The action '{name}' has timed out after {minutes} minutes.");
+        state.record(
+            step,
+            name,
+            Outcome::Failure,
+            conclusion,
+            log,
+            BTreeMap::new(),
+        );
+        return;
+    }
+    let log = match kind {
+        Interruption::Cancel => "the run was cancelled during this step".to_string(),
+        Interruption::TimeOut => format!(
+            "the job's timeout-minutes ({}) ran out during this step",
+            job.timeout_minutes.as_deref().unwrap_or_default()
+        ),
+    };
+    state.cancelled = true;
+    state.record(
+        step,
+        name,
+        Outcome::Cancelled,
+        Outcome::Cancelled,
+        log,
+        BTreeMap::new(),
+    );
 }
 
 impl State {

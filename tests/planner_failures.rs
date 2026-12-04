@@ -237,3 +237,59 @@ fn a_job_whose_if_uses_success_runs_when_its_inputs_change() {
         "{broken}"
     );
 }
+
+/// A planned job that times out ends `cancelled` without cancelling the run (as on GitHub; see
+/// MOCK_CI.md): the gate fails on it, nothing records it, and it runs again.
+#[test]
+fn a_planned_job_that_times_out_fails_the_gate_and_runs_again() {
+    let repo = fixture_with("        github:\n          timeout-minutes: 10\n", "");
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    sim.time_out_during("test", "Run tests");
+    let timed_out = run(&mut sim, &push(&sha));
+    assert_eq!(timed_out.conclusion, Outcome::Failure, "{timed_out}");
+    assert_eq!(
+        timed_out.job("test").result,
+        Outcome::Cancelled,
+        "{timed_out}"
+    );
+    assert_eq!(
+        timed_out.job("cigen_gate").result,
+        Outcome::Failure,
+        "{timed_out}"
+    );
+    assert!(
+        !timed_out.job("cigen_gate").ran("Record test"),
+        "{timed_out}"
+    );
+
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    assert_eq!(ran(&again), ["build", "test"], "{again}");
+}
+
+/// A planner that times out leaves its plan empty, and the run isn't cancelled, so every job
+/// runs (`!cancelled()` holds) and the gate, which doesn't need `cigen_plan`, judges them.
+#[test]
+fn a_planner_that_times_out_runs_everything() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+
+    let sha = break_planner(
+        &repo,
+        "  cigen_plan:\n",
+        "  cigen_plan:\n    timeout-minutes: 5\n",
+    );
+    sim.time_out_during("cigen_plan", "Plan the jobs");
+    let timed_out = run(&mut sim, &push(&sha));
+    assert_eq!(
+        timed_out.job("cigen_plan").result,
+        Outcome::Cancelled,
+        "{timed_out}"
+    );
+    // The run fails on the planner's `cancelled`, but the required check passes: every job ran.
+    assert_eq!(timed_out.conclusion, Outcome::Failure, "{timed_out}");
+    green(&timed_out);
+    assert_eq!(ran(&timed_out), PLANNED, "{timed_out}");
+}

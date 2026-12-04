@@ -16,6 +16,7 @@ mod event;
 pub mod expr;
 pub mod git;
 mod graph;
+mod interrupt;
 mod job;
 mod job_env;
 mod job_if;
