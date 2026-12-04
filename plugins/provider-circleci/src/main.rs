@@ -12,6 +12,7 @@ mod commands;
 mod conditions;
 mod context;
 mod gate;
+mod heredoc;
 mod install;
 mod job;
 mod job_keys;

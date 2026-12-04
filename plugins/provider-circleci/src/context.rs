@@ -2,8 +2,8 @@
 use crate::conditions::WorkflowRunCondition;
 use crate::main_config::generate_main_config;
 use crate::options::{
-    CheckoutConfig, ServiceDefinition, SetupOptions, extract_checkout_config, extract_services,
-    extract_setup_options,
+    CheckoutConfig, PinnedOrbs, ServiceDefinition, SetupOptions, extract_checkout_config,
+    extract_pinned_orbs, extract_services, extract_setup_options,
 };
 use crate::setup_config::generate_setup_config;
 use anyhow::{Context, Result, bail};
@@ -31,8 +31,10 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) config_flag: String,
     /// The cigen release jobs install: the version that is generating.
     pub(crate) version: String,
-    /// Jobs that use pipeline values, which their hash can't cover, so they're never planned.
-    pub(crate) uses_pipeline_values: std::collections::BTreeSet<String>,
+    /// Orbs whose commands read no pipeline values (`orbs_without_pipeline_values`).
+    pub(crate) orbs_without_pipeline_values: PinnedOrbs,
+    /// The pipeline values each job uses, and the jobs that always run (`pipeline_values.rs`).
+    pub(crate) pipeline: crate::pipeline_values::PipelineUses,
 }
 
 /// `core_version` is the version of the cigen that is generating, from the handshake.
@@ -52,6 +54,7 @@ pub(crate) fn build_circleci_fragments(
     let raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
         .context("Failed to parse raw configuration from schema")?;
 
+    let orbs_without_pipeline_values = extract_pinned_orbs(&raw_config)?;
     let mut context = CircleciContext {
         schema,
         setup_options: extract_setup_options(&raw_config)?,
@@ -61,9 +64,10 @@ pub(crate) fn build_circleci_fragments(
         raw_config,
         config_flag: config_flag(&schema.config_file)?,
         version: core_version.to_string(),
-        uses_pipeline_values: Default::default(),
+        orbs_without_pipeline_values,
+        pipeline: Default::default(),
     };
-    context.uses_pipeline_values = crate::pipeline_values::jobs_using_pipeline_values(&context)?;
+    context.pipeline = crate::pipeline_values::scan_jobs(&context)?;
 
     let mut fragments = Vec::new();
 
