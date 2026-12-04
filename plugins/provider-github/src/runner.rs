@@ -20,7 +20,6 @@ pub(crate) fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
 }
 
 /// The OS of each run of `job`: `runner_platforms` without the architecture.
-#[cfg(test)]
 pub(crate) fn runner_oses(job: &JobDefinition) -> Vec<Option<cigen::schema::RunnerOs>> {
     runner_platforms(job)
         .into_iter()
