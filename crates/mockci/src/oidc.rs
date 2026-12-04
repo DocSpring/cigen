@@ -34,4 +34,7 @@ pub struct OidcGrant {
 /// Issues token requests for a run's claims.
 pub trait OidcProvider {
     fn grant(&self, claims: &OidcClaims) -> OidcGrant;
+    /// Called when the job holding `grant` ends, failed or not: GitHub's request token stops
+    /// working then, and its ID tokens expire within minutes.
+    fn revoke(&self, grant: &OidcGrant);
 }

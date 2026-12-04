@@ -1,99 +1,19 @@
-//! The reference store over real HTTP: scopes come from the token, never the body, and each
-//! failure mode fails the way a real store would.
+//! The reference store over real HTTP: scopes come from the token, never the body, and only
+//! events that run their own ref's code may record.
 
-use cigen_mockci::{OidcClaims, OidcProvider};
-use cigen_passstore::{Mode, PassStore};
-use serde_json::{Value, json};
-use std::io::{Read, Write};
-use std::net::TcpStream;
-use std::time::{Duration, Instant};
+mod common;
 
-/// Sends one request and returns the status (0 if the connection closed with no answer) and
-/// the body.
-fn send(url: &str, method: &str, path_and_query: &str, token: &str, body: &str) -> (u16, String) {
-    let address = url.trim_start_matches("http://");
-    let mut stream = TcpStream::connect(address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    write!(
-        stream,
-        "{method} {path_and_query} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    )
-    .unwrap();
-    let mut response = String::new();
-    let _ = stream.read_to_string(&mut response);
-    let status = response
-        .split_whitespace()
-        .nth(1)
-        .and_then(|code| code.parse().ok())
-        .unwrap_or(0);
-    let body = response
-        .split_once("\r\n\r\n")
-        .map(|(_, body)| body.to_string())
-        .unwrap_or_default();
-    (status, body)
+use cigen_passstore::{RECORDING_EVENTS, Scope};
+use common::{KEY, claims, lookup, record, send, store, token};
+use serde_json::json;
+
+fn scopes(store: &cigen_passstore::PassStore) -> Vec<Scope> {
+    store.passes().into_iter().map(|pass| pass.scope).collect()
 }
-
-fn claims(repository_id: u64, event: &str, git_ref: &str) -> OidcClaims {
-    OidcClaims {
-        repository: "mockci/repo".into(),
-        repository_id,
-        repository_owner_id: 7,
-        git_ref: git_ref.into(),
-        event_name: event.into(),
-        sha: "abc123".into(),
-        job_workflow_ref: format!("mockci/repo/.github/workflows/ci.yml@{git_ref}"),
-        run_id: 1,
-        run_attempt: 1,
-    }
-}
-
-/// A token for these claims, fetched the way a job fetches one.
-fn token(store: &PassStore, claims: &OidcClaims, audience: &str) -> String {
-    let grant = store.oidc().grant(claims);
-    let path = grant
-        .request_url
-        .trim_start_matches(store.url())
-        .to_string();
-    let (status, body) = send(
-        store.url(),
-        "GET",
-        &format!("{path}&audience={audience}"),
-        &grant.request_token,
-        "",
-    );
-    assert_eq!(status, 200, "{body}");
-    let value: Value = serde_json::from_str(&body).unwrap();
-    value["value"].as_str().unwrap().to_string()
-}
-
-fn record(store: &PassStore, token: &str, key: &str) -> u16 {
-    let body = json!({ "key": key, "job": "test", "sha": "forged", "ref": "refs/heads/main" });
-    send(store.url(), "POST", "/v1/record", token, &body.to_string()).0
-}
-
-/// The scopes (`trusted` or `ref`) of the passes a lookup of `key` returns.
-fn lookup(store: &PassStore, token: &str, key: &str) -> Vec<String> {
-    let body = json!({ "keys": [key] }).to_string();
-    let (status, body) = send(store.url(), "POST", "/v1/lookup", token, &body);
-    assert_eq!(status, 200, "{body}");
-    let value: Value = serde_json::from_str(&body).unwrap();
-    value["passed"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|pass| pass["scope"].as_str().unwrap().to_string())
-        .collect()
-}
-
-const KEY: &str = "cigen/1/0/test/9f2c";
 
 #[test]
 fn a_pull_request_writes_its_own_scope_whatever_its_body_says() {
-    let store = PassStore::start().unwrap();
+    let store = store();
     let pr = token(
         &store,
         &claims(1, "pull_request", "refs/pull/1/merge"),
@@ -108,29 +28,19 @@ fn a_pull_request_writes_its_own_scope_whatever_its_body_says() {
 
     assert_eq!(record(&store, &pr, KEY), 201);
     let passes = store.passes();
-    assert_eq!(passes[0].scope, "refs/pull/1/merge", "{passes:?}");
+    assert_eq!(passes[0].scope, Scope::Ref("refs/pull/1/merge".into()));
     assert_eq!(
         passes[0].git_ref, "refs/pull/1/merge",
         "the token's ref, not the body's"
     );
     assert_eq!(passes[0].sha, "abc123");
 
-    assert!(
-        lookup(&store, &main, KEY).is_empty(),
-        "main can't read a PR's pass"
-    );
-    assert!(
-        lookup(&store, &other_pr, KEY).is_empty(),
-        "nor can another PR"
-    );
+    assert!(lookup(&store, &main, KEY).is_empty(), "main can't read it");
+    assert!(lookup(&store, &other_pr, KEY).is_empty(), "nor can a PR");
     assert_eq!(lookup(&store, &pr, KEY), ["ref"]);
 
     assert_eq!(record(&store, &main, KEY), 201);
-    assert_eq!(
-        lookup(&store, &other_pr, KEY),
-        ["trusted"],
-        "PRs read main's passes"
-    );
+    assert_eq!(lookup(&store, &other_pr, KEY), ["trusted"]);
     assert_eq!(lookup(&store, &pr, KEY), ["ref"], "own scope first");
     // A record is never changed: recording again is a 200.
     assert_eq!(record(&store, &main, KEY), 200);
@@ -138,46 +48,89 @@ fn a_pull_request_writes_its_own_scope_whatever_its_body_says() {
 }
 
 #[test]
-fn repositories_and_untrusted_triggers_are_kept_apart() {
-    let store = PassStore::start().unwrap();
+fn only_events_that_run_their_own_refs_code_may_record() {
+    let store = store();
+    // On `main`, each of these runs the default branch's workflow on input it doesn't control.
+    for event in [
+        "pull_request_target",
+        "workflow_run",
+        "issue_comment",
+        "check_run",
+        "deployment_status",
+        "repository_dispatch",
+    ] {
+        let untrusted = token(&store, &claims(1, event, "refs/heads/main"), "cigen");
+        assert_eq!(record(&store, &untrusted, KEY), 403, "{event}");
+        assert!(lookup(&store, &untrusted, KEY).is_empty(), "{event}");
+    }
+    assert!(store.passes().is_empty());
+
+    // A nightly run on `main` records into main's ref scope; a comment can't plant one there.
+    for (n, event) in RECORDING_EVENTS.iter().enumerate() {
+        let run = token(&store, &claims(1, event, "refs/heads/main"), "cigen");
+        assert_eq!(record(&store, &run, &format!("cigen/1/0/job/{n}")), 201);
+    }
+    assert_eq!(
+        scopes(&store)
+            .iter()
+            .filter(|s| **s == Scope::Trusted)
+            .count(),
+        1,
+        "only the push is trusted: {:?}",
+        scopes(&store)
+    );
+}
+
+#[test]
+fn repositories_are_kept_apart_and_trust_must_be_configured() {
+    let store = store();
     let main = token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
     let other_repo = token(&store, &claims(2, "push", "refs/heads/main"), "cigen");
     assert_eq!(record(&store, &main, KEY), 201);
     assert!(lookup(&store, &other_repo, KEY).is_empty());
 
-    let target = token(
+    // Repository 2's default branch isn't known, so even its push to main gets a ref scope.
+    assert_eq!(record(&store, &other_repo, KEY), 201);
+    assert!(
+        store
+            .passes()
+            .iter()
+            .any(|pass| pass.repository_id == 2
+                && pass.scope == Scope::Ref("refs/heads/main".into()))
+    );
+    let pr = token(
         &store,
-        &claims(1, "pull_request_target", "refs/heads/main"),
+        &claims(2, "pull_request", "refs/pull/1/merge"),
         "cigen",
     );
-    assert_eq!(record(&store, &target, KEY), 403);
-    assert_eq!(
-        lookup(&store, &target, KEY),
-        ["trusted"],
-        "it may still look up"
-    );
+    assert!(lookup(&store, &pr, KEY).is_empty());
 
     // A push to a branch that isn't trusted gets its own scope; listing it trusts it.
-    let release = claims(1, "push", "refs/heads/release");
-    let release_token = token(&store, &release, "cigen");
-    assert_eq!(record(&store, &release_token, "cigen/1/0/build/1"), 201);
+    let release = token(&store, &claims(1, "push", "refs/heads/release"), "cigen");
+    assert_eq!(record(&store, &release, "cigen/1/0/build/1"), 201);
     store.trust_ref(1, "refs/heads/release");
-    assert_eq!(record(&store, &release_token, "cigen/1/0/build/2"), 201);
-    let scopes: Vec<String> = store.passes().iter().map(|p| p.scope.clone()).collect();
-    assert!(
-        scopes.contains(&"refs/heads/release".to_string()),
-        "{scopes:?}"
-    );
+    assert_eq!(record(&store, &release, "cigen/1/0/build/2"), 201);
+    let scopes = scopes(&store);
+    assert!(scopes.contains(&Scope::Ref("refs/heads/release".into())));
+    assert_eq!(scopes.iter().filter(|s| **s == Scope::Trusted).count(), 2);
+}
+
+#[test]
+fn a_ref_claim_that_isnt_a_ref_is_refused() {
+    let store = store();
+    let forged = token(&store, &claims(1, "push", "trusted"), "cigen");
+    assert_eq!(record(&store, &forged, KEY), 403);
+    let body = json!({ "keys": [KEY] }).to_string();
     assert_eq!(
-        scopes.iter().filter(|s| *s == "trusted").count(),
-        2,
-        "{scopes:?}"
+        send(store.url(), "POST", "/v1/lookup", &forged, &body).0,
+        403
     );
+    assert!(store.passes().is_empty());
 }
 
 #[test]
 fn requests_without_a_valid_token_or_body_are_refused() {
-    let store = PassStore::start().unwrap();
+    let store = store();
     let body = json!({ "keys": [KEY] }).to_string();
     assert_eq!(
         send(store.url(), "POST", "/v1/lookup", "made-up", &body).0,
@@ -201,39 +154,8 @@ fn requests_without_a_valid_token_or_body_are_refused() {
     let too_many: Vec<String> = (0..257).map(|n| format!("cigen/1/0/t/{n}")).collect();
     let body = json!({ "keys": too_many }).to_string();
     assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 400);
+    let body = json!({ "keys": ["cigen/1/0/test"] }).to_string();
+    assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 400);
     assert_eq!(record(&store, &main, "not-a-cigen-key"), 400);
-}
-
-#[test]
-fn each_mode_fails_the_way_a_real_store_does() {
-    let store = PassStore::start().unwrap();
-    let main = token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
-    let body = json!({ "keys": [KEY] }).to_string();
-
-    store.set_mode(Mode::Down);
-    assert_eq!(
-        send(store.url(), "POST", "/v1/lookup", &main, &body),
-        (0, String::new())
-    );
-    // Tokens come from GitHub, not the store, so they still work.
-    token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
-
-    store.set_mode(Mode::Garbage);
-    let (status, garbage) = send(store.url(), "POST", "/v1/lookup", &main, &body);
-    assert_eq!(status, 200);
-    assert!(
-        serde_json::from_str::<Value>(&garbage).is_err(),
-        "{garbage}"
-    );
-
-    store.set_mode(Mode::Error);
-    assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 500);
-
-    store.set_mode(Mode::Slow(Duration::from_millis(600)));
-    let started = Instant::now();
-    assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 200);
-    assert!(started.elapsed() >= Duration::from_millis(600));
-
-    store.set_mode(Mode::Normal);
-    assert_eq!(record(&store, &main, KEY), 201);
+    assert_eq!(record(&store, &main, "cigen/one/0/test/9f2c"), 400);
 }

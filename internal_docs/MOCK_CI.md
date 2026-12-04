@@ -52,15 +52,21 @@ what GitHub would do with it.
   are `write-all`, gets `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, as on GitHub, when the test
   plugs in a provider with `Simulator::oidc_provider`. The token's claims (`OidcClaims`: `repository_id`,
   `repository_owner_id`, `ref`, `event_name`, `sha`, `job_workflow_ref`, run id and attempt) come from the run;
-  `Simulator::repository_ids` sets the ids.
+  `Simulator::repository_ids` sets the ids. The grant stops working when the job ends (`OidcProvider::revoke`), failed
+  or not. `permissions` are parsed strictly: an unknown scope, or a level GitHub rejects (`id-token: read`), is an
+  error, never a silent "no token".
 - **A reference pass store** (`crates/passstore`, package `cigen-passstore`, test-only): an HTTP server on a random
   localhost port speaking the protocol in DIRECTION.md (`POST /v1/lookup`, `POST /v1/record`). It's also the OIDC
   provider (`store.oidc()`), so it knows every token's claims and decides scopes from them, never from a request's body:
-  a push to the default branch (or a ref listed with `trust_ref`) writes trusted passes, every other ref its own scope,
-  and lookups read the caller's scope, then trusted. It refuses tokens for another audience, records from
-  `pull_request_target` and `workflow_run`, and more than 256 keys. `set_mode` switches `/v1/` to `Down` (closes the
-  connection unanswered), `Slow(duration)`, `Garbage` (a 200 that isn't JSON) or `Error` (500); the token endpoint keeps
-  working. Tokens are opaque strings the store remembers, not signed JWTs.
+  a push to the default branch (`set_default_branch`; until it's set, nothing is trusted) or to a ref listed with
+  `trust_ref` writes trusted passes, every other ref its own scope (`Scope::Ref`), and lookups read the caller's scope,
+  then trusted. It refuses tokens for another audience or whose `ref` doesn't start with `refs/`, records from any event
+  but `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` (`RECORDING_EVENTS`), keys that aren't
+  `cigen/<scheme>/<generation>/<job id>/<hash>`, and more than 256 keys. Grants and tokens are random 128-bit strings
+  the store remembers (not signed JWTs), and end with their job. A client has 2 seconds to send its request and 16 KiB
+  of headers. `set_mode` switches `/v1/` to `Down` (closes the connection unanswered), `Slow(duration)`, `Garbage` (a
+  200 that isn't JSON), `WrongKey` (a lookup's 200 names a key nobody asked about), `Error` (a 500 echoing the request),
+  `OverQuota` (records get 429) or `NotRecorded` (records get `{"recorded": false}`); the token endpoint keeps working.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -157,8 +163,8 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 
 `cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
 `tests/mockci_reruns.rs` and `tests/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
-`tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/protocol.rs` tests
-the store over HTTP.
+`tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/` tests the store
+over HTTP (`protocol.rs` scopes, `tokens.rs` grants and tokens, `failures.rs` modes and request limits).
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.
 

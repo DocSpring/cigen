@@ -1,12 +1,28 @@
 //! The variables every GitHub runner sets in a job's process environment.
 
 use crate::job::JobContext;
-use crate::oidc::OidcClaims;
+use crate::oidc::{OidcClaims, OidcGrant, OidcProvider};
 use crate::workflow::Job;
 use std::collections::BTreeMap;
 
-/// The runner's own environment, with GitHub's variables set over it.
-pub(crate) fn defaults(ctx: &JobContext, job: &Job) -> BTreeMap<String, String> {
+/// Revokes the job's OIDC grant when dropped, so a token request outlives its job no more
+/// than it does on GitHub, however the job ends.
+pub(crate) struct GrantGuard<'a>(Option<(&'a dyn OidcProvider, OidcGrant)>);
+
+impl Drop for GrantGuard<'_> {
+    fn drop(&mut self) {
+        if let Some((provider, grant)) = self.0.take() {
+            provider.revoke(&grant);
+        }
+    }
+}
+
+/// The runner's own environment, with GitHub's variables set over it, and the guard of the
+/// job's OIDC grant, if it has one.
+pub(crate) fn defaults<'a>(
+    ctx: &JobContext<'a>,
+    job: &Job,
+) -> (BTreeMap<String, String>, GrantGuard<'a>) {
     let workspace = ctx.workspace.to_string_lossy().into_owned();
     let mut env = ctx.sim.runner_env.clone();
     env.extend([
@@ -26,12 +42,20 @@ pub(crate) fn defaults(ctx: &JobContext, job: &Job) -> BTreeMap<String, String> 
             ctx.temp.to_string_lossy().into_owned(),
         ),
     ]);
+    let mut guard = GrantGuard(None);
     if let (true, Some(provider)) = (job.id_token, &ctx.sim.oidc) {
         let grant = provider.grant(&claims(ctx));
-        env.insert("ACTIONS_ID_TOKEN_REQUEST_URL".into(), grant.request_url);
-        env.insert("ACTIONS_ID_TOKEN_REQUEST_TOKEN".into(), grant.request_token);
+        env.insert(
+            "ACTIONS_ID_TOKEN_REQUEST_URL".into(),
+            grant.request_url.clone(),
+        );
+        env.insert(
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN".into(),
+            grant.request_token.clone(),
+        );
+        guard.0 = Some((provider.as_ref(), grant));
     }
-    env
+    (env, guard)
 }
 
 /// The OIDC claims of the job's run.

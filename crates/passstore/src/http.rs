@@ -1,13 +1,41 @@
 //! Just enough HTTP/1.1 for the store's clients (curl in mockci steps, cigen's client later):
-//! one request per connection, a `Content-Length` body, then `Connection: close`.
+//! one request per connection, a `Content-Length` body, then `Connection: close`. A client gets
+//! `REQUEST_DEADLINE` to send its whole request, however slowly it trickles, and at most
+//! `MAX_HEAD` bytes of request line and headers.
 
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::time::{Duration, Instant};
 
 /// Bodies are small JSON documents; anything bigger is a client bug.
 const MAX_BODY: usize = 1024 * 1024;
+/// The request line and headers together.
+pub const MAX_HEAD: u64 = 16 * 1024;
+/// How long a client has to send its whole request.
+pub const REQUEST_DEADLINE: Duration = Duration::from_secs(2);
+
+/// Reads from the stream until a deadline, after which every read fails, so a client can't
+/// hold a connection open by sending a byte at a time.
+struct DeadlineReader {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "request deadline passed",
+            ));
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        self.stream.read(buf)
+    }
+}
 
 pub struct Request {
     pub method: String,
@@ -44,16 +72,18 @@ impl Request {
 }
 
 pub fn read_request(stream: &mut TcpStream) -> Result<Request> {
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut line = String::new();
-    reader.read_line(&mut line)?;
+    let mut reader = BufReader::new(DeadlineReader {
+        stream: stream.try_clone()?,
+        deadline: Instant::now() + REQUEST_DEADLINE,
+    });
+    let mut head = (&mut reader).take(MAX_HEAD);
+    let line = head_line(&mut head)?;
     let mut parts = line.split_whitespace();
     let method = parts.next().context("empty request")?.to_string();
     let target = parts.next().context("request has no target")?.to_string();
     let mut headers = BTreeMap::new();
     loop {
-        let mut header = String::new();
-        reader.read_line(&mut header)?;
+        let header = head_line(&mut head)?;
         let header = header.trim_end();
         if header.is_empty() {
             break;
@@ -85,6 +115,16 @@ pub fn read_request(stream: &mut TcpStream) -> Result<Request> {
     })
 }
 
+/// One line of the request line and headers, failing if the head cap cuts it off.
+fn head_line(head: &mut impl BufRead) -> Result<String> {
+    let mut line = String::new();
+    head.read_line(&mut line)?;
+    if !line.ends_with('\n') {
+        bail!("request head is over {MAX_HEAD} bytes, or ended early");
+    }
+    Ok(line)
+}
+
 pub struct Response {
     pub status: u16,
     pub content_type: &'static str,
@@ -113,6 +153,7 @@ impl Response {
             401 => "Unauthorized",
             403 => "Forbidden",
             404 => "Not Found",
+            429 => "Too Many Requests",
             _ => "Internal Server Error",
         };
         write!(

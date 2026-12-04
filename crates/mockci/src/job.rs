@@ -65,8 +65,9 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
     let github =
         ctx.event
             .github_context(&ctx.workspace.to_string_lossy(), ctx.run_id, ctx.attempt);
+    let (defaults, _grant) = job_env::defaults(ctx, job);
     let mut state = State {
-        defaults: job_env::defaults(ctx, job),
+        defaults,
         env: BTreeMap::new(),
         // Commands the simulator provides come first, like tools in the runner image.
         path: if ctx.sim.bin_dir.is_dir() {
