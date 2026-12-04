@@ -4,6 +4,7 @@
 
 mod cache;
 mod config;
+mod containers;
 mod continuation;
 mod env;
 mod job;
