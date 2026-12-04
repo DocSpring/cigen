@@ -139,9 +139,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
-    marker only if it holds the current hash. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or `cigen_gate_<workflow>` with several workflows)
-    that requires every job with `terminal` and fails unless each left a marker in the workspace.
+    marker only if it holds the current hash. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
+    `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
+    a marker in the workspace.
     `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
+    Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
+    (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
+    Of a job's `circleci:` block it keeps only `resource_class`, `parallelism` and `type` (known problem 26).
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
@@ -311,11 +315,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
     the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
     the merge group's result on `main` is in DIRECTION.md ("Merge queues").
-26. On CircleCI, anyone who can push to the repository can write a pass marker: the cache is shared by every branch,
+26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
+    `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
+    The docs said the block was merged; the job's top-level `env:` works.
+27. On CircleCI, anyone who can push to the repository can write a pass marker: the cache is shared by every branch,
     so a branch can save `cigen-pass-v1-<job>-<checksum>` for any hash, and `main` then skips that job. Fork builds
     never record, but a collaborator's branch is trusted as much as `main`. A store that keeps passes per branch, or
     that only CI on `main` can write, would close this (see "The planner and pass-record stores" in DIRECTION.md).
-27. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
+28. On CircleCI, a job with `parallelism` never records a pass, so it always runs: each container saves its own
     cache, and one container passing doesn't mean the job did. The gate still checks every container.
 
 ## Next

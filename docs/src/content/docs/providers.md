@@ -38,9 +38,14 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   as extra Docker images. Each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are several), the
   one job to make a required check.
 
-A job's `circleci:` block is merged into the generated job, and the top-level `circleci:` block into the config. Job
-names starting with `cigen_gate` are reserved. `cigen_install: { job: ... }` is for GitHub Actions only: on CircleCI the
-setup job and each job download the cigen release that generated the config.
+From a job's `circleci:` block the provider takes only `resource_class` and `parallelism` (and `type: approval`); any
+other key is dropped without a warning, so set a job's environment with its top-level `env:`. The top-level `circleci:`
+block is merged into the config. Job ids starting with `cigen_` are reserved. `cigen_install: { job: ... }` is for
+GitHub Actions only: on CircleCI the setup job and each job download the cigen release that generated the config.
+
+CircleCI reads YAML 1.1, where an unquoted `yes`, `off`, `1_000`, `1:20`, `0755` or `007` is a boolean or a number,
+and `2026-12-04` is a date. The provider writes every string that YAML 1.1 would read as something else in single
+quotes (`RUN_SLOW: 'yes'`), so CircleCI sees the string you wrote.
 
 When the `circleci` CLI is on your `PATH`, the provider runs `circleci config validate` on what it generates and fails if
 CircleCI rejects it. Without the CLI it skips that check, so a config can generate on one machine and fail on another.
