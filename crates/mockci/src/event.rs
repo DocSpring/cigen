@@ -92,7 +92,13 @@ impl Event {
         scopes
     }
 
-    pub fn github_context(&self, workspace: &str, run_id: i64, attempt: u32) -> Value {
+    pub fn github_context(
+        &self,
+        workspace: &str,
+        run_id: i64,
+        attempt: u32,
+        (repository_id, owner_id): (u64, u64),
+    ) -> Value {
         let ref_name = self.ref_name();
         let (head_ref, base_ref) = match self {
             Event::Push { .. } | Event::MergeGroup { .. } | Event::OnBranch { .. } => {
@@ -108,6 +114,8 @@ impl Event {
             ("base_ref", Value::string(base_ref)),
             ("sha", Value::string(self.sha())),
             ("repository", Value::string("mockci/repo")),
+            ("repository_id", Value::string(repository_id.to_string())),
+            ("repository_owner_id", Value::string(owner_id.to_string())),
             ("workspace", Value::string(workspace)),
             ("run_id", Value::string(run_id.to_string())),
             ("run_number", Value::string(run_id.to_string())),
