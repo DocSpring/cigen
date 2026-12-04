@@ -122,6 +122,30 @@ fn globs(pattern: &str) -> Result<[String; 2]> {
     Ok([glob, under])
 }
 
+/// `glob` as git reads it: each escape (`\*`, `\[`) as a one-character class (`[*]`, `[[]`),
+/// and `\{`/`\}` as the plain brace, which git's globs don't treat specially. Git for Windows
+/// reads `\` in a pathspec as a directory separator, so a `\` passed through would mean
+/// something else there; a class means the same on every platform, as globset's escape does.
+fn git_glob(glob: &str) -> String {
+    let mut out = String::with_capacity(glob.len());
+    let mut chars = glob.chars();
+    while let Some(c) = chars.next() {
+        match (c, c == '\\') {
+            (_, true) => match chars.next() {
+                Some(brace @ ('{' | '}')) => out.push(brace),
+                Some(escaped) => {
+                    out.push('[');
+                    out.push(escaped);
+                    out.push(']');
+                }
+                None => out.push('\\'),
+            },
+            (other, false) => out.push(other),
+        }
+    }
+    out
+}
+
 /// `git ls-files` with glob magic, or `None` when `base_dir` isn't in a git repository.
 fn tracked_files(
     base_dir: &Path,
@@ -130,7 +154,7 @@ fn tracked_files(
 ) -> Result<Option<Vec<PathBuf>>> {
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-z", "--"])
-        .args(globs.iter().map(|glob| format!(":(glob){glob}")))
+        .args(globs.iter().map(|glob| format!(":(glob){}", git_glob(glob))))
         // Untranslated, so "not a git repository" can be recognised.
         .env("LC_ALL", "C")
         .output()
@@ -280,6 +304,14 @@ mod tests {
         for pattern in [r"a\*.md", r"a\?", r"\[x\]", r"\{a\}", "docs/**"] {
             check_separators(pattern).unwrap_or_else(|error| panic!("{pattern}: {error}"));
         }
+    }
+
+    #[test]
+    fn escapes_reach_git_as_classes() {
+        assert_eq!(super::git_glob(r"docs/\[x\].md"), "docs/[[]x[]].md");
+        assert_eq!(super::git_glob(r"a\*b\?"), "a[*]b[?]");
+        assert_eq!(super::git_glob(r"\{a\}"), "{a}");
+        assert_eq!(super::git_glob("docs/**"), "docs/**");
     }
 
     #[test]

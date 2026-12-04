@@ -102,7 +102,12 @@ fn matches(patterns: &[String], branch: &str) -> bool {
             Some(rest) => (true, rest),
             None => (false, pattern.as_str()),
         };
-        let Ok(glob) = GlobBuilder::new(glob).literal_separator(true).build() else {
+        let Ok(glob) = GlobBuilder::new(glob)
+            .literal_separator(true)
+            // globset's default is false on Windows; GitHub's filters escape with `\` everywhere.
+            .backslash_escape(true)
+            .build()
+        else {
             continue;
         };
         if glob.compile_matcher().is_match(branch) {
