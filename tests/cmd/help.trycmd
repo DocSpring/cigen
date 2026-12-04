@@ -74,14 +74,24 @@ Compute hashes for file patterns or jobs
 Usage: cigen hash [OPTIONS]
 
 Options:
-  -p, --pattern <PATTERNS>    Glob patterns to include when computing the hash (relative to --base-dir)
-      --job <JOB>             Optional job identifier to hash using the loaded cigen config
-      --config <CONFIG>       The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
-      --output <OUTPUT_NAME>  Optional name for the output value (written to $GITHUB_OUTPUT when set)
-      --base-dir <BASE_DIR>   Base directory the patterns are evaluated relative to (defaults to current dir) [default: .]
-      --cache <CACHE_PATH>    Optional cache file path to persist per-file hashes
-  -v, --verbose...            Enable verbose output (use -vv for debug output)
-  -h, --help                  Print help
+  -p, --pattern <PATTERNS>
+          Glob patterns to include when computing the hash (relative to --base-dir)
+      --job <JOB>
+          Optional job identifier to hash using the loaded cigen config
+      --config <CONFIG>
+          The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
+      --output <OUTPUT_NAME>
+          Optional name for the output value (written to $GITHUB_OUTPUT when set)
+      --base-dir <BASE_DIR>
+          Base directory the patterns are evaluated relative to (defaults to current dir) [default: .]
+      --cache <CACHE_PATH>
+          Optional cache file path to persist per-file hashes
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
+      --modules-digest <MODULES_DIGEST>
+          The digest of the job's module expansions when its CI config was generated. It goes into the hash, so the hash covers the steps that config runs
+  -h, --help
+          Print help
 
 ```
 

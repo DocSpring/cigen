@@ -23,6 +23,7 @@ Derived inputs:
   command:setup
   Cargo.lock (lockfile)
   scripts/check.sh (named in a step)
+  **/package.json (every package.json, no files)
 
 Also hashed:
   cigen [..]
@@ -76,8 +77,16 @@ $ cigen explain test --format json
         "path": "scripts/check.sh",
         "reason": "named in a step"
       }
+    ],
+    "patterns": [
+      {
+        "pattern": "**/package.json",
+        "reason": "every package.json",
+        "files": []
+      }
     ]
   },
+  "needs": [],
   "also_hashed": [
     "cigen [..]",
     "the job's definition (workflows.ci.jobs.test)",
