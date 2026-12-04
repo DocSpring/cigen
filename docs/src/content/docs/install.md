@@ -36,8 +36,8 @@ download, not a release someone replaced.
 Each release on [GitHub](https://github.com/DocSpring/cigen/releases) has an archive per platform,
 `cigen-<target>.tar.gz`, with a `.sha256` beside it. The targets are `x86_64-unknown-linux-musl`,
 `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`, and from the next release after 0.2.0
-also `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. Each archive holds the three binaries (`.exe` files on Windows); put them in one directory
-on your `PATH`.
+also `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. Each archive holds the three binaries (`.exe` files on
+Windows); put them in one directory on your `PATH`.
 
 ### Docker
 
