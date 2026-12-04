@@ -36,6 +36,19 @@ what GitHub would do with it.
   skipped an `if: cancelled()` step there). The run concludes `cancelled`. "Re-run failed jobs" refuses a run with a
   cancelled job, since GitHub doesn't document which jobs it would run. GitHub re-evaluates a running job's `if` on
   cancel and force-stops it after 5 minutes; mockci cancels at once.
+- **Timeouts:** `Simulator::time_out_during(job, step)` makes a `timeout-minutes` run out while that step runs,
+  modelling https://github.com/DocSpring/cigen/actions/runs/47341295662 (`tests/mockci_timeouts.rs` replays it). The
+  step's own `timeout-minutes` fails the step (`##[error]The action '<step>' has timed out after <n> minutes.`;
+  `continue-on-error` makes its conclusion `success`), and the job goes on as after any failure. Otherwise the job's
+  runs out: the step and the job end `cancelled`, and the job's later steps run only with `always()` or
+  `cancelled()` (`job.status` is `cancelled`). The run isn't cancelled: jobs that need the timed-out job are skipped
+  unless their `if` has `always()` or `!cancelled()`, and the run concludes `failure`. A job with job-level
+  `continue-on-error` that times out reports `success` to the jobs that need it, as one that fails does (checked on
+  GitHub); its check run is taken to say `cancelled`, which hasn't been checked. Only a step that starts can be
+  stopped: interrupting (by cancel or time-out) a step its `if` skips is an error. `timeout-minutes` must be a number
+  of minutes above 0 or an expression; mockci doesn't evaluate an expression there, so it can't time one out. GitHub's
+  default 360-minute job timeout isn't modelled: a time-out where neither the step nor its job sets `timeout-minutes`
+  is an error. Nothing is timed: mockci never stops a slow step.
 - **Service containers** (`src/services.rs`): a job's `services` are parsed strictly (each needs an `image`; `ports`
   must be ports), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
@@ -151,7 +164,10 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
   `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
   or without spaces; a name with no value is an error. `\<<` is CircleCI's escape: it stays a literal `<<`, without
-  the backslash.
+  the backslash. Under `environment:`, an empty pipeline value becomes `<nil>`, as CircleCI's pipeline values reference
+  says. mockci applies that under any key named `environment` and to a tag inside a longer value; CircleCI's docs show
+  only a whole value in a job's `environment`, so both are on the throwaway-project checklist (sc-8527). `pipeline.id`
+  is new for each pipeline, and the same in its continued config.
 - **Each job gets its own home directory and its own `/tmp`**, and the working directory defaults to `~/project` inside
   the home. Steps reach the job's `/tmp` through `TMPDIR`; cache paths, `checksum` files and step directories under
   `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on CircleCI. A job sees
@@ -223,9 +239,7 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, `timeout-minutes` (a job that times out ends `cancelled`, but the run isn't cancelled: its plain and
-`failure()` dependents are skipped and its `!cancelled()` ones run, as
-https://github.com/DocSpring/cigen/actions/runs/47341295662 showed), "re-run failed jobs" after a cancel, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
+Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
 (`[self-hosted, windows]` is an error), cache size limits, concurrency groups, reusable workflows, and
 running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal

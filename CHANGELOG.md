@@ -116,6 +116,9 @@ Each release's section is its GitHub release notes.
   `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
 - A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.2.0 wrote `ubuntu-latest`, a GitHub
   runner label, as its Docker image.
+- The setup job passes pipeline parameters on to the continued pipeline unchanged. It used to build their JSON by
+  putting each value in quotes, so a string holding a `"` or a newline stopped the pipeline from continuing, and a
+  backslash could arrive changed (`a\tb` as a tab). It now writes the JSON with `jq`.
 - The shallow checkout (`checkout: { shallow: true }`) fails when it can't check out the pipeline's commit, where it
   used to check out the branch's tip, which can be a newer commit. A tag pipeline fails when the tag has moved since,
   and a pull request from a fork fetches `refs/pull/<number>/head`.

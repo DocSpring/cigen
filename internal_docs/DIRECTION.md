@@ -911,40 +911,43 @@ a name it doesn't know) keeps the job always running, as today. Two cases stay a
 its own digest, inside the hasher's one per-job computation (`JobHasher::compute`), whether it's hashed as the job
 being run or as a need of another. A dependent's hash then changes when its need's value does, through the composition
 it already has, and the setup job's plan and the job agree by construction, since both run that same code. For that,
-`cigen hash` needs the values of the job's needs too, so it takes the same per-job form as `cigen plan`
-(`--pipeline-value JOB=NAME`), and the hashing step's environment carries the values of the job and every job it needs,
-transitively. The tests assert that a dependent reruns when only its need's value changes.
+`cigen hash` needs the values of the job's needs too: the hash step passes `--uses-pipeline-value JOB=NAME` for the job
+and every job it needs, transitively, and a `--pipeline-value NAME=VALUE` for each value those use. A use naming a job
+the config doesn't have is an error, since ignoring it would hash that job without its value. The tests assert that a dependent reruns when only its need's value changes.
 
-**Getting the value to `cigen hash` unchanged.** The value never passes through a shell. The step that hashes (the
-job's own hash step, a recorder's, and the setup job's `Hash jobs` step) gets one environment variable per value:
+**Getting the value to `cigen hash` unchanged.** The value never passes through `environment:`, where CircleCI sets an
+empty value to `<nil>` (so `""` and a literal `<nil>` would hash alike), and never sits inside a shell string. The step
+that hashes (the job's own hash step, a recorder's, and the setup job's `Hash jobs` step) reads each value from a quoted
+heredoc, as the setup job's parameters step does (#125), and passes it as one argument. The heredoc ends with a line
+holding `<< pipeline.id >>`, made when the pipeline is triggered, so a value can't end it early and run the rest as
+shell:
 
-```yaml
-# generated: .circleci/main.yml (fragment)
-- run:
-    name: Hash job
-    environment:
-      CIGEN_PIPELINE_VALUE_PARAMETERS_SUITE: << pipeline.parameters.suite >>
-    command: cigen hash --job test --pipeline-value test=pipeline.parameters.suite ...
+```sh
+# generated: the hash step's command (fragment)
+v0=$(cat \<<'CIGEN_PARAMETER_VALUE_END_<< pipeline.id >>'
+<< pipeline.parameters.suite >>
+CIGEN_PARAMETER_VALUE_END_<< pipeline.id >>
+printf .)
+v0=${v0%.}
+v0=${v0%?}
+cigen hash --job test --pipeline-value "pipeline.parameters.suite=$v0" \
+  --uses-pipeline-value build=pipeline.parameters.suite ...
 ```
 
-`--pipeline-value JOB=NAME`, on both `cigen hash` and `cigen plan` (like `--matrix JOB=ENTRY`), reads the variable named
-after `NAME` (`CIGEN_PIPELINE_VALUE_` and the rest of the name upper-cased, every character but a letter or digit
-becoming `_`; two names that map to the same variable are a generate error). A variable set to the empty string is the
-value `""`. An unset variable is an error for that job: `cigen hash` fails, so the job runs as any job that can't hash
-does, and `cigen plan` counts the job (and every job that needs it) as unhashable and keeps it, so the setup job never
-skips on a value it couldn't read. The values go into the job's digest as their own section (`\0pipeline\0`, then each
-name and its length-prefixed value, sorted by name), and the matrix entry is mixed in on top, so no matrix entry can
-collide with a pipeline value.
+`cigen hash`, `cigen plan` and `cigen explain` take `--pipeline-value NAME=VALUE` (the first `=` ends the name; the value
+is the rest, whatever it holds) and `--uses-pipeline-value JOB=NAME` (by config id; built in the core, PR "pipeline
+values core"). A value a job uses that no `--pipeline-value` gives is an error for that job: `cigen hash` fails, so the
+job runs as any job that can't hash does, and `cigen plan` counts the job, and every job that needs it, as unhashable and
+keeps it, so the setup job never skips on a value it couldn't read. An empty value is a value, unlike none at all. The
+values go into the job's digest as their own section (`\0pipeline\0`, then each name and its length-prefixed value,
+sorted by name), and the matrix entry is mixed in on top, so no matrix entry can collide with a pipeline value.
 
 **The value's exact text** doesn't have to be predicted, only equal in both places. The setup job and the job see the
 value compiled by CircleCI from the same text, so a boolean is `true` in both, a parameter left unset is its default in
-both, and spaces, quotes and newlines reach both variables alike. What can break that equality is the continuation:
-the setup job passes the parameters on to the continued pipeline as JSON built by putting each string value inside
-quotes (`build_continuation_step`). A value holding `"` or a newline makes that JSON invalid, so the pipeline doesn't
-continue, and one holding a backslash can arrive changed (`a\tb` becomes a tab). That's a bug today, with or without
-this proposal; with it, a changed value only makes hashes differ, so the job runs. It's fixed first, as its own PR, by
-escaping values for JSON (CircleCI can't, so the setup job builds the JSON from environment variables with `jq`), and
-is a STATUS known problem until then.
+both, and spaces, quotes and newlines reach both heredocs alike. What could break that equality is the continuation,
+which passes the parameters on to the continued pipeline: #125 writes their JSON with `jq` from the same heredocs, so
+each value arrives unchanged (before it, a value holding `"` or a newline stopped the pipeline continuing, and a
+backslash could arrive changed).
 
 **`pipeline.git.branch`** is hashed like any other value. Pass keys are scoped by branch, but a branch also looks up
 `main`'s passes, and a job that uses the branch name may behave differently there.

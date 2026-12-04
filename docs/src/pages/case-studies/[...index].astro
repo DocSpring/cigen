@@ -104,10 +104,11 @@ const trail = [
                 own step.
               </li>
               <li>
-                <strong>A skipped job still starts a runner</strong> on GitHub Actions (in cigen's own CI, a median of
-                28 seconds), while a job a path filter skips never starts. A planner job that decides before any job
-                starts would close it
-                (<a href="https://github.com/DocSpring/cigen/pull/90">#90</a>, in review).
+                <strong>A skipped job still starts a runner</strong> on GitHub Actions without the planner (in cigen's
+                own CI, a median of 28 seconds), while a job a path filter skips never starts. From 0.2.1,
+                <a href={href('/docs/skipping/#the-planner')}><code>skip: planner</code></a> decides before any job
+                starts, but it leaves out jobs that run GitHub's own matrix, such as Vite's tests. A cigen
+                <code>matrix:</code> job, whose instances are planned one by one, would close it.
               </li>
             </ul>
           </div>
