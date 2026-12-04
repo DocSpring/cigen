@@ -16,6 +16,7 @@
 //! Every digest depends only on the files, never on what was hashed before it, and each file
 //! and directory is read once per process, so hashing stays linear in the files links reach.
 use super::files::{FileHasher, content_digest};
+use crate::pathspec::slash;
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,7 +63,7 @@ impl FileHasher {
     fn link_digest(&mut self, base: &Path, absolute: &Path) -> Result<Sha256> {
         // A link that can't be read is still a link: hash it as unresolved rather than fail.
         let text = std::fs::read_link(absolute)
-            .map(|text| text.to_string_lossy().into_owned())
+            .map(|text| link_text(&text))
             .unwrap_or_default();
         let mut hasher = Sha256::new();
         // A prefix no regular file's digest input can share with a link's.
@@ -72,14 +73,14 @@ impl FileHasher {
         match self.target(base, absolute)? {
             Target::File(path) => {
                 hasher.update(b"file\0");
-                hasher.update(path.to_string_lossy().as_bytes());
+                hasher.update(slash(&path).as_bytes());
                 hasher.update([0u8]);
                 let root = self.repo(base)?.root.clone();
                 hasher.update(self.content(&root.join(&path))?);
             }
             Target::Directory(path) => {
                 hasher.update(b"directory\0");
-                hasher.update(path.to_string_lossy().as_bytes());
+                hasher.update(slash(&path).as_bytes());
                 hasher.update([0u8]);
             }
             Target::Outside => hasher.update(b"outside\0"),
@@ -144,7 +145,7 @@ impl FileHasher {
         }
         let mut hasher = Sha256::new();
         for (file, digest) in &files {
-            hasher.update(file.to_string_lossy().as_bytes());
+            hasher.update(slash(file).as_bytes());
             hasher.update([0u8]);
             hasher.update(digest);
         }
@@ -202,4 +203,15 @@ fn load_repo(base: &Path) -> Result<Repo> {
         .with_context(|| format!("resolving the project directory {}", base.display()))?;
     let files = crate::pathspec::files_under(&root, Path::new(""))?;
     Ok(Repo { root, files })
+}
+
+/// A link's text as git records it. On Windows a link's target comes back with `\`, which git
+/// stores as `/`; elsewhere a `\` is part of a name.
+fn link_text(text: &Path) -> String {
+    let text = text.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
 }
