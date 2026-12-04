@@ -54,9 +54,11 @@ workflows:
 
 ## Status
 
-cigen is early. Skipping works on GitHub Actions; CircleCI skipping and modules (shared job setups you'd otherwise paste
-into every repository) are coming. [internal_docs/STATUS.md](internal_docs/STATUS.md) lists what works and every known
-problem, and [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md) says where it's going.
+cigen is early. Generating workflows works for both providers, and the GitHub Actions skip flow is tested end to end, but
+two gaps stop it skipping in your CI yet: generated workflows don't install cigen on the runner, and projects with a
+`cigen.yml` (rather than `.cigen/`) can't skip in CI. Both are being fixed. CircleCI skipping and modules (shared job
+setups you'd otherwise paste into every repository) are coming. [internal_docs/STATUS.md](internal_docs/STATUS.md) lists
+what works and every known problem, and [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md) says where it's going.
 
 ## Install
 
