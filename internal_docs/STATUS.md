@@ -289,7 +289,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   a value a job uses changes its hash and the same value gives the same one (an empty value differs from none; quotes,
   newlines, backslashes, `=` and `<nil>` are distinct values), a job that needs it changes with it, a job using none is
   unchanged, a missing value is an error, and `plan` writes `cigen hash`'s hashes and keeps a job with a missing value and
-  the jobs that need it.
+  the jobs that need it; a use naming no job in the config (an instance's name, a run name, a typo) and a value given
+  twice are errors, and a job that needs a cigen `matrix:` job using a value changes with it.
 - `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
   gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
   running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none
