@@ -27,7 +27,7 @@ fn history(config: &str) -> FixtureRepo {
 
 fn job(id: &str, extra: &str) -> String {
     format!(
-        "      {id}:\n        image: rust:latest\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
+        "      {id}:\n        image: ubuntu-latest\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
     )
 }
 
@@ -180,7 +180,7 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
 #[test]
 fn a_github_matrix_counts_its_entries_and_windows_entries_always_run() {
     let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
-    let jobs = job("test", strategy).replace("image: rust:latest", "image: '${{ matrix.os }}'");
+    let jobs = job("test", strategy).replace("image: ubuntu-latest", "image: '${{ matrix.os }}'");
     let report = report(
         five_commits(&config("github", "", &jobs)).path(),
         &["--last", "5"],

@@ -1,0 +1,98 @@
+use super::*;
+use crate::hashing::floating::with_github_matrix_entry;
+
+fn job(yaml: &str) -> Job {
+    serde_yaml::from_str(yaml).unwrap()
+}
+
+fn config(services: &str) -> CigenConfig {
+    CigenConfig {
+        services: serde_yaml::from_str(services).unwrap(),
+        ..Default::default()
+    }
+}
+
+fn channels(pins: &[FloatingPin]) -> Vec<(String, String)> {
+    pins.iter()
+        .map(|pin| (pin.toolchain.clone(), pin.channel.clone()))
+        .collect()
+}
+
+fn image(reference: &str) -> (String, String) {
+    ("image".to_string(), reference.to_string())
+}
+
+#[test]
+fn every_image_a_job_runs_in_or_beside_is_a_pin() {
+    let job = job(
+        "image: rust:latest\nservices: [db]\ngithub:\n  services:\n    cache: { image: 'redis:7' }\ncircleci:\n  docker:\n    - image: cimg/base:current\n",
+    );
+    let pins = pins(&config("db: { image: 'postgres:17' }"), "test", &job);
+    assert_eq!(
+        channels(&pins),
+        [
+            image("cimg/base:current"),
+            image("postgres:17"),
+            image("redis:7"),
+            image("rust:latest"),
+        ]
+    );
+}
+
+#[test]
+fn a_runner_label_isnt_an_image_and_a_container_block_is() {
+    assert!(pins(&config("{}"), "t", &job("image: ubuntu-latest")).is_empty());
+    assert!(pins(&config("{}"), "t", &job("image: '${{ matrix.os }}'")).is_empty());
+    let pins = pins(
+        &config("{}"),
+        "t",
+        &job("image: ubuntu-latest\ngithub:\n  container: { image: 'node:22' }\n"),
+    );
+    assert_eq!(channels(&pins), [image("node:22")]);
+}
+
+#[test]
+fn a_matrix_expression_is_filled_in_from_the_entry() {
+    let job = job("image: ubuntu-latest\ngithub:\n  container: '${{ matrix.image }}'\n");
+    let entry = serde_json::json!({ "image": "rust:1.90" })
+        .as_object()
+        .cloned();
+    let filled = with_github_matrix_entry(entry, || pins(&config("{}"), "t", &job));
+    assert_eq!(channels(&filled), [image("rust:1.90")]);
+
+    // Without the entry, the job can't know which image it runs.
+    let without = pins(&config("{}"), "t", &job);
+    assert_eq!(without[0].toolchain, "unhashable");
+    assert!(
+        without[0].channel.contains("no matrix entry"),
+        "{:?}",
+        without
+    );
+}
+
+#[test]
+fn any_other_expression_makes_the_job_run_every_time() {
+    for expression in [
+        "${{ vars.IMAGE }}",
+        "${{ inputs.image }}",
+        "rust:${{ env.TAG }}",
+    ] {
+        let job = job(&format!(
+            "image: ubuntu-latest\ngithub:\n  container: {{ image: '{expression}' }}\n"
+        ));
+        let pins = pins(&config("{}"), "test", &job);
+        assert_eq!(pins.len(), 1, "{expression}");
+        assert_eq!(pins[0].toolchain, "unhashable", "{expression}");
+        assert!(
+            pins[0].channel.contains("a value outside the config"),
+            "{}",
+            pins[0].channel
+        );
+    }
+}
+
+#[test]
+fn a_circleci_pipeline_value_is_left_to_the_pipeline_values() {
+    let job = job("image: '<< pipeline.parameters.image >>'");
+    assert!(pins(&config("{}"), "t", &job).is_empty());
+}

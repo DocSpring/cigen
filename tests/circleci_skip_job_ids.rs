@@ -37,6 +37,7 @@ fn run_green(sim: &mut Simulator, sha: &str) -> PipelineReport {
 fn skips_and_runs(repo: &FixtureRepo, job: &str) {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     let first = repo.commit("initial");
     assert!(run_green(&mut sim, &first).ran(job));
     let report = run_green(&mut sim, &first);

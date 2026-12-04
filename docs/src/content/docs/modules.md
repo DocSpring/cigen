@@ -249,9 +249,9 @@ image beside the job's container `image` (which it needs), and a step waits for 
 lists the module: a job that names another job's module service in its `services:` fails validation, since its hash
 wouldn't cover that service.
 
-There's no default version. The hash holds the image reference as you wrote it: a tag such as `postgres:17` isn't
-resolved, so when it moves to a new release a job that passed can still skip. Pin a digest
-(`postgres: { image: 'postgres:17@sha256:<digest>' }`) to rerun when the image changes. Its full reference is
+There's no default version. The hash holds the digest a tag such as `postgres:17` points to when the job is hashed
+(see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
+(`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up. Its full reference is
 [`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
 
 ## The `kache` module

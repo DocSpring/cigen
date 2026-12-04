@@ -260,8 +260,8 @@ file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with
 - [`cigen replay`](/docs/replay/) resolves each channel as of each commit's date instead.
 - `CIGEN_RUST_DIST_URL` points at a mirror with the same layout (tests use a `file://` directory).
 
-Only the module's toolchain is resolved: a toolchain a step installs itself still hashes as words. Moving image tags
-(`rust:latest`) aren't resolved either; see [known gaps](/docs/inputs/#known-gaps).
+Only the module's toolchain is resolved: a toolchain a step installs itself still hashes as words. Image tags are
+resolved too; see [moving image tags](#moving-image-tags).
 
 The [`node` module](/docs/modules/#the-node-module) resolves a loose Node version the same way on GitHub. A version
 from `.nvmrc`, `.node-version`, `engines.node` or `version:` that names more than one release (`22`, `22.11`, `lts/*`,
@@ -281,6 +281,35 @@ job.
 - `CIGEN_NODE_DIST_URL` points at a mirror with an `index.json` in the same format.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.
+
+## Moving image tags
+
+An image named by a tag (`rust:latest`, `postgres:17`, `cimg/base:current`) can move to a new image while the config
+stays the same. So when cigen hashes a job, it asks each of the job's images' registries which digest the tag points
+to now, and hashes the digest: a new image under the tag reruns the job. That covers the job's `image:`, a `github:`
+block's `container` and `services`, a `circleci:` block's `docker` images, and the images of the
+[`services` module](/docs/modules/).
+
+- The lookup is a manifest `HEAD` request with an anonymous token, as the OCI distribution spec describes. Docker Hub,
+  GitHub's container registry and other registries that follow the spec answer it for a public image, and Docker Hub
+  doesn't count it as a pull.
+- An image pinned by digest (`rust:latest@sha256:…`) is exact and isn't looked up.
+- Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved.
+- Each reference is looked up once per `cigen hash`, with a 5-second timeout.
+- If the lookup fails (no network, a missing tag, or a private image, which needs credentials cigen doesn't send yet),
+  the hash step warns and the job runs every time. Pin a private image by digest to let its job skip.
+- An image from `${{ matrix.<key> }}` is filled in from the job's matrix entry. Any other expression
+  (`${{ vars.IMAGE }}`, `${{ inputs.image }}`) names a value cigen can't see, so the job runs every time, with a
+  warning. An image from a CircleCI pipeline value (`<< pipeline.parameters.image >>`) is hashed with the job's other
+  pipeline values.
+- The job pulls its image before its hash step asks the registry, so a tag that moves in the seconds between the two
+  records a pass under the new image's digest for a run on the old one. Under [the planner](#the-planner) a tag that
+  moves between the plan and the job gives the job a hash of its own: it runs, and records its pass under that hash.
+  Pin the image by digest to close the window.
+- `cigen explain` shows the digest each tag resolved to, under the inputs it hashed.
+- [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit.
+- `CIGEN_IMAGE_DIGESTS` points at a `file://` JSON object of reference to digest (`"*"` for any other reference) that
+  stands in for every registry. Tests use it.
 
 ## Scheduled runs
 

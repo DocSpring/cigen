@@ -12,11 +12,13 @@
 //!   with `--no-resolve` (`Source::Fixed`).
 
 mod channel;
+mod image;
 mod index;
 mod node;
 mod rust;
 
 pub use channel::{floating as floating_rust_channel, from_file as rust_channel_from_file};
+pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
 
@@ -46,6 +48,8 @@ pub struct FloatingPin {
 
 /// The `toolchain` of a pin that stands for something the job depends on that cigen can't hash.
 const UNHASHABLE: &str = "unhashable";
+/// The `toolchain` of a container image's pin.
+pub const IMAGE: &str = "image";
 
 impl FloatingPin {
     pub fn rust(channel: String) -> Self {
@@ -63,6 +67,16 @@ impl FloatingPin {
         Self {
             toolchain: UNHASHABLE.to_string(),
             channel: reason,
+            output: None,
+        }
+    }
+
+    /// A container image the job runs in or beside (`rust:latest`), resolved to the digest its
+    /// tag points to. A digest-pinned reference resolves to itself.
+    pub fn image(reference: String) -> Self {
+        Self {
+            toolchain: IMAGE.to_string(),
+            channel: reference,
             output: None,
         }
     }
@@ -94,9 +108,26 @@ pub struct ReplayChannels {
     index: OnceCell<std::result::Result<ManifestIndex, String>>,
     node_index: OnceCell<std::result::Result<NodeIndex, String>>,
     seen: RefCell<BTreeSet<String>>,
+    /// The image references met that name a tag, not a digest.
+    images: RefCell<BTreeSet<String>>,
+    /// Count image tags as never changing (`--assume-fixed-images`), for an upper bound. By
+    /// default replay can't know a tag's past digests, so a job with one runs on every commit.
+    assume_fixed_images: bool,
 }
 
 impl ReplayChannels {
+    /// Channels for a replay that counts image tags as never changing.
+    pub fn assuming_fixed_images() -> Self {
+        Self {
+            assume_fixed_images: true,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn assume_fixed_images(&self) -> bool {
+        self.assume_fixed_images
+    }
+
     /// Why fetching a release list failed, if one was needed and did: which list, and the
     /// error.
     pub fn error(&self) -> Option<String> {
@@ -133,7 +164,18 @@ impl ReplayChannels {
             .map_err(String::as_str)
     }
 
+    /// The image references met that name a tag (`rust:latest`), not a digest.
+    pub fn images(&self) -> Vec<String> {
+        self.images.borrow().iter().cloned().collect()
+    }
+
     fn meet(&self, pin: &FloatingPin) {
+        if pin.toolchain == IMAGE {
+            if !matches!(ImageRef::parse(&pin.channel), Ok(None)) {
+                self.images.borrow_mut().insert(pin.channel.clone());
+            }
+            return;
+        }
         self.seen
             .borrow_mut()
             .insert(format!("{} {}", pin.toolchain, pin.channel));
@@ -158,6 +200,25 @@ pub enum Source {
 thread_local! {
     static SOURCE: RefCell<Source> = const { RefCell::new(Source::Live) };
     static PLANNED: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
+    static MATRIX_ENTRY: RefCell<Option<serde_json::Map<String, serde_json::Value>>> =
+        const { RefCell::new(None) };
+}
+
+/// Runs `f` with the GitHub matrix entry the job is hashed for (`cigen hash --matrix`), so an
+/// image from `${{ matrix.<key> }}` resolves the entry's tag.
+pub fn with_github_matrix_entry<T>(
+    entry: Option<serde_json::Map<String, serde_json::Value>>,
+    f: impl FnOnce() -> T,
+) -> T {
+    let previous = MATRIX_ENTRY.with(|current| current.replace(entry));
+    let result = f();
+    MATRIX_ENTRY.with(|current| current.replace(previous));
+    result
+}
+
+/// The GitHub matrix entry the job on this thread is hashed for, if any.
+pub fn github_matrix_entry() -> Option<serde_json::Map<String, serde_json::Value>> {
+    MATRIX_ENTRY.with(|current| current.borrow().clone())
 }
 
 /// Runs `f` with the Node releases a planner resolved (loose version → release tag), so a
@@ -216,6 +277,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     } = pin;
     if toolchain == "node" {
         return node::resolve(channel, &source);
+    }
+    if toolchain == IMAGE {
+        return image::resolve(channel, &source);
     }
     match source {
         Source::Live => rust::live(channel),

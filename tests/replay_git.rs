@@ -12,7 +12,7 @@ workflows:
   ci:
     jobs:
       test:
-        image: rust:latest
+        image: ubuntu-latest
         inputs: ['src/**']
         steps:
           - run: cargo test

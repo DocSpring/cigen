@@ -57,6 +57,7 @@ fn run_step(dir: &Path, (script, env): (&str, Vec<(String, String)>)) -> BTreeMa
         .env("CIGEN_NODE_RELEASES", "")
         .env("CIGEN_NODE_DIST_URL", support::node_dist_url())
         .env("CIGEN_RUST_DIST_URL", support::rust_dist_url())
+        .env("CIGEN_IMAGE_DIGESTS", support::image_digests_url())
         .envs(env);
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_") {

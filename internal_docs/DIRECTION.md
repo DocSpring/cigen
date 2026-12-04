@@ -574,6 +574,11 @@ A job's `image` is hashed as the text of its definition, so when `rust:latest` o
 a job that passed on the old one skips on the new one: a false skip. The fix is the floating toolchains' design: resolve
 the tag to the digest the registry gives now, when hashing, and fail open.
 
+**Status.** Built in two PRs. The first resolves and hashes the digests, fails open, fills in GitHub matrix values,
+models replay and documents the window between the pull and the hash step; under the planner a tag that moves after the
+plan gives the job its own hash, so it runs. Next: running the image the hash names (the planner's outputs and
+CircleCI's `planned.yml` below), which closes that window.
+
 **What's resolved.** Every image reference a job runs in or beside, on either provider: a GitHub job's container (its
 `image` when it isn't a runner label, or `github: { container: }`), its services (the `services` module's and its own
 `github: { services: }`), and a CircleCI job's docker images (primary and services). Each becomes a

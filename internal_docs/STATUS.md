@@ -663,8 +663,14 @@ What the code does today, checked against the code in December 2026. Where cigen
 ## Known problems
 
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
-   steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
-   moving image tag (`rust:latest`) isn't resolved to a digest. A Rust toolchain a step installs itself
+   steps are looked up from the project root, so a step with a different `working-directory` can miss its script.
+   Image tags (`rust:latest`) resolve to the digest their registry gives when the job hashes
+   (`src/hashing/floating/image.rs`), with these limits: the job pulls its image before its hash step asks, so a tag
+   that moves in between records a pass for the old image under the new digest (pinning by digest closes it; the
+   planner pinning the job's image to the digest it planned is the fix, in DIRECTION.md); a private image runs its job
+   every time (cigen sends no credentials); an image from an expression other than `${{ matrix.<key> }}` runs every
+   time; hosted runner images (`ubuntu-latest`) aren't resolved; replay can't know a tag's past digests, so a job with
+   one counts as running on every commit unless `--assume-fixed-images`. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
    as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into
    every job, so a `yarn.lock` change reruns Rust jobs.
@@ -763,8 +769,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
     needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
-    `nodejs.org/dist/index.json`, with the same limits. Moving image tags aren't resolved
-    (known problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
+    `nodejs.org/dist/index.json`, with the same limits. Image tags resolve to digests, with the limits in known
+    problem 1. The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,

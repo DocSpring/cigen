@@ -66,7 +66,8 @@ fn skip_key(repo: &FixtureRepo, job: &str, matrix: Option<&str>) -> String {
         .args(["-c", compute["run"].as_str().unwrap()])
         .current_dir(repo.path())
         .env("PATH", path)
-        .env("GITHUB_OUTPUT", output.path());
+        .env("GITHUB_OUTPUT", output.path())
+        .env("CIGEN_IMAGE_DIGESTS", support::image_digests_url());
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_") {
             command.env_remove(name);

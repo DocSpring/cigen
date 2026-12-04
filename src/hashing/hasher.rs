@@ -174,6 +174,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // What each floating pin resolves to now: a new release changes the hash.
         let mut node_releases = std::collections::BTreeMap::new();
         let mut release_outputs = std::collections::BTreeMap::new();
+        let mut image_tags = Vec::new();
         for pin in &derived.floating {
             let resolution = super::floating::resolve(pin);
             if let Some(release) = &resolution.release {
@@ -181,6 +182,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 if let Some(output) = &pin.output {
                     release_outputs.insert(output.clone(), release.clone());
                 }
+            }
+            if pin.toolchain == super::floating::IMAGE
+                && !matches!(super::floating::ImageRef::parse(&pin.channel), Ok(None))
+            {
+                image_tags.push(pin.channel.clone());
             }
             hasher.update(b"\0floating\0");
             hasher.update(pin.toolchain.as_bytes());
@@ -228,6 +234,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             hash: hex::encode(&digest),
             node_releases,
             release_outputs,
+            image_tags,
         };
         Ok((digest, explained))
     }

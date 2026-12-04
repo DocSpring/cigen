@@ -83,17 +83,18 @@ Arguments:
   [RANGE]  Commits to replay: `<from>..<to>` (first-parent history). Use `--last` instead for the latest commits of HEAD
 
 Options:
-      --last <N>          Replay the last N first-parent commits of HEAD
-  -c, --config <CONFIG>   A cigen.yml or .cigen/ to apply to every commit, in place of each commit's own config. Use it to try cigen on a project whose history has no cigen config
-      --repo <REPO>       The git repository to replay [default: .]
-      --workflow <NAME>   Replay only this workflow (repeatable), whatever its triggers. By default replay counts the workflows whose `on` runs them on every push to the replayed branch
-      --no-expiry         Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
-      --durations <FILE>  A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
-      --no-resolve        Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
-      --commits           List every commit with the jobs it ran and skipped (text output)
-      --format <FORMAT>   Output format [default: text] [possible values: text, json]
-  -v, --verbose...        Enable verbose output (use -vv for debug output)
-  -h, --help              Print help
+      --last <N>             Replay the last N first-parent commits of HEAD
+  -c, --config <CONFIG>      A cigen.yml or .cigen/ to apply to every commit, in place of each commit's own config. Use it to try cigen on a project whose history has no cigen config
+      --repo <REPO>          The git repository to replay [default: .]
+      --workflow <NAME>      Replay only this workflow (repeatable), whatever its triggers. By default replay counts the workflows whose `on` runs them on every push to the replayed branch
+      --no-expiry            Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
+      --durations <FILE>     A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
+      --no-resolve           Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
+      --assume-fixed-images  Treat image tags (`rust:latest`, `postgres:17`) as never changing, for an upper bound. By default a job that runs in or beside an image by tag counts as running on every commit: no registry keeps a tag's past digests, so replay can't know when it moved. Overstates skips
+      --commits              List every commit with the jobs it ran and skipped (text output)
+  -v, --verbose...           Enable verbose output (use -vv for debug output)
+      --format <FORMAT>      Output format [default: text] [possible values: text, json]
+  -h, --help                 Print help
 
 ```
 

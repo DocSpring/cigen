@@ -1,0 +1,101 @@
+//! Image tags in `cigen replay`: no registry keeps a tag's past digests, so by default a job that
+//! runs in an image by tag counts as running on every commit (a lower bound), and
+//! `--assume-fixed-images` counts the tag as never changing (an upper bound). Docker Hub's last
+//! push date for the tag goes in that note.
+
+mod support;
+
+use support::fixture_repo::FixtureRepo;
+use support::replay::{counts, notes, report};
+
+const DAY: i64 = 86_400;
+const START: i64 = 1_767_225_600; // 2026-01-01
+
+/// Three commits that change only the README, with `test` in `image`.
+fn history(image: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        &format!(
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: {image}\n        \
+             inputs: ['src/**']\n        steps:\n          - run: echo tested\n"
+        ),
+    )
+    .write("src/lib.rs", "v1")
+    .write("README.md", "v1");
+    repo.commit_at("c1", START);
+    for (day, text) in [(1, "v2"), (2, "v3")] {
+        repo.write("README.md", text);
+        repo.commit_at(&format!("c{}", day + 1), START + day * DAY);
+    }
+    repo
+}
+
+/// A Docker Hub API stand-in that says `library/rust:latest` was last pushed at `pushed`.
+fn hub(pushed: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let tags = dir
+        .path()
+        .join("v2/namespaces/library/repositories/rust/tags");
+    std::fs::create_dir_all(&tags).unwrap();
+    std::fs::write(
+        tags.join("latest"),
+        format!("{{\"name\":\"latest\",\"tag_last_pushed\":\"{pushed}\"}}"),
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn a_job_in_an_image_tag_runs_on_every_commit_unless_tags_are_assumed_fixed() {
+    let repo = history("rust:latest");
+    let hub = hub("2026-01-02T10:00:00.000000Z");
+    let api = format!("file://{}", hub.path().display());
+    let env = [("CIGEN_DOCKER_HUB_API", api.as_str())];
+
+    let lower = report(repo.path(), &["--last", "3"], &env);
+    assert_eq!(counts(&lower, "test"), (3, 0), "{lower}");
+    assert_eq!(lower["jobs"]["test"]["always_runs"], true, "{lower}");
+    let text = notes(&lower);
+    assert!(
+        text.contains("test run in or beside images by tag (rust:latest)"),
+        "{text}"
+    );
+    assert!(text.contains("--assume-fixed-images"), "{text}");
+
+    let upper = report(repo.path(), &["--last", "3", "--assume-fixed-images"], &env);
+    assert_eq!(counts(&upper, "test"), (1, 2), "{upper}");
+    assert_eq!(upper["model"]["assume_fixed_images"], true);
+    let text = notes(&upper);
+    assert!(
+        text.contains("treated as never changing (`--assume-fixed-images`)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Docker Hub last pushed rust:latest on 2026-01-02"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_tag_last_pushed_before_the_range_gets_no_push_note() {
+    let repo = history("rust:latest");
+    let hub = hub("2025-06-01T00:00:00Z");
+    let api = format!("file://{}", hub.path().display());
+    let upper = report(
+        repo.path(),
+        &["--last", "3", "--assume-fixed-images"],
+        &[("CIGEN_DOCKER_HUB_API", api.as_str())],
+    );
+    let text = notes(&upper);
+    assert!(text.contains("treated as never changing"), "{text}");
+    assert!(!text.contains("last pushed"), "{text}");
+}
+
+#[test]
+fn a_digest_pinned_image_skips_in_replay() {
+    let repo = history(&format!("rust:latest@sha256:{}", "a".repeat(64)));
+    let lower = report(repo.path(), &["--last", "3"], &[]);
+    assert_eq!(counts(&lower, "test"), (1, 2), "{lower}");
+    assert!(!notes(&lower).contains("images by tag"));
+}

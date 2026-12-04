@@ -20,10 +20,23 @@ Each release's section is its GitHub release notes.
 - In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
   on: the run steps modules add on GitHub now say `shell: bash` (except in a container job), and a job's hash covers
   its modules' steps for every provider the config names.
+- A job that runs in or beside a container image named by a tag (`rust:latest`, `postgres:17`) now hashes the digest
+  the tag points to, so its hash changes once on upgrading and again each time the tag moves to a new image. Its hash
+  step needs to reach the image's registry: a private image, or a runner with no network, runs the job every time,
+  with a warning. Pin such an image by digest to let its job skip.
 - A job that uses the `node` module gets a new hash once, on CircleCI too: its generated `setup-node` now reads the
   release the hash step resolved, and a job's hash covers its modules' steps for every provider the config names.
 
 ### Skipping
+
+- A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
+  `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
+  registry which digest a tag points to now (an anonymous manifest `HEAD`, which Docker Hub doesn't count as a pull),
+  so a new image under the same tag reruns the job (known problem 1). An image pinned by digest isn't looked up. An
+  image from `${{ matrix.<key> }}` is filled in from the job's matrix entry; any other expression runs the job every
+  time. `cigen replay` counts a job with an image tag as running on every commit, since no registry keeps a tag's
+  past digests; `--assume-fixed-images` gives the upper bound. See
+  [Skipping: moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
 
 - The generated install step installs cigen's Windows build under Git Bash, MSYS2's 64-bit shells (`UCRT64`,
   `CLANG64`, `CLANGARM64`) or Cygwin: Arm when `uname -s` ends in `-ARM64` (Git Bash runs as x64 there) or names
