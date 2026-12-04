@@ -411,7 +411,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 26. The CircleCI provider drops every key of a job's `circleci:` block except `resource_class`, `parallelism` and
     `type`, without a warning (`plugins/provider-circleci/src/job.rs`), so `circleci: { environment: … }` vanishes.
     The docs said the block was merged; the job's top-level `env:` works.
-27. Resolved (PR #?): the GitHub skip flow recorded a pass under any trigger. Its marker was saved by
+27. Resolved (PR #87): the GitHub skip flow recorded a pass under any trigger. Its marker was saved by
     `actions/cache@v4`'s post step whenever the job succeeded after a miss, whatever `github.event_name` was, so a
     workflow on `issue_comment`, `pull_request_target`, `workflow_run` or another trigger that runs on untrusted input
     saved markers into the default branch's cache scope, which every pull request and push reads. The flow now restores
