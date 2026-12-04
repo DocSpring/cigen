@@ -4,7 +4,7 @@
 mod support;
 
 use cigen_mockci::{Outcome, Simulator};
-use support::circleci::{log, push_to, repo_with, run};
+use support::circleci::{cache_config, log, repo_with, run};
 
 const JOBS: &str = r#"version: 2.1
 commands:
@@ -97,33 +97,6 @@ fn circleci_step_halt_ends_the_job_as_a_success() {
     assert_eq!(job.steps.len(), 1, "{report}");
 }
 
-/// One job that restores `keys`, prints what it found, and saves `stored` under `save_key`.
-fn cache_config(keys: &str, save_key: &str) -> String {
-    format!(
-        r#"version: 2.1
-jobs:
-  cache:
-    docker: [{{ image: cimg/base:current }}]
-    steps:
-      - checkout
-      - restore_cache:
-          keys: {keys}
-      - run:
-          name: Show
-          command: cat ~/stored/value 2>/dev/null || echo nothing
-      - run:
-          name: Write
-          command: mkdir -p ~/stored && cat lock > ~/stored/value
-      - save_cache:
-          key: {save_key}
-          paths: [~/stored]
-workflows:
-  ci:
-    jobs: [cache]
-"#
-    )
-}
-
 #[test]
 fn the_cache_is_shared_across_branches_immutable_and_gone_after_15_days() {
     let config = cache_config(
@@ -183,35 +156,6 @@ fn restore_keys_match_as_prefixes_in_order_newest_first() {
         log(&back, "cache").contains("first"),
         "the first key matches: {back}"
     );
-}
-
-#[test]
-fn what_mockci_cant_model_is_an_error() {
-    let cases = [
-        (
-            "version: 2.1\nexecutors: {}\n",
-            "unknown top-level key `executors`",
-        ),
-        (
-            "version: 2.1\norbs:\n  node: circleci/node@1.0.0\n",
-            "mockci runs only",
-        ),
-        (
-            &cache_config("['a']", "a")
-                .replace("cat lock", "echo value")
-                .replace("[~/stored]", "[/var/stored]"),
-            "absolute path `/var/stored`",
-        ),
-    ];
-    for (config, expected) in cases {
-        let (repo, sha) = repo_with(config);
-        let mut sim = Simulator::new(repo.path()).unwrap();
-        let error = sim
-            .run_circleci(&push_to("main", &sha))
-            .map(|report| report.to_string())
-            .unwrap_err();
-        assert!(format!("{error:#}").contains(expected), "{error:#}");
-    }
 }
 
 const REQUIRES: &str = r#"version: 2.1

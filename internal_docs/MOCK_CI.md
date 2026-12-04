@@ -79,12 +79,17 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   (every branch shares it); each key in order matches as a prefix, newest save first; caches are immutable and expire 15
   days after they're saved; files restore to the paths they were saved from. Keys support `{{ checksum "file" }}`
   (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}` and `{{ epoch }}`.
+  `.Environment` sees only CircleCI's own variables and the project's: a job's or an image's `environment:`, or an
+  unset name, renders as `<no value>` on CircleCI and makes a constant key, so mockci refuses it.
 
-Steps run on the host, so mockci refuses what would touch it: an absolute cache path, `checksum` or step directory
-outside `/tmp`, and a `working_directory` that doesn't start with `~`. A step that writes to a literal `/tmp` path
+Steps run on the host, so every path a config names (cache paths, `checksum` files, `checkout` and step directories,
+`working_directory`, the continuation's `configuration_path` and parameters file) resolves through one function
+(`src/circleci/paths.rs`), which refuses any `..` and any absolute path outside `/tmp`. A job's `working_directory`
+must start with `~`. A step that writes to a literal `/tmp` path
 reaches the host's: config meant to run in mockci writes to `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. It also
 fails on unknown keys, orbs other than `continuation`, executors other than `docker`, job parameters, glob cache paths,
-regular expressions in branch filters, logic statements in `when` and a `circleci` subcommand other than `step halt`.
+regular expressions in branch filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and
+a cache key template it can't render.
 The `docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this.
@@ -114,5 +119,8 @@ put back, four of the scenarios fail.
 
 Matrices, `paths` filters, fork permissions and secrets, cache size limits, concurrency groups, reusable workflows and
 services. On CircleCI: workspaces, artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
-environment variables, and the 6-hour limit on continuing. A conformance job that runs the same scenarios on GitHub Actions and Blacksmith, to keep
+environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
+(a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
+default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same
+time on CircleCI see each other's caches; a scenario must not rely on that. A conformance job that runs the same scenarios on GitHub Actions and Blacksmith, to keep
 mockci honest, is planned in [DIRECTION.md](DIRECTION.md).

@@ -1,0 +1,150 @@
+//! What mockci's CircleCI mode refuses: config it doesn't model, and paths that would reach the
+//! host, since steps run there.
+
+mod support;
+
+use cigen_mockci::Simulator;
+use support::circleci::{cache_config, push_to, repo_with};
+
+/// The error mockci gives for `config`, or a panic if the pipeline ran.
+fn error_for(config: &str) -> String {
+    let (repo, sha) = repo_with(config);
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    sim.runner_env("PROJECT_SALT", "salt");
+    match sim.run_circleci(&push_to("main", &sha)) {
+        Ok(report) => panic!("expected an error, but the pipeline ran:\n{report}"),
+        Err(error) => format!("{error:#}"),
+    }
+}
+
+/// A job with `steps` (YAML lines indented for a job's steps list) and `extra` job keys.
+fn job(extra: &str, steps: &str) -> String {
+    format!(
+        "version: 2.1\njobs:\n  only:\n    docker: [{{ image: cimg/base:current }}]\n{extra}    steps:\n{steps}workflows:\n  ci:\n    jobs: [only]\n"
+    )
+}
+
+#[test]
+fn config_mockci_doesnt_model_is_an_error() {
+    let cases = [
+        (
+            "version: 2.1\nexecutors: {}\n".to_string(),
+            "unknown top-level key `executors`",
+        ),
+        (
+            "version: 2.1\norbs:\n  node: circleci/node@1.0.0\n".to_string(),
+            "mockci runs only",
+        ),
+        (
+            job("", "      - run: echo\n")
+                .replace("jobs: [only]", "jobs: [{ only: { context: x } }]"),
+            "unknown workflow job key `context`",
+        ),
+    ];
+    for (config, expected) in cases {
+        let error = error_for(&config);
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn paths_that_would_reach_the_host_are_errors() {
+    let save = |path: &str| {
+        cache_config("['a']", "a")
+            .replace("cat lock", "echo value")
+            .replace("[~/stored]", &format!("[{path}]"))
+    };
+    let cases = [
+        (save("/var/stored"), "/var/stored"),
+        (save("~/../stored"), "can't use `..`"),
+        (
+            job("", "      - checkout: { path: ../outside }\n"),
+            "can't use `..`",
+        ),
+        (
+            job(
+                "",
+                "      - run: { command: pwd, working_directory: /etc }\n",
+            ),
+            "`/etc`",
+        ),
+        (
+            job(
+                "    working_directory: ~/../outside\n",
+                "      - run: pwd\n",
+            ),
+            "can't use `..`",
+        ),
+        (
+            job(
+                "",
+                "      - restore_cache: { key: 'k-{{ checksum \"../x\" }}' }\n",
+            ),
+            "can't use `..`",
+        ),
+        (
+            job(
+                "",
+                "      - restore_cache: { key: 'k-{{ checksum \"/etc/hosts\" }}' }\n",
+            ),
+            "`/etc/hosts`",
+        ),
+    ];
+    for (config, expected) in cases {
+        let error = error_for(&config);
+        assert!(error.contains(expected), "{expected}: {error}");
+    }
+}
+
+#[test]
+fn a_continuation_cant_read_a_host_file() {
+    let config = |path: &str| {
+        format!(
+            "version: 2.1\nsetup: true\norbs:\n  continuation: circleci/continuation@1.0.0\njobs:\n  setup:\n    docker: [{{ image: cimg/base:current }}]\n    steps:\n      - continuation/continue:\n          configuration_path: {path}\nworkflows:\n  setup:\n    jobs: [setup]\n"
+        )
+    };
+    for path in ["/etc/hosts", "../../outside.yml"] {
+        let error = error_for(&config(path));
+        assert!(error.contains(path), "{error}");
+    }
+}
+
+/// `.Environment` sees CircleCI's variables and the project's (`runner_env` here), not the job's
+/// or the image's `environment:`, which CircleCI renders as `<no value>`.
+#[test]
+fn environment_in_a_cache_key_is_only_circleci_and_project_variables() {
+    let key = |name: &str| {
+        format!("      - restore_cache: {{ key: 'k-{{{{ .Environment.{name} }}}}' }}\n")
+    };
+    let job_env = "    environment: { JOB_LEVEL: x }\n";
+    for name in ["JOB_LEVEL", "UNSET"] {
+        let error = error_for(&job(job_env, &key(name)));
+        assert!(error.contains("<no value>"), "{name}: {error}");
+    }
+    for name in ["CIRCLE_BRANCH", "PROJECT_SALT"] {
+        let (repo, sha) = repo_with(&job(job_env, &key(name)));
+        let mut sim = Simulator::new(repo.path()).unwrap();
+        sim.runner_env("PROJECT_SALT", "salt");
+        let report = sim.run_circleci(&push_to("main", &sha)).unwrap();
+        let expected = if name == "CIRCLE_BRANCH" {
+            "k-main"
+        } else {
+            "k-salt"
+        };
+        assert_eq!(report.job("only").cache_events[0].key, expected, "{report}");
+    }
+}
+
+/// cigen's generated CircleCI cache keys never use `.Environment`: mockci can't tell whether a
+/// variable would render on CircleCI, and one that doesn't makes a constant key.
+#[test]
+fn generated_circleci_config_uses_no_environment_in_keys() {
+    for fixture in std::fs::read_dir(support::repo_root().join("integration_tests")).unwrap() {
+        let dir = fixture.unwrap().path().join(".circleci");
+        for file in std::fs::read_dir(&dir).into_iter().flatten() {
+            let path = file.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(!text.contains(".Environment."), "{}", path.display());
+        }
+    }
+}

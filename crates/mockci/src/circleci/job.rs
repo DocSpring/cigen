@@ -2,6 +2,7 @@
 //! `circleci step halt`.
 
 use super::params::Expanded;
+use super::paths::JobDirs;
 use super::steps;
 use crate::event::Event;
 use crate::report::{JobReport, Outcome, StepReport};
@@ -36,6 +37,9 @@ pub struct JobRun<'a> {
     /// Commands on `PATH` that stand in for CircleCI's own (`circleci step halt`).
     pub bin: PathBuf,
     pub env: BTreeMap<String, String>,
+    /// What `{{ .Environment.X }}` sees: CircleCI's own variables and the project's, not the
+    /// job's or the image's `environment:`.
+    pub template_env: BTreeMap<String, String>,
     /// Set in a setup workflow: where a continuation is recorded.
     pub continuation: Option<&'a mut Option<Continued>>,
 }
@@ -174,7 +178,7 @@ impl JobRun<'_> {
         let shell =
             optional_scalar(&settings, "shell")?.unwrap_or_else(|| "/bin/bash -eo pipefail".into());
         let cwd = match optional_scalar(&settings, "working_directory")? {
-            Some(dir) => self.resolve_dir(&dir)?,
+            Some(dir) => self.dirs().resolve(&dir, "the step's working_directory")?,
             None => self.working_directory.clone(),
         };
         std::fs::create_dir_all(&cwd)?;
@@ -224,24 +228,11 @@ impl JobRun<'_> {
         command
     }
 
-    /// A directory as a step names it: `~/x` under the job's home, `/tmp/x` in its own `/tmp`,
-    /// `x` under the working directory. Other absolute paths would reach the host, so they're
-    /// errors.
-    pub fn resolve_dir(&self, dir: &str) -> Result<PathBuf> {
-        if let Some(rest) = dir.strip_prefix("~/") {
-            return Ok(self.home.join(rest));
+    pub fn dirs(&self) -> JobDirs<'_> {
+        JobDirs {
+            home: &self.home,
+            tmp: &self.tmp,
+            working_directory: &self.working_directory,
         }
-        if dir == "~" {
-            return Ok(self.home.clone());
-        }
-        if let Some(rest) = dir.strip_prefix("/tmp/") {
-            return Ok(self.tmp.join(rest));
-        }
-        if dir.starts_with('/') {
-            bail!(
-                "mockci runs steps on the host, so it can't use the absolute directory `{dir}`: use `~/...` or `/tmp/...`"
-            );
-        }
-        Ok(self.working_directory.join(dir))
     }
 }

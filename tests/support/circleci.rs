@@ -33,3 +33,30 @@ pub fn log(report: &PipelineReport, job: &str) -> String {
         .map(|step| step.log.as_str())
         .collect()
 }
+
+/// One job that restores `keys`, prints what it found, and saves `stored` under `save_key`.
+pub fn cache_config(keys: &str, save_key: &str) -> String {
+    format!(
+        r#"version: 2.1
+jobs:
+  cache:
+    docker: [{{ image: cimg/base:current }}]
+    steps:
+      - checkout
+      - restore_cache:
+          keys: {keys}
+      - run:
+          name: Show
+          command: cat ~/stored/value 2>/dev/null || echo nothing
+      - run:
+          name: Write
+          command: mkdir -p ~/stored && cat lock > ~/stored/value
+      - save_cache:
+          key: {save_key}
+          paths: [~/stored]
+workflows:
+  ci:
+    jobs: [cache]
+"#
+    )
+}

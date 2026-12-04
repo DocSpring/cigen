@@ -8,6 +8,7 @@
 //! - Caches expire 15 days after they're saved, however often they're read.
 //! - A cache restores its files to the paths they were saved from.
 
+use super::paths::JobDirs;
 use super::template;
 use crate::cache::copy_tree;
 use crate::db::{CacheEvent, Db};
@@ -18,30 +19,6 @@ use std::path::{Path, PathBuf};
 pub const SCOPE: &str = "circleci-project";
 const VERSION: &str = "circleci";
 pub const EXPIRY_SECONDS: i64 = 15 * 24 * 60 * 60;
-
-/// Where a job's paths resolve: its home, its own `/tmp` and its working directory.
-pub struct JobDirs<'a> {
-    pub home: &'a Path,
-    pub tmp: &'a Path,
-    pub working_directory: &'a Path,
-}
-
-impl JobDirs<'_> {
-    /// How a job names `path`: `~/x` or `/tmp/x`. CircleCI restores a cache to the path it was
-    /// saved from, so the next job finds it at the same name.
-    fn logical(&self, path: &Path) -> Result<String> {
-        if let Ok(rest) = path.strip_prefix(self.tmp) {
-            return Ok(format!("/tmp/{}", rest.display()));
-        }
-        if let Ok(rest) = path.strip_prefix(self.home) {
-            return Ok(format!("~/{}", rest.display()));
-        }
-        bail!(
-            "mockci caches only paths under `~` or `/tmp`, got {}",
-            path.display()
-        )
-    }
-}
 
 pub struct Cache<'a> {
     pub db: &'a Db,
@@ -132,32 +109,12 @@ impl Cache<'_> {
     }
 }
 
-/// A cache path as the job would see it: `~/x` under its home, `/tmp/x` in its own `/tmp`,
-/// `x` under its working directory. Other absolute paths would reach the host, so they're
-/// errors.
+/// A cache path as the job would see it (`paths.rs`).
 pub fn resolve_path(path: &str, dirs: &JobDirs) -> Result<PathBuf> {
-    let (home, tmp, working_directory) = (dirs.home, dirs.tmp, dirs.working_directory);
     if path.contains(['*', '?', '[']) {
         bail!("mockci doesn't model glob patterns in cache paths, got `{path}`");
     }
-    if path.split('/').any(|part| part == "..") {
-        bail!("mockci doesn't model `..` in cache paths, got `{path}`");
-    }
-    if let Some(rest) = path.strip_prefix("~/") {
-        return Ok(home.join(rest));
-    }
-    if path == "~" {
-        return Ok(home.to_path_buf());
-    }
-    if let Some(rest) = path.strip_prefix("/tmp/") {
-        return Ok(tmp.join(rest));
-    }
-    if path.starts_with('/') {
-        bail!(
-            "mockci runs steps on the host, so it can't cache the absolute path `{path}`: use a path under `~`, `/tmp` or the working directory"
-        );
-    }
-    Ok(working_directory.join(path))
+    dirs.resolve(path, "the cache path")
 }
 
 /// The keys of a `restore_cache` step (`key` or `keys`), rendered.

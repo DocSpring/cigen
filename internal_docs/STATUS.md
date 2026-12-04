@@ -113,7 +113,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs`: mockci's CircleCI mode with hand-written configs:
   `BASH_ENV`, commands, `when`, `requires` with statuses, filtered requirements ignored, `circleci step halt`, a `/tmp`
   per job, the project-wide cache (prefix keys newest first, immutable, gone after 15 days), setup workflows that
-  continue once with checked parameters, and `finish`.
+  continue once with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`: what it refuses, including
+  paths that would reach the host and `.Environment` names CircleCI wouldn't render.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
 - `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they

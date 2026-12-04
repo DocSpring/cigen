@@ -6,6 +6,7 @@ use super::continuation::json_to_yaml;
 use super::job::{Continued, JobRun};
 use super::order::order;
 use super::params::{self, Values};
+use super::paths::JobDirs;
 use super::report::PipelineReport;
 use crate::event::Event;
 use crate::report::{JobReport, Outcome, RunReport};
@@ -151,13 +152,19 @@ impl Simulator {
                 let dir = self.runs_dir.join(run_id.to_string()).join(&entry.name);
                 let home = dir.join("home");
                 let working = job.working_directory.as_deref().unwrap_or("~/project");
-                let working = match working.strip_prefix('~') {
-                    Some(rest) => home.join(rest.trim_start_matches('/')),
-                    None => bail!(
+                if !working.starts_with('~') {
+                    bail!(
                         "job `{}`: mockci runs steps on the host, so `working_directory` must start with `~`, got `{working}`",
                         entry.job
-                    ),
+                    );
+                }
+                let tmp = dir.join("tmp");
+                let dirs = JobDirs {
+                    home: &home,
+                    tmp: &tmp,
+                    working_directory: &home,
                 };
+                let working = dirs.resolve(working, "the job's working_directory")?;
                 let mut env = self.circleci_env(event, &branch, &entry.name, run_id, job_row);
                 env.insert(
                     "CIRCLE_WORKING_DIRECTORY".into(),
@@ -169,6 +176,7 @@ impl Simulator {
                         format!("mockci-continuation-{run_id}"),
                     );
                 }
+                let template_env = env.clone();
                 for (key, value) in &job.environment {
                     env.insert(key.clone(), params::substitute(value, values)?);
                 }
@@ -180,9 +188,10 @@ impl Simulator {
                     home,
                     working_directory: working,
                     temp: dir.join("temp"),
-                    tmp: dir.join("tmp"),
+                    tmp,
                     bin: dir.join("bin"),
                     env,
+                    template_env,
                     continuation: continuation.as_deref_mut(),
                 };
                 run.run(&entry.name, &steps)?

@@ -92,21 +92,23 @@ fn continue_pipeline(
     if job.continuation.is_none() {
         return Ok(StepResult::failed(NO_KEY));
     }
-    let config_path = job
-        .working_directory
-        .join(&parameters["configuration_path"]);
+    let dirs = job.dirs();
+    let config_path = dirs.resolve(&parameters["configuration_path"], "configuration_path")?;
     let Ok(config) = std::fs::read_to_string(&config_path) else {
         return Ok(StepResult::failed(format!(
             "can't read {}",
             config_path.display()
         )));
     };
+    // `parameters` is JSON, or a path to a file holding JSON: the orb tries it as a file first.
     let raw = &parameters["parameters"];
-    let file = job.working_directory.join(raw);
-    let text = if file.is_file() {
-        std::fs::read_to_string(&file)?
-    } else {
+    let text = if raw.trim_start().starts_with('{') {
         raw.clone()
+    } else {
+        match dirs.resolve(raw, "the parameters file")? {
+            file if file.is_file() => std::fs::read_to_string(&file)?,
+            _ => raw.clone(),
+        }
     };
     let Ok(serde_json::Value::Object(values)) = serde_json::from_str(&text) else {
         return Ok(StepResult::failed("PARAMETERS aren't valid json"));

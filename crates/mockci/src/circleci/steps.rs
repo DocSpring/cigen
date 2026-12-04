@@ -1,7 +1,7 @@
 //! The built-in steps: `checkout`, `run`, `restore_cache` and `save_cache`, and the
 //! continuation orb's commands (`continuation.rs`).
 
-use super::cache::{self, Cache, JobDirs};
+use super::cache::{self, Cache};
 use super::continuation;
 use super::job::{JobRun, StepResult};
 use super::params::Expanded;
@@ -47,7 +47,7 @@ fn checkout(job: &JobRun, body: &Yaml) -> Result<(String, StepResult)> {
     let settings = mapping(body, "checkout")?;
     check_keys(&settings, &["path", "name"], "checkout step")?;
     let target = match optional_scalar(&settings, "path")? {
-        Some(path) => job.resolve_dir(&path)?,
+        Some(path) => job.dirs().resolve(&path, "the checkout path")?,
         None => job.working_directory.clone(),
     };
     if target.is_dir() && std::fs::read_dir(&target)?.next().is_some() {
@@ -80,10 +80,8 @@ fn template_context<'a>(job: &'a JobRun) -> template::Context<'a> {
     template::Context {
         branch: &job.branch,
         revision: job.event.sha(),
-        env: &job.env,
-        working_directory: &job.working_directory,
-        home: &job.home,
-        tmp: &job.tmp,
+        env: &job.template_env,
+        dirs: job.dirs(),
         epoch: job.sim.now,
     }
 }
@@ -94,15 +92,7 @@ fn cache<'a>(job: &'a JobRun) -> Cache<'a> {
         blobs: &job.sim.cache_dir,
         job_row: job.job_row,
         now: job.sim.now,
-        dirs: dirs(job),
-    }
-}
-
-fn dirs<'a>(job: &'a JobRun) -> JobDirs<'a> {
-    JobDirs {
-        home: &job.home,
-        tmp: &job.tmp,
-        working_directory: &job.working_directory,
+        dirs: job.dirs(),
     }
 }
 
@@ -121,10 +111,7 @@ fn restore_cache(job: &JobRun, body: &Yaml) -> Result<(String, StepResult)> {
         _ => bail!("`restore_cache` needs `key` or a non-empty `keys` list, not both"),
     };
     let name = optional_scalar(&settings, "name")?.unwrap_or_else(|| "Restoring cache".into());
-    let keys = match cache::render_keys(&keys, &template_context(job)) {
-        Ok(keys) => keys,
-        Err(error) => return Ok((name, StepResult::failed(format!("{error:#}")))),
-    };
+    let keys = cache::render_keys(&keys, &template_context(job))?;
     let log = match cache(job).restore(&keys)? {
         Some(key) => format!("Found a cache at {key}"),
         None => format!("No cache is found for keys: {}", keys.join(" ")),
@@ -145,12 +132,10 @@ fn save_cache(job: &JobRun, body: &Yaml) -> Result<(String, StepResult)> {
     };
     let paths = paths
         .iter()
-        .map(|path| cache::resolve_path(&scalar(path)?, &dirs(job)))
+        .map(|path| cache::resolve_path(&scalar(path)?, &job.dirs()))
         .collect::<Result<Vec<_>>>()?;
     let name = optional_scalar(&settings, "name")?.unwrap_or_else(|| "Saving cache".into());
-    let key = match template::render(&key, &template_context(job)) {
-        Ok(key) => key,
-        Err(error) => return Ok((name, StepResult::failed(format!("{error:#}")))),
-    };
+    let key = template::render(&key, &template_context(job))
+        .with_context(|| format!("in cache key `{key}`"))?;
     Ok((name, StepResult::ok(cache(job).save(&key, &paths)?)))
 }

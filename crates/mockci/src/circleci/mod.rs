@@ -8,6 +8,7 @@ mod continuation;
 mod job;
 mod order;
 mod params;
+mod paths;
 mod pipeline;
 mod report;
 mod steps;
