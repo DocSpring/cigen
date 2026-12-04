@@ -4,6 +4,7 @@
 use crate::actions::{self, PostStep};
 use crate::event::Event;
 use crate::expr::{self, Scope, Status, Value};
+use crate::job_env;
 use crate::report::{JobReport, Outcome, StepReport};
 use crate::shell;
 use crate::sim::Simulator;
@@ -57,7 +58,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         ctx.event
             .github_context(&ctx.workspace.to_string_lossy(), ctx.run_id, ctx.attempt);
     let mut state = State {
-        defaults: default_env(ctx, job),
+        defaults: job_env::defaults(ctx, job),
         env: BTreeMap::new(),
         // Commands the simulator provides come first, like tools in the runner image.
         path: if ctx.sim.bin_dir.is_dir() {
@@ -281,26 +282,4 @@ impl State {
             log,
         });
     }
-}
-
-fn default_env(ctx: &JobContext, job: &Job) -> BTreeMap<String, String> {
-    let workspace = ctx.workspace.to_string_lossy().into_owned();
-    let mut env = ctx.sim.runner_env.clone();
-    env.extend([
-        ("CI".into(), "true".into()),
-        ("GITHUB_ACTIONS".into(), "true".into()),
-        ("GITHUB_EVENT_NAME".into(), ctx.event.name().into()),
-        ("GITHUB_JOB".into(), job.id.clone()),
-        ("GITHUB_REF".into(), ctx.event.git_ref()),
-        ("GITHUB_RUN_ID".into(), ctx.run_id.to_string()),
-        ("GITHUB_RUN_ATTEMPT".into(), ctx.attempt.to_string()),
-        ("GITHUB_SHA".into(), ctx.event.sha().into()),
-        ("GITHUB_WORKSPACE".into(), workspace),
-        ("RUNNER_OS".into(), "Linux".into()),
-        (
-            "RUNNER_TEMP".into(),
-            ctx.temp.to_string_lossy().into_owned(),
-        ),
-    ]);
-    env
 }

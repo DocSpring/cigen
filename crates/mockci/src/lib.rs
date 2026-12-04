@@ -17,6 +17,7 @@ pub mod expr;
 pub mod git;
 mod graph;
 mod job;
+mod job_env;
 mod report;
 mod rerun;
 mod shell;
