@@ -1,10 +1,10 @@
 ---
 title: Install
-description: Install cigen on Linux, macOS or Windows with one command, or from source with cargo. Written so an agent can follow it.
+description: Install cigen on Linux or macOS with one command, or from source with cargo. Written so an agent can follow it.
 ---
 
-cigen is a Rust command-line tool. Each release has builds for Linux (x86_64 and arm64, statically linked), macOS
-(x86_64 and arm64) and Windows (x86_64 and arm64).
+cigen is a Rust command-line tool. Each release has builds for Linux (x86_64 and arm64, statically linked) and macOS
+(x86_64 and arm64). Windows builds (x86_64 and arm64) start with the next release after 0.2.0.
 
 ## Install
 
@@ -17,8 +17,9 @@ installs three binaries into `~/.local/bin`: `cigen` and its two provider plugin
 `cigen-provider-circleci`. cigen runs each CI provider as a separate binary and looks for them next to its own, so keep
 the three together. If `~/.local/bin` isn't on your `PATH`, the script says so and prints the line to add.
 
-On Windows, run the same command in Git Bash (it comes with [Git for Windows](https://gitforwindows.org); MSYS2 and
-Cygwin work too). It installs `cigen.exe`, `cigen-provider-github.exe` and `cigen-provider-circleci.exe`.
+From the release that has Windows builds, run the same command in Git Bash on Windows (it comes with
+[Git for Windows](https://gitforwindows.org); MSYS2 and Cygwin work too). It installs `cigen.exe`,
+`cigen-provider-github.exe` and `cigen-provider-circleci.exe`. 32-bit Windows has no build.
 
 Options:
 
@@ -34,8 +35,8 @@ download, not a release someone replaced.
 
 Each release on [GitHub](https://github.com/DocSpring/cigen/releases) has an archive per platform,
 `cigen-<target>.tar.gz`, with a `.sha256` beside it. The targets are `x86_64-unknown-linux-musl`,
-`aarch64-unknown-linux-musl`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` and
-`aarch64-pc-windows-msvc`. Each archive holds the three binaries (`.exe` files on Windows); put them in one directory
+`aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`, and from the next release after 0.2.0
+also `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. Each archive holds the three binaries (`.exe` files on Windows); put them in one directory
 on your `PATH`.
 
 ### Docker

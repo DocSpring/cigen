@@ -61,8 +61,8 @@ Each release's section is its GitHub release notes.
 ### Install
 
 - Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
-  and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2 or Cygwin. On Arm it reads the
-  machine from `uname -s`, because Git Bash runs emulated as x64 there.
+  and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2 or Cygwin (64-bit only:
+  `MINGW32` is refused). On Arm it reads the machine from `uname -s`, because Git Bash runs emulated as x64 there.
 
 ### Config
 

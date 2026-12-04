@@ -824,7 +824,8 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
 - **CRLF.** cigen hashes the files on disk, so with `core.autocrlf` on, a Windows hash covers the CRLF text the build
   reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
-  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash.
+  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. cigen's own `*.sh`
+  files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
 - **Path separators.** `git ls-files` gives `/`, but `walkdir` (outside git, and inside a directory a link reaches)
   gives `\` on Windows. A path compared with a glob or put into a digest is made `/` first, so the same file matches
   the same globs and hashes the same whichever way it was listed. A glob that silently matches nothing there would be a

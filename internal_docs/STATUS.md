@@ -288,9 +288,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   section of `CHANGELOG.md`, and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
   only. `install.sh` (POSIX sh) installs the latest release or a given version into `~/.local/bin` after checking
   the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
-  (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files. `.gitattributes` keeps `*.sh`
-  LF on Windows checkouts; the docs site serves it at `https://cigen.dev/install.sh`
-  (`docs/src/lib/install-script.mjs` copies it into the build). v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
+  (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves
+  `install.sh` at `https://cigen.dev/install.sh` (`docs/src/lib/install-script.mjs` copies it into the build), and
+  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with the next release after 0.2.0. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step.

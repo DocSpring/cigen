@@ -30,6 +30,7 @@ exe=""
 case "$(uname -s)" in
   Linux) os="unknown-linux-musl" ;;
   Darwin) os="apple-darwin" ;;
+  MINGW32*) fail "no build for 32-bit Windows ($(uname -s)). Use 64-bit Git Bash, or build from source: cargo install --git https://github.com/${repo} cigen" ;;
   MINGW* | MSYS* | CYGWIN*)
     # Git Bash, MSYS2 or Cygwin on Windows.
     os="pc-windows-msvc"
@@ -99,7 +100,9 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
 fi
 
 mkdir -p "${tmp}/unpacked"
-tar -xzf "${tmp}/${asset}" -C "${tmp}/unpacked"
+# From inside the directory: tar reads `\` in a path (a Windows TMPDIR) as an escape, and GNU tar
+# reads a `:` (D:\...) as a remote host.
+(cd "${tmp}/unpacked" && tar -xzf "../${asset}")
 binaries="cigen${exe} cigen-provider-github${exe} cigen-provider-circleci${exe}"
 for bin in $binaries; do
   [ -f "${tmp}/unpacked/${bin}" ] || fail "${asset} has no ${bin}. Nothing was installed."
@@ -113,7 +116,12 @@ for bin in $binaries; do
 done
 
 echo "Installed $("${install_dir}/cigen${exe}" --version) to ${install_dir}"
+# Git Bash's PATH holds /d/a/x, not D:\a\x.
+path_dir="$install_dir"
+if command -v cygpath >/dev/null 2>&1; then
+  path_dir="$(cygpath -u "$install_dir")"
+fi
 case ":${PATH}:" in
-  *":${install_dir}:"*) ;;
-  *) echo "${install_dir} isn't on your PATH. Add it: export PATH=\"${install_dir}:\$PATH\"" ;;
+  *":${path_dir}:"*) ;;
+  *) echo "${path_dir} isn't on your PATH. Add it: export PATH=\"${path_dir}:\$PATH\"" ;;
 esac

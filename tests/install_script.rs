@@ -77,7 +77,22 @@ fn install_command(release: &Path, install_dir: &Path) -> Command {
 /// for `-s` and `x86_64` for `-m`, which is what Git Bash says on both Windows machines (on Arm
 /// it runs emulated as x64).
 fn install_on_windows(release: &Path, install_dir: &Path, system: &str) -> Output {
+    install_with_stubs(release, install_dir, system, &[])
+}
+
+/// As `install_on_windows`, with more stub commands (name, script body) on PATH.
+fn install_with_stubs(
+    release: &Path,
+    install_dir: &Path,
+    system: &str,
+    extra: &[(&str, &str)],
+) -> Output {
     let stubs = tempdir().unwrap();
+    for (name, body) in extra {
+        let path = stubs.path().join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let uname = stubs.path().join("uname");
     fs::write(
         &uname,
@@ -190,4 +205,54 @@ fn an_archive_without_the_providers_is_refused() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("has no cigen-provider-github"), "{stderr}");
     assert!(!target.path().join("bin/cigen").exists());
+}
+
+#[test]
+fn thirty_two_bit_windows_is_refused() {
+    let release = release_of("cigen-x86_64-pc-windows-msvc.tar.gz", WINDOWS_BINARIES);
+    let target = tempdir().unwrap();
+    let bin = target.path().join("bin");
+    let output = install_on_windows(release.path(), &bin, "MINGW32_NT-10.0-26100");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("no build for 32-bit Windows"), "{stderr}");
+    assert!(!bin.join("cigen.exe").exists());
+}
+
+/// Git Bash's PATH holds `/d/a/x`, so the hint gives the install directory through `cygpath -u`.
+#[test]
+fn the_path_hint_on_windows_is_a_git_bash_path() {
+    let release = release_of("cigen-x86_64-pc-windows-msvc.tar.gz", WINDOWS_BINARIES);
+    let target = tempdir().unwrap();
+    let bin = target.path().join("bin");
+    let output = install_with_stubs(
+        release.path(),
+        &bin,
+        "MINGW64_NT-10.0-26100",
+        &[("cygpath", "echo /d/a/_temp/bin")],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("/d/a/_temp/bin isn't on your PATH"),
+        "{stdout}"
+    );
+}
+
+/// A Windows TMPDIR has `\` in it: `sha256sum` puts a `\` before the hash of such a path, and
+/// tar reads it as an escape, so install.sh reads the archive from stdin and extracts it from
+/// inside its directory.
+#[test]
+fn a_backslash_in_tmpdir_still_installs() {
+    let release = release(BINARIES);
+    let target = tempdir().unwrap();
+    let tmpdir = target.path().join(r"a\_temp");
+    fs::create_dir_all(&tmpdir).unwrap();
+    let bin = target.path().join("bin");
+    let output = install_command(release.path(), &bin)
+        .env("TMPDIR", &tmpdir)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(bin.join("cigen").is_file());
 }
