@@ -7,7 +7,9 @@
 //! - Caches are immutable: saving a key that exists does nothing.
 //! - Caches expire 15 days after they're saved, however often they're read.
 //! - A cache restores its files to the paths they were saved from.
+//! - A save that fails partway stores nothing: the key exists only once every file is in.
 
+use super::job::StepResult;
 use super::paths::JobDirs;
 use super::template;
 use crate::cache::copy_tree;
@@ -67,8 +69,8 @@ impl Cache<'_> {
     }
 
     /// Saves `paths` (already resolved) under `key`, unless a cache with that key exists.
-    /// Returns what CircleCI would print.
-    pub fn save(&self, key: &str, paths: &[PathBuf]) -> Result<String> {
+    /// Returns what CircleCI would print, and fails the step if a path can't be copied.
+    pub fn save(&self, key: &str, paths: &[PathBuf]) -> Result<StepResult> {
         self.db
             .expire_cache_entries(SCOPE, self.now, EXPIRY_SECONDS)?;
         if self
@@ -77,9 +79,9 @@ impl Cache<'_> {
             .is_some()
         {
             self.record("save", key, None, "exists")?;
-            return Ok(format!(
+            return Ok(StepResult::ok(format!(
                 "Skipping cache generation, cache already exists for key: {key}"
-            ));
+            )));
         }
         let logical = paths
             .iter()
@@ -94,21 +96,39 @@ impl Cache<'_> {
         }
         if !paths.iter().any(|path| path.exists()) {
             self.record("save", key, None, "no-files")?;
-            return Ok(format!("No files to save for key: {key}"));
+            return Ok(StepResult::ok(format!("No files to save for key: {key}")));
+        }
+        // Copy everything first, and write the key only once it's all there: a save that fails
+        // partway leaves no entry, so nothing restores half a cache.
+        let staging = self
+            .blobs
+            .join(format!("circleci-staging-{}", self.job_row));
+        let _ = std::fs::remove_dir_all(&staging);
+        if let Err(error) = self.stage(paths, &logical, &staging) {
+            let _ = std::fs::remove_dir_all(&staging);
+            self.record("save", key, None, "failed")?;
+            return Ok(StepResult::failed(format!(
+                "Error saving cache for key {key}, so nothing was stored: {error:#}"
+            )));
         }
         let id = self.db.insert_cache_entry(key, VERSION, SCOPE, self.now)?;
-        let dir = self.blob_dir(id);
-        std::fs::create_dir_all(&dir)?;
+        std::fs::rename(&staging, self.blob_dir(id))?;
+        self.record("save", key, None, "saved")?;
+        Ok(StepResult::ok(format!("Stored cache for key: {key}")))
+    }
+
+    /// Copies `paths` and their manifest into `dir`.
+    fn stage(&self, paths: &[PathBuf], logical: &[String], dir: &Path) -> Result<()> {
+        std::fs::create_dir_all(dir)?;
         let mut manifest = String::new();
-        for (index, (path, logical)) in paths.iter().zip(&logical).enumerate() {
+        for (index, (path, logical)) in paths.iter().zip(logical).enumerate() {
             manifest.push_str(&format!("{logical}\n"));
             if path.exists() {
                 copy_tree(path, &dir.join(index.to_string()), self.blobs)?;
             }
         }
         std::fs::write(dir.join("paths"), manifest)?;
-        self.record("save", key, None, "saved")?;
-        Ok(format!("Stored cache for key: {key}"))
+        Ok(())
     }
 
     /// Whether anything at or under the host's `path` changed after the job started (a step

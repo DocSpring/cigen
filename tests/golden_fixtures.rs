@@ -25,6 +25,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("github_planner", &[".github"]),
     ("module_node", &[".circleci", ".github"]),
     ("module_playwright", &[".github"]),
+    ("module_kache", &[".circleci", ".github"]),
     ("module_rust", &[".circleci", ".github"]),
     ("module_services", &[".circleci", ".github"]),
 ];

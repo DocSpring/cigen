@@ -245,6 +245,7 @@
         {
           "type": "string",
           "enum": [
+            "kache",
             "node",
             "playwright",
             "rust",
@@ -254,6 +255,22 @@
         {
           "type": "object",
           "properties": {
+            "kache": {
+              "description": "Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "save_branch": {
+                  "description": "the only branch that saves the kache store; other branches read it (default: `main`)"
+                },
+                "version": {
+                  "description": "a kache release, such as `2.5.0` (default: the release the module pins (`2.5.0`))"
+                }
+              },
+              "additionalProperties": false
+            },
             "node": {
               "description": "Installs Node and a package manager (npm, pnpm or Yarn), runs a frozen install and caches the package manager's downloads.",
               "type": [

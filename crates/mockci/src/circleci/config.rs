@@ -37,6 +37,8 @@ pub struct Command {
 #[derive(Debug, Clone)]
 pub struct Job {
     pub working_directory: Option<String>,
+    /// How many containers run the job's steps, each with its own `CIRCLE_NODE_INDEX`.
+    pub parallelism: u32,
     pub environment: BTreeMap<String, String>,
     pub steps: Vec<Yaml>,
 }
@@ -221,6 +223,7 @@ fn job(body: &Yaml) -> Result<Job> {
         &[
             "docker",
             "resource_class",
+            "parallelism",
             "working_directory",
             "environment",
             "steps",
@@ -240,8 +243,18 @@ fn job(body: &Yaml) -> Result<Job> {
         }
     };
     environment.extend(string_map(body, "environment")?);
+    let parallelism = match body.get("parallelism") {
+        None => 1,
+        Some(Yaml::Number(n)) => n
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n >= 1)
+            .with_context(|| format!("`parallelism` must be a whole number from 1, found {n}"))?,
+        Some(other) => bail!("mockci models a number for `parallelism`, found {other:?}"),
+    };
     Ok(Job {
         working_directory: optional_scalar(body, "working_directory")?,
+        parallelism,
         environment,
         steps: steps(body)?,
     })

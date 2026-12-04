@@ -141,5 +141,5 @@ fn save_cache(job: &JobRun, body: &Yaml) -> Result<(String, StepResult)> {
     let name = optional_scalar(&settings, "name")?.unwrap_or_else(|| "Saving cache".into());
     let key = template::render(&key, &template_context(job))
         .with_context(|| format!("in cache key `{key}`"))?;
-    Ok((name, StepResult::ok(cache(job).save(&key, &paths)?)))
+    Ok((name, cache(job).save(&key, &paths)?))
 }

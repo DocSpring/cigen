@@ -166,6 +166,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A
     service of the same name defined differently, or also named in the job's `services:` (GitHub ignores case), is an
     error.
+  - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
+    pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
+    cache under `kache-<job>`, saved only on `save_branch` (`main`) under a trigger in `cigen::github_events` (the
+    same list as pass records), no PR comment, and `continue-on-error: true` with a next step that
+    clears `RUSTC_WRAPPER` when it failed, so a failed setup compiles without kache. CircleCI: `restore_cache` of
+    `save_branch`'s store, a run step that downloads the release archive, checks it against the checksum pinned for
+    the default version (the release's `.sha256` for another) and only then sets `RUSTC_WRAPPER`, and after the steps
+    `kache daemon stop` and `save_cache` under the job, branch and revision; on
+    other branches the shell (`$CIRCLE_BRANCH`, no pipeline value) empties the store before the save. Both set
+    `KACHE_ADAPTIVE_INCREMENTAL=0`. Every `.kache.toml` is an input. No remote stores or Windows yet.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
@@ -303,6 +313,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   days), workspaces (layers from upstream jobs, none from a job that failed first), setup workflows that continue once
   with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
   what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
+- `tests/mockci_circleci_parallelism.rs`: a job with `parallelism` runs every step in each container, with its own
+  `CIRCLE_NODE_INDEX` and `/tmp`; one failed container fails the job and blocks what requires it; a `save_cache` that
+  fails partway stores nothing.
 - `tests/mockci_symlinks.rs`: in both modes, a cached directory symlink restores as a symlink, and a restore never
   writes through a symlink to outside the job; an artifact stores what its symlinks point to and leaves broken ones
   out, as upload-artifact does.
@@ -387,6 +400,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   named in `pnpm-workspace.yaml` or `.npmrc`), Yarn's plugins or cache, a file `.yarnrc.yml` names (`yarnPath`,
   a plugin, `cacheFolder`, `patchFolder`, including a nested package's `.yarnrc.yml`), the root's package manager
   config, the root `.nvmrc`, a package-level `.node-version`, `engines.node` or its parameters change.
+- `tests/module_kache.rs`: a job using the `kache` module sets kache up only when it runs, reruns in mockci when a
+  `.kache.toml` or the version changes, and compiles without kache when the action fails after exporting
+  `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
+  planned; only a trusted trigger on `save_branch` saves the store (never `pull_request_target`, `issue_comment` or
+  `workflow_run` on `main`); and two jobs save under different keys.
 - `tests/module_playwright.rs`: a job using the `playwright` module installs nothing when it skips, and reruns in
   mockci when `playwright.config.*`, the lockfile, `package.json` or its parameters change.
 - `tests/module_playwright_debs.rs`: a pull request before
@@ -508,5 +526,5 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 ## Next
 
-More modules: an S3-compatible store and kache, then `ruby`; the `narrow_inputs`
+More modules: an S3-compatible store (and kache's remote store on it), then `ruby`; the `narrow_inputs`
 opt-in is in review (PR #26). See "Modules" in DIRECTION.md.

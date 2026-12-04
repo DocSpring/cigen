@@ -1,6 +1,6 @@
 //! The skip flow: hash the job's inputs, look for a pass marker in the Actions cache, skip the
 //! remaining steps on an exact hit, and record a marker when the job succeeds, but only under a
-//! trigger that runs its own ref's code (`RECORDS`).
+//! trigger that runs its own ref's code (`cigen::github_events`).
 use crate::hash_step::compute_hash_step;
 use serde_yaml::{Mapping, Value};
 
@@ -15,18 +15,7 @@ pub(crate) enum Matrix {
     Entry(String),
 }
 
-/// The triggers whose runs may record passes: each runs the code of the ref it's on, so its
-/// marker belongs in that ref's cache scope. Every other trigger (`issue_comment`,
-/// `pull_request_target`, `workflow_run`, …) runs a trusted branch's workflow on input it doesn't
-/// control, and its ref is usually the default branch, whose cache every run reads. Under one of
-/// those a job may still skip, but never records.
-pub(crate) const RECORDING_EVENTS: &[&str] = &[
-    "push",
-    "pull_request",
-    "merge_group",
-    "workflow_dispatch",
-    "schedule",
-];
+use cigen::github_events::recording_event;
 
 pub(crate) struct SkipFlow {
     pub(crate) compute_step: Mapping,
@@ -35,15 +24,6 @@ pub(crate) struct SkipFlow {
     pub(crate) record_step: Mapping,
     pub(crate) save_step: Mapping,
     pub(crate) condition: String,
-}
-
-/// `(github.event_name == 'push' || …)` over `RECORDING_EVENTS`.
-pub(crate) fn recording_event() -> String {
-    let events: Vec<String> = RECORDING_EVENTS
-        .iter()
-        .map(|event| format!("github.event_name == '{event}'"))
-        .collect();
-    format!("({})", events.join(" || "))
 }
 
 /// `job_id` is the job's generated name, which keys its pass markers. The other arguments are

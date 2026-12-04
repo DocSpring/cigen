@@ -1,5 +1,6 @@
 pub mod config;
 pub mod git;
+pub mod github_events;
 pub mod hashing;
 pub mod inputs;
 pub mod modules;

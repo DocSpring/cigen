@@ -2,7 +2,7 @@
 //! (`always()`), records a pass for each planned job that succeeded, and fails unless every job's
 //! result is `success` or `skipped`, so failed, cancelled and missing results all fail it.
 use super::{HASH_OUTPUT, Planning, marker_path, pass_key};
-use crate::skip::recording_event;
+use cigen::github_events::recording_event;
 use serde_yaml::{Mapping, Value};
 
 pub(super) fn render(planning: &Planning) -> Mapping {

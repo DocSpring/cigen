@@ -152,6 +152,7 @@ fn modules_pin_actions_to_commits() {
             &Context {
                 root: &root,
                 image: &image,
+                job: "test",
             },
         )
         .unwrap_or_else(|error| panic!("{}: {error:#}", spec.name));

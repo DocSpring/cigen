@@ -140,7 +140,8 @@ fn a_lookup_that_fails_runs_the_job() {
     let sha = repo.commit("initial");
     green(&run(&mut sim, &push(&sha)));
 
-    sim.fail_action("actions/cache/restore", "the cache service is unavailable");
+    // The cache service is down: every restore fails.
+    sim.stub_failing_action("actions/cache/restore", []);
     let failed = run(&mut sim, &push(&sha));
     green(&failed);
     assert_eq!(ran(&failed), PLANNED, "{failed}");

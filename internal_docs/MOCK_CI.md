@@ -69,8 +69,6 @@ what GitHub would do with it.
   of headers. `set_mode` switches `/v1/` to `Down` (closes the connection unanswered), `Slow(duration)`, `Garbage` (a
   200 that isn't JSON), `WrongKey` (a lookup's 200 names a key nobody asked about), `Error` (a 500 whose body is a hit for every key asked about),
   `OverQuota` (records get 429) or `NotRecorded` (records get `{"recorded": false}`); the token endpoint keeps working.
-- **Failing actions:** `Simulator::fail_action(name, message)` makes every `uses: <name>@...` step fail with that
-  message and no outputs, the way an unavailable cache service fails a restore (`tests/planner_scenarios.rs` uses it).
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -90,7 +88,10 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 - `needs` naming a job that doesn't exist, or a cycle;
 - an `if:` with text outside `${{ }}`, which GitHub treats as an always-true string;
 - unknown inputs to the actions it simulates;
-- any other action, unless the test stubs it with `Simulator::stub_action`;
+- any other action, unless the test stubs it with `Simulator::stub_action` (which succeeds with the outputs given) or
+  `Simulator::stub_failing_action` (which fails after exporting the variables given, as an action whose setup breaks
+  halfway does; `tests/planner_scenarios.rs` stubs `actions/cache/restore` failing, as a cache service that's down
+  fails every lookup). A stub logs each input it got, after `${{ }}`, as `with.<name>: <value>`;
 - running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
   branch patterns and glob cache paths, which it doesn't model yet.
 
@@ -125,9 +126,14 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   `CIRCLE_SHA1`, `CIRCLE_BRANCH`, `CIRCLE_JOB`, `CIRCLE_REPOSITORY_URL` (a `file://` URL for the repository), and for a
   pull request `CIRCLE_PR_NUMBER` and `CIRCLE_PULL_REQUEST`. A pull request builds its head branch, so give the event
   the head commit.
+- **`parallelism: N`** (`src/circleci/containers.rs`) runs the job's steps in N containers, one after another, each
+  with its own home, `/tmp`, `CIRCLE_NODE_INDEX` (0 to N-1) and `CIRCLE_NODE_TOTAL`; every job gets `0` and `1`
+  without it. The job fails if any container does. Its report lists every container's steps, each name ending in
+  ` (node <index>)`. All containers write to the job's one workspace layer.
 - **The cache** (`src/circleci/cache.rs`), as `restore_cache` and `save_cache` see it: one scope for the whole project
   (every branch shares it); each key in order matches as a prefix, newest save first; caches are immutable and expire 15
-  days after they're saved; files restore to the paths they were saved from. Keys support `{{ checksum "file" }}`
+  days after they're saved; files restore to the paths they were saved from. A save that fails partway (it meets a FIFO,
+  socket or device, which mockci refuses to copy) fails its step and stores nothing, so no key points at half a cache. Keys support `{{ checksum "file" }}`
   (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}` and `{{ epoch }}`.
   `.Environment` sees only CircleCI's own variables and the project's: a job's or an image's `environment:`, or an
   unset name, renders as `<no value>` on CircleCI and makes a constant key, so mockci refuses it.

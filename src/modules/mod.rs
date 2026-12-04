@@ -8,6 +8,7 @@
 
 pub mod catalogue;
 mod expand;
+pub mod kache;
 pub mod node;
 mod paths;
 pub mod playwright;
@@ -31,7 +32,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Every module, in the order the catalogue lists them.
-pub const REGISTRY: &[ModuleSpec] = &[node::SPEC, playwright::SPEC, rust::SPEC, services::SPEC];
+pub const REGISTRY: &[ModuleSpec] = &[
+    kache::SPEC,
+    node::SPEC,
+    playwright::SPEC,
+    rust::SPEC,
+    services::SPEC,
+];
 
 /// What the catalogue knows about a module.
 pub struct ModuleSpec {
@@ -54,12 +61,19 @@ pub struct Context<'a> {
     pub root: &'a Path,
     /// The job's `image`: a container image or a runner label.
     pub image: &'a str,
+    /// The name the job is generated as (a matrix instance's own name), for keys that must
+    /// differ from job to job.
+    pub job: &'a str,
 }
 
 impl<'a> Context<'a> {
     /// A context for a job with no image of its own (tests).
     pub fn project(root: &'a Path) -> Self {
-        Self { root, image: "" }
+        Self {
+            root,
+            image: "",
+            job: "test",
+        }
     }
 }
 
@@ -213,7 +227,7 @@ mod tests {
         assert!(error.contains("did you mean `rust`?"), "{error}");
         let error = spec("elixir").err().unwrap().to_string();
         assert!(
-            error.contains("the modules are `node`, `playwright`, `rust`"),
+            error.contains("the modules are `kache`, `node`, `playwright`, `rust`, `services`"),
             "{error}"
         );
     }
