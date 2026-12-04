@@ -1,0 +1,147 @@
+//! Which project files a glob matches. Every glob cigen hashes (a job's `inputs`, a group's,
+//! a module's, `cigen hash --pattern`) is matched here, so they all mean the same thing. The
+//! rules are gitignore's, which err towards matching more:
+//!
+//! - A glob with no `/` matches at any depth: `*.md` is every Markdown file, and `Cargo.lock`
+//!   is every `Cargo.lock`.
+//! - A leading `/` (or `./`) anchors it to the project root: `/*.md` is the Markdown files at
+//!   the root.
+//! - A glob with a `/` elsewhere is matched from the root: `docs/*.md` is the Markdown files
+//!   directly in `docs/`, since `*` and `?` stay within one directory.
+//! - `**/` matches zero or more directories: `docs/**/*.md` includes `docs/a.md`.
+//! - A glob that matches a directory matches every file under it.
+//!
+//! In a git repository only tracked files count (`git ls-files` with `:(glob)` pathspec magic).
+//! Outside one, the same rules are applied to the files on disk. Matching too little is a false
+//! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
+
+use anyhow::{Context, Result, bail};
+use globset::{GlobBuilder, GlobSetBuilder};
+use std::path::{Path, PathBuf};
+
+/// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
+pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
+    let globs = globs(pattern)?;
+    let mut files = match tracked_files(base_dir, pattern, &globs)? {
+        Some(files) => files,
+        None => files_on_disk(base_dir, pattern, &globs)?,
+    };
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+/// The root-relative globs `pattern` stands for: the files it matches, and everything under
+/// the directories it matches.
+fn globs(pattern: &str) -> Result<[String; 2]> {
+    // A separator at the start anchors the glob, as in gitignore; `./x` counts as one.
+    let (anchored, rest) = match pattern.strip_prefix("./").or(pattern.strip_prefix('/')) {
+        Some(rest) => (true, rest),
+        None => (false, pattern),
+    };
+    let rest = rest.trim_end_matches('/');
+    if rest.is_empty() {
+        bail!("`{pattern}` names no files: write a path or a glob such as `src/**`");
+    }
+    let glob = if anchored || rest.contains('/') {
+        rest.to_string()
+    } else {
+        format!("**/{rest}")
+    };
+    let under = format!("{glob}/**");
+    Ok([glob, under])
+}
+
+/// `git ls-files` with glob magic, or `None` when `base_dir` isn't in a git repository.
+fn tracked_files(
+    base_dir: &Path,
+    pattern: &str,
+    globs: &[String; 2],
+) -> Result<Option<Vec<PathBuf>>> {
+    let output = crate::git::command(base_dir)
+        .args(["ls-files", "-z", "--"])
+        .args(globs.iter().map(|glob| format!(":(glob){glob}")))
+        // Untranslated, so "not a git repository" can be recognised.
+        .env("LC_ALL", "C")
+        .output()
+        .with_context(|| format!("running git ls-files for the glob `{pattern}`"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("not a git repository") {
+            return Ok(None);
+        }
+        bail!(
+            "git ls-files failed for the glob `{pattern}`: {}",
+            stderr.trim()
+        );
+    }
+    let stdout =
+        String::from_utf8(output.stdout).context("git ls-files printed a non-UTF-8 path")?;
+    Ok(Some(
+        stdout
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from)
+            .collect(),
+    ))
+}
+
+/// The same globs, applied to the files on disk.
+fn files_on_disk(base_dir: &Path, pattern: &str, globs: &[String; 2]) -> Result<Vec<PathBuf>> {
+    let mut set = GlobSetBuilder::new();
+    for glob in globs {
+        set.add(
+            GlobBuilder::new(glob)
+                .literal_separator(true)
+                .backslash_escape(true)
+                .build()
+                .with_context(|| format!("`{pattern}` isn't a valid glob"))?,
+        );
+    }
+    let set = set
+        .build()
+        .with_context(|| format!("`{pattern}` isn't a valid glob"))?;
+    let mut files = Vec::new();
+    for entry in walkdir::WalkDir::new(base_dir)
+        .into_iter()
+        .filter_entry(|entry| entry.file_name() != ".git")
+    {
+        let entry = entry.with_context(|| format!("listing files under {}", base_dir.display()))?;
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let relative = entry
+            .path()
+            .strip_prefix(base_dir)
+            .expect("walkdir yields paths under its root");
+        if set.is_match(relative) {
+            files.push(relative.to_path_buf());
+        }
+    }
+    Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::globs;
+
+    #[test]
+    fn globs_follow_gitignore() {
+        let cases = [
+            ("*.md", "**/*.md"),
+            ("/*.md", "*.md"),
+            ("./*.md", "*.md"),
+            ("docs/*.md", "docs/*.md"),
+            ("/docs/", "docs"),
+            ("docs/", "**/docs"),
+            ("Cargo.lock", "**/Cargo.lock"),
+            ("src/**", "src/**"),
+        ];
+        for (pattern, expected) in cases {
+            let [glob, under] = globs(pattern).unwrap();
+            assert_eq!(glob, expected, "{pattern}");
+            assert_eq!(under, format!("{expected}/**"), "{pattern}");
+        }
+        assert!(globs("/").is_err());
+    }
+}

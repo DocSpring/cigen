@@ -1,13 +1,11 @@
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use globwalk::{FileType, GlobWalkerBuilder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::UNIX_EPOCH;
 
 /// Arguments for the `cigen hash` subcommand.
@@ -59,8 +57,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
 fn hash_patterns(args: &HashArgs) -> Result<()> {
     let base_dir = canonicalize_path(&args.base_dir)?;
 
-    let mut files = collect_files(&base_dir, &args.patterns)?;
-    files.sort();
+    let files = collect_files(&base_dir, &args.patterns)?;
 
     let cache_path = args
         .cache_path
@@ -287,9 +284,7 @@ fn hash_pattern(
         return Ok(existing.clone());
     }
 
-    let mut files = list_files_with_git(base_dir, pattern)?;
-    files.sort();
-    files.dedup();
+    let files = cigen::pathspec::list_files(base_dir, pattern)?;
 
     let mut aggregate = Sha256::new();
 
@@ -310,83 +305,6 @@ fn hash_pattern(
     Ok(digest)
 }
 
-fn list_files_with_git(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    match run_git_ls(base_dir, pattern) {
-        Ok(mut files) => {
-            if files.is_empty() && pattern_contains_glob(pattern) {
-                let glob_pattern = format!(":(glob){}", pattern);
-                files = run_git_ls(base_dir, &glob_pattern)?;
-            }
-            Ok(files)
-        }
-        Err(_) => {
-            if pattern_contains_glob(pattern) {
-                return glob_fallback(base_dir, pattern);
-            }
-
-            let candidate = base_dir.join(pattern);
-            if candidate.exists() {
-                let rel = candidate
-                    .strip_prefix(base_dir)
-                    .unwrap_or(&candidate)
-                    .to_path_buf();
-                return Ok(vec![rel]);
-            }
-
-            Ok(Vec::new())
-        }
-    }
-}
-
-fn run_git_ls(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    let output = Command::new("git")
-        .arg("ls-files")
-        .arg("--")
-        .arg(pattern)
-        .current_dir(base_dir)
-        .output()
-        .with_context(|| format!("Failed to execute git ls-files for pattern '{pattern}'"))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!(
-            "git ls-files exited with status {} while evaluating pattern '{pattern}': {stderr}",
-            output.status
-        );
-    }
-
-    let stdout = String::from_utf8(output.stdout)?;
-    let mut files = Vec::new();
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if !trimmed.is_empty() {
-            files.push(PathBuf::from(trimmed));
-        }
-    }
-    Ok(files)
-}
-
-fn pattern_contains_glob(pattern: &str) -> bool {
-    pattern.contains('*') || pattern.contains('?') || pattern.contains('[') || pattern.contains(']')
-}
-
-fn glob_fallback(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    let mut results = Vec::new();
-    let walker = GlobWalkerBuilder::from_patterns(base_dir, &[pattern])
-        .follow_links(true)
-        .case_insensitive(cfg!(windows))
-        .file_type(FileType::FILE)
-        .build()?;
-
-    for entry in walker.into_iter().filter_map(Result::ok) {
-        if let Ok(rel) = entry.path().strip_prefix(base_dir) {
-            results.push(rel.to_path_buf());
-        }
-    }
-
-    Ok(results)
-}
-
 fn canonicalize_path(path: &Path) -> Result<PathBuf> {
     fs::canonicalize(path).with_context(|| format!("Failed to resolve path {}", path.display()))
 }
@@ -401,28 +319,9 @@ fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
 
 fn collect_files(base_dir: &Path, patterns: &[String]) -> Result<Vec<PathBuf>> {
     let mut unique = BTreeSet::new();
-
-    let walker = GlobWalkerBuilder::from_patterns(base_dir, patterns)
-        .file_type(FileType::FILE)
-        .follow_links(false)
-        .build()
-        .with_context(|| {
-            format!(
-                "Failed to evaluate glob patterns {:?} relative to {}",
-                patterns,
-                base_dir.display()
-            )
-        })?;
-
-    for entry in walker {
-        let entry = entry?;
-        let relative = entry
-            .path()
-            .strip_prefix(base_dir)
-            .unwrap_or_else(|_| entry.path());
-        unique.insert(relative.to_path_buf());
+    for pattern in patterns {
+        unique.extend(cigen::pathspec::list_files(base_dir, pattern)?);
     }
-
     Ok(unique.into_iter().collect())
 }
 

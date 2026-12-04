@@ -331,7 +331,7 @@ dependencies = [
  "base64",
  "cigen-mockci",
  "clap",
- "globwalk",
+ "globset",
  "hex",
  "insta",
  "jsonschema",

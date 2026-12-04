@@ -89,14 +89,14 @@ cigen hash --job test
 cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 ```
 
-| Option                   | What it does                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------- |
-| `--job <id>`             | Hash a job: its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).    |
-| `-p`, `--pattern <glob>` | Hash the files these globs match. Repeat it for more globs. Used when there's no `--job`.         |
-| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`.                                         |
-| `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                         |
-| `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                    |
-| `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time. |
+| Option                   | What it does                                                                                                                              |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `--job <id>`             | Hash a job: its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                            |
+| `-p`, `--pattern <glob>` | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`. |
+| `--config <path>`        | The config for `--job`. Default: the one in `--base-dir`.                                                                                 |
+| `--base-dir <dir>`       | The project root that globs are relative to. Default `.`.                                                                                 |
+| `--output <name>`        | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                            |
+| `--cache <file>`         | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                         |
 
 Patterns that match no files hash to the word `empty`.
 
