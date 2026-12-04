@@ -3,23 +3,11 @@ image: ubuntu-latest
 needs:
   - ci_gate
 
+# Node 24, pnpm at docs/package.json's packageManager, a frozen install and pnpm's cache.
+modules:
+  - node: { path: docs, version: "24" }
+
 steps:
-  - name: Setup pnpm
-    uses: pnpm/action-setup@v4
-    with:
-      version: 10
-
-  - name: Setup Node.js
-    uses: actions/setup-node@v4
-    with:
-      node-version: "24"
-      cache: pnpm
-      cache-dependency-path: docs/pnpm-lock.yaml
-
-  - run:
-      name: Install site dependencies
-      command: pnpm --dir docs install --frozen-lockfile
-
   - run:
       name: Type-check the site
       command: pnpm --dir docs check

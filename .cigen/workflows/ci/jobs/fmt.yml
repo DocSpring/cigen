@@ -1,10 +1,11 @@
 image: rust:latest
 inputs: "@rust"
+# The toolchain file pins Rust and lists rustfmt and clippy; the module installs them. No cache: fmt
+# compiles nothing.
+modules:
+  - rust: { cache: false }
 
 steps:
-  - run:
-      name: Install rustfmt
-      command: rustup component add rustfmt
   - run:
       name: Format check
       command: cargo fmt --all -- --check

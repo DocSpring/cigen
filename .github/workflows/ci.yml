@@ -25,16 +25,17 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+    - name: Install Rust toolchain
+      run: |
+        rustup toolchain install
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
     - name: Install build dependencies
       run: |
         set -e
         apt-get update
         apt-get install -y nodejs npm protobuf-compiler
-    - name: Restore target cache
-      uses: actions/cache@v4
-      with:
-        key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-        path: target/release
     - name: Build cigen and its providers
       run: cargo build --release -p cigen -p cigen-provider-github -p cigen-provider-circleci
     - name: Prepare artifact bundle
@@ -74,6 +75,7 @@ jobs:
         cigen hash \
           --job clippy \
           --base-dir . \
+          --modules-digest e5ddac3fba1351bf \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -94,14 +96,19 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+    - name: Install Rust toolchain
+      run: |
+        rustup toolchain install
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install protobuf compiler
       run: |
         set -e
         apt-get update
         apt-get install -y protobuf-compiler
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Install clippy
-      run: rustup component add clippy
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Clippy check
       run: cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -154,6 +161,7 @@ jobs:
         cigen hash \
           --job fmt \
           --base-dir . \
+          --modules-digest ff882ebaa0c3e9ba \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -174,8 +182,10 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
-    - name: Install rustfmt
-      run: rustup component add rustfmt
+    - name: Install Rust toolchain
+      run: |
+        rustup toolchain install
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Format check
       run: cargo fmt --all -- --check
@@ -266,6 +276,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
+          --modules-digest e5ddac3fba1351bf \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -286,6 +297,14 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+    - name: Install Rust toolchain
+      run: |
+        rustup toolchain install
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install protobuf compiler
       run: |
         set -e

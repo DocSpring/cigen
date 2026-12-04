@@ -42,18 +42,19 @@ jobs:
           apt-get install -y nodejs npm protobuf-compiler
         fi
       shell: bash
-    - name: Setup pnpm
-      uses: pnpm/action-setup@v4
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       with:
-        version: 10
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
+        package_json_file: docs/package.json
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
         cache: pnpm
         cache-dependency-path: docs/pnpm-lock.yaml
         node-version: '24'
-    - name: Install site dependencies
-      run: pnpm --dir docs install --frozen-lockfile
+    - name: Install dependencies
+      run: cd docs && pnpm install --frozen-lockfile
+      shell: bash
     - name: Type-check the site
       run: pnpm --dir docs check
     - name: Build the site

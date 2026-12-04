@@ -1,4 +1,7 @@
 image: rust:latest
+# The toolchain the file pins, and cargo's cache (registry, git dependencies and target/).
+modules:
+  - rust
 
 steps:
   - run:
@@ -7,13 +10,6 @@ steps:
         set -e
         apt-get update
         apt-get install -y nodejs npm protobuf-compiler
-
-  - name: Restore target cache
-    uses: actions/cache@v4
-    with:
-      path: |
-        target/release
-      key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
   - run:
       name: Build cigen and its providers
