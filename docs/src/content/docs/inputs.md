@@ -32,15 +32,21 @@ Globs are relative to the project root, the directory that holds `cigen.yml` or 
 the files git tracks (`git ls-files`), so build output and untracked files never change a hash. Outside one, the same
 rules apply to the files on disk.
 
-| Glob                | Matches                                                                           |
-| ------------------- | --------------------------------------------------------------------------------- |
-| `*.md`              | Markdown files at the root only: `*` and `?` stay within one directory.           |
-| `**/*.md`           | Markdown files everywhere, including the root: `**/` is zero or more directories. |
-| `docs/**/*.md`      | Markdown files in `docs/` and every directory under it, including `docs/a.md`.    |
-| `docs/*.md`         | Markdown files directly in `docs/`.                                               |
-| `docs` or `docs/**` | Every file under `docs/`.                                                         |
+The rules are gitignore's, which err towards matching more files: a glob that matches too little would skip a job whose
+inputs changed.
 
-To cover a kind of file everywhere, write `**/*.md`, not `*.md`.
+| Glob           | Matches                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| `*.md`         | Markdown files everywhere: a glob with no `/` matches at any depth, like `**/*.md`.                       |
+| `/*.md`        | Markdown files at the root only: a leading `/` (or `./`) anchors a glob to the root.                      |
+| `docs/*.md`    | Markdown files directly in `docs/`: a glob with a `/` starts at the root, and `*` stays in one directory. |
+| `docs/**/*.md` | Markdown files in `docs/` and every directory under it: `**/` is zero or more directories.                |
+| `docs/**`      | Every file under `docs/`.                                                                                 |
+| `/docs`        | Every file under `docs/`: a glob that matches a directory matches every file under it.                    |
+| `docs`         | Every file under each directory named `docs`, at the root or deeper (`site/docs/`).                       |
+
+A file name with no `/` matches that name in every directory: `Cargo.lock` includes `tools/Cargo.lock`. Write
+`/Cargo.lock` for the root one only.
 
 ## `input_groups`
 

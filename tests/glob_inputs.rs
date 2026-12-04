@@ -1,4 +1,5 @@
-//! What an input glob matches. `*` stays within one directory, `**/` matches zero or more
+//! What an input glob matches, by gitignore's rules: a glob with no `/` matches at any depth, a
+//! leading `/` anchors it to the root, `*` stays within one directory, `**/` matches zero or more
 //! directories, and a directory matches every file under it. The same inside a git repository
 //! (where only tracked files count) and outside one. A glob that matches too little is a false
 //! skip, so each case changes a file the glob must match and asserts the job's hash changes.
@@ -87,17 +88,35 @@ fn a_double_star_matches_files_directly_in_its_directory() {
 }
 
 #[test]
-fn a_single_star_stays_in_one_directory() {
+fn a_glob_without_a_slash_matches_at_any_depth() {
     assert!(changes_hash("['*.md']", "README.md"));
-    assert!(!changes_hash("['*.md']", "docs/a.md"));
+    assert!(changes_hash("['*.md']", "docs/a.md"));
+    assert!(changes_hash("['*.md']", "docs/guide/b.md"));
+    assert!(changes_hash("['lib.rs']", "src/lib.rs"));
+    assert!(!changes_hash("['*.md']", "src/lib.rs"));
+}
+
+#[test]
+fn a_leading_slash_anchors_a_glob_to_the_root() {
+    assert!(changes_hash("['/*.md']", "README.md"));
+    assert!(!changes_hash("['/*.md']", "docs/a.md"));
+    assert!(changes_hash("['./*.md']", "README.md"));
+    assert!(!changes_hash("['./*.md']", "docs/a.md"));
+}
+
+#[test]
+fn a_single_star_after_a_slash_stays_in_one_directory() {
     assert!(changes_hash("['docs/*.md']", "docs/a.md"));
     assert!(!changes_hash("['docs/*.md']", "docs/guide/b.md"));
+    assert!(!changes_hash("['docs/*.md']", "README.md"));
 }
 
 #[test]
 fn a_directory_matches_every_file_under_it() {
     assert!(changes_hash("['docs']", "docs/guide/b.md"));
     assert!(changes_hash("['docs/**']", "docs/guide/b.md"));
+    assert!(changes_hash("['guide']", "docs/guide/b.md"));
+    assert!(!changes_hash("['/guide']", "docs/guide/b.md"));
     assert!(!changes_hash("['docs']", "src/lib.rs"));
 }
 
