@@ -14,6 +14,30 @@ Each release's section is its GitHub release notes.
 - `cigen validate` expands each job's modules for every provider, as `generate` does, so it reports what used to fail
   only at generation: a module that fails for one provider, two different services of one name, and a module listed
   before the one it needs.
+- A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
+  mapping or an empty value is an error that names the key (#48).
+
+### Skipping
+
+- CircleCI jobs skip when their inputs already passed. The generated setup workflow installs cigen, looks up each job's
+  pass in the CircleCI cache (on its own branch, then `main`) and continues the pipeline without the jobs that passed,
+  with `cigen plan`. `cigen_gate` (`cigen_gate_<workflow>` with several workflows) stands for the skipped jobs as the
+  one required check. A fork build records no pass. `cigen plan --job` takes `<name>:<id>` when the name a job runs as
+  differs from its config id.
+- On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
+  and each instance of a cigen `matrix:` job always run. CircleCI's cache is shared by every branch, so anyone who can
+  push can still write a pass that `main` will trust.
+- On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
+  `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
+  never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
+
+### CircleCI
+
+- A job's `circleci:` block reaches the generated job (`working_directory`, `shell`, `machine` and the rest), its
+  `environment` merges with `env:`, and `context` and `serial-group` go on the workflow entry. 0.1.0 kept only
+  `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
+- A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.1.0 wrote `ubuntu-latest`, a GitHub
+  runner label, as its Docker image.
 
 ## 0.2.0
 
@@ -29,12 +53,10 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 
 ### Known limits
 
-- On GitHub Actions, a skipped job still starts a runner: it checks out, installs cigen and hashes before it skips. A
-  planner job that decides before any job starts is planned.
-- Passes live in the GitHub Actions cache or the CircleCI cache, so they're scoped by branch (a branch also reuses
-  `main`'s). GitHub evicts them after 7 days unused.
-- On CircleCI, a job with `parallelism`, one that uses pipeline values (`<< pipeline.* >>`) or needs a job that does,
-  and each instance of a cigen `matrix:` job always run.
+- A skipped job still starts a runner: it checks out, installs cigen and hashes before it skips. A planner job that
+  decides before any job starts is planned.
+- CircleCI jobs don't skip yet.
+- Passes live in the GitHub Actions cache, so they're scoped by branch and evicted after 7 days unused.
 
 ### Commands
 
@@ -49,8 +71,8 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
   has none, and `--format json` prints the result as data. It's an estimate from a model, and the
   [docs](https://cigen.dev/docs/replay/) say what the model assumes.
 - `cigen plan` is the two halves of a CircleCI setup job that skips jobs which already passed: it writes each job's
-  hash, then the config to continue the pipeline with, without the jobs that passed. The CircleCI provider's generated
-  setup job calls it.
+  hash, then the config to continue the pipeline with, without the jobs that passed. The CircleCI provider doesn't
+  generate a setup job that calls it yet, so CircleCI jobs don't skip in this release.
 
 ### Config
 
@@ -103,14 +125,6 @@ so a 0.1.0 config needs editing: `cigen validate` lists everything to change.
 
 ### CircleCI
 
-- Jobs skip when their inputs already passed. A generated setup workflow installs cigen, looks up each job's pass in
-  the CircleCI cache (on its own branch, then `main`) and continues the pipeline without the jobs that passed.
-  `cigen_gate` stands for the skipped jobs in branch protection. A fork build records no pass.
-- A job's `circleci:` block reaches the generated job (`working_directory`, `shell`, `machine` and the rest), its
-  `environment` merges with `env:`, and `context` and `serial-group` go on the workflow entry. 0.1.0 kept only
-  `resource_class` and `parallelism`. Keys that clash with what cigen writes are errors with the fix.
-- A job with no `image` runs in `cimg/base` at a tag each release pins, where 0.1.0 wrote `ubuntu-latest`, a GitHub
-  runner label, as its Docker image.
 - Strings that CircleCI's YAML 1.1 would read as something else (`yes`, `no`, `1_000`, `1:20`) are quoted in the
   generated config, so they stay strings.
 - A literal `<<` in a generated CircleCI string (a shell heredoc such as `cat <<EOF`) that isn't a `<< pipeline.* >>`,

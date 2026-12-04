@@ -43,7 +43,7 @@ workflows:
 | `steps`     | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
 | `needs`     | Jobs that must finish first: one id or a list.                                                      |
 | `inputs`    | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`       | Environment variables for every step. Values are text, numbers or booleans (`RUST_BACKTRACE: 1`).   |
+| `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1 (unreleased).        |
 | `services`  | Names from the top-level `services`.                                                                |
 | `matrix`    | Run the job once per combination of values. See below.                                              |
 | `packages`  | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
@@ -105,6 +105,10 @@ workflows:
 - **CircleCI:** each service becomes an extra Docker image in the job's executor.
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
+
+From 0.2.1 (unreleased, on `main`), every name in a job's `services` must be defined under the top-level `services`,
+and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
+0.2.1, defines Postgres, Redis and MySQL services for you.
 
 ## `matrix`
 
