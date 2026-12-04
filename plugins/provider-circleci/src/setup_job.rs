@@ -6,7 +6,7 @@ use crate::job::build_checkout_invocation;
 use crate::options::SelfCheckOptions;
 use crate::passes::{is_planned, lookup_step, plan_job_arg};
 use crate::yaml::run_step;
-use anyhow::Result;
+use anyhow::{Result, bail};
 use serde_yaml::{Mapping, Value};
 
 /// The setup job's and the gate's image, and the one a job with no `image` runs on: CircleCI's
@@ -41,7 +41,7 @@ pub(crate) fn build_setup_job(
         steps.extend(planned.iter().map(|job| lookup_step(job)));
     }
     steps.push(plan_step());
-    steps.extend(build_continuation_steps(&context.raw_config));
+    steps.extend(build_continuation_steps(&context.raw_config)?);
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
@@ -143,12 +143,18 @@ pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
 /// `parameters` value that names a file as that file's JSON.
 const PARAMETERS_PATH: &str = ".circleci/parameters.json";
 
+/// Ends the heredoc each parameter's value is read from. A value holding this line would end it
+/// early, so it's long and arbitrary; a default holding it is refused.
+const VALUE_END: &str = "CIGEN_PARAMETER_VALUE_END_5f0c2a9e";
+
 /// The steps that continue the pipeline with `planned.yml`: when the config declares pipeline
 /// parameters, one that writes their values as JSON first, so the continued pipeline gets the
-/// same values. CircleCI can't escape a value for JSON, so each reaches `jq` through an
-/// environment variable, never inside a JSON or shell string: a quote, a newline or a backslash
-/// arrives unchanged.
-pub(crate) fn build_continuation_steps(raw_config: &Value) -> Vec<Value> {
+/// same values. CircleCI can't escape a value for JSON or a shell, and sets an empty value under
+/// `environment:` to `<nil>`, so each value is read from a quoted heredoc (`\<<`, CircleCI's
+/// escape for a literal `<<`), which keeps quotes, backslashes and `$` as they are, and goes to
+/// `jq` as an argument. The `printf .` keeps the value's trailing newlines, which `$(...)` would
+/// drop; then the dot and the heredoc's own last newline come off.
+pub(crate) fn build_continuation_steps(raw_config: &Value) -> Result<Vec<Value>> {
     let mut steps = Vec::new();
     let mut params = Mapping::new();
     params.insert(
@@ -158,30 +164,35 @@ pub(crate) fn build_continuation_steps(raw_config: &Value) -> Vec<Value> {
 
     let parameters = extract_parameters(raw_config);
     if !parameters.is_empty() {
-        let mut environment = Mapping::new();
-        let mut command = String::from("jq -n");
+        let mut command = String::from("set -eu\n");
+        let mut jq = String::from("jq -n");
         for (index, (name, type_)) in parameters.iter().enumerate() {
-            let variable = format!("CIGEN_PARAMETER_{index}");
-            environment.insert(
-                Value::String(variable.clone()),
-                Value::String(format!("<< pipeline.parameters.{name} >>")),
-            );
+            if name.is_empty()
+                || !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                bail!(
+                    "pipeline parameter `{name}`: CircleCI parameter names hold only letters, digits, `_` and `-`"
+                );
+            }
+            if default_text(raw_config, name).is_some_and(|text| text.contains(VALUE_END)) {
+                bail!("pipeline parameter `{name}`: its default can't contain `{VALUE_END}`");
+            }
+            let variable = format!("v{index}");
+            command.push_str(&format!(
+                "{variable}=$(cat \\<<'{VALUE_END}'\n<< pipeline.parameters.{name} >>\n{VALUE_END}\nprintf .)\n{variable}=${{{variable}%.}}\n{variable}=${{{variable}%?}}\n"
+            ));
             // Booleans and integers are JSON as CircleCI writes them; anything else is a string.
             let flag = if type_ == "boolean" || type_ == "integer" {
                 "--argjson"
             } else {
                 "--arg"
             };
-            command.push_str(&format!(" {flag} '{name}' \"${variable}\""));
+            jq.push_str(&format!(" {flag} '{name}' \"${variable}\""));
         }
-        command.push_str(&format!(" '$ARGS.named' > {PARAMETERS_PATH}"));
-        let mut run = Mapping::new();
-        run.insert("name".into(), "Write pipeline parameters".into());
-        run.insert("environment".into(), Value::Mapping(environment));
-        run.insert("command".into(), command.into());
-        let mut step = Mapping::new();
-        step.insert("run".into(), Value::Mapping(run));
-        steps.push(Value::Mapping(step));
+        command.push_str(&format!("{jq} '$ARGS.named' > {PARAMETERS_PATH}\n"));
+        steps.push(run_step("Write pipeline parameters", &command, None));
         params.insert(
             Value::String("parameters".into()),
             Value::String(PARAMETERS_PATH.into()),
@@ -194,7 +205,16 @@ pub(crate) fn build_continuation_steps(raw_config: &Value) -> Vec<Value> {
         Value::Mapping(params),
     );
     steps.push(Value::Mapping(wrapper));
-    steps
+    Ok(steps)
+}
+
+/// The text of parameter `name`'s default, if it has one.
+fn default_text(raw: &Value, name: &str) -> Option<String> {
+    let default = raw.get("parameters")?.get(name)?.get("default")?;
+    match default {
+        Value::String(text) => Some(text.clone()),
+        other => serde_yaml::to_string(other).ok(),
+    }
 }
 
 pub(crate) fn extract_parameters(raw: &Value) -> Vec<(String, String)> {

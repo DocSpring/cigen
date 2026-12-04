@@ -188,7 +188,7 @@ impl Simulator {
                     }
                     let template_env = env.clone();
                     for (key, value) in &job.environment {
-                        env.insert(key.clone(), params::substitute(value, values)?);
+                        env.insert(key.clone(), params::substitute_env(value, values)?);
                     }
                     let mut run = JobRun {
                         sim: self,

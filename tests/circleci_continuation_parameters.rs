@@ -11,8 +11,10 @@ use support::fixture_repo::FixtureRepo;
 
 const CONFIG: &str = "provider: circleci\ncircleci:\n  parameters:\n    suite:\n      type: string\n      default: quick\n    note:\n      type: string\n      default: ''\n    flag:\n      type: boolean\n      default: false\n    count:\n      type: integer\n      default: 1\n    level:\n      type: enum\n      enum: [low, high]\n      default: low\n";
 
-/// Prints each parameter, as the continued pipeline sees it, between brackets.
-const SHOW: &str = "image: cimg/base:current\nenv:\n  SUITE: << pipeline.parameters.suite >>\n  NOTE: << pipeline.parameters.note >>\nsteps:\n  - run: |\n      printf 'suite=[%s]\\n' \"$SUITE\"\n      printf 'note=[%s]\\n' \"$NOTE\"\n      echo 'flag=[<< pipeline.parameters.flag >>] count=[<< pipeline.parameters.count >>] level=[<< pipeline.parameters.level >>]'\n";
+/// Prints each parameter, as the continued pipeline sees it, between brackets. The strings are
+/// read from a quoted heredoc, as the setup job does, since CircleCI sets an empty value under
+/// `environment:` to `<nil>`.
+const SHOW: &str = "image: cimg/base:current\nsteps:\n  - run: |\n      suite=$(cat \\<<'END'\n      << pipeline.parameters.suite >>\n      END\n      )\n      note=$(cat \\<<'END'\n      << pipeline.parameters.note >>\n      END\n      )\n      printf 'suite=[%s]\\n' \"$suite\"\n      printf 'note=[%s]\\n' \"$note\"\n      echo 'flag=[<< pipeline.parameters.flag >>] count=[<< pipeline.parameters.count >>] level=[<< pipeline.parameters.level >>]'\n";
 
 fn fixture() -> (FixtureRepo, String) {
     let repo = FixtureRepo::new();
@@ -56,13 +58,16 @@ fn strings_with_quotes_newlines_and_backslashes_arrive_unchanged() {
     for suite in [
         "say \"hi\"",
         "two\nlines",
+        "a trailing newline\n\n",
+        "$HOME `date` $(true) CIGEN_PARAMETER_VALUE_END",
         "a\\tb and c:\\\\d",
         "it's {\"json\": 1}",
     ] {
         let report = run(&repo, &sha, serde_json::json!({ "suite": suite }));
         assert_eq!(report.parameters["suite"], suite, "{report}");
         assert!(
-            log(&report).contains(&format!("suite=[{suite}]")),
+            // The job's `$(...)` drops trailing newlines; the parameters above keep them.
+            log(&report).contains(&format!("suite=[{}]", suite.trim_end_matches('\n'))),
             "{report}"
         );
     }
@@ -72,6 +77,9 @@ fn strings_with_quotes_newlines_and_backslashes_arrive_unchanged() {
 fn empty_strings_booleans_integers_and_enums_arrive_unchanged() {
     let (repo, sha) = fixture();
     let report = run(&repo, &sha, serde_json::json!({}));
+    // An empty string stays empty, never CircleCI's `<nil>` for an empty value under
+    // `environment:`.
+    assert_eq!(report.parameters["note"], "", "{report}");
     assert!(
         log(&report).contains("suite=[quick]")
             && log(&report).contains("note=[]")
@@ -84,6 +92,8 @@ fn empty_strings_booleans_integers_and_enums_arrive_unchanged() {
         &sha,
         serde_json::json!({ "note": "", "flag": true, "count": 42, "level": "high" }),
     );
+    assert_eq!(report.parameters["note"], "", "{report}");
+    assert_eq!(report.parameters["count"], "42", "{report}");
     assert!(
         log(&report).contains("note=[]")
             && log(&report).contains("flag=[true] count=[42] level=[high]"),
