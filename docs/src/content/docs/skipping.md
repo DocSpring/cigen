@@ -360,9 +360,39 @@ What to know:
 - **Rerunning a parallel job** with CircleCI's "Rerun failed tests" (or rerunning the workflow from failed) records its
   pass once the rerun passes, the same as any retry on the commit: the pass says the job's tests passed at those inputs.
 - **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in its
-  definition (its steps, a command it runs, its environment, its image or a service's image) always runs: CircleCI
-  fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
-  job that needs one, directly or through other jobs, since it may use what that job made.
+  definition (its steps and their `when` conditions, a command it runs, its environment, its image or a service's
+  image, its `circleci:` block) skips per value: each value it uses goes into its hash, so a pass with one value never
+  skips a run with another. A job that needs it reruns when the value changes too. Each instance of a `matrix:` job
+  hashes the values every instance uses, so an instance reruns when only another instance's value changes. A value over
+  about 128 KiB is too long to pass on the command line: the job fails loudly rather than skipping.
+- **Some jobs always run,** and so does every job that needs one, since it may use what that job made: a job that uses
+  `<< pipeline.id >>` or `<< pipeline.number >>` (they differ in every pipeline), a job where a pipeline value picks the
+  step or executor to use (`executor: << pipeline.parameters.executor >>`) or is passed to a command or orb step as a
+  parameter (which the command may use as a step name; a `run:` command using one is hashed as usual) or is the
+  default of a parameter typed `executor` or `steps`, and a job that uses anything from an orb
+  (a command such as `node/install`, even passed to another command as a step parameter, or an executor such as
+  `node/default`), whose own steps aren't in the config, so whether they read a pipeline value can't be seen. If you
+  know an orb's commands read none, list it, pinned to an exact version, and its jobs skip again; moving the pin reruns
+  them:
+
+  ```yaml
+  # cigen.yml
+  provider: circleci
+  circleci:
+    orbs:
+      node: circleci/node@5.2.0
+    orbs_without_pipeline_values: [node]
+  workflows:
+    ci:
+      jobs:
+        test:
+          image: cimg/node:current
+          inputs: ['src/**']
+          steps:
+            - node/install-packages
+            - run: npm test
+  ```
+
 - **Each instance of a cigen `matrix:` job** skips on its own, as on GitHub Actions: its hash step and the setup job
   both hash it with its entry (`cigen hash --matrix`), so changing one entry's value or inputs reruns only that
   instance. A job that needs the matrix job reruns when any instance does, and keeps every instance it needs.

@@ -205,3 +205,49 @@ pub(crate) fn extract_checkout_config(raw_config: &Value) -> CheckoutConfig {
 
     config
 }
+
+/// Orbs listed in `circleci: { orbs_without_pipeline_values: [...] }`: their commands read no
+/// pipeline values, so a job that runs one can still skip (`pipeline_values.rs`). Each must be
+/// pinned to an exact version in `orbs:`, since a moving version could start reading one; the
+/// pin is part of the top-level `circleci:` block, which every job's hash covers.
+pub(crate) type PinnedOrbs = std::collections::BTreeSet<String>;
+
+pub(crate) fn extract_pinned_orbs(raw_config: &Value) -> Result<PinnedOrbs> {
+    let mut pinned = PinnedOrbs::new();
+    let Some(listed) = raw_config.get("orbs_without_pipeline_values") else {
+        return Ok(pinned);
+    };
+    let Value::Sequence(listed) = listed else {
+        bail!(
+            "`circleci: {{ orbs_without_pipeline_values: ... }}` must be a list of orb names from `orbs:`"
+        );
+    };
+    for orb in listed {
+        let Some(orb) = orb.as_str() else {
+            bail!(
+                "`circleci: {{ orbs_without_pipeline_values: ... }}` must be a list of orb names from `orbs:`"
+            );
+        };
+        let reference = raw_config
+            .get("orbs")
+            .and_then(|orbs| orbs.get(orb))
+            .and_then(Value::as_str);
+        let exact = reference
+            .and_then(|reference| reference.rsplit_once('@'))
+            .is_some_and(|(_, version)| {
+                let parts: Vec<&str> = version.split('.').collect();
+                parts.len() == 3
+                    && parts
+                        .iter()
+                        .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
+            });
+        if !exact {
+            bail!(
+                "`circleci: {{ orbs_without_pipeline_values: [{orb}] }}` needs `{orb}` pinned to an exact version in `orbs:` (`{orb}: <namespace>/{orb}@1.2.3`), found {}: a moving version could start reading a pipeline value",
+                reference.map_or("no such orb".to_string(), |r| format!("`{r}`"))
+            );
+        }
+        pinned.insert(orb.to_string());
+    }
+    Ok(pinned)
+}

@@ -911,8 +911,9 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 
 ## Pipeline values on CircleCI
 
-A CircleCI job that uses a pipeline value (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in
-its definition always runs today, and so does every job that needs one (`pipeline_values.rs`). CircleCI fills the value
+Built (PR "pipeline values core" #130 and the CircleCI provider PR #137); verification against real CircleCI pending
+(sc-8527). Before it, a CircleCI job that used a pipeline value (`<< pipeline.parameters.suite >>`,
+`<< pipeline.git.branch >>`) anywhere in its definition always ran, and so did every job that needed one. CircleCI fills the value
 in when it compiles the config, so the files and config a job's hash covers are the same whatever the value, and a pass
 with one value would skip a run with another. A project with a `suite` or `deploy_env` parameter loses skipping on most
 of its jobs.
@@ -930,8 +931,8 @@ a name it doesn't know) keeps the job always running, as today. Two cases stay a
 - `pipeline.id` and `pipeline.number`, which differ in every pipeline: a hash containing them never matches, so the job
   would run anyway and save a pass nobody looks up.
 - A step from an orb (`node/install`): the orb's own commands aren't in the generated config, so whether they use a
-  pipeline value can't be seen, and by Principle 3 ("never skip on doubt") a job that can't be shown to be safe runs. Today such a job skips
-  like any other, a latent false skip (a STATUS known problem). An orb can opt back into skipping with
+  pipeline value can't be seen, and by Principle 3 ("never skip on doubt") a job that can't be shown to be safe runs.
+  Before this, such a job skipped like any other, a latent false skip (STATUS known problem 35). An orb can opt back into skipping with
   `circleci: { orbs_without_pipeline_values: [node] }`, which says its commands read no pipeline values. Each orb named
   there must be pinned to an exact version in `orbs:` (`circleci/node@5.2.0`, not `@5` or `@volatile`), or generate
   fails, since a moving version could start reading one; the pinned reference goes into the hash of every job that uses
