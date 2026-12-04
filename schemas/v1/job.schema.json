@@ -1,0 +1,409 @@
+{
+  "$id": "https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/job.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Job",
+  "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",
+  "type": "object",
+  "properties": {
+    "artifacts": {
+      "description": "Artifacts to store",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Artifact"
+      }
+    },
+    "checkout": {
+      "description": "Checkout configuration overrides (applied to the auto checkout step)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true,
+      "default": null
+    },
+    "circleci": {
+      "description": "Keys passed untouched to the CircleCI job",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "env": {
+      "description": "Environment variables",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "github": {
+      "description": "Keys passed untouched to the GitHub Actions job",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "image": {
+      "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
+      "type": "string",
+      "default": "ubuntu-latest"
+    },
+    "inputs": {
+      "description": "What the job's result depends on: globs, or `@group` references to `input_groups`",
+      "$ref": "#/$defs/OneOrMany"
+    },
+    "matrix": {
+      "description": "Matrix build configuration",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JobMatrix"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "needs": {
+      "description": "Jobs that must finish first",
+      "$ref": "#/$defs/OneOrMany",
+      "default": []
+    },
+    "packages": {
+      "description": "Package managers to use",
+      "$ref": "#/$defs/Packages",
+      "default": []
+    },
+    "services": {
+      "description": "Service containers, by name from the top-level `services`",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "steps": {
+      "description": "Job steps",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Step"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Artifact": {
+      "description": "Artifact definition",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Glob pattern for artifact paths",
+          "type": "string"
+        },
+        "retention": {
+          "description": "Retention period (e.g., \"7d\", \"30d\")",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "JobMatrix": {
+      "description": "Matrix configuration",
+      "anyOf": [
+        {
+          "description": "Standard Cartesian dimensions: { key: [v1, v2] }",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Explicit rows: [ { key: v1 }, { key: v2 } ]",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "OneOrMany": {
+      "description": "A string or a list of strings.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "PackageRef": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/PackageSpec"
+        }
+      ]
+    },
+    "PackageSpec": {
+      "description": "Package requirement for a job",
+      "type": "object",
+      "properties": {
+        "manager": {
+          "description": "Optional package manager override",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "Logical package name (e.g., ruby, node)",
+          "type": "string"
+        },
+        "path": {
+          "description": "Directory to install or use the package manager from",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "description": "Explicit version requirement",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "name"
+      ]
+    },
+    "Packages": {
+      "description": "A package name or spec, or a list of them (schema only: `deserialize_packages` reads it).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PackageRef"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageRef"
+          }
+        }
+      ]
+    },
+    "RestoreCacheDefinition": {
+      "description": "restore_cache step options",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "restore_keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "RunStepOptions": {
+      "description": "Run step options (for complex run steps)",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Command to run",
+          "type": "string"
+        },
+        "env": {
+          "description": "Environment variables for this step",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "if": {
+          "description": "Conditional execution",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "Step name (optional)",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "command"
+      ]
+    },
+    "SaveCacheDefinition": {
+      "description": "save_cache step options",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "paths": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "Step": {
+      "description": "Job step",
+      "anyOf": [
+        {
+          "description": "Uses a module",
+          "$ref": "#/$defs/UsesStep"
+        },
+        {
+          "description": "Simple run command",
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "run"
+          ]
+        },
+        {
+          "description": "Run step with options (matches { run: { name, command } })",
+          "type": "object",
+          "properties": {
+            "run": {
+              "$ref": "#/$defs/RunStepOptions"
+            }
+          },
+          "required": [
+            "run"
+          ]
+        },
+        {
+          "description": "CircleCI restore_cache step",
+          "type": "object",
+          "properties": {
+            "restore_cache": {
+              "$ref": "#/$defs/RestoreCacheDefinition"
+            }
+          },
+          "required": [
+            "restore_cache"
+          ]
+        },
+        {
+          "description": "CircleCI save_cache step",
+          "type": "object",
+          "properties": {
+            "save_cache": {
+              "$ref": "#/$defs/SaveCacheDefinition"
+            }
+          },
+          "required": [
+            "save_cache"
+          ]
+        },
+        {
+          "description": "Any other step type - preserved as raw YAML value"
+        }
+      ]
+    },
+    "UsesStep": {
+      "description": "Uses step (module invocation)",
+      "type": "object",
+      "properties": {
+        "if": {
+          "description": "Conditional execution",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "uses": {
+          "description": "Module reference with version (e.g., docker/build@>=1.1)",
+          "type": "string"
+        },
+        "with": {
+          "description": "Module parameters",
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        }
+      },
+      "required": [
+        "uses"
+      ]
+    }
+  }
+}

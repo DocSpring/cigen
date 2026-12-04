@@ -1,3 +1,4 @@
+$schema: https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/cigen.schema.json
 provider: github
 input_groups:
   rust:
@@ -15,6 +16,9 @@ input_groups:
     - "tests/**/*.yml"
     - "tests/**/*.trycmd"
     - "integration_tests/**/*"
+    # tests/json_schema.rs reads the committed schemas and checks every config against them
+    - "schemas/v1/**"
+    - ".cigen/**/*.yml"
 
   docs:
     - "*.md"

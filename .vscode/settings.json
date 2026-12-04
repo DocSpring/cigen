@@ -12,24 +12,26 @@
     "source.organizeImports.biome": "explicit"
   },
   "yaml.schemas": {
-    "./schemas/v1/config-schema.json": [
+    "./schemas/v1/cigen.schema.json": [
+      "cigen.yml",
+      "**/cigen.yml",
       ".cigen/config.yml",
-      "integration_tests/*/.cigen/config.yml"
-    ],
-    "./schemas/v1/workflow-config-schema.json": [
-      ".cigen/workflows/*/config.yml",
-      "integration_tests/*/.cigen/workflows/*/config.yml"
-    ],
-    "./schemas/v1/config-base-schema.json": [
       ".cigen/config/*.yml",
+      "integration_tests/*/.cigen/config.yml",
       "integration_tests/*/.cigen/config/*.yml"
     ],
-    "./schemas/v1/job-schema.json": [
-      ".cigen/*/workflows/*/jobs/*.yml",
-      "integration_tests/*/.cigen/workflows/*/jobs/*.yml"
+    "./schemas/v1/workflow.schema.json": [
+      ".cigen/workflows/*.yml",
+      ".cigen/workflows/*/config.yml",
+      "integration_tests/*/.cigen/workflows/*.yml",
+      "integration_tests/*/.cigen/workflows/*/config.yml"
     ],
-    "./schemas/v1/command-schema.json": [
-      ".cigen/*/commands/*.yml",
+    "./schemas/v1/job.schema.json": [
+      ".cigen/workflows/*/jobs/**/*.yml",
+      "integration_tests/*/.cigen/workflows/*/jobs/**/*.yml"
+    ],
+    "./schemas/v1/command.schema.json": [
+      ".cigen/commands/*.yml",
       "integration_tests/*/.cigen/commands/*.yml"
     ]
   }

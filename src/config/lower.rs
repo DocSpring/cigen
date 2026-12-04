@@ -2,40 +2,16 @@
 
 use super::layout::Document;
 use super::suggest;
-use crate::schema::{CigenConfig, CommandDefinition, Job, WorkflowConfig};
+use crate::schema::{CigenConfig, CommandDefinition, ConfigDocument, Job, WorkflowConfig};
 use anyhow::{Context, Result, anyhow, bail};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
 const PROVIDERS: &[&str] = &["github", "circleci"];
 
-/// The top level of a config. Commands and workflows are checked one by one afterwards, so
-/// their errors can name the file they came from.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TopLevel {
-    #[serde(rename = "$schema", default)]
-    _schema: Option<String>,
-    #[serde(default)]
-    provider: Option<Value>,
-    #[serde(default)]
-    input_groups: BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    services: Mapping,
-    #[serde(default)]
-    commands: Mapping,
-    #[serde(default)]
-    workflows: Mapping,
-    #[serde(default)]
-    github: Option<Mapping>,
-    #[serde(default)]
-    circleci: Option<Mapping>,
-}
-
 pub fn lower(document: &Document) -> Result<CigenConfig> {
-    let top: TopLevel = parse(Value::Mapping(document.root.clone()), |key| {
+    let top: ConfigDocument = parse(Value::Mapping(document.root.clone()), |key| {
         document.describe(&key_path(&[], key))
     })?;
     let mut config = CigenConfig {

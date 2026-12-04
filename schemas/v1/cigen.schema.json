@@ -1,0 +1,687 @@
+{
+  "$id": "https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/cigen.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "cigen config",
+  "description": "A cigen config.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "The JSON schema this file follows, for editors. cigen ignores it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "circleci": {
+      "description": "Top-level keys passed untouched to CircleCI",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true,
+      "default": null
+    },
+    "commands": {
+      "description": "Reusable commands, by name",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/CommandDefinition"
+      },
+      "default": {}
+    },
+    "github": {
+      "description": "Top-level keys passed untouched to GitHub Actions",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true,
+      "default": null
+    },
+    "input_groups": {
+      "description": "Named groups of inputs. Jobs and other groups reference them as `@name`.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "default": {}
+    },
+    "provider": {
+      "description": "The CI provider(s) to generate for. Required in `cigen.yml` or `.cigen/config.yml`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProviderNames"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "services": {
+      "description": "Service containers jobs can name, passed to the provider as written",
+      "type": "object",
+      "additionalProperties": true,
+      "default": {}
+    },
+    "workflows": {
+      "description": "Workflows, by name",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/WorkflowDocument"
+      },
+      "default": {}
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Artifact": {
+      "description": "Artifact definition",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Glob pattern for artifact paths",
+          "type": "string"
+        },
+        "retention": {
+          "description": "Retention period (e.g., \"7d\", \"30d\")",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "CommandDefinition": {
+      "description": "Definition of a reusable command (CircleCI style)",
+      "type": "object",
+      "properties": {
+        "description": {
+          "description": "Optional description for the command",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "parameters": {
+          "description": "Parameters accepted by the command",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CommandParameter"
+          },
+          "default": {}
+        },
+        "steps": {
+          "description": "Steps executed by the command",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "CommandParameter": {
+      "description": "Parameter definition inside a command",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "Default value for the parameter",
+          "default": null
+        },
+        "description": {
+          "description": "Description shown in CircleCI UI",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "description": "Declared parameter type (string, boolean, integer)",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": true
+    },
+    "Job": {
+      "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "description": "Artifacts to store",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          }
+        },
+        "checkout": {
+          "description": "Checkout configuration overrides (applied to the auto checkout step)",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true,
+          "default": null
+        },
+        "circleci": {
+          "description": "Keys passed untouched to the CircleCI job",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "env": {
+          "description": "Environment variables",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "github": {
+          "description": "Keys passed untouched to the GitHub Actions job",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "image": {
+          "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
+          "type": "string",
+          "default": "ubuntu-latest"
+        },
+        "inputs": {
+          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`",
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "matrix": {
+          "description": "Matrix build configuration",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobMatrix"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "needs": {
+          "description": "Jobs that must finish first",
+          "$ref": "#/$defs/OneOrMany",
+          "default": []
+        },
+        "packages": {
+          "description": "Package managers to use",
+          "$ref": "#/$defs/Packages",
+          "default": []
+        },
+        "services": {
+          "description": "Service containers, by name from the top-level `services`",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "steps": {
+          "description": "Job steps",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "JobMatrix": {
+      "description": "Matrix configuration",
+      "anyOf": [
+        {
+          "description": "Standard Cartesian dimensions: { key: [v1, v2] }",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Explicit rows: [ { key: v1 }, { key: v2 } ]",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "OneOrMany": {
+      "description": "A string or a list of strings.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "PackageRef": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/PackageSpec"
+        }
+      ]
+    },
+    "PackageSpec": {
+      "description": "Package requirement for a job",
+      "type": "object",
+      "properties": {
+        "manager": {
+          "description": "Optional package manager override",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "Logical package name (e.g., ruby, node)",
+          "type": "string"
+        },
+        "path": {
+          "description": "Directory to install or use the package manager from",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "description": "Explicit version requirement",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "name"
+      ]
+    },
+    "Packages": {
+      "description": "A package name or spec, or a list of them (schema only: `deserialize_packages` reads it).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PackageRef"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageRef"
+          }
+        }
+      ]
+    },
+    "ProviderName": {
+      "type": "string",
+      "enum": [
+        "github",
+        "circleci"
+      ]
+    },
+    "ProviderNames": {
+      "description": "One provider or a list of them.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProviderName"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProviderName"
+          }
+        }
+      ]
+    },
+    "RestoreCacheDefinition": {
+      "description": "restore_cache step options",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "restore_keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "RunStepOptions": {
+      "description": "Run step options (for complex run steps)",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Command to run",
+          "type": "string"
+        },
+        "env": {
+          "description": "Environment variables for this step",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "if": {
+          "description": "Conditional execution",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "Step name (optional)",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "command"
+      ]
+    },
+    "SaveCacheDefinition": {
+      "description": "save_cache step options",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "paths": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "StageDefinition": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "needs": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Step": {
+      "description": "Job step",
+      "anyOf": [
+        {
+          "description": "Uses a module",
+          "$ref": "#/$defs/UsesStep"
+        },
+        {
+          "description": "Simple run command",
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "run"
+          ]
+        },
+        {
+          "description": "Run step with options (matches { run: { name, command } })",
+          "type": "object",
+          "properties": {
+            "run": {
+              "$ref": "#/$defs/RunStepOptions"
+            }
+          },
+          "required": [
+            "run"
+          ]
+        },
+        {
+          "description": "CircleCI restore_cache step",
+          "type": "object",
+          "properties": {
+            "restore_cache": {
+              "$ref": "#/$defs/RestoreCacheDefinition"
+            }
+          },
+          "required": [
+            "restore_cache"
+          ]
+        },
+        {
+          "description": "CircleCI save_cache step",
+          "type": "object",
+          "properties": {
+            "save_cache": {
+              "$ref": "#/$defs/SaveCacheDefinition"
+            }
+          },
+          "required": [
+            "save_cache"
+          ]
+        },
+        {
+          "description": "Any other step type - preserved as raw YAML value"
+        }
+      ]
+    },
+    "UsesStep": {
+      "description": "Uses step (module invocation)",
+      "type": "object",
+      "properties": {
+        "if": {
+          "description": "Conditional execution",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "uses": {
+          "description": "Module reference with version (e.g., docker/build@>=1.1)",
+          "type": "string"
+        },
+        "with": {
+          "description": "Module parameters",
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        }
+      },
+      "required": [
+        "uses"
+      ]
+    },
+    "WorkflowCondition": {
+      "type": "object",
+      "properties": {
+        "env": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "equals": {
+          "default": null
+        },
+        "expression": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "parameter": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "variable": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkflowDocument": {
+      "title": "cigen workflow",
+      "description": "A workflow: its settings and its jobs. The loader takes `jobs` out and reads the rest as\n`WorkflowConfig`, so this type only describes the shape for the schema.",
+      "type": "object",
+      "properties": {
+        "circleci": {
+          "description": "Keys passed untouched to the CircleCI workflow",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "default_stage_prefix": {
+          "type": "boolean",
+          "default": false
+        },
+        "github": {
+          "description": "Keys passed untouched to the GitHub Actions workflow (`on`, `permissions`, ...)",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "jobs": {
+          "description": "The workflow's jobs, by id. Ids are unique across workflows.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Job"
+          },
+          "default": {}
+        },
+        "run_when": {
+          "description": "Conditions that decide whether the workflow runs",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorkflowCondition"
+          }
+        },
+        "stage_prefix": {
+          "type": "boolean",
+          "default": false
+        },
+        "stage_prefix_separator": {
+          "type": "string",
+          "default": "_"
+        },
+        "stages": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StageDefinition"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

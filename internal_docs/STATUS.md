@@ -24,6 +24,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     goes into the provider's raw config.
   - Job ids are unique across workflows. In a nested job, `needs: [compile]` names a sibling (`build/compile`) when one
     exists.
+- **JSON schemas** (`schemas/v1/`, generated from `src/schema/` by `src/schema/json.rs`): `cigen.schema.json` for a whole
+  `cigen.yml` (and `.cigen/config.yml`, `.cigen/config/*.yml`), and `workflow`, `job` and `command` schemas for the
+  other files of a `.cigen/` directory. They are as strict as the loader: unknown keys are errors except inside
+  provider blocks, commands, steps and package specs; only the top level allows `$schema`. `tests/json_schema.rs`
+  fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
+  config in the repository against them.
 - **Derived inputs** (`src/inputs.rs`): `cigen hash --job` adds, on top of a job's `inputs`, the commands it uses
   (through other commands too), the services it names, the top-level provider blocks, every project file its steps
   name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root toolchain
@@ -56,6 +62,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   reuse the pull request's.
 - `tests/config_layouts.rs`: both layouts load and hash the same, and the errors for both layouts present, a key in
   two files, unknown and provider-only keys, duplicate job ids and input group cycles.
+- `tests/json_schema.rs`: the committed schemas match the types, every config in the repository follows them, and they
+  reject keys the loader rejects.
 - `tests/derived_inputs.rs`: changing a script a step runs or a toolchain pin makes the job run in mockci, and
   changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -75,8 +83,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    `main`), evicted after 7 days unused, one lookup per job.
 4. Templating was removed in the October 2025 plugin rewrite, so `{{ ... }}` in commands passes through literally (see
    the `set_env` command in the `circleci_rails` fixture output).
-5. The JSON schemas in `schemas/v1/` describe the old config format and aren't used by the CLI. They should be
-   generated from the schema types.
+5. Resolved (PR #9): the JSON schemas in `schemas/v1/` are generated from the schema types.
 6. The plugin directory falls back to the compile-time `CARGO_MANIFEST_DIR`, a development path baked into the binary.
 7. Resolved (PR #7, #11): both providers are split into modules under 300 lines.
 8. The docs site in `docs/` and the README describe the old config keys and features that don't exist, and the site

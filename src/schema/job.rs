@@ -1,3 +1,4 @@
+use schemars::JsonSchema;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
@@ -6,7 +7,7 @@ use std::collections::BTreeMap;
 use super::step::{Artifact, Step};
 
 /// Package requirement for a job
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct PackageSpec {
     /// Logical package name (e.g., ruby, node)
     pub name: String,
@@ -25,6 +26,7 @@ pub struct PackageSpec {
 
     /// Preserve any additional keys for provider-specific behaviour
     #[serde(default, flatten)]
+    #[schemars(with = "BTreeMap<String, serde_json::Value>")]
     pub extra: BTreeMap<String, Value>,
 }
 
@@ -42,11 +44,12 @@ impl PackageSpec {
 
 /// A job, as written in a config. Unknown keys are errors; settings only one provider
 /// understands go in its `github:` or `circleci:` block.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
     /// Jobs that must finish first
     #[serde(default, deserialize_with = "one_or_many")]
+    #[schemars(with = "OneOrMany")]
     pub needs: Vec<String>,
 
     /// Matrix build configuration
@@ -55,6 +58,7 @@ pub struct Job {
 
     /// Package managers to use
     #[serde(default, deserialize_with = "deserialize_packages")]
+    #[schemars(with = "Packages")]
     pub packages: Vec<PackageSpec>,
 
     /// Service containers, by name from the top-level `services`
@@ -67,6 +71,7 @@ pub struct Job {
 
     /// Checkout configuration overrides (applied to the auto checkout step)
     #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub checkout: Option<BTreeMap<String, Value>>,
 
     /// Job steps
@@ -79,6 +84,7 @@ pub struct Job {
         deserialize_with = "one_or_many",
         skip_serializing_if = "Vec::is_empty"
     )]
+    #[schemars(with = "OneOrMany")]
     pub inputs: Vec<String>,
 
     /// Docker image or runner label (e.g. "rust:latest", "ubuntu-latest")
@@ -91,10 +97,12 @@ pub struct Job {
 
     /// Keys passed untouched to the GitHub Actions job
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub github: Option<Mapping>,
 
     /// Keys passed untouched to the CircleCI job
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub circleci: Option<Mapping>,
 
     /// Workflow this job belongs to (set by the loader)
@@ -149,17 +157,34 @@ fn value_to_package(value: Value) -> Result<PackageSpec, serde_yaml::Error> {
 }
 
 /// A string or a list of strings.
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+/// A package name or spec, or a list of them (schema only: `deserialize_packages` reads it).
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum Packages {
+    One(PackageRef),
+    Many(Vec<PackageRef>),
+}
+
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum PackageRef {
+    Name(String),
+    Spec(PackageSpec),
+}
+
 fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany {
-        One(String),
-        Many(Vec<String>),
-    }
-
     Ok(match Option::<OneOrMany>::deserialize(deserializer)? {
         Some(OneOrMany::One(value)) => vec![value],
         Some(OneOrMany::Many(values)) => values,
@@ -172,7 +197,7 @@ fn default_image() -> String {
 }
 
 /// Matrix configuration
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(untagged)]
 pub enum JobMatrix {
     /// Standard Cartesian dimensions: { key: [v1, v2] }
