@@ -541,7 +541,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
     problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
-32. Resolved (PR #PRNUM): on CircleCI, the instances of a cigen `matrix:` job hashed without their entry, as the matrix
+32. Resolved (PR #117): on CircleCI, the instances of a cigen `matrix:` job hashed without their entry, as the matrix
     job is written (its `${{ matrix.* }}` inputs unexpanded), so two instances got one hash. The setup job's hash
     didn't match the instance's, so instances never skipped, but anything that made the keys agree would have been a
     false skip.
