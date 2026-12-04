@@ -53,8 +53,8 @@ struct Configured {
 
 struct Services {
     services: Vec<Configured>,
-    /// The job's image: CircleCI runs services beside it, so it needs one.
-    job_image: String,
+    /// Whether the job runs in a container image, which CircleCI runs services beside.
+    has_image: bool,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -64,11 +64,21 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             continue;
         };
         let configured = configure(kind, value).with_context(|| format!("`{}`", kind.name))?;
-        if let Some(other) = services.iter().find(|other| other.name == configured.name) {
+        // GitHub compares service ids without case, so `db` and `DB` are one name.
+        if let Some(other) = services
+            .iter()
+            .find(|other| other.name.eq_ignore_ascii_case(&configured.name))
+        {
+            let (first, second) = (other.kind.name, kind.name);
+            if other.name == configured.name {
+                bail!(
+                    "`{first}` and `{second}` are both named `{}`; give one another `name:`",
+                    configured.name
+                );
+            }
             bail!(
-                "`{}` and `{}` are both named `{}`; give one another `name:`",
-                other.kind.name,
-                kind.name,
+                "`{first}` is named `{}` and `{second}` `{}`, which GitHub reads as one service id (it ignores case); give one another `name:`",
+                other.name,
                 configured.name
             );
         }
@@ -86,7 +96,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     }
     Ok(Box::new(Services {
         services,
-        job_image: context.image.to_string(),
+        has_image: !is_runner_label(context.image),
     }))
 }
 
@@ -185,6 +195,18 @@ fn version_tag(value: Value) -> Result<String> {
         bail!("`version: {tag}` isn't an image tag; to pin a digest, set `image:` instead");
     }
     Ok(tag)
+}
+
+/// A job's `image` is a runner label (the default `ubuntu-latest`, or `macos-15`) rather than a
+/// container image when it's empty, or has no `:` or `/` and names a runner OS, as the GitHub
+/// provider reads it.
+fn is_runner_label(image: &str) -> bool {
+    let image = image.trim();
+    image.is_empty()
+        || (!image.contains([':', '/'])
+            && ["ubuntu", "macos", "windows"]
+                .iter()
+                .any(|os| image.starts_with(os)))
 }
 
 fn service_id(name: &str) -> bool {

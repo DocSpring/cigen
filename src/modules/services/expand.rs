@@ -46,6 +46,11 @@ impl Services {
             for (key, value) in self.exports(service, "$host", "$port")? {
                 script.push_str(&format!("echo \"{key}={value}\" >> \"$GITHUB_ENV\"\n"));
             }
+            if let Some((file, contents)) =
+                service.kind.client_config(&service.env, "$host", "$port")?
+            {
+                script.push_str(&write_home_file(file, &contents));
+            }
         }
         Ok(Expansion {
             before: vec![run("Connect to the job's services", script)],
@@ -55,7 +60,7 @@ impl Services {
     }
 
     pub(super) fn circleci(&self) -> Result<Expansion> {
-        if self.job_image.is_empty() {
+        if !self.has_image {
             bail!(
                 "on CircleCI, services run beside the job's own container, so the job needs an `image` (such as `cimg/base:current`)"
             );
@@ -76,6 +81,13 @@ impl Services {
             );
             for (key, value) in self.exports(service, "127.0.0.1", &port)? {
                 exports.push_str(&format!("echo 'export {key}={value}' >> \"$BASH_ENV\"\n"));
+            }
+            if let Some((file, contents)) =
+                service
+                    .kind
+                    .client_config(&service.env, "127.0.0.1", &port)?
+            {
+                exports.push_str(&write_home_file(file, &contents));
             }
             ports.push(port);
         }
@@ -120,4 +132,12 @@ impl Services {
         }
         Ok(vars)
     }
+}
+
+/// A shell line that writes `contents` to `file` in the job's home directory. Each line is
+/// double-quoted, so shell words such as `$host` expand; the module's values need no escaping.
+/// It's `printf` rather than a heredoc because CircleCI reads `<<` as a parameter.
+fn write_home_file(file: &str, contents: &str) -> String {
+    let lines: Vec<String> = contents.lines().map(|line| format!("\"{line}\"")).collect();
+    format!("printf '%s\\n' {} > \"$HOME/{file}\"\n", lines.join(" "))
 }

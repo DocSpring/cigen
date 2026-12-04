@@ -63,9 +63,14 @@ pub(super) fn add_to_job(
             }
         }
         let job = config.jobs.get_mut(job_id).expect("the job being expanded");
-        if job.services.contains(&name) {
+        // GitHub compares a job's service ids without case.
+        if let Some(named) = job
+            .services
+            .iter()
+            .find(|named| named.eq_ignore_ascii_case(&name))
+        {
             bail!(
-                "job `{job_id}`, module `{module}`: the job names service `{name}` in its `services:` and the module adds it too; remove it from `services:`"
+                "job `{job_id}`, module `{module}`: the job names service `{named}` in its `services:` and the module adds `{name}`, which GitHub reads as the same id; remove it from `services:`, or give the module's service another `name:`"
             );
         }
         job.services.push(name);
@@ -133,10 +138,12 @@ mod tests {
 
     #[test]
     fn a_job_that_names_the_service_itself_is_an_error() {
-        let mut config = with_services("{}", &["postgres"]);
+        let mut config = with_services("{}", &["Postgres"]);
         let error = add_to_job(&mut config, "a", "services", postgres("postgres:17")).unwrap_err();
         assert!(
-            error.to_string().contains("remove it from `services:`"),
+            error
+                .to_string()
+                .contains("which GitHub reads as the same id"),
             "{error}"
         );
     }

@@ -74,22 +74,10 @@ impl Kind {
                 ]
             }
             "mysql" => {
-                let (user, password) = match get("MYSQL_USER") {
-                    Some(user) => {
-                        let Some(password) = get("MYSQL_PASSWORD") else {
-                            bail!("`env` sets `MYSQL_USER` without `MYSQL_PASSWORD`; set both");
-                        };
-                        (user, password)
-                    }
-                    None => ("root", get("MYSQL_ROOT_PASSWORD").unwrap_or("")),
-                };
-                let user = credential("MYSQL_USER", user)?;
-                let password = credential("MYSQL_PASSWORD", password)?;
-                let database = credential("MYSQL_DATABASE", get("MYSQL_DATABASE").unwrap_or(""))?;
+                let (user, password, database) = mysql_login(env)?;
                 vec![
                     ("MYSQL_HOST", host.to_string()),
                     ("MYSQL_TCP_PORT", port.to_string()),
-                    ("MYSQL_PWD", password.to_string()),
                     (
                         "DATABASE_URL",
                         format!("mysql://{user}:{password}@{host}:{port}/{database}"),
@@ -108,6 +96,48 @@ impl Kind {
             .map(|(key, value)| (key.to_string(), value))
             .collect())
     }
+
+    /// A client options file for the job's home directory, as `(file name, contents)`. The
+    /// `mysql` client takes no user from the environment (it logs in as the OS user), so the
+    /// module writes `~/.my.cnf`. The database goes under `[mysql]`: other clients, such as
+    /// `mysqladmin`, reject a `database` option under `[client]`.
+    pub fn client_config(
+        &self,
+        env: &BTreeMap<String, String>,
+        host: &str,
+        port: &str,
+    ) -> Result<Option<(&'static str, String)>> {
+        if self.name != "mysql" {
+            return Ok(None);
+        }
+        let (user, password, database) = mysql_login(env)?;
+        Ok(Some((
+            ".my.cnf",
+            format!(
+                "[client]\nuser={user}\npassword={password}\nhost={host}\nport={port}\n[mysql]\ndatabase={database}\n"
+            ),
+        )))
+    }
+}
+
+/// The user, password and database a job logs in to MySQL with: `MYSQL_USER` with
+/// `MYSQL_PASSWORD` when `env` sets them, else root.
+fn mysql_login(env: &BTreeMap<String, String>) -> Result<(&str, &str, &str)> {
+    let get = |key: &str| env.get(key).map(String::as_str);
+    let (user, password) = match get("MYSQL_USER") {
+        Some(user) => {
+            let Some(password) = get("MYSQL_PASSWORD") else {
+                bail!("`env` sets `MYSQL_USER` without `MYSQL_PASSWORD`; set both");
+            };
+            (user, password)
+        }
+        None => ("root", get("MYSQL_ROOT_PASSWORD").unwrap_or("")),
+    };
+    Ok((
+        credential("MYSQL_USER", user)?,
+        credential("MYSQL_PASSWORD", password)?,
+        credential("MYSQL_DATABASE", get("MYSQL_DATABASE").unwrap_or(""))?,
+    ))
 }
 
 /// A user, password or database name goes into `DATABASE_URL` and a shell line, so it's kept

@@ -80,9 +80,24 @@ fn circleci_runs_them_beside_the_job_and_waits_for_their_ports() {
         "{wait}"
     );
 
-    let module = services("{redis: \"7.4\"}", "").unwrap();
-    let message = format!("{:#}", module.expand("circleci").unwrap_err());
-    assert!(message.contains("the job needs an `image`"), "{message}");
+    // The `mysql` client takes no user from the environment, so it gets an options file.
+    assert!(
+        wait.contains(
+            "printf '%s\\n' \"[client]\" \"user=root\" \"password=mysql\" \"host=127.0.0.1\" \"port=3306\" \"[mysql]\" \"database=test\" > \"$HOME/.my.cnf\"\n"
+        ),
+        "{wait}"
+    );
+    assert!(!wait.contains("MYSQL_PWD"), "{wait}");
+
+    // No image, or a runner label (the default), leaves nothing for services to run beside.
+    for image in ["", "ubuntu-latest", "ubuntu-24.04"] {
+        let module = services("{redis: \"7.4\"}", image).unwrap();
+        let message = format!("{:#}", module.expand("circleci").unwrap_err());
+        assert!(
+            message.contains("the job needs an `image`"),
+            "{image}: {message}"
+        );
+    }
 }
 
 #[test]
@@ -156,6 +171,11 @@ fn mistakes_fail_with_a_fix() {
         (
             "{postgres: \"17\", mysql: { version: \"8.4\", name: postgres }}",
             "both named `postgres`",
+        ),
+        // GitHub compares service ids without case.
+        (
+            "{postgres: { version: \"17\", name: My-db }, redis: { version: \"7\", name: my-db }}",
+            "which GitHub reads as one service id",
         ),
         (
             "{postgres: { version: \"17\", env: { POSTGRES_PASSWORD: \"p@ss\" } }}",

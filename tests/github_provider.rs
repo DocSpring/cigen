@@ -143,7 +143,10 @@ workflows:
     );
 
     let error = generate(&config.replace("services: [db]", "services: [search]")).unwrap_err();
-    assert!(error.contains("names service 'search'"), "{error}");
+    assert!(
+        error.contains("service `search` isn't defined under the top-level `services`"),
+        "{error}"
+    );
 }
 
 #[test]

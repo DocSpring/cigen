@@ -72,8 +72,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     or parsed as YAML stops loading at that file.
   - A config must name its provider (`provider: github`, `provider: circleci`, or a list).
   - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
-    groups; cycles and unknown groups are errors), `services`, `commands`, `workflows.<name>.jobs`, a job's
-    `modules`. `packages` is an error that says to use `modules`.
+    groups; cycles and unknown groups are errors), `services` (a job's `services:` must name a top-level service,
+    checked before modules expand, with a hint when another job's module adds that name), `commands`,
+    `workflows.<name>.jobs`, a job's `modules`. `packages` is an error that says to use `modules`.
   - Provider blocks are passed through unchanged: a job's `github:` or `circleci:` block becomes that provider's job
     extras, a workflow's becomes its workflow settings (`on`, `permissions`, `concurrency`), and the top-level block
     goes into the provider's raw config.
@@ -89,7 +90,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   config in the repository against them.
 - **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
   `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
-  commands it uses (through other commands too), the services it names, the top-level provider blocks, every project
+  commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
@@ -139,8 +140,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     default) or an image is required; the tag is hashed as written, not resolved. GitHub gets TCP health checks, a
     free host port, and a step that sets `DATABASE_URL`, `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
     service's name in a container job, `127.0.0.1` and the published port on the runner). CircleCI gets secondary
-    images, needs a job `image`, and waits for each port with bash's `/dev/tcp`. A service of the same name defined
-    differently, or also named in the job's `services:`, is an error.
+    images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
+    each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A
+    service of the same name defined differently, or also named in the job's `services:` (GitHub ignores case), is an
+    error.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`).
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,

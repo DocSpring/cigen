@@ -45,11 +45,13 @@ skip. To rerun when the image changes, pin a digest with `image: postgres:17@sha
 | ---------- | -------------------------------------------------- | ------------------------------------------------------------------------ |
 | `postgres` | `POSTGRES_PASSWORD=postgres`                       | `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `DATABASE_URL` |
 | `redis`    | none                                               | `REDIS_HOST`, `REDIS_PORT`, `REDIS_URL`                                  |
-| `mysql`    | `MYSQL_ROOT_PASSWORD=mysql`, `MYSQL_DATABASE=test` | `MYSQL_HOST`, `MYSQL_TCP_PORT`, `MYSQL_PWD`, `DATABASE_URL`              |
+| `mysql`    | `MYSQL_ROOT_PASSWORD=mysql`, `MYSQL_DATABASE=test` | `MYSQL_HOST`, `MYSQL_TCP_PORT`, `DATABASE_URL`, and `~/.my.cnf`          |
 
 The variables follow `env`: with `POSTGRES_USER: app` and `POSTGRES_DB: app_test`, `DATABASE_URL` is
 `postgres://app:postgres@<host>:<port>/app_test`. MySQL connects as `MYSQL_USER` with `MYSQL_PASSWORD` when `env` sets
-them, else as root. The user, password and database go into `DATABASE_URL` and a shell line, so they're limited to
+them, else as root. The `mysql` client takes no user from the environment (without one it logs in as the OS user, such
+as `runner`), so the module writes `~/.my.cnf`: the user, password, host and port under `[client]`, which every MySQL
+client reads, and the database under `[mysql]`. A plain `mysql -e 'select 1'` connects. The user, password and database go into `DATABASE_URL` and a shell line, so they're limited to
 letters, digits, `.`, `_` and `-`. With both `postgres` and `mysql`, neither sets `DATABASE_URL`.
 
 The host is `127.0.0.1` rather than `localhost`, which the MySQL client takes to mean a local socket.
@@ -79,13 +81,21 @@ and its own port; on the runner it's at `127.0.0.1` and the host port Docker pic
 `runs-on` or `container` doesn't confuse it.
 
 **CircleCI**: each service is a secondary image after the job's own, sharing its network, so it's at `127.0.0.1` and
-its own port. The job needs an `image`. CircleCI has no health checks, so a step, `Wait for the job's services`, waits up
+its own port. The job needs a container `image`; with none, or a runner label such as the default `ubuntu-latest`,
+generation fails and says to set one. CircleCI has no health checks, so a step, `Wait for the job's services`, waits up
 to 60 seconds for each port to accept connections (with bash's `/dev/tcp`, so the job's image needs bash), then writes
 the variables to `$BASH_ENV`. The official images open their TCP port only once init is done.
 
 Services are defined by name, so jobs that use the same service share one definition. A service of the same name that
-differs (in the top-level `services:` or from another job) is an error: give one its own `name:`. Naming a service the
-module adds in the job's own `services:` is an error too.
+differs (in the top-level `services:` or from another job) is an error: give one its own `name:`. The module's
+definition differs per provider (GitHub's has `ports` and a health check, CircleCI's doesn't), so a top-level definition
+of the same name can match it for at most one provider; give the module's service its own `name:` instead. GitHub
+compares service ids without case, so `db` and `DB` count as the same name.
+
+A job gets only the services its own modules add. A job that names one of them in its `services:` without using the
+module fails validation: it would run the other job's container while its hash covered no definition, so a change to
+that service would let it skip. Use the module in that job too. Naming a service the module adds in the same job's
+`services:` is an error as well.
 
 On GitHub, a job's services start before its first step, so they start even when the job skips. On CircleCI they start
 with the job.

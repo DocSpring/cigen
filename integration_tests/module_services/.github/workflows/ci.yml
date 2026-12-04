@@ -72,7 +72,7 @@ jobs:
         cigen hash \
           --job mysql \
           --base-dir . \
-          --modules-digest bfc7f298b23f3bee \
+          --modules-digest 84b82811f4653f66 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -99,8 +99,8 @@ jobs:
         port=${{ job.container.id && '3306' || job.services.mysql.ports['3306'] }}
         echo "MYSQL_HOST=$host" >> "$GITHUB_ENV"
         echo "MYSQL_TCP_PORT=$port" >> "$GITHUB_ENV"
-        echo "MYSQL_PWD=mysql" >> "$GITHUB_ENV"
         echo "DATABASE_URL=mysql://root:mysql@$host:$port/app_test" >> "$GITHUB_ENV"
+        printf '%s\n' "[client]" "user=root" "password=mysql" "host=$host" "port=$port" "[mysql]" "database=app_test" > "$HOME/.my.cnf"
       if: steps.job_skip_cache.outputs.cache-hit != 'true'
     - run: mysql -e 'select 1'
       if: steps.job_skip_cache.outputs.cache-hit != 'true'

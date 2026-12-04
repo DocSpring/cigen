@@ -182,7 +182,7 @@ jobs:
         command: |
           set -euo pipefail
           mkdir -p /tmp/cigen /tmp/cigen_job_exists
-          JOB_HASH=$(cigen hash --job mysql --modules-digest bfc7f298b23f3bee | tr -d '\r')
+          JOB_HASH=$(cigen hash --job mysql --modules-digest 84b82811f4653f66 | tr -d '\r')
           printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
           echo "export JOB_HASH=$JOB_HASH" >> $BASH_ENV
           echo "Computed job hash: $JOB_HASH"
@@ -203,8 +203,8 @@ jobs:
           done
           echo 'export MYSQL_HOST=127.0.0.1' >> "$BASH_ENV"
           echo 'export MYSQL_TCP_PORT=3306' >> "$BASH_ENV"
-          echo 'export MYSQL_PWD=mysql' >> "$BASH_ENV"
           echo 'export DATABASE_URL=mysql://root:mysql@127.0.0.1:3306/app_test' >> "$BASH_ENV"
+          printf '%s\n' "[client]" "user=root" "password=mysql" "host=127.0.0.1" "port=3306" "[mysql]" "database=app_test" > "$HOME/.my.cnf"
     - run:
         command: mysql -e 'select 1'
     - run:
@@ -213,7 +213,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/cigen_job_exists
           if [ -z "${JOB_HASH:-}" ]; then
-            JOB_HASH=$(cigen hash --job mysql --modules-digest bfc7f298b23f3bee | tr -d '\r')
+            JOB_HASH=$(cigen hash --job mysql --modules-digest 84b82811f4653f66 | tr -d '\r')
           fi
           printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
           touch "/tmp/cigen_job_exists/done_${JOB_HASH}"

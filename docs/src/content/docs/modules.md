@@ -231,10 +231,13 @@ workflows:
 | `mysql`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
 
 The job gets `DATABASE_URL` (when there's one database), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
-for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST`, `MYSQL_TCP_PORT` and `MYSQL_PWD` for MySQL. On GitHub Actions
+for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
+the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions
 each service gets a health check that GitHub waits for, and the host and port are chosen when the job runs: a service's
 name in a container job, `127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary
-image beside the job's `image` (which it needs), and a step waits for its port.
+image beside the job's container `image` (which it needs), and a step waits for its port. Every job that uses a service
+lists the module: a job that names another job's module service in its `services:` fails validation, since its hash
+wouldn't cover that service.
 
 There's no default version. The hash holds the image reference as you wrote it: a tag such as `postgres:17` isn't
 resolved, so when it moves to a new release a job that passed can still skip. Pin a digest

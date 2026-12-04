@@ -6,6 +6,7 @@ mod layout;
 mod lower;
 mod modules;
 mod parse;
+mod services;
 pub(crate) mod suggest;
 
 pub use error::{ConfigError, ConfigErrors};
@@ -71,7 +72,8 @@ pub fn load_for(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigEr
 /// Lowers the document and runs every job's modules through the registry and the project.
 fn check(document: &layout::Document, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
     let config = lower::lower(document)?;
-    let errors = modules::check(&config, document, project_dir);
+    let mut errors = modules::check(&config, document, project_dir);
+    errors.extend(services::check(&config, document, project_dir));
     if errors.is_empty() {
         Ok(config)
     } else {
