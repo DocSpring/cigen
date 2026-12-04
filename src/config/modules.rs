@@ -23,7 +23,11 @@ pub fn check(config: &CigenConfig, document: &Document, project_root: &Path) -> 
                 "modules",
             ];
             path.push(&index);
-            match crate::modules::check(module, project_root) {
+            let context = crate::modules::Context {
+                root: project_root,
+                image: &job.image,
+            };
+            match crate::modules::check(module, &context) {
                 Ok(loaded) => {
                     let module_path = loaded.resolved()["path"]
                         .as_str()

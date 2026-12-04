@@ -5,11 +5,12 @@
 use crate::db::Db;
 use crate::event::Event;
 use crate::expr::{self, Scope, Status, Value};
+use crate::graph::{job_order, needs_context};
 use crate::job::{self, JobContext};
-use crate::report::{JobReport, Outcome, RunReport};
+use crate::report::{JobReport, Outcome, RunOrigin, RunReport};
 use crate::workflow::{self, Workflow};
 use anyhow::{Context, Result, bail};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
@@ -111,8 +112,7 @@ impl Simulator {
 
     /// Runs the workflow at `workflow_path` as it is at the event's commit.
     pub fn run(&mut self, workflow_path: &str, event: &Event) -> Result<RunReport> {
-        let text = git_show(&self.repo, event.sha(), workflow_path)?;
-        let workflow = workflow::parse(&text).with_context(|| format!("in {workflow_path}"))?;
+        let workflow = self.workflow_at(workflow_path, event)?;
         let run_id = self.db.start_run(
             workflow_path,
             event.name(),
@@ -120,44 +120,77 @@ impl Simulator {
             event.sha(),
             self.now,
         )?;
+        let origin = RunOrigin {
+            workflow: workflow_path.to_string(),
+            event: event.clone(),
+        };
         if !event.triggers(&workflow.on)? {
             self.db.finish_run(run_id, "not-triggered")?;
             return Ok(RunReport {
                 run_id,
+                attempt: 1,
                 triggered: false,
                 conclusion: Outcome::Skipped,
                 jobs: BTreeMap::new(),
+                origin: Some(origin),
             });
         }
+        self.run_attempt(&workflow, origin, run_id, 1, &BTreeMap::new())
+    }
+
+    /// The workflow file at the event's commit.
+    pub(crate) fn workflow_at(&self, workflow_path: &str, event: &Event) -> Result<Workflow> {
+        let text = git_show(&self.repo, event.sha(), workflow_path)?;
+        workflow::parse(&text).with_context(|| format!("in {workflow_path}"))
+    }
+
+    /// Runs one attempt of a triggered run. Jobs in `kept` aren't run again: their results and
+    /// outputs carry over, as for the jobs a "re-run failed jobs" leaves alone.
+    pub(crate) fn run_attempt(
+        &mut self,
+        workflow: &Workflow,
+        origin: RunOrigin,
+        run_id: i64,
+        attempt: u32,
+        kept: &BTreeMap<String, JobReport>,
+    ) -> Result<RunReport> {
+        let event = &origin.event;
         if let Some(job) = workflow.jobs.values().find(|job| job.has_matrix) {
             bail!("job `{}` uses a matrix, which mockci can't run yet", job.id);
         }
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        for id in job_order(&workflow)? {
+        let github = event.github_context("", run_id, attempt);
+        for id in job_order(workflow)? {
+            if let Some(report) = kept.get(&id) {
+                reports.insert(id, report.clone());
+                continue;
+            }
             let job = &workflow.jobs[&id];
             let needs = needs_context(&job.needs, &reports);
-            let job_row = self.db.start_job(run_id, &id)?;
-            let report = if self.job_should_run(job, &needs, &reports)? {
+            let job_row = self.db.start_job(run_id, attempt, &id)?;
+            let report = if self.job_should_run(job, &needs, &reports, &github)? {
                 let ctx = JobContext {
                     sim: self,
                     event,
                     run_id,
+                    attempt,
                     job_row,
                     workspace: self
                         .runs_dir
-                        .join(run_id.to_string())
+                        .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("workspace"),
                     temp: self
                         .runs_dir
-                        .join(run_id.to_string())
+                        .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("temp"),
                 };
-                job::run(&ctx, &workflow, job, &needs)?
+                job::run(&ctx, workflow, job, &needs)?
             } else {
                 JobReport {
                     id: id.clone(),
+                    name: job.check_name(),
                     result: Outcome::Skipped,
                     steps: Vec::new(),
                     outputs: BTreeMap::new(),
@@ -185,9 +218,11 @@ impl Simulator {
         self.db.finish_run(run_id, conclusion.as_str())?;
         Ok(RunReport {
             run_id,
+            attempt,
             triggered: true,
             conclusion,
             jobs: reports,
+            origin: Some(origin),
         })
     }
 
@@ -196,6 +231,7 @@ impl Simulator {
         job: &workflow::Job,
         needs: &Value,
         reports: &BTreeMap<String, JobReport>,
+        github: &Value,
     ) -> Result<bool> {
         let all_succeeded = job
             .needs
@@ -203,7 +239,7 @@ impl Simulator {
             .all(|need| reports[need].result == Outcome::Success);
         let scope = Scope {
             contexts: Value::object([
-                ("github", Value::object::<&str>([])),
+                ("github", github.clone()),
                 ("needs", needs.clone()),
                 ("vars", Value::object::<&str>([])),
                 ("inputs", Value::object::<&str>([])),
@@ -218,47 +254,6 @@ impl Simulator {
         expr::evaluate_condition(job.condition.as_deref(), &scope)
             .with_context(|| format!("in the `if` of job `{}`", job.id))
     }
-}
-
-/// Jobs in dependency order, alphabetical among jobs that are ready at the same time.
-fn job_order(workflow: &Workflow) -> Result<Vec<String>> {
-    let mut done = BTreeSet::new();
-    let mut order = Vec::new();
-    while order.len() < workflow.jobs.len() {
-        let ready: Vec<String> = workflow
-            .jobs
-            .values()
-            .filter(|job| {
-                !done.contains(&job.id) && job.needs.iter().all(|need| done.contains(need))
-            })
-            .map(|job| job.id.clone())
-            .collect();
-        if ready.is_empty() {
-            bail!("the jobs' `needs` form a cycle");
-        }
-        for id in ready {
-            done.insert(id.clone());
-            order.push(id);
-        }
-    }
-    Ok(order)
-}
-
-fn needs_context(needs: &[String], reports: &BTreeMap<String, JobReport>) -> Value {
-    Value::object(needs.iter().map(|need| {
-        let report = &reports[need];
-        let outputs = report
-            .outputs
-            .iter()
-            .map(|(k, v)| (k.clone(), Value::string(v.clone())));
-        (
-            need.clone(),
-            Value::object([
-                ("result", Value::string(report.result.as_str())),
-                ("outputs", Value::object(outputs)),
-            ]),
-        )
-    }))
 }
 
 fn git_show(repo: &Path, sha: &str, path: &str) -> Result<String> {

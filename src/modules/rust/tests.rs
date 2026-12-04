@@ -14,7 +14,7 @@ fn project(files: &[&str]) -> TempDir {
 
 fn rust(params: &str, dir: &TempDir) -> Result<Box<dyn Module>> {
     let params: Mapping = serde_yaml::from_str(params).unwrap();
-    load(&params, dir.path())
+    load(&params, &super::super::Context::project(dir.path()))
 }
 
 fn run_command(step: &Step) -> &str {
@@ -86,8 +86,17 @@ fn a_workspace_in_a_directory() {
     let inputs = module.inputs();
     assert!(inputs.contains(&"crates/app/Cargo.lock".to_string()));
     assert!(inputs.contains(&"crates/app/**/Cargo.toml".to_string()));
-    // The toolchain file in a parent directory is the one rustup reads.
-    assert!(inputs.contains(&"rust-toolchain.toml".to_string()));
+    // The toolchain file in a parent directory is the one rustup reads, anchored at the root.
+    assert!(inputs.contains(&"/rust-toolchain.toml".to_string()));
+    // Cargo reads the workspace manifest and config above the crate.
+    for above in [
+        "crates/Cargo.toml",
+        "/Cargo.toml",
+        "/Cargo.lock",
+        ".cargo/config.toml",
+    ] {
+        assert!(inputs.contains(&above.to_string()), "{above}: {inputs:?}");
+    }
     assert_eq!(
         module.resolved()["toolchain"]["file"],
         "rust-toolchain.toml"
@@ -167,4 +176,25 @@ fn mistakes_fail_with_a_fix() {
     let empty = project(&[]);
     let error = rust("{}", &empty).err().unwrap().to_string();
     assert!(error.contains("no `Cargo.toml`"), "{error}");
+}
+
+#[test]
+fn nested_lockfiles_configs_and_toolchain_files_are_inputs() {
+    // A nested workspace (a fuzz crate) reads its own; over-including is the safe direction.
+    let dir = project(&["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]);
+    let inputs = rust("{}", &dir).unwrap().inputs();
+    for expected in [
+        "/Cargo.lock",
+        "**/Cargo.lock",
+        "**/Cargo.toml",
+        "**/.cargo/config.toml",
+        "**/.cargo/config",
+        "**/rust-toolchain",
+        "**/rust-toolchain.toml",
+    ] {
+        assert!(
+            inputs.contains(&expected.to_string()),
+            "{expected}: {inputs:?}"
+        );
+    }
 }

@@ -22,6 +22,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("circleci_node_simple_inline", &[".circleci"]),
     ("circleci_node_simple_split", &[".circleci"]),
     ("circleci_rails", &[".circleci"]),
+    ("module_node", &[".circleci", ".github"]),
     ("module_rust", &[".circleci", ".github"]),
 ];
 
