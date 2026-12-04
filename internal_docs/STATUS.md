@@ -62,8 +62,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen::planning::unplanned_reason`, which the GitHub provider now calls too (with the job-condition parsing in
   `cigen::planning::condition`), and the hashes from `job_hashes`, as `--github-hashes`. Each job is `looks_up` its key
   (with the planned jobs that need it as `runs_if`), `runs` (with the reason: never planned, can't hash, or a job that
-  always runs needs it, closed under `needs`), or `decides_itself`; never "skips". A config without the `github`
-  provider and `--pipeline-value` are errors. CircleCI's setup plan isn't previewed yet.
+  always runs needs it, closed under `needs`, or a workflow that runs only on `schedule`), or `decides_itself`; never
+  "skips". Keys come from `cigen::planning::pass_key`, which the provider's lookups use too. A job with GitHub's own
+  matrix shows no hash. It warns outside a git repository and when tracked files differ from the last commit (CI hashes
+  the commit). A config without the `github` provider, `--pipeline-value`, and the CI planner's flags without
+  `--github-hashes` or `--github-decide` are errors. CircleCI's setup plan isn't previewed yet. A forced run or a
+  re-run of all jobs runs everything; the local plan can't know of either, and the docs say so.
   `cigen plan` (`src/commands/plan.rs`, `plan_circleci/`) writes job hashes to files (`--hash-dir`) and the CircleCI
   config to continue with, without the jobs whose passes were found, closed under `requires`, dropping approvals nothing
   left waits on, keeping the gate, written as JSON so CircleCI's YAML 1.1 reads every string as written
@@ -413,7 +417,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/plan_local.rs` runs each golden fixture's generated `cigen_plan` steps (and those of configs with a job that
   always runs, one that decides itself and a cigen `matrix:` job) and checks the local plan against them: the same
   planned jobs and hashes, the same `--always` jobs, and, with every lookup a hit, `skip` exactly for the jobs it says
-  look up. Unit tests in `src/planning/local/tests.rs` cover each verdict.
+  look up, with the key the generated lookup step restores. `tests/plan_local_warnings.rs`: a schedule-only workflow
+  runs every job, a GitHub-matrix job shows no hash, edited or deleted tracked files and a directory outside git are
+  warned about, and flags only a CI planner reads are refused locally. Unit tests in `src/planning/local/tests.rs`
+  cover each verdict.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
   test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read

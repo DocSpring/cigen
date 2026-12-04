@@ -65,11 +65,20 @@ pub struct PlanArgs {
     pub github: GithubPlanArgs,
 
     /// Run locally (none of the flags above): plan only this workflow
-    #[arg(long = "workflow", value_name = "NAME", conflicts_with_all = ["hash_dir", "circleci_continue"])]
+    #[arg(
+        long = "workflow",
+        value_name = "NAME",
+        conflicts_with_all = ["hash_dir", "circleci_continue", "github_hashes", "github_decide"]
+    )]
     pub workflow: Option<String>,
 
     /// Run locally: the plan's format
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = OutputFormat::Text,
+        conflicts_with_all = ["hash_dir", "circleci_continue", "github_hashes", "github_decide"]
+    )]
     pub format: OutputFormat,
 }
 
@@ -82,6 +91,9 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
         };
         return plan_circleci::continue_config(main, passed, args.hash_dir.as_deref(), output);
+    }
+    if let Some(flag) = args.github.ci_only_flag() {
+        bail!("`{flag}` needs `--github-hashes` or `--github-decide`");
     }
     let Some(dir) = &args.hash_dir else {
         if !args.jobs.is_empty() {

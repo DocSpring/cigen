@@ -8,6 +8,15 @@ pub mod local;
 use crate::plugin::protocol::JobDefinition;
 use anyhow::{Result, bail};
 
+/// Job `id`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where the planner looks
+/// its pass up and records it. The hash covers the job's runner, so the key needs no OS part.
+pub fn pass_key(id: &str, hash: &str) -> String {
+    format!("cigen/1/0/{id}/{hash}")
+}
+
+/// The reason given for a job that runs GitHub's own matrix (`strategy`).
+pub const GITHUB_MATRIX: &str = "it runs GitHub's own matrix, so each entry checks its own pass";
+
 /// The reason given for a job whose own `if` calls `failure()`, `always()` or `cancelled()`.
 pub const SELF_DECIDED: &str =
     "its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs";
@@ -53,7 +62,7 @@ pub fn unplanned_reason(
     } else if !job.skip_flow {
         Some("it has no inputs to check")
     } else if job.extra.contains_key("strategy") {
-        Some("it runs GitHub's own matrix, so each entry checks its own pass")
+        Some(GITHUB_MATRIX)
     } else if !job.checkout.is_empty() {
         Some("its checkout options differ from the planner's")
     } else {

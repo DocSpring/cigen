@@ -5,9 +5,12 @@
 use super::hash::{ToHash, canonicalize_path, job_hashes, resolve_path};
 use super::report::{OutputFormat, print_json};
 use anyhow::{Context, Result, bail};
-use cigen::planning::local::{Hashed, WorkflowPlan, github_workflows, plan_workflow, render};
+use cigen::planning::local::{
+    Hashed, WorkflowPlan, github_workflows, only_scheduled, plan_workflow, render,
+};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::process::Command;
 
 pub fn run(
     base_dir: &Path,
@@ -37,6 +40,9 @@ pub fn run(
                 config_path.display()
             )
         })?;
+    if let Some(warning) = tree_warning(&root)? {
+        eprintln!("warning: {warning}");
+    }
     let mut workflows = github_workflows(&loaded, config_file, &root)?;
     if let Some(name) = workflow {
         let names: Vec<String> = workflows.keys().cloned().collect();
@@ -90,7 +96,10 @@ pub fn run(
 
     let plans: Vec<WorkflowPlan> = workflows
         .iter()
-        .map(|(name, jobs)| plan_workflow(name, jobs, install, &hashes))
+        .map(|(name, jobs)| {
+            let scheduled = only_scheduled(&loaded, name);
+            plan_workflow(name, jobs, install, &hashes, scheduled)
+        })
         .collect::<Result<_>>()?;
     match format {
         OutputFormat::Json => print_json(&serde_json::json!({ "workflows": plans })),
@@ -99,4 +108,48 @@ pub fn run(
             Ok(())
         }
     }
+}
+
+/// Why the keys may not be the ones CI computes: CI hashes a git checkout of a commit, so keys
+/// from outside a repository, or from tracked files edited or deleted since the last commit,
+/// differ from CI's for every job those files reach.
+fn tree_warning(root: &Path) -> Result<Option<String>> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["status", "--porcelain=v1", "-z", "--untracked-files=no"])
+        .output()
+        .context("running git status")?;
+    if !output.status.success() {
+        return Ok(Some(
+            "this isn't a git repository: CI hashes a git checkout, so it won't compute these keys"
+                .to_string(),
+        ));
+    }
+    let status = String::from_utf8_lossy(&output.stdout);
+    let mut entries = status.split('\0').filter(|entry| !entry.is_empty());
+    let mut changed = Vec::new();
+    while let Some(entry) = entries.next() {
+        let (code, path) = entry.split_at(entry.len().min(3));
+        changed.push(path.to_string());
+        // A rename or copy names its source next.
+        if code.contains(['R', 'C']) {
+            entries.next();
+        }
+    }
+    if changed.is_empty() {
+        return Ok(None);
+    }
+    const SHOWN: usize = 5;
+    let mut list: Vec<String> = changed
+        .iter()
+        .take(SHOWN)
+        .map(|path| format!("`{path}`"))
+        .collect();
+    if changed.len() > SHOWN {
+        list.push(format!("{} more", changed.len() - SHOWN));
+    }
+    Ok(Some(format!(
+        "tracked files differ from the last commit ({}): CI hashes the committed files, so a job they reach has a different key there, and one that can't hash a deleted file here may still skip in CI. Commit to see CI's keys.",
+        list.join(", ")
+    )))
 }

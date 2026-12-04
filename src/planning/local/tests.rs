@@ -25,7 +25,7 @@ fn plan_with(
     jobs: &[JobDefinition],
     hashes: &BTreeMap<String, Hashed>,
 ) -> BTreeMap<String, JobPlan> {
-    plan_workflow("ci", jobs, None, hashes)
+    plan_workflow("ci", jobs, None, hashes, false)
         .unwrap()
         .jobs
         .into_iter()
@@ -116,7 +116,7 @@ fn an_in_job_job_checks_its_own_key_once_it_starts() {
 #[test]
 fn the_install_job_runs_and_every_job_waits_for_it() {
     let jobs = [job("build_cigen", &[]), job("test", &[])];
-    let plan = plan_workflow("ci", &jobs, Some("build_cigen"), &hashes(&jobs)).unwrap();
+    let plan = plan_workflow("ci", &jobs, Some("build_cigen"), &hashes(&jobs), false).unwrap();
     let test = plan.jobs.iter().find(|job| job.id == "test").unwrap();
     assert_eq!(test.needs, ["build_cigen"]);
     let install = plan
@@ -135,7 +135,7 @@ fn jobs_come_after_the_jobs_they_need() {
         job("m_test", &["z_build"]),
         job("z_build", &[]),
     ];
-    let plan = plan_workflow("ci", &jobs, None, &hashes(&jobs)).unwrap();
+    let plan = plan_workflow("ci", &jobs, None, &hashes(&jobs), false).unwrap();
     let order: Vec<&str> = plan.jobs.iter().map(|job| job.id.as_str()).collect();
     assert_eq!(order, ["z_build", "m_test", "a_deploy"]);
     assert!(plan.planner);
@@ -145,6 +145,6 @@ fn jobs_come_after_the_jobs_they_need() {
 fn a_workflow_with_nothing_planned_has_no_planner() {
     let mut lint = job("lint", &[]);
     lint.skip_flow = false;
-    let plan = plan_workflow("ci", &[lint], None, &BTreeMap::new()).unwrap();
+    let plan = plan_workflow("ci", &[lint], None, &BTreeMap::new(), false).unwrap();
     assert!(!plan.planner);
 }

@@ -7,42 +7,16 @@
 //! (`expand_instances`, the modules, `config_to_proto`, [`super::unplanned_reason`]), and the
 //! hashes from `cigen hash --job`'s, so the local plan names the keys CI looks up.
 
-use super::{SELF_DECIDED, install_job, unplanned_reason};
+use super::{SELF_DECIDED, install_job, pass_key, unplanned_reason};
 use crate::plugin::protocol::JobDefinition;
-use crate::schema::CigenConfig;
 use anyhow::Result;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 mod render;
+mod workflows;
 pub use render::render;
-
-/// The GitHub provider's jobs, one per matrix instance with its modules expanded, by workflow
-/// (`ci` when a job names none), each workflow's jobs sorted by name: what the provider renders.
-pub fn github_workflows(
-    config: &CigenConfig,
-    config_file: &str,
-    project_root: &Path,
-) -> Result<BTreeMap<String, Vec<JobDefinition>>> {
-    let mut config = config.clone();
-    crate::orchestrator::expand_instances(&mut config)?;
-    crate::modules::expand_jobs(&mut config, "github", project_root)?;
-    let schema = crate::orchestrator::config_to_proto(&config, "github", config_file);
-    let mut workflows: BTreeMap<String, Vec<JobDefinition>> = BTreeMap::new();
-    for job in schema.jobs {
-        let workflow = if job.workflow.is_empty() {
-            "ci".to_string()
-        } else {
-            job.workflow.clone()
-        };
-        workflows.entry(workflow).or_default().push(job);
-    }
-    for jobs in workflows.values_mut() {
-        jobs.sort_by(|a, b| a.id.cmp(&b.id));
-    }
-    Ok(workflows)
-}
+pub use workflows::{github_workflows, only_scheduled};
 
 /// What a job does in the plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -102,14 +76,20 @@ pub struct WorkflowPlan {
 /// A job's hash: what `cigen hash --job` gives, or why it can't hash.
 pub type Hashed = std::result::Result<String, String>;
 
+/// The reason given for a job that would skip, in a workflow that only runs on a schedule.
+pub const SCHEDULED: &str =
+    "the workflow runs only on `schedule`, and a scheduled run runs every job";
+
 /// The plan for one workflow's jobs (as [`github_workflows`] gives them), with each job's hash
 /// by name (only jobs with a skip flow need one). `install` is the config id `cigen_install`
-/// names, or None when jobs install a release.
+/// names, or None when jobs install a release. `scheduled` says the workflow runs only on a
+/// schedule ([`only_scheduled`]).
 pub fn plan_workflow(
     name: &str,
     jobs: &[JobDefinition],
     install: Option<&str>,
     hashes: &BTreeMap<String, Hashed>,
+    scheduled: bool,
 ) -> Result<WorkflowPlan> {
     let install_job = install_job(jobs, install)?;
     // Every job a job waits for: its own `needs`, then the install job, as the planner reads it.
@@ -176,7 +156,11 @@ pub fn plan_workflow(
             .iter()
             .find(|job| job.id == id)
             .expect("ordered jobs are the workflow's");
-        let hash_value = hash(id).and_then(|hashed| hashed.ok());
+        // Each entry of GitHub's own matrix hashes with its entry, so the job's own hash is
+        // none CI uses.
+        let hash_value = hash(id)
+            .and_then(|hashed| hashed.ok())
+            .filter(|_| !job.extra.contains_key("strategy"));
         let (verdict, key, runs_if, reason) = if let Some(reason) = running.get(id) {
             // A `skip: in_job` job checks its own pass once it has a runner, under a key that
             // holds the runner's OS.
@@ -188,6 +172,10 @@ pub fn plan_workflow(
             let reason = if key.is_some() {
                 format!(
                     "{reason}: it starts, then skips its steps if a pass is recorded under its key"
+                )
+            } else if in_job && job.skip_flow && job.extra.contains_key("strategy") {
+                format!(
+                    "{reason}: each entry of its GitHub matrix starts, then skips its steps if a pass is recorded under its own key"
                 )
             } else if in_job && !job.skip_flow {
                 "it has no inputs to check".to_string()
@@ -217,10 +205,14 @@ pub fn plan_workflow(
                     names.join(" or ")
                 ));
             }
-            let key = hash_value
-                .as_ref()
-                .map(|hash| format!("cigen/1/0/{id}/{hash}"));
+            let key = hash_value.as_ref().map(|hash| pass_key(id, hash));
             (Verdict::LooksUp, key, runs_if, reason)
+        };
+        // A scheduled run never skips, in the planner or in the job.
+        let (verdict, key, runs_if, reason) = if scheduled && key.is_some() {
+            (Verdict::Runs, None, Vec::new(), SCHEDULED.to_string())
+        } else {
+            (verdict, key, runs_if, reason)
         };
         plans.push(JobPlan {
             id: id.to_string(),

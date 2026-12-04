@@ -103,11 +103,18 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
             local[id]["verdict"]
         );
         if looks_up {
-            assert_eq!(
-                local[id]["key"],
-                Json::from(format!("cigen/1/0/{id}/{}", planned[id])),
-                "{at}: `{id}`"
+            // The key the generated lookup step restores, with this job's hash in it.
+            let lookup = workflow["jobs"]["cigen_plan"]["steps"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .find(|step| step["id"].as_str() == Some(&format!("lookup_{id}")))
+                .unwrap_or_else(|| panic!("{at}: no lookup step for `{id}`"));
+            let key = lookup["with"]["key"].as_str().unwrap().replace(
+                &format!("${{{{ steps.hashes.outputs.hash_{id} }}}}"),
+                &planned[id],
             );
+            assert_eq!(local[id]["key"], Json::from(key), "{at}: `{id}`");
         }
     }
     local

@@ -287,21 +287,28 @@ provider is an error that says so), and takes no pipeline values, since GitHub A
 
 What the verdicts and reasons mean:
 
-| Verdict          | Reason                                                                                     | What it means                                                                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `looks up <key>` | runs unless a pass is recorded under its key                                               | The planner looks the key up. A pass there skips the job; none runs it.                                                                            |
-| `looks up <key>` | ... and runs anyway if `<job>` runs (it needs this job)                                    | A job that needs it is planned too. If that job runs, this one runs as well, since a skipped job leaves no outputs or artifacts behind.            |
-| `runs`           | `<job>` needs it and runs                                                                  | A job that always runs needs it, directly or through other jobs, so it runs whatever the store holds.                                              |
-| `runs`           | cigen can't hash it, so it runs: `<error>`                                                 | Its hash failed (a missing file, a toolchain that can't be resolved). The planner gives it a key no pass is recorded under.                        |
-| `runs`           | it has no inputs to check                                                                  | It has no `inputs`, so nothing tells cigen whether it passed before.                                                                               |
-| `runs`           | it builds the cigen the planner runs                                                       | The [`cigen_install`](/docs/install/) job: the planner waits for it.                                                                               |
-| `runs`           | it runs GitHub's own matrix, so each entry checks its own pass                             | A job with a GitHub `strategy.matrix` isn't planned; each entry looks itself up once it starts.                                                    |
-| `runs`           | its checkout options differ from the planner's                                             | The planner hashes the project as its own checkout sees it, so a job checked out differently isn't planned.                                        |
-| `runs <key>`     | `` `skip: in_job` ``: it starts, then skips its steps if a pass is recorded under its key  | A [`skip: in_job`](/docs/skipping/) job gets a runner, then looks itself up. `<runner.os>` in the key is the runner's OS, filled in on the runner. |
-| `decides itself` | its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs | The planner leaves it and its `if` alone, and it doesn't make the jobs it needs run.                                                               |
+| Verdict          | Reason                                                                                     | What it means                                                                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `looks up <key>` | runs unless a pass is recorded under its key                                               | The planner looks the key up. A pass there skips the job; none runs it. Except that every job runs on a scheduled run, a re-run of all jobs, and a manual run with `cigen_force`. |
+| `looks up <key>` | ... and runs anyway if `<job>` runs (it needs this job)                                    | A job that needs it is planned too. If that job runs, this one runs as well, since a skipped job leaves no outputs or artifacts behind.                                           |
+| `runs`           | `<job>` needs it and runs                                                                  | A job that always runs needs it, directly or through other jobs, so it runs whatever the store holds.                                                                             |
+| `runs`           | cigen can't hash it, so it runs: `<error>`                                                 | Its hash failed (a missing file, a toolchain that can't be resolved). The planner gives it a key no pass is recorded under.                                                       |
+| `runs`           | it has no inputs to check                                                                  | It has no `inputs`, so nothing tells cigen whether it passed before.                                                                                                              |
+| `runs`           | it builds the cigen the planner runs                                                       | The [`cigen_install`](/docs/install/) job: the planner waits for it.                                                                                                              |
+| `runs`           | it runs GitHub's own matrix, so each entry checks its own pass                             | A job with a GitHub `strategy.matrix` isn't planned; each entry looks itself up once it starts.                                                                                   |
+| `runs`           | its checkout options differ from the planner's                                             | The planner hashes the project as its own checkout sees it, so a job checked out differently isn't planned.                                                                       |
+| `runs <key>`     | `` `skip: in_job` ``: it starts, then skips its steps if a pass is recorded under its key  | A [`skip: in_job`](/docs/skipping/) job gets a runner, then looks itself up. `<runner.os>` in the key is the runner's OS, filled in on the runner.                                |
+| `runs`           | the workflow runs only on `schedule`, and a scheduled run runs every job                   | The workflow's `on:` names only `schedule`, and a scheduled run never skips, in the planner or in the job.                                                                        |
+| `decides itself` | its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs | The planner leaves it and its `if` alone, and it doesn't make the jobs it needs run.                                                                                              |
 
 A workflow with no job to plan has no planner, and says so. The jobs cigen adds (`cigen_plan`, `cigen_gate`) aren't
-listed.
+listed. A job with GitHub's own matrix shows no hash: each entry hashes with its entry.
+
+CI hashes the committed files of a git checkout, so `cigen plan` warns when its keys may not be CI's: outside a git
+repository, and when tracked files differ from the last commit (edited, deleted or staged; untracked files aren't
+inputs). A job whose input you deleted can't hash locally and shows as running, though CI, hashing the commit, may
+still skip it. Commit to see CI's keys. The flags only a CI planner reads (`--hit`, `--github-job`, `--event` and the
+rest) are errors without `--github-hashes` or `--github-decide`, and `--workflow` and `--format` are errors with them.
 
 | Option              | What it does                                                                                                                  |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
