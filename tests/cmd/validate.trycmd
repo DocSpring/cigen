@@ -1,0 +1,96 @@
+`cigen validate` on a config with three mistakes (`validate.in/`): every problem, with its file, key
+path and fix.
+
+```console
+$ cigen validate
+? failed
+error: .cigen/workflows/ci/jobs/lint.yml (at workflows.ci.jobs.lint.stpes): unknown key `stpes`
+  help: did you mean `steps`?
+error: .cigen/workflows/ci/jobs/test.yml (at workflows.ci.jobs.test.inputs): job `test` uses `@rusty`, which isn't defined
+  help: did you mean `@rust`?
+error: .cigen/workflows/ci/jobs/test.yml (at workflows.ci.jobs.test.needs): job `test` needs `biuld`, which isn't a job
+  help: did you mean `build`?
+
+The config has 3 problems. `cigen validate --format json` lists them as data.
+
+```
+
+The same errors as data:
+
+```console
+$ cigen validate --format json
+? failed
+{
+  "valid": false,
+  "config": ".cigen",
+  "errors": [
+    {
+      "file": ".cigen/workflows/ci/jobs/lint.yml",
+      "line": null,
+      "path": [
+        "workflows",
+        "ci",
+        "jobs",
+        "lint",
+        "stpes"
+      ],
+      "message": "unknown key `stpes`",
+      "suggestion": "did you mean `steps`?"
+    },
+    {
+      "file": ".cigen/workflows/ci/jobs/test.yml",
+      "line": null,
+      "path": [
+        "workflows",
+        "ci",
+        "jobs",
+        "test",
+        "inputs"
+      ],
+      "message": "job `test` uses `@rusty`, which isn't defined",
+      "suggestion": "did you mean `@rust`?"
+    },
+    {
+      "file": ".cigen/workflows/ci/jobs/test.yml",
+      "line": null,
+      "path": [
+        "workflows",
+        "ci",
+        "jobs",
+        "test",
+        "needs"
+      ],
+      "message": "job `test` needs `biuld`, which isn't a job",
+      "suggestion": "did you mean `build`?"
+    }
+  ]
+}
+
+```
+
+`generate` reports them the same way, and so does any other command that loads the config.
+
+```console
+$ cigen generate
+? failed
+Loading config from: .cigen
+error: .cigen/workflows/ci/jobs/lint.yml (at workflows.ci.jobs.lint.stpes): unknown key `stpes`
+  help: did you mean `steps`?
+error: .cigen/workflows/ci/jobs/test.yml (at workflows.ci.jobs.test.inputs): job `test` uses `@rusty`, which isn't defined
+  help: did you mean `@rust`?
+error: .cigen/workflows/ci/jobs/test.yml (at workflows.ci.jobs.test.needs): job `test` needs `biuld`, which isn't a job
+  help: did you mean `build`?
+
+The config has 3 problems. `cigen validate --format json` lists them as data.
+
+```
+
+```console
+$ cigen validate --config does-not-exist.yml
+? failed
+error: does-not-exist.yml: config not found
+  help: Pass the path of a cigen.yml file or a .cigen/ directory.
+
+The config has 1 problem. `cigen validate --format json` lists them as data.
+
+```
