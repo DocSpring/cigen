@@ -196,7 +196,7 @@ jobs:
         command: |
           set -euo pipefail
           mkdir -p /tmp/cigen
-          JOB_HASH=$(cigen hash --job docs --modules-digest dc362dbabbf9bd14 | tr -d '\r')
+          JOB_HASH=$(cigen hash --job docs --modules-digest 6309559df8466e00 | tr -d '\r')
           printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
           echo "export JOB_HASH=$JOB_HASH" >> $BASH_ENV
           echo 'Computed hash for docs: '$JOB_HASH
@@ -216,7 +216,7 @@ jobs:
         command: |
           set -euo pipefail
           mkdir -p /tmp/cigen
-          JOB_HASH=$(cigen hash --job lint --modules-digest 988c9386cf4ef8b6 | tr -d '\r')
+          JOB_HASH=$(cigen hash --job lint --modules-digest fe1690dbdc5677cc | tr -d '\r')
           printf '%s' "$JOB_HASH" > /tmp/cigen/job_hash
           echo "export JOB_HASH=$JOB_HASH" >> $BASH_ENV
           echo 'Computed hash for lint: '$JOB_HASH

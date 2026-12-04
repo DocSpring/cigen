@@ -137,6 +137,58 @@ fn a_pnpmfile_named_in_the_workspace_file_or_npmrc_reruns_the_job() {
 }
 
 #[test]
+fn yarn_files_at_paths_yarnrc_names_rerun_the_job() {
+    // Paths in a `.yarnrc.yml` are relative to its folder.
+    for (config, contents, file) in [
+        (
+            "web/.yarnrc.yml",
+            "yarnPath: tools/yarn.cjs\n",
+            "web/tools/yarn.cjs",
+        ),
+        (
+            "web/.yarnrc.yml",
+            "plugins:\n  - path: tools/plugin.cjs\n    spec: plugin\n",
+            "web/tools/plugin.cjs",
+        ),
+        (
+            "web/.yarnrc.yml",
+            "plugins:\n  - tools/plugin.cjs\n",
+            "web/tools/plugin.cjs",
+        ),
+        (
+            "web/.yarnrc.yml",
+            "cacheFolder: tools/cache\n",
+            "web/tools/cache/left-pad.zip",
+        ),
+        (
+            "web/.yarnrc.yml",
+            "patchFolder: tools/patches\n",
+            "web/tools/patches/left-pad.patch",
+        ),
+        (
+            ".yarnrc.yml",
+            "yarnPath: web/tools/yarn.cjs\n",
+            "web/tools/yarn.cjs",
+        ),
+    ] {
+        let repo = node_fixture("");
+        repo.write(config, contents).write(file, "one\n");
+        let mut sim = node_simulator(&repo);
+        let first = repo.commit("initial");
+        assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+        assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+        repo.write(file, "two\n");
+        let changed = repo.commit(&format!("change {file}"));
+        let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+        assert!(
+            tests_ran(&run),
+            "{config} {contents}: changing {file} must rerun the job\n{run}"
+        );
+    }
+}
+
+#[test]
 fn changing_the_modules_parameters_reruns_the_job() {
     let repo = node_fixture("");
     let mut sim = node_simulator(&repo);

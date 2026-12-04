@@ -87,8 +87,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     On CircleCI, Node comes from the job's image, and a `node` or `cimg/node` image whose tag doesn't match the pinned
     version fails generation. It installs the pinned Corepack rather than an image's own. It adds every tracked
     `package.json` under `path`, and in `path` and each folder above it the lockfiles, workspace and package manager
-    config, the pnpmfile (and one `pnpmfile` names), Yarn's plugins, releases and cache, patches and the version files,
-    to the job's inputs.
+    config, the pnpmfile, Yarn's plugins, releases and cache, patches and the version files, nested package manager
+    config under `path`, and files the config names elsewhere (a `pnpmfile`; Yarn's `yarnPath`, plugin paths,
+    `cacheFolder`, `patchFolder`), to the job's inputs.
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
     `Cargo.toml`, `**/Cargo.toml`, `Cargo.lock`, the toolchain files and `.cargo/config.toml` to the job's inputs.
@@ -184,7 +185,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   local `hash --job` without it gives the CI step's hash; unknown modules and parameters fail generation with a fix.
 - `tests/module_node.rs`: a job using the `node` module installs nothing when it skips, and reruns in mockci when its
   lockfile, `.npmrc`, `pnpm-workspace.yaml`, a workspace package's `package.json`, `patches/`, a pnpmfile (default or
-  named in `pnpm-workspace.yaml` or `.npmrc`), Yarn's plugins or cache, the root's package manager config, the root
+  named in `pnpm-workspace.yaml` or `.npmrc`), Yarn's plugins or cache, a file `.yarnrc.yml` names (`yarnPath`,
+  a plugin, `cacheFolder`, `patchFolder`), the root's package manager config, the root
   `.nvmrc`, a package-level `.node-version`, `engines.node` or its parameters change.
 - `tests/module_catalogue.rs`: every registered module has a skill with frontmatter, a README documenting exactly its
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser

@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_yaml::Mapping;
 use std::path::Path;
 
+mod custom;
 mod expand;
 mod inputs;
 mod manager;
@@ -103,8 +104,9 @@ struct Node {
     cache: bool,
     /// The lockfile, relative to the project root.
     lockfile: String,
-    /// Pnpmfiles that `pnpm-workspace.yaml` or `.npmrc` name, relative to the project root.
-    pnpmfiles: Vec<String>,
+    /// Files at paths the package manager's config names (a pnpmfile, Yarn's `yarnPath`,
+    /// plugins, cache and patch folders), relative to the project root.
+    custom_inputs: Vec<String>,
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
@@ -155,9 +157,9 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     let circleci_image_error = expand::circleci_image_error(context.image, &version);
-    let pnpmfiles = inputs::custom_pnpmfiles(root, &path)?;
+    let custom_inputs = custom::custom_inputs(root, &path)?;
     Ok(Box::new(Node {
-        pnpmfiles,
+        custom_inputs,
         path,
         version,
         manager,
@@ -225,12 +227,12 @@ impl Module for Node {
             "install": self.install,
             "cache": self.cache,
             "lockfile": self.lockfile,
-            "pnpmfiles": self.pnpmfiles,
+            "custom_inputs": self.custom_inputs,
         })
     }
 
     fn inputs(&self) -> Vec<String> {
-        let mut inputs = inputs::patterns(&self.path, &self.pnpmfiles);
+        let mut inputs = inputs::patterns(&self.path, &self.custom_inputs);
         if let Version::File { file, .. } = &self.version {
             inputs.push(file.clone());
         }
