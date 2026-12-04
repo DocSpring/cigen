@@ -50,6 +50,7 @@ With `--format json`, it prints one object on stdout, for agents and scripts. `l
   "config": "cigen.yml",
   "errors": [
     {
+      "code": "unknown_key",
       "file": "cigen.yml",
       "line": null,
       "path": ["workflows", "ci", "jobs", "test", "requires"],
@@ -60,7 +61,68 @@ With `--format json`, it prints one object on stdout, for agents and scripts. `l
 }
 ```
 
-`generate` and `hash --job` print config errors in the same text form.
+`generate` and `hash --job` print config errors in the same text form. `code` says what kind of problem each one is
+(see [Errors as JSON](#errors-as-json)).
+
+## Errors as JSON
+
+Every command that takes `--format json` (`validate`, `generate`, `explain`, `plan`, `replay`, `modules`, and `expand`
+with `--format json`) prints a failure as JSON on stdout too, and exits 1. Logs (`-v`) go to stderr:
+
+```json
+{
+  "errors": [
+    {
+      "code": "unknown_key",
+      "file": "cigen.yml",
+      "line": null,
+      "path": ["workflows", "ci", "jobs", "test", "stpes"],
+      "message": "unknown key `stpes`",
+      "suggestion": "did you mean `steps`?"
+    }
+  ]
+}
+```
+
+The fields are the ones `validate` prints. `validate --format json` keeps its own `{valid, config, errors}` object. A
+failure that isn't the config's (a provider plugin, the file system, the network) is one error with the code `error`,
+no file or path, and the whole message.
+
+`code` is a stable name to match on: a code never changes meaning once released; new ones may be added.
+
+| Code                       | What it means                                                             |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `config_not_found`         | No config at the path given, or none in the project                       |
+| `both_layouts`             | Both a `cigen.yml` and a `.cigen/` directory                              |
+| `unreadable`               | A config file or directory that can't be read                             |
+| `invalid_yaml`             | A file that isn't valid YAML                                              |
+| `matrix_value_rewritten`   | A matrix value YAML would read as something other than what's written     |
+| `not_a_mapping`            | A file or key that must be a mapping and isn't                            |
+| `non_string_key`           | A key or name that isn't a string                                         |
+| `invalid_file_name`        | A file name that isn't valid UTF-8                                        |
+| `defined_twice`            | The same key, or job id, defined in two places                            |
+| `missing_config_file`      | A `.cigen/` directory with no `config.yml`                                |
+| `unknown_key`              | A key cigen doesn't know, usually with the key it may be                  |
+| `invalid_value`            | A value of the wrong type or form                                         |
+| `no_provider`              | No CI provider configured                                                 |
+| `unknown_provider`         | A provider cigen doesn't have                                             |
+| `reserved_name`            | A job id starting with `cigen_`, which cigen keeps for its own jobs       |
+| `unknown_job`              | A job that isn't defined                                                  |
+| `no_jobs`                  | The config defines no jobs                                                |
+| `needs_itself`             | A job that needs itself                                                   |
+| `unknown_need`             | A job that needs a job that isn't defined                                 |
+| `matrix_and_strategy`      | A job with both a cigen `matrix:` and a GitHub `strategy`                 |
+| `invalid_condition`        | A workflow condition with no kind, or an empty expression                 |
+| `unsupported_condition`    | A workflow condition its provider can't evaluate                          |
+| `invalid_input`            | An `input_groups` entry or a job's input pattern that isn't valid         |
+| `unknown_input_group`      | A job input naming an `@group` that isn't defined                         |
+| `insecure_pass_store`      | A `pass_store` URL that can't carry the run's token                       |
+| `unused_pass_store`        | A `pass_store` no workflow uses                                           |
+| `no_planner`               | `skip: planner` where there's no planner                                  |
+| `unknown_module`           | A module that isn't in the registry                                       |
+| `unknown_module_parameter` | A module parameter the module doesn't take                                |
+| `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong |
+| `error`                    | Any other failure                                                         |
 
 ## `cigen generate`
 
@@ -76,11 +138,23 @@ cigen generate --config ci/cigen.yml --output build/ci
 | ----------------------- | ------------------------------------------------------------------------------------------------------ |
 | `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever the current directory has. |
 | `-o`, `--output <dir>`  | Where to write the files. Default: the directory that holds the config.                                |
+| `--format <format>`     | `text` (the default) or `json`.                                                                        |
 
 Generated files are deterministic: the same config always gives the same bytes. Commit them, and check in CI that
 generating again changes nothing.
 
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
+
+With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
+warnings, each with a code (`unresolved_version` for a floating toolchain it couldn't resolve, or a provider's own
+diagnostic code). A failure prints [errors as JSON](#errors-as-json).
+
+```json
+{
+  "files": [".github/workflows/ci.yml"],
+  "warnings": []
+}
+```
 
 ## `cigen hash`
 

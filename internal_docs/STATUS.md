@@ -10,8 +10,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   differs from the planner's, and a planned job passes the planner's hash to it). Without `--output`, generated files go in the
   project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
   the config and exits non-zero with every problem it found; `--format json` prints
-  `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
-  the same way (`src/commands/report.rs`).
+  `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
+  the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
+  failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
+  test; any failure that isn't the config's is `error`). `generate --format json` prints `{files, warnings}`, warnings
+  coded through `src/report.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
   by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module

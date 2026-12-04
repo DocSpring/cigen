@@ -145,6 +145,7 @@ Usage: cigen generate [OPTIONS]
 Options:
   -c, --config <CONFIG>  Path to .cigen directory or cigen.yml file
   -o, --output <OUTPUT>  Output directory for generated files (default: .)
+      --format <FORMAT>  Output format: JSON prints the files written and the warnings, or the errors, on stdout [default: text] [possible values: text, json]
   -v, --verbose...       Enable verbose output (use -vv for debug output)
   -h, --help             Print help
 

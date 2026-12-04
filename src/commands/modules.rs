@@ -22,6 +22,14 @@ pub enum ModulesCommand {
     },
 }
 
+impl ModulesCommand {
+    pub fn format(&self) -> OutputFormat {
+        match self {
+            ModulesCommand::List { format } | ModulesCommand::Show { format, .. } => *format,
+        }
+    }
+}
+
 pub fn modules_command(command: ModulesCommand) -> Result<()> {
     match command {
         ModulesCommand::List { format } => {
@@ -50,20 +58,12 @@ pub fn modules_command(command: ModulesCommand) -> Result<()> {
 fn render_list(modules: &[ModuleInfo]) -> String {
     let mut out = String::new();
     for module in modules {
-        out.push_str(&format!(
-            "{}: {}
-",
-            module.name, module.summary
-        ));
-        out.push_str(&format!(
-            "  {}
-",
-            facts(module)
-        ));
         let names: Vec<&str> = module.parameters.iter().map(|p| p.name).collect();
         out.push_str(&format!(
-            "  parameters: {}
-",
+            "{}: {}\n  {}\n  parameters: {}\n",
+            module.name,
+            module.summary,
+            facts(module),
             names.join(", ")
         ));
     }
@@ -85,11 +85,7 @@ fn facts(module: &ModuleInfo) -> String {
 
 fn render_show(module: &ModuleInfo) -> String {
     let mut out = format!(
-        "Module `{}`: {}
-  {}
-
-Parameters:
-",
+        "Module `{}`: {}\n  {}\n\nParameters:\n",
         module.name,
         module.summary,
         facts(module)

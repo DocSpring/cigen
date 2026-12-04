@@ -99,7 +99,11 @@ impl WorkflowOrchestrator {
             if !generate_result.diagnostics.is_empty() {
                 let mut has_errors = false;
                 for diag in generate_result.diagnostics {
-                    eprintln!("Plugin diagnostic: [{}] {}", diag.code, diag.message);
+                    crate::report::warn(
+                        &diag.code,
+                        diag.message.clone(),
+                        format!("Plugin diagnostic: [{}] {}", diag.code, diag.message),
+                    );
                     if diag.level == 1 {
                         // Error
                         has_errors = true;

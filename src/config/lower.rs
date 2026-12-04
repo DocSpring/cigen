@@ -1,5 +1,6 @@
 //! Checking a config document against the schema and flattening it into a `CigenConfig`.
 
+use super::code::ErrorCode;
 use super::error::{ConfigError, ConfigErrors};
 use super::layout::Document;
 use super::parse::{parse, parse_all};
@@ -56,7 +57,11 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         let Value::Mapping(mut settings) = value.clone() else {
             errors.push(
                 document
-                    .error_at(&["workflows", &name], "a workflow must be a mapping")
+                    .error_at(
+                        ErrorCode::NotAMapping,
+                        &["workflows", &name],
+                        "a workflow must be a mapping",
+                    )
                     .suggest("Give it `jobs:` and any workflow settings."),
             );
             continue;
@@ -66,6 +71,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Some(Value::Mapping(jobs)) => jobs,
             Some(_) => {
                 errors.push(document.error_at(
+                    ErrorCode::NotAMapping,
                     &["workflows", &name, "jobs"],
                     "`jobs` must be a mapping of job ids to jobs",
                 ));
@@ -90,6 +96,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 errors.push(
                     document
                         .error_at(
+                            ErrorCode::DefinedTwice,
                             &at,
                             format!(
                                 "job id `{id}` is used in workflow `{other}` and workflow `{name}`"
@@ -103,7 +110,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             if id.starts_with("cigen_") || leaf.starts_with("cigen_") {
                 errors.push(
                     document
-                        .error_at(&at, format!("job id `{id}` starts with `cigen_`"))
+                        .error_at(ErrorCode::ReservedName, &at, format!("job id `{id}` starts with `cigen_`"))
                         .suggest(
                             "Names starting with `cigen_` are reserved for the jobs cigen adds (`cigen_gate`): rename the job.",
                         ),
@@ -165,7 +172,11 @@ fn name_of(
     if name.is_none() {
         errors.push(
             document
-                .error_at(parent, format!("names must be strings, found {key:?}"))
+                .error_at(
+                    ErrorCode::NonStringKey,
+                    parent,
+                    format!("names must be strings, found {key:?}"),
+                )
                 .suggest("Quote the name."),
         );
     }
@@ -176,6 +187,7 @@ fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>, 
     let list_error = || {
         document
             .error_at(
+                ErrorCode::InvalidValue,
                 &["provider"],
                 "`provider` must be a name or a list of names",
             )
@@ -187,7 +199,11 @@ fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>, 
     let names: Vec<String> = match value {
         None => {
             return Err(document
-                .error_at(&[] as &[&str], "no CI provider configured")
+                .error_at(
+                    ErrorCode::NoProvider,
+                    &[] as &[&str],
+                    "no CI provider configured",
+                )
                 .suggest("Add `provider: github` or `provider: circleci`."));
         }
         Some(Value::String(name)) => vec![name.clone()],
@@ -205,7 +221,11 @@ fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>, 
                 None => format!("cigen supports: {}.", PROVIDERS.join(", ")),
             };
             return Err(document
-                .error_at(&["provider"], format!("unknown provider `{name}`"))
+                .error_at(
+                    ErrorCode::UnknownProvider,
+                    &["provider"],
+                    format!("unknown provider `{name}`"),
+                )
                 .suggest(suggestion));
         }
     }
@@ -238,7 +258,7 @@ fn check_cigen_install(config: &CigenConfig, broken: &BTreeSet<String>) -> Optio
         return None;
     }
     Some(
-        ConfigError::new(format!(
+        ConfigError::new(ErrorCode::UnknownJob, format!(
             "`cigen_install` names job `{job}`, which isn't defined"
         ))
         .at(&["cigen_install", "job"])
@@ -252,13 +272,19 @@ fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     for name in config.input_groups.keys() {
         if let Err(error) = config.input_group_patterns(name) {
-            errors.push(ConfigError::new(error.to_string()).at(&["input_groups", name]));
+            errors.push(
+                ConfigError::new(ErrorCode::InvalidInput, error.to_string())
+                    .at(&["input_groups", name]),
+            );
         }
     }
     for (name, patterns) in &config.input_groups {
         for pattern in patterns {
             if let Err(error) = crate::pathspec::check_separators(pattern) {
-                errors.push(ConfigError::new(error.to_string()).at(&["input_groups", name]));
+                errors.push(
+                    ConfigError::new(ErrorCode::InvalidInput, error.to_string())
+                        .at(&["input_groups", name]),
+                );
             }
         }
     }
@@ -267,13 +293,15 @@ fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
         let workflow = job.workflow.as_deref().unwrap_or_default();
         for pattern in job.inputs.iter().filter(|entry| !entry.starts_with('@')) {
             if let Err(error) = crate::pathspec::check_separators(pattern) {
-                errors.push(ConfigError::new(error.to_string()).at(&[
-                    "workflows",
-                    workflow,
-                    "jobs",
-                    id,
-                    "inputs",
-                ]));
+                errors.push(
+                    ConfigError::new(ErrorCode::InvalidInput, error.to_string()).at(&[
+                        "workflows",
+                        workflow,
+                        "jobs",
+                        id,
+                        "inputs",
+                    ]),
+                );
             }
         }
         for group in job
@@ -284,14 +312,11 @@ fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
             if config.input_groups.contains_key(group) {
                 continue;
             }
-            let error =
-                ConfigError::new(format!("job `{id}` uses `@{group}`, which isn't defined")).at(&[
-                    "workflows",
-                    workflow,
-                    "jobs",
-                    id,
-                    "inputs",
-                ]);
+            let error = ConfigError::new(
+                ErrorCode::UnknownInputGroup,
+                format!("job `{id}` uses `@{group}`, which isn't defined"),
+            )
+            .at(&["workflows", workflow, "jobs", id, "inputs"]);
             errors.push(match suggest::closest(group, &groups) {
                 Some(close) => error.suggest(format!("did you mean `@{close}`?")),
                 None => error.suggest(format!("Define `{group}` under `input_groups`.")),
@@ -311,6 +336,7 @@ fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec<ConfigErro
         errors.push(
             document
                 .error_at(
+                    ErrorCode::InsecurePassStore,
                     &["pass_store", "url"],
                     format!(
                         "`{}` can't carry the run's token: use an HTTPS URL with no user info",
@@ -327,7 +353,7 @@ fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec<ConfigErro
     if !planned || !config.providers.iter().any(|provider| provider == "github") {
         errors.push(
             document
-                .error_at(&["pass_store"], "no workflow uses the pass store")
+                .error_at(ErrorCode::UnusedPassStore, &["pass_store"], "no workflow uses the pass store")
                 .suggest("Only GitHub Actions workflows with `skip: planner` use `pass_store`: set `skip: planner` on a workflow, or remove `pass_store`."),
         );
     }

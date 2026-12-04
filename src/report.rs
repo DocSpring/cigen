@@ -1,0 +1,44 @@
+//! Warnings as data. A command run with `--format json` collects them, each with a stable code,
+//! to print with its result; otherwise each goes to stderr as it happens, as text.
+
+use serde::Serialize;
+use std::fmt::Display;
+use std::sync::Mutex;
+
+/// One warning: a stable code (`always_runs`, or a provider's own diagnostic code) and what it
+/// says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Warning {
+    pub code: String,
+    pub message: String,
+}
+
+/// The warnings collected so far, when collecting.
+static COLLECTED: Mutex<Option<Vec<Warning>>> = Mutex::new(None);
+
+/// From now on, collect warnings instead of printing them.
+pub fn collect_warnings() {
+    *COLLECTED.lock().expect("the warnings lock") = Some(Vec::new());
+}
+
+/// The warnings collected so far, emptied.
+pub fn take_warnings() -> Vec<Warning> {
+    COLLECTED
+        .lock()
+        .expect("the warnings lock")
+        .as_mut()
+        .map(std::mem::take)
+        .unwrap_or_default()
+}
+
+/// Reports a warning: collected with its code, or printed to stderr as `text`.
+pub fn warn(code: &str, message: impl Into<String>, text: impl Display) {
+    let mut collected = COLLECTED.lock().expect("the warnings lock");
+    match collected.as_mut() {
+        Some(warnings) => warnings.push(Warning {
+            code: code.to_string(),
+            message: message.into(),
+        }),
+        None => eprintln!("{text}"),
+    }
+}

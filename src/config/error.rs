@@ -2,6 +2,7 @@
 //! what to change. `cigen validate --format json` prints them as they are; the text form is
 //! their `Display`.
 
+use super::code::ErrorCode;
 use serde::Serialize;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,8 @@ use std::path::{Path, PathBuf};
 /// One problem in a config.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ConfigError {
+    /// What kind of problem it is, as a stable name
+    pub code: ErrorCode,
     /// The file the problem is in, when it's known
     pub file: Option<PathBuf>,
     /// The 1-based line in `file`, when it's known (YAML syntax errors)
@@ -22,8 +25,9 @@ pub struct ConfigError {
 }
 
 impl ConfigError {
-    pub fn new(message: impl Into<String>) -> Self {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
+            code,
             file: None,
             line: None,
             path: Vec::new(),
@@ -120,7 +124,7 @@ mod tests {
 
     #[test]
     fn the_text_form_puts_the_location_first_and_the_fix_last() {
-        let error = ConfigError::new("unknown key `stpes`")
+        let error = ConfigError::new(ErrorCode::UnknownKey, "unknown key `stpes`")
             .in_file(Path::new(".cigen/workflows/ci/jobs/lint.yml"))
             .at(&["workflows", "ci", "jobs", "lint", "stpes"])
             .suggest("did you mean `steps`?");
@@ -129,7 +133,7 @@ mod tests {
             ".cigen/workflows/ci/jobs/lint.yml (at workflows.ci.jobs.lint.stpes): unknown key \
              `stpes`\n  help: did you mean `steps`?"
         );
-        let bare = ConfigError::new("broken")
+        let bare = ConfigError::new(ErrorCode::InvalidYaml, "broken")
             .in_file(Path::new("cigen.yml"))
             .on_line(3);
         assert_eq!(bare.to_string(), "cigen.yml:3: broken");
