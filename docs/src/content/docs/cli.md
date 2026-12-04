@@ -26,8 +26,9 @@ cigen validate --format json       # the problems as data
 | `--format <format>`     | `text` (the default) or `json`.                                                                        |
 
 The top level is checked first, then each command, workflow and job on its own, so one broken job doesn't hide the
-problems in the others, then `needs` and input groups across the jobs that loaded. Each job's modules are expanded for
-every provider, as `generate` would, so a config that validates generates. Every unknown key is reported, each
+problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1 (unreleased, on `main`), each
+job's modules are expanded for every provider, as `generate` would, so a config that validates generates; 0.2.0 checks
+that each module loads, and a few module errors appear only at `generate`. Every unknown key is reported, each
 with its own suggestion, so one run lists them all. A file that isn't valid YAML stops loading at that file.
 
 ```text

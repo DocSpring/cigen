@@ -122,7 +122,7 @@ workflows:
           TARGET_FLAGS: ''
           TARGET_DIR: ./target
           CROSS_VERSION: v0.2.5
-          RUST_BACKTRACE: 1
+          RUST_BACKTRACE: '1'
         github:
           name: test
           strategy:
@@ -396,7 +396,8 @@ And gaps, filed as issues:
   ripgrep until that's fixed.
 - [#47](https://github.com/DocSpring/cigen/issues/47): the `rust` module can't take a toolchain per matrix entry.
 - [#48](https://github.com/DocSpring/cigen/issues/48): job `env` values had to be strings (`RUST_BACKTRACE: 1` was
-  refused), and the error didn't name the key. Fixed in [#86](https://github.com/DocSpring/cigen/pull/86).
+  refused), and the error didn't name the key. Fixed on `main` in [#86](https://github.com/DocSpring/cigen/pull/86),
+  coming in 0.2.1; on 0.2.0, quote the value, as the config above does.
 - [#32](https://github.com/DocSpring/cigen/issues/32): cigen generates `actions/checkout@v4`, older than the `@v7`
   ripgrep uses.
 
