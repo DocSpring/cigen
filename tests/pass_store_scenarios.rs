@@ -198,3 +198,57 @@ fn a_store_over_quota_leaves_the_job_green_and_unrecorded() {
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
 }
+
+/// A fork's pull request runs without secrets or an OIDC token, even with `id-token: write`, so
+/// it can never record; the push that follows is unaffected.
+#[test]
+fn a_fork_pull_request_gets_no_token_or_secrets_and_records_nothing() {
+    let (repo, store, mut sim, sha) = setup("id-token: write");
+    sim.secret("DEPLOY_KEY", "hunter2");
+    sim.fork_pull_requests(true);
+    repo.write(
+        ".github/workflows/env.yml",
+        r#"on: [push, pull_request]
+permissions:
+  id-token: write
+jobs:
+  env:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show
+        env: { KEY: "${{ secrets.DEPLOY_KEY }}" }
+        run: |
+          echo "token=${ACTIONS_ID_TOKEN_REQUEST_URL:-none}"
+          echo "secret=${KEY:-none}"
+          echo "repository=$GITHUB_REPOSITORY_ID"
+          echo "context=${{ github.repository_id }}/${{ github.repository_owner_id }}"
+"#,
+    );
+    let sha_env = repo.commit("env");
+
+    let mut show = |event: &Event| {
+        let run = sim.run(".github/workflows/env.yml", event).unwrap();
+        run.job("env").step("Show").log.clone()
+    };
+    let fork = show(&pull_request(1, &sha_env));
+    assert!(fork.contains("token=none"), "{fork}");
+    assert!(fork.contains("secret=none"), "{fork}");
+    assert!(
+        fork.contains(&format!("repository={REPOSITORY_ID}")),
+        "{fork}"
+    );
+    assert!(
+        fork.contains(&format!("context={REPOSITORY_ID}/7")),
+        "{fork}"
+    );
+    let main = show(&push(&sha_env));
+    assert!(!main.contains("token=none"), "{main}");
+    assert!(main.contains("secret=hunter2"), "{main}");
+
+    assert!(tests_ran(
+        &sim.run(WORKFLOW, &pull_request(1, &sha)).unwrap()
+    ));
+    assert!(store.passes().is_empty(), "a fork can't record");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
+    assert_eq!(store.passes().len(), 1);
+}

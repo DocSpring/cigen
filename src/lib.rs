@@ -6,6 +6,7 @@ pub mod inputs;
 pub mod modules;
 pub mod orchestrator;
 pub mod pathspec;
+pub mod planning;
 pub mod plugin;
 pub mod replay;
 pub mod schema;

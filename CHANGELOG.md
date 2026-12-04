@@ -42,12 +42,24 @@ Each release's section is its GitHub release notes.
   always refused): `docs\guide` or `src\*.rs` silently matched nothing, since `\` escapes the next character, so
   editing those files never reran the job. cigen looks for its provider plugins with the platform's executable suffix,
   `cigen-provider-github.exe` on Windows.
+
+- `pass_store: { url, generation }` keeps a `skip: planner` workflow's passes in an HTTP pass-record store instead of
+  the GitHub Actions cache: the planner looks every job up in one request and the gate records the jobs that passed
+  (`cigen record`), both signed in with the run's OIDC token, so the store decides each pass's scope and a pull request
+  can't make `main` skip. Every store failure runs the job, and a failed record never fails the gate. New commands:
+  `cigen plan --github-decide --store-url` and `cigen record`. Configs without `pass_store` generate exactly as before.
 - `skip: planner` on a GitHub workflow decides which jobs run before any starts: a `cigen_plan` job hashes every
   planned job and looks its pass up, a job whose pass exists gets no runner at all, and a `cigen_gate` job, the one
   check to require, fails when any job failed or was cancelled and records the passes. A planner that fails runs every
   job. With several planned workflows, each gate is `cigen_gate_<workflow>`. Jobs without inputs, with a GitHub matrix
   or whose `if` calls `failure()`, `always()` or `cancelled()` aren't planned; the first two make every job they need
   run. See [Skipping: the planner](https://cigen.dev/docs/skipping/#the-planner).
+- `cigen plan`, run locally with none of a CI planner's options, prints what the GitHub planner would do with each job:
+  its hash and the key the planner looks up, which jobs that need it would make it run, or why it runs anyway. It reads
+  no pass store, so it never says a job skips. `--workflow` picks one workflow and `--format json` prints it as data.
+  It warns when its keys may not be CI's: outside a git repository, or with tracked files edited or deleted since the
+  last commit.
+  See [`cigen plan`: locally](https://cigen.dev/docs/cli/#locally).
 - Every run step cigen generates on GitHub, and every run step a module adds there, says `shell: bash`. GitHub runs a
   step without one with PowerShell on Windows runners; this is the first step towards skipping there (#45), which still
   needs a Windows release. A job with a `container:` is the exception: its steps say no `shell:`, so they run with `sh`
