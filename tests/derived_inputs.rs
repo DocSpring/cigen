@@ -105,6 +105,41 @@ fn lockfiles_and_the_package_manager_pin_are_inputs() {
     assert_ne!(job_hash(&nine), job_hash(&ten));
 }
 
+/// A job that runs `npm run test`: what runs is the `test` script in `package.json`.
+#[test]
+fn changing_the_package_script_the_job_runs_makes_it_run() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "inputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: npm run test\n",
+        )
+        .write("package.json", "{\"scripts\": {\"test\": \"node --test\"}}\n")
+        .write("web/package.json", "{\"scripts\": {\"test\": \"vitest\"}}\n")
+        .write("src/index.js", "export const one = 1;\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    sim.provide_command("npm", "echo \"npm $*\"\n").unwrap();
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write(
+        "package.json",
+        "{\"scripts\": {\"test\": \"node --test --bail\"}}\n",
+    );
+    let root = repo.commit("change the root test script");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&root)).unwrap()));
+
+    // cigen can't tell which package a step's npm runs in, so every package.json counts.
+    repo.write(
+        "web/package.json",
+        "{\"scripts\": {\"test\": \"vitest run\"}}\n",
+    );
+    let web = repo.commit("change a sub-package's test script");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&web)).unwrap()));
+}
+
 #[test]
 fn a_file_no_step_names_still_skips() {
     let repo = script_fixture();

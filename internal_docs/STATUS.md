@@ -47,7 +47,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
   commands it uses (through other commands too), the services it names, the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
-  toolchain pins, lockfiles and `package.json` `packageManager`, plus each module's resolved parameters, its steps for
+  toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
+  scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
@@ -125,8 +126,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
   (`GIT_TEST_ASSUME_DIFFERENT_OWNER`), at the repository root and in a subdirectory, matches the hash computed as its
   owner.
-- `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses or a toolchain pin makes the job
-  run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
+- `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
+  `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`) and the README, and the homepage's
   config, is run through `cigen generate`; examples of errors must fail with the error they show.
