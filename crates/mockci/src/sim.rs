@@ -38,6 +38,8 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
+    /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
+    pub(crate) keep: bool,
     _state: TempDir,
 }
 
@@ -68,6 +70,7 @@ impl Simulator {
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
+            keep,
             _state: state,
         })
     }
@@ -226,7 +229,7 @@ impl Simulator {
                         .join("temp"),
                     home: self
                         .runs_dir
-                        .join(run_id.to_string())
+                        .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("home"),
                 };
