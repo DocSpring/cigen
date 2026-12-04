@@ -14,15 +14,17 @@ use crate::job::build_checkout_invocation;
 use crate::passes::{hash_step, is_planned, parallelism, record_steps};
 use crate::setup_job::setup_executor;
 use crate::yaml::single;
+use anyhow::Result;
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 /// Names starting with this are reserved for recorders.
-pub(crate) const PREFIX: &str = "cigen_record_";
+pub(crate) use cigen::skip_flow::CIRCLECI_RECORDER_PREFIX as PREFIX;
+use cigen::skip_flow::CIRCLECI_RECORDS_VAR;
 
 /// Whether `job` gets a recorder: it's planned and runs in several containers.
-pub(crate) fn has_recorder(job: &JobDefinition, context: &CircleciContext) -> bool {
-    is_planned(job, context) && parallelism(job) > 1
+pub(crate) fn has_recorder(job: &JobDefinition, context: &CircleciContext) -> Result<bool> {
+    Ok(is_planned(job, context) && parallelism(job)? > 1)
 }
 
 pub(crate) fn recorder_name(job: &JobDefinition) -> String {
@@ -33,7 +35,7 @@ pub(crate) fn recorder_name(job: &JobDefinition) -> String {
 pub(crate) fn recorder_job(job: &JobDefinition, context: &CircleciContext) -> Value {
     let mut map = setup_executor(context);
     let mut env = Mapping::new();
-    env.insert("CIGEN_RECORDS".into(), job.id.clone().into());
+    env.insert(CIRCLECI_RECORDS_VAR.into(), job.id.clone().into());
     map.insert("environment".into(), Value::Mapping(env));
     let mut steps = vec![
         build_checkout_invocation(&context.checkout),

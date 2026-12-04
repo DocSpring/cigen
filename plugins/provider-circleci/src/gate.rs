@@ -5,6 +5,7 @@
 //! and of `CIGEN_GATE_JOBS`.
 use crate::passes::parallelism;
 use crate::yaml::{run_step, single};
+use anyhow::Result;
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
@@ -33,14 +34,16 @@ pub(crate) fn marker_steps(job: &JobDefinition) -> Vec<Value> {
 }
 
 /// The gate's definition: `jobs` are the jobs it checks, with their container counts.
-pub(crate) fn gate_job(jobs: &[&JobDefinition]) -> Value {
-    let list: Vec<String> = jobs
+pub(crate) fn gate_job(jobs: &[&JobDefinition]) -> Result<Value> {
+    let list = jobs
         .iter()
-        .map(|job| match parallelism(job) {
-            1 => job.id.clone(),
-            n => format!("{}:{n}", job.id),
+        .map(|job| {
+            Ok(match parallelism(job)? {
+                1 => job.id.clone(),
+                n => format!("{}:{n}", job.id),
+            })
         })
-        .collect();
+        .collect::<Result<Vec<String>>>()?;
     let mut image = Mapping::new();
     image.insert("image".into(), crate::setup_job::SETUP_IMAGE.into());
     let mut env = Mapping::new();
@@ -77,7 +80,7 @@ echo "Every job passed or was skipped because it already passed."
             run_step("Check every job passed", check, None),
         ]),
     );
-    Value::Mapping(job)
+    Ok(Value::Mapping(job))
 }
 
 /// The gate's workflow entry: every job it checks, with any finished status.

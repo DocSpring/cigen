@@ -37,8 +37,8 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   0.2.0 it can't, so CircleCI jobs don't skip.
 - `.circleci/main.yml`: the jobs and workflows, with a shallow-checkout command, your commands, and each job's services
   as extra Docker images. From 0.2.1, each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are
-  several), the one job to make a required check, and each job with `parallelism` and `inputs` gets a
-  `cigen_record_<job>` job that records its pass once every container has passed.
+  several), the one job to make a required check. Each job with `parallelism` and `inputs` gets a `cigen_record_<job>`
+  job that records its pass once every container has passed, unless it uses pipeline values (then it always runs).
 
 A job's `circleci:` block goes into the generated job: `working_directory`, `shell`, `resource_class`, `parallelism` and
 any other CircleCI job key, unchanged. Its `environment` merges with the job's `env:`, and a variable set in both is an
@@ -47,7 +47,9 @@ error. `context` and `serial-group` go on the job's entry in the workflow, where
 `services`, cigen writes `docker` itself, and setting one of those too is an error. `steps`, `requires`, `name`,
 `matrix`, `filters`, `pre-steps`, `post-steps` and `override-with` are errors that say what to write instead (`filters`
 because a job it leaves out never reports to `cigen_gate`), and so is any `type` but `approval`. A
-`<< pipeline.* >>` value in any of these keys means the job always runs, as it does in steps. The top-level `circleci:`
+`<< pipeline.* >>` value in any of these keys means the job always runs, as it does in steps. `parallelism` must be a
+whole number, not a parameter or a quoted string: cigen needs the count to record the job's pass and check each
+container in `cigen_gate`. The top-level `circleci:`
 block is merged into the config. Job ids starting with `cigen_` are reserved. `cigen_install: { job: ... }` is for
 GitHub Actions only: on CircleCI the setup job and each job download the cigen release that generated the config.
 

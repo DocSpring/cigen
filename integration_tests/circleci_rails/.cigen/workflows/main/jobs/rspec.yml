@@ -1,5 +1,6 @@
 image: cimg/ruby:3.3.5
 services: ["postgres", "redis", "minio"]
+inputs: "@rspec"
 # Strings CircleCI's YAML 1.1 would read as a boolean, numbers or a date unless the provider quotes them.
 env:
   RUN_SLOW: "yes"
@@ -12,5 +13,7 @@ steps:
       name: RSpec placeholder
       command: echo "rspec"
 
+# Several containers: a recorder job, cigen_record_rspec, records the pass once they all pass.
 circleci:
   resource_class: medium
+  parallelism: 4

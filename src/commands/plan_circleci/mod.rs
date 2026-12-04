@@ -23,8 +23,7 @@ use std::path::Path;
 pub const GATE: &str = "cigen_gate";
 /// The gate's variable listing the jobs it checks, space-separated.
 pub const GATE_JOBS: &str = "CIGEN_GATE_JOBS";
-/// A recorder's variable naming the parallel job whose pass it records.
-pub const RECORDS: &str = "CIGEN_RECORDS";
+use cigen::skip_flow::{CIRCLECI_RECORDER_PREFIX, CIRCLECI_RECORDS_VAR};
 
 /// The recorders in `root`: a job named `cigen_record_<job>` with `CIGEN_RECORDS: <job>` in its
 /// `environment`, keyed by name, with the job it records.
@@ -35,8 +34,11 @@ fn recorders(root: &Value) -> BTreeMap<String, String> {
     jobs.iter()
         .filter_map(|(name, job)| {
             let name = name.as_str()?;
-            let records = job.get("environment")?.get(RECORDS)?.as_str()?;
-            (name.strip_prefix("cigen_record_") == Some(records))
+            let records = job
+                .get("environment")?
+                .get(CIRCLECI_RECORDS_VAR)?
+                .as_str()?;
+            (name.strip_prefix(CIRCLECI_RECORDER_PREFIX) == Some(records))
                 .then(|| (name.to_string(), records.to_string()))
         })
         .collect()

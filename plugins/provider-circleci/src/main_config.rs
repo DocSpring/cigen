@@ -85,12 +85,12 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
             .filter(|job| !is_approval(job))
             .collect();
         let gate = gate_name(&wf_id, workflow_count);
-        jobs_map.insert(Value::String(gate.clone()), gate_job(&checked));
+        jobs_map.insert(Value::String(gate.clone()), gate_job(&checked)?);
         if let Some(Value::Sequence(entries)) = wf_def.get_mut("jobs") {
-            for variant in variants
-                .iter()
-                .filter(|variant| recorder::has_recorder(variant.job, context))
-            {
+            for variant in &variants {
+                if !recorder::has_recorder(variant.job, context)? {
+                    continue;
+                }
                 jobs_map.insert(
                     Value::String(recorder::recorder_name(variant.job)),
                     recorder::recorder_job(variant.job, context),

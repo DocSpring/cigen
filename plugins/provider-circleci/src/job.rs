@@ -26,7 +26,7 @@ pub(crate) fn convert_job(
 
     let mut map = job_settings(job, context)?;
     let mut steps = vec![build_checkout_invocation(&context.checkout)];
-    let planned = records_itself(job, context);
+    let planned = records_itself(job, context)?;
     if planned {
         steps.push(install_step(&context.version));
         steps.push(hash_step(job, &context.config_flag));
@@ -107,10 +107,10 @@ pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Re
         map.insert(Value::String("resource_class".into()), val);
     }
 
-    if let Some(parallelism_value) = job.extra.get("parallelism") {
+    if job.extra.contains_key("parallelism") {
         map.insert(
             Value::String("parallelism".into()),
-            parse_yaml_value(parallelism_value)?,
+            crate::passes::parallelism(job)?.into(),
         );
     }
     crate::job_keys::add_job_keys(job, &mut map)?;

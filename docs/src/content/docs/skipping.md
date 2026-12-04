@@ -196,6 +196,8 @@ What to know:
 - **Fork builds** reuse `main`'s passes and never record their own.
 - **Anyone who can push** can still write a pass that `main` will trust: CircleCI's cache is shared by every branch, so a
   branch whose config saves a cache under `main`'s key isn't stopped.
+- **Rerunning a parallel job** with CircleCI's "Rerun failed tests" (or rerunning the workflow from failed) records its
+  pass once the rerun passes, the same as any retry on the commit: the pass says the job's tests passed at those inputs.
 - **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in its
   definition (its steps, a command it runs, its environment, its image or a service's image) always runs: CircleCI
   fills them in when it compiles the config, so its hash can't tell one pipeline's values from another's. So does every
