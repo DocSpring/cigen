@@ -52,8 +52,8 @@ once, whichever paths the next commit touches. `cigen_gate` stands for the skipp
 
 - It isn't released: CircleCI skipping comes in 0.2.1. In 0.2.0 the setup job can't run end to end, so use cigen to
   generate CircleCI config without skipping, or use the path-filtering orb.
-- A job with `parallelism`, a job that uses pipeline values (`<< pipeline.* >>`) or needs one that does, and each
-  instance of a cigen `matrix:` job always run.
+- A job that uses pipeline values (`<< pipeline.* >>`) or needs one that does, and each instance of a cigen `matrix:`
+  job always run.
 - Passes are keyed by branch, and `main` trusts only its own, but CircleCI's cache is shared by every branch, so anyone
   who can push can write a pass that `main` will trust.
 - It can't switch whole workflows on and off by parameter, as the orb can. Modules and other parity with GitHub Actions

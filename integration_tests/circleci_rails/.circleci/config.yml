@@ -321,6 +321,19 @@ jobs:
           tar -xzf "$dir/$asset" -C "$dir/bin"
           echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
     - run:
+        name: Hash jobs
+        command: |
+          set -eu
+          dir="${TMPDIR:-/tmp}/cigen/hashes"
+          mkdir -p "$dir"
+          cigen plan --hash-dir "$dir" --job rspec || echo "cigen plan failed, so every job runs"
+          [ -s "$dir/rspec" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/rspec"
+    - restore_cache:
+        name: 'Look up pass: rspec'
+        keys:
+        - 'cigen-pass-v2-rspec-{{ checksum "/tmp/cigen/hashes/rspec" }}-branch:{{ .Branch }}:'
+        - 'cigen-pass-v2-rspec-{{ checksum "/tmp/cigen/hashes/rspec" }}-branch:main:'
+    - run:
         name: Plan jobs
         command: |
           set -eu
