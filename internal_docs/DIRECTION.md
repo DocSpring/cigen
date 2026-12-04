@@ -548,6 +548,11 @@ skip.
 
 #### Scheduled pipelines on CircleCI (known problem 31)
 
+**Built in mockci, not yet verified against CircleCI.** The setup job's run-everything route, the
+`scheduled_pipeline_signal` setting and mockci's model of the trigger values are in (`setup_job.rs`,
+`tests/circleci_scheduled_pipelines.rs`). What's left is the throwaway-project check below, before a release settles
+the default. The rest of this section is the design as agreed.
+
 A scheduled run never skips on GitHub Actions. On CircleCI it still does: the setup workflow plans a scheduled pipeline
 like any other, so a nightly schedule that exists to catch a new compiler or a republished image skips every job whose
 hash already passed, and tests nothing. That's a false skip under the wrong trigger, the same class as #87.
@@ -564,11 +569,11 @@ records under that branch only.
 **Telling a scheduled pipeline apart.** CircleCI has three pipeline values for it, none available everywhere (from
 CircleCI's [pipeline values reference](https://circleci.com/docs/reference/variables/), read 4 December 2026):
 
-| Value                    | Scheduled when | Where it exists                                              |
-| ------------------------ | -------------- | ------------------------------------------------------------ |
-| `pipeline.trigger.type`  | `schedule`     | Cloud: GitHub App, GitHub OAuth, Bitbucket                   |
-| `pipeline.event.name`    | `schedule`     | Cloud: the same                                              |
-| `pipeline.schedule.name` | not empty      | Cloud and Server: GitHub OAuth and Bitbucket, not GitHub App |
+| Value                    | Scheduled when | Where it exists                                                      |
+| ------------------------ | -------------- | -------------------------------------------------------------------- |
+| `pipeline.trigger.type`  | `schedule`     | Cloud: GitHub App, GitHub OAuth, GitHub Enterprise Server, Bitbucket |
+| `pipeline.event.name`    | `schedule`     | Cloud: the same                                                      |
+| `pipeline.schedule.name` | not empty      | Cloud and Server: GitHub OAuth and Bitbucket, not GitHub App         |
 
 `pipeline.trigger_source` (`scheduled_pipeline`) is deprecated, and CircleCI ends it on 21 September 2026. Its
 [end-of-life notice](https://circleci.com/changelog/eol-notice-for-some-pipeline-values-starting-with-pipeline), updated
@@ -588,7 +593,11 @@ So the step checks one, chosen by a `circleci:` setting (`scheduled_pipeline_sig
   defines it.
 - **`pipeline.schedule.name`**, for Server: `[ -n "<< pipeline.schedule.name >>" ]`.
 
-The wrong choice fails loudly: CircleCI won't compile the config, and nothing skips silently. A pipeline parameter the
+The wrong choice is meant to fail loudly, with CircleCI refusing to compile the config, but CircleCI's docs don't
+confirm the refusal: they also say pipeline values can be used without declaring them, and that an empty one under
+`environment:` becomes `<nil>`. If an undefined value is filled in as empty, the wrong choice never detects a schedule,
+and scheduled pipelines skip as before. Either way nothing runs less than before. GitLab-connected projects define
+neither value; only the deprecated `pipeline.trigger_source` would cover them. A pipeline parameter the
 schedule passes (`scheduled: true`) was considered and rejected as the signal: one schedule set up without it skips
 silently.
 
@@ -600,7 +609,10 @@ unverified.
 
 So implementation starts by checking with a throwaway Cloud project: one GitHub App pipeline and one GitHub OAuth
 pipeline, each with a schedule, whose config names `pipeline.trigger.type` and then `pipeline.schedule.name`. Record
-which compile and what each holds on a scheduled run and on a push, then settle the default. Server stays unverified
+which compile and what each holds on a scheduled run and on a push, then settle the default. That includes a GitHub App
+project whose config names `pipeline.schedule.name`: whether CircleCI refuses it or fills it in as empty. And a
+multi-line pipeline parameter value: if CircleCI substitutes before parsing the YAML, a value with a newline lands in a
+block scalar at column 0 and breaks its indentation (the setup job's parameters step reads each value from one). Server stays unverified
 until someone has an instance; the docs page says so.
 
 **Test first.** mockci's CircleCI mode fills in `pipeline.trigger.type`, `pipeline.event.name` and

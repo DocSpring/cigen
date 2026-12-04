@@ -111,6 +111,17 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 and the parameters they saw. It shares the simulator's repository, clock, record and project environment (`secret` and
 `runner_env` become project environment variables). The code is in `src/circleci/`.
 
+A pipeline starts from a push, a pull request, a merge group or a schedule (`Event::OnBranch` named `schedule`; any
+other `OnBranch` is a GitHub trigger and refused). `Simulator::circleci_integration` sets how the project connects to
+its repository, which decides the trigger values it defines: the GitHub App (the default) defines
+`pipeline.trigger.type` and `pipeline.event.name`, GitHub OAuth those and `pipeline.schedule.name`, and Server only
+`pipeline.schedule.name`. A schedule gives `schedule`, `schedule` and `mockci schedule`; anything else gives
+`github_app` (`github_oauth` on OAuth), `push` (`pull_request` for a pull request on the GitHub App) and an empty
+name; cigen relies only on `schedule`. A config, setup or continued, that
+names a `<< pipeline.* >>` value its pipeline doesn't define anywhere is refused before any job runs ("Unknown
+variable(s): …"), as CircleCI's compile step is believed to do; CircleCI's docs also describe undefined values as
+empty, and the throwaway-project check (sc-8527) settles which.
+
 - **Setup workflows and dynamic config:** a `setup: true` config runs its one workflow with `CIRCLE_CONTINUATION_KEY`
   set. mockci runs `continuation/continue` and `continuation/finish` natively, since the orb's own script posts to
   CircleCI's API and writes to `/tmp` on the host. It models what the orb (version 1.0.0) checks: the continuation key,

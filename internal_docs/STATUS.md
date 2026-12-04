@@ -229,7 +229,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`), and continues with the config from
-    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter). A job with `inputs` and
+    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter or in a scheduled pipeline,
+    told apart by the one pipeline value `circleci: { scheduled_pipeline_signal: ... }` names:
+    `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server; neither checked against real
+    CircleCI yet). A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job
@@ -306,6 +309,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
+- `tests/circleci_scheduled_pipelines.rs`: a scheduled pipeline runs a job that passed and records its pass, and pushes
+  skip on it after, with the default signal (GitHub App and OAuth projects) and with `pipeline.schedule.name` on
+  Server; a signal the pipeline doesn't define fails to compile, and an unknown signal is a generate error.
+  `tests/mockci_circleci_triggers.rs`: mockci's trigger values per event and integration, and its refusal of values
+  the pipeline doesn't define.
 - `tests/circleci_skip_branches.rs`: a pass on a feature branch is never reused on `main` (a job that fails only on
   `main` runs and fails there), and a branch reuses its own passes and `main`'s. `tests/circleci_skip_pipeline_values.rs`:
   a job that uses a pipeline parameter, directly or through a command, runs with every value; so does one that needs a
@@ -556,8 +564,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
     needs the release list (`--no-resolve` otherwise). Node version ranges and image tags aren't resolved yet (known
-    problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
-    passed.
+    problem 1).
 
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,

@@ -16,6 +16,44 @@ pub(crate) struct SetupOptions {
     pub(crate) self_check: Option<SelfCheckOptions>,
 }
 
+/// The pipeline value the setup job reads to tell a scheduled pipeline apart
+/// (`circleci: { scheduled_pipeline_signal: ... }`). CircleCI refuses a config naming a value its
+/// pipeline doesn't define, so only one can be named: Cloud defines `pipeline.trigger.type`,
+/// Server `pipeline.schedule.name`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ScheduledSignal {
+    #[default]
+    TriggerType,
+    ScheduleName,
+}
+
+impl ScheduledSignal {
+    /// A shell test that's true in a scheduled pipeline.
+    pub(crate) fn test(self) -> &'static str {
+        match self {
+            Self::TriggerType => r#"[ "<< pipeline.trigger.type >>" = "schedule" ]"#,
+            Self::ScheduleName => r#"[ -n "<< pipeline.schedule.name >>" ]"#,
+        }
+    }
+}
+
+pub(crate) fn extract_scheduled_signal(raw_config: &Value) -> Result<ScheduledSignal> {
+    let Some(value) = raw_config
+        .as_mapping()
+        .and_then(|map| map.get(&Value::String("scheduled_pipeline_signal".into())))
+    else {
+        return Ok(ScheduledSignal::default());
+    };
+    match value.as_str() {
+        Some("pipeline.trigger.type") => Ok(ScheduledSignal::TriggerType),
+        Some("pipeline.schedule.name") => Ok(ScheduledSignal::ScheduleName),
+        _ => bail!(
+            "`circleci: {{ scheduled_pipeline_signal: {} }}` must be `pipeline.trigger.type` (the default, for CircleCI Cloud) or `pipeline.schedule.name` (for CircleCI Server)",
+            serde_yaml::to_string(value).unwrap_or_default().trim()
+        ),
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SelfCheckOptions {
     pub(crate) enabled: bool,
