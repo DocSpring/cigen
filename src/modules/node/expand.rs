@@ -66,7 +66,7 @@ impl Node {
         }
         Expansion {
             before,
-            after: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -113,7 +113,11 @@ impl Node {
                 after.push(save_cache(&format!("Save {name} cache"), key, paths));
             }
         }
-        Ok(Expansion { before, after })
+        Ok(Expansion {
+            before,
+            after,
+            ..Default::default()
+        })
     }
 
     fn install_command(&self) -> String {

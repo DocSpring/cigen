@@ -237,6 +237,10 @@ fn an_unknown_module_or_parameter_fails_generation_with_a_fix() {
             "did you mean `components`?",
         ),
         ("- rust\n  - rust", "listed twice"),
+        (
+            "- services: { redis: '7' }\n  - services: { redis: '7' }",
+            "`services` is listed twice\n  help: list it once",
+        ),
     ] {
         let repo = FixtureRepo::new();
         repo.write(".cigen/config.yml", "provider: github\n")

@@ -1,0 +1,96 @@
+# `services` module
+
+Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables
+the job connects with.
+
+```yaml
+# fragment
+jobs:
+  test:
+    modules:
+      - services: { postgres: '17', redis: '7.4' }
+    inputs: ['src/**']
+    steps:
+      - run: bin/rails test # reads DATABASE_URL and REDIS_URL
+```
+
+## Parameters
+
+| Parameter  | Default | Meaning                                                                    |
+| ---------- | ------- | -------------------------------------------------------------------------- |
+| `postgres` | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `redis`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `mysql`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+
+List at least one. Each takes a version, such as `'17'`, or a mapping:
+
+- `version`: a tag of the official image (`postgres`, `redis` or `mysql` on Docker Hub). Quote decimals: YAML reads
+  `16.10` as the number 16.1.
+- `image`: the whole image reference instead, such as `postgres:17@sha256:<digest>` or an image from your own registry.
+  Set `version` or `image`, not both.
+- `name`: the service's id, and its host name in a GitHub container job. Defaults to `postgres`, `redis` or `mysql`.
+- `env`: environment for the container, over the module's defaults (below).
+
+There's no default version: cigen doesn't pick one, since a tag it picked could move without your job rerunning.
+
+### Moving tags
+
+The job's hash holds the image reference as you wrote it. cigen doesn't resolve a tag to the image it points at, so
+when `postgres:17` moves to a new patch release, the hash doesn't change and a job that passed on the old image can
+skip. To rerun when the image changes, pin a digest with `image: postgres:17@sha256:<digest>`.
+
+## Connecting
+
+| Service    | Container environment the module sets              | Variables the job gets                                                   |
+| ---------- | -------------------------------------------------- | ------------------------------------------------------------------------ |
+| `postgres` | `POSTGRES_PASSWORD=postgres`                       | `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `DATABASE_URL` |
+| `redis`    | none                                               | `REDIS_HOST`, `REDIS_PORT`, `REDIS_URL`                                  |
+| `mysql`    | `MYSQL_ROOT_PASSWORD=mysql`, `MYSQL_DATABASE=test` | `MYSQL_HOST`, `MYSQL_TCP_PORT`, `MYSQL_PWD`, `DATABASE_URL`              |
+
+The variables follow `env`: with `POSTGRES_USER: app` and `POSTGRES_DB: app_test`, `DATABASE_URL` is
+`postgres://app:postgres@<host>:<port>/app_test`. MySQL connects as `MYSQL_USER` with `MYSQL_PASSWORD` when `env` sets
+them, else as root. The user, password and database go into `DATABASE_URL` and a shell line, so they're limited to
+letters, digits, `.`, `_` and `-`. With both `postgres` and `mysql`, neither sets `DATABASE_URL`.
+
+The host is `127.0.0.1` rather than `localhost`, which the MySQL client takes to mean a local socket.
+
+## What it adds to a job
+
+**GitHub Actions**: a service container for each service, with its container port published to a free host port
+(`ports: ['5432']`) and a health check that GitHub waits for before the job's first step:
+
+```yaml
+# generated: .github/workflows/ci.yml
+services:
+  postgres:
+    image: postgres:17
+    env:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - '5432'
+    options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
+```
+
+The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`, `mysqladmin ping -h 127.0.0.1`). The official
+Postgres and MySQL images run their init scripts on a server with only its socket open, so a check over the socket would
+pass during init, before the real server starts. Then a step, `Connect to the job's services`, writes the variables to
+`$GITHUB_ENV`. It reads the `job` context when it runs: in a container job (`image:` an image) a service is at its name
+and its own port; on the runner it's at `127.0.0.1` and the host port Docker picked. A `github:` block that changes
+`runs-on` or `container` doesn't confuse it.
+
+**CircleCI**: each service is a secondary image after the job's own, sharing its network, so it's at `127.0.0.1` and
+its own port. The job needs an `image`. CircleCI has no health checks, so a step, `Wait for the job's services`, waits up
+to 60 seconds for each port to accept connections (with bash's `/dev/tcp`, so the job's image needs bash), then writes
+the variables to `$BASH_ENV`. The official images open their TCP port only once init is done.
+
+Services are defined by name, so jobs that use the same service share one definition. A service of the same name that
+differs (in the top-level `services:` or from another job) is an error: give one its own `name:`. Naming a service the
+module adds in the job's own `services:` is an error too.
+
+On GitHub, a job's services start before its first step, so they start even when the job skips. On CircleCI they start
+with the job.
+
+## Inputs
+
+The module adds no files. Its resolved parameters (each service's name, image and environment) and what it adds for
+each provider go into the hash, so changing a version, an image, a name or the environment reruns the job.

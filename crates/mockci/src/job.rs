@@ -6,6 +6,7 @@ use crate::event::Event;
 use crate::expr::{self, Scope, Status, Value};
 use crate::job_env;
 use crate::report::{JobReport, Outcome, StepReport};
+use crate::services::{self, Service};
 use crate::shell;
 use crate::sim::Simulator;
 use crate::workflow::{Job, Step, Workflow};
@@ -51,6 +52,8 @@ struct State {
     failed: bool,
     reports: Vec<StepReport>,
     posts: Vec<(String, PostStep)>,
+    container: Option<String>,
+    services: BTreeMap<String, Service>,
 }
 
 pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> Result<JobReport> {
@@ -73,6 +76,8 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         failed: false,
         reports: Vec::new(),
         posts: Vec::new(),
+        container: job.container.clone(),
+        services: job.services.clone(),
     };
     for (name, value) in workflow.env.iter().chain(&job.env) {
         let scope = state.scope(ctx, &github, needs, &BTreeMap::new());
@@ -243,10 +248,11 @@ impl State {
                 ("inputs", Value::object::<&str>([])),
                 (
                     "job",
-                    Value::object([(
-                        "status",
-                        Value::string(if self.failed { "failure" } else { "success" }),
-                    )]),
+                    services::job_context(
+                        if self.failed { "failure" } else { "success" },
+                        self.container.as_deref(),
+                        &self.services,
+                    ),
                 ),
             ]),
             status,

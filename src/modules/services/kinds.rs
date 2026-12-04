@@ -1,0 +1,126 @@
+//! The services the module knows: each one's official image, port, default environment, health
+//! check and the variables a job connects with.
+use anyhow::{Result, bail};
+use std::collections::BTreeMap;
+
+pub struct Kind {
+    /// The parameter, and the service's default name.
+    pub name: &'static str,
+    /// The official image on Docker Hub, which a `version` tags.
+    pub image: &'static str,
+    pub port: u16,
+    /// Environment the module sets unless `env` sets it.
+    pub defaults: &'static [(&'static str, &'static str)],
+    /// Run inside the service container. It checks over TCP, which the official images open
+    /// only once their init scripts are done, never their socket, which is up during init.
+    pub health: &'static str,
+    pub database: bool,
+}
+
+pub const KINDS: &[Kind] = &[
+    Kind {
+        name: "postgres",
+        image: "postgres",
+        port: 5432,
+        defaults: &[("POSTGRES_PASSWORD", "postgres")],
+        health: "pg_isready -h 127.0.0.1 -p 5432",
+        database: true,
+    },
+    Kind {
+        name: "redis",
+        image: "redis",
+        port: 6379,
+        defaults: &[],
+        health: "redis-cli -h 127.0.0.1 -p 6379 ping",
+        database: false,
+    },
+    Kind {
+        name: "mysql",
+        image: "mysql",
+        port: 3306,
+        defaults: &[("MYSQL_DATABASE", "test"), ("MYSQL_ROOT_PASSWORD", "mysql")],
+        health: "mysqladmin ping -h 127.0.0.1 -P 3306 --silent",
+        database: true,
+    },
+];
+
+impl Kind {
+    /// The variables a job connects with, for a service at `host` and `port` (shell words such
+    /// as `$host`). `DATABASE_URL` is left to the caller, which sets it only when one database
+    /// is configured.
+    pub fn exports(
+        &self,
+        env: &BTreeMap<String, String>,
+        host: &str,
+        port: &str,
+    ) -> Result<Vec<(String, String)>> {
+        let get = |key: &str| env.get(key).map(String::as_str);
+        let vars = match self.name {
+            "postgres" => {
+                let user = credential("POSTGRES_USER", get("POSTGRES_USER").unwrap_or("postgres"))?;
+                let password =
+                    credential("POSTGRES_PASSWORD", get("POSTGRES_PASSWORD").unwrap_or(""))?;
+                let database = credential("POSTGRES_DB", get("POSTGRES_DB").unwrap_or(user))?;
+                vec![
+                    ("PGHOST", host.to_string()),
+                    ("PGPORT", port.to_string()),
+                    ("PGUSER", user.to_string()),
+                    ("PGPASSWORD", password.to_string()),
+                    ("PGDATABASE", database.to_string()),
+                    (
+                        "DATABASE_URL",
+                        format!("postgres://{user}:{password}@{host}:{port}/{database}"),
+                    ),
+                ]
+            }
+            "mysql" => {
+                let (user, password) = match get("MYSQL_USER") {
+                    Some(user) => {
+                        let Some(password) = get("MYSQL_PASSWORD") else {
+                            bail!("`env` sets `MYSQL_USER` without `MYSQL_PASSWORD`; set both");
+                        };
+                        (user, password)
+                    }
+                    None => ("root", get("MYSQL_ROOT_PASSWORD").unwrap_or("")),
+                };
+                let user = credential("MYSQL_USER", user)?;
+                let password = credential("MYSQL_PASSWORD", password)?;
+                let database = credential("MYSQL_DATABASE", get("MYSQL_DATABASE").unwrap_or(""))?;
+                vec![
+                    ("MYSQL_HOST", host.to_string()),
+                    ("MYSQL_TCP_PORT", port.to_string()),
+                    ("MYSQL_PWD", password.to_string()),
+                    (
+                        "DATABASE_URL",
+                        format!("mysql://{user}:{password}@{host}:{port}/{database}"),
+                    ),
+                ]
+            }
+            "redis" => vec![
+                ("REDIS_HOST", host.to_string()),
+                ("REDIS_PORT", port.to_string()),
+                ("REDIS_URL", format!("redis://{host}:{port}")),
+            ],
+            other => unreachable!("no exports for `{other}`"),
+        };
+        Ok(vars
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect())
+    }
+}
+
+/// A user, password or database name goes into `DATABASE_URL` and a shell line, so it's kept
+/// to characters neither needs to escape. These are throwaway test credentials.
+fn credential<'a>(key: &str, value: &'a str) -> Result<&'a str> {
+    if value.is_empty()
+        || !value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        bail!(
+            "`{key}: {value}` must be letters, digits, `.`, `_` or `-`: the module puts it in `DATABASE_URL` and the job's environment"
+        );
+    }
+    Ok(value)
+}

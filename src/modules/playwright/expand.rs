@@ -71,7 +71,7 @@ impl Playwright {
         ));
         Expansion {
             before,
-            after: Vec::new(),
+            ..Default::default()
         }
     }
 

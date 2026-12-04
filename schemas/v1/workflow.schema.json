@@ -210,7 +210,8 @@
           "enum": [
             "node",
             "playwright",
-            "rust"
+            "rust",
+            "services"
           ]
         },
         {
@@ -287,6 +288,25 @@
                 },
                 "toolchain": {
                   "description": "a channel or version; setting it when a toolchain file exists is an error (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "services": {
+              "description": "Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables the job connects with.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "mysql": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
+                },
+                "postgres": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
+                },
+                "redis": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
                 }
               },
               "additionalProperties": false

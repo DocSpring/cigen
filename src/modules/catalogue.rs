@@ -23,7 +23,7 @@ pub fn index_markdown() -> String {
             "| [`{name}`]({name}/README.md) | {summary} | {family} | {providers} | {parameters} |\n",
             name = spec.name,
             summary = spec.summary,
-            family = spec.family,
+            family = if spec.family.is_empty() { "none" } else { spec.family },
             providers = spec.providers.join(", "),
             parameters = parameters.join(", "),
         ));

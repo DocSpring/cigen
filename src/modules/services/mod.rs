@@ -1,0 +1,243 @@
+//! The `services` module: Postgres, Redis and MySQL as service containers with health checks,
+//! and the variables a job connects to them with.
+mod expand;
+mod kinds;
+#[cfg(test)]
+mod tests;
+
+use super::{Context, Expansion, Module, ModuleSpec, Parameter};
+use anyhow::{Context as _, Result, bail};
+use kinds::{KINDS, Kind};
+use serde_yaml::{Mapping, Value};
+use std::collections::BTreeMap;
+
+const SERVICE: &str = "a version (the official image's tag), or `{ version | image, name, env }`";
+
+pub const SPEC: ModuleSpec = ModuleSpec {
+    name: "services",
+    summary: "Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables the job connects with.",
+    family: "",
+    providers: &["circleci", "github"],
+    requires: &[],
+    parameters: &[
+        Parameter {
+            name: "postgres",
+            default: "none",
+            meaning: SERVICE,
+        },
+        Parameter {
+            name: "redis",
+            default: "none",
+            meaning: SERVICE,
+        },
+        Parameter {
+            name: "mysql",
+            default: "none",
+            meaning: SERVICE,
+        },
+    ],
+    readme: include_str!("README.md"),
+    skill: include_str!("SKILL.md"),
+    load,
+};
+
+/// One configured service container.
+struct Configured {
+    kind: &'static Kind,
+    /// The service's id: its host name in a GitHub container job.
+    name: String,
+    image: String,
+    /// The defaults with `env` over them.
+    env: BTreeMap<String, String>,
+}
+
+struct Services {
+    services: Vec<Configured>,
+    /// The job's image: CircleCI runs services beside it, so it needs one.
+    job_image: String,
+}
+
+fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
+    let mut services: Vec<Configured> = Vec::new();
+    for kind in KINDS {
+        let Some(value) = params.get(kind.name) else {
+            continue;
+        };
+        let configured = configure(kind, value).with_context(|| format!("`{}`", kind.name))?;
+        if let Some(other) = services.iter().find(|other| other.name == configured.name) {
+            bail!(
+                "`{}` and `{}` are both named `{}`; give one another `name:`",
+                other.kind.name,
+                kind.name,
+                configured.name
+            );
+        }
+        services.push(configured);
+    }
+    if services.is_empty() {
+        bail!(
+            "list at least one service, such as `services: {{ postgres: \"17\" }}`; it runs {}",
+            KINDS
+                .iter()
+                .map(|kind| format!("`{}`", kind.name))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    Ok(Box::new(Services {
+        services,
+        job_image: context.image.to_string(),
+    }))
+}
+
+fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {
+    let mut settings = match value {
+        Value::Mapping(settings) => settings.clone(),
+        version => Mapping::from_iter([("version".into(), version.clone())]),
+    };
+    for key in settings.keys() {
+        let key = key.as_str().unwrap_or_default();
+        if !["version", "image", "name", "env"].contains(&key) {
+            bail!("unknown setting `{key}`; a service takes `version`, `image`, `name` and `env`");
+        }
+    }
+    let version = settings.remove("version").map(version_tag).transpose()?;
+    let image = match (version, settings.remove("image")) {
+        (Some(version), None) => format!("{}:{version}", kind.image),
+        (None, Some(Value::String(image))) => {
+            if image.is_empty() || image.contains(char::is_whitespace) {
+                bail!(
+                    "`image: {image}` isn't an image reference, such as `{}:17@sha256:<digest>`",
+                    kind.image
+                );
+            }
+            image
+        }
+        (None, Some(_)) => bail!(
+            "`image` must be an image reference, such as `{}:17`",
+            kind.image
+        ),
+        (Some(_), Some(_)) => bail!("set `version` or `image`, not both"),
+        // A default would be a moving tag that changes without changing the job's hash.
+        (None, None) => bail!(
+            "needs a `version` (`{}: \"17\"`) or an `image`; cigen doesn't pick one, since a tag it picked could move without the job rerunning",
+            kind.name
+        ),
+    };
+    let name = match settings.remove("name") {
+        None => kind.name.to_string(),
+        Some(Value::String(name)) if service_id(&name) => name,
+        Some(name) => bail!(
+            "`name: {}` must start with a letter or `_` and hold only letters, digits, `_` and `-`",
+            scalar_text(&name)
+        ),
+    };
+    let mut env: BTreeMap<String, String> = kind
+        .defaults
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+    match settings.remove("env") {
+        None => {}
+        Some(Value::Mapping(extra)) => {
+            for (key, value) in extra {
+                let key = key.as_str().filter(|key| env_name(key));
+                let Some(key) = key else {
+                    bail!("`env` keys must be variable names, such as `POSTGRES_DB`");
+                };
+                let value = match value {
+                    Value::String(value) => value,
+                    Value::Number(_) | Value::Bool(_) => scalar_text(&value),
+                    _ => bail!("`env.{key}` must be a string"),
+                };
+                env.insert(key.to_string(), value);
+            }
+        }
+        Some(_) => bail!("`env` must map variable names to values"),
+    }
+    // Check the connection variables now, so `cigen validate` reports a bad credential.
+    kind.exports(&env, "host", "1")?;
+    Ok(Configured {
+        kind,
+        name,
+        image,
+        env,
+    })
+}
+
+/// A tag from `version`: a string, or a whole number. `16.10` as a YAML number would be read
+/// as 16.1, so a decimal must be quoted.
+fn version_tag(value: Value) -> Result<String> {
+    let tag = match &value {
+        Value::String(tag) => tag.clone(),
+        Value::Number(number) if number.is_u64() => number.to_string(),
+        Value::Number(number) => {
+            bail!("`version: {number}` must be quoted (`\"{number}\"`), or YAML may change it")
+        }
+        _ => bail!("`version` must be a tag, such as \"17\""),
+    };
+    let valid = !tag.is_empty()
+        && tag.len() <= 128
+        && tag
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if !valid {
+        bail!("`version: {tag}` isn't an image tag; to pin a digest, set `image:` instead");
+    }
+    Ok(tag)
+}
+
+fn service_id(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+}
+
+fn env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn scalar_text(value: &Value) -> String {
+    serde_yaml::to_string(value)
+        .unwrap_or_default()
+        .trim_end()
+        .to_string()
+}
+
+impl Module for Services {
+    fn resolved(&self) -> serde_json::Value {
+        let services: serde_json::Map<String, serde_json::Value> = self
+            .services
+            .iter()
+            .map(|service| {
+                let resolved = serde_json::json!({
+                    "name": service.name,
+                    "image": service.image,
+                    "env": service.env,
+                });
+                (service.kind.name.to_string(), resolved)
+            })
+            .collect();
+        serde_json::Value::Object(services)
+    }
+
+    fn inputs(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn expand(&self, provider: &str) -> Result<Expansion> {
+        match provider {
+            "github" => self.github(),
+            "circleci" => self.circleci(),
+            other => {
+                bail!("the services module supports GitHub Actions and CircleCI, not `{other}`")
+            }
+        }
+    }
+}

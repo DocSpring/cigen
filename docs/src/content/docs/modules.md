@@ -204,7 +204,44 @@ job's inputs. `chrome` and `msedge` install the vendor's current stable release,
 pinned, so neither moves the hash. GitHub Actions only, so far. Its full reference is
 [`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
 
+## The `services` module
+
+Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables
+the job connects with:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules:
+          - services: { postgres: '17', redis: '7.4' }
+        inputs: ['src/**']
+        steps:
+          - run: psql "$DATABASE_URL" -c 'select 1' && redis-cli -u "$REDIS_URL" ping
+```
+
+| Parameter  | Default | Meaning                                                                    |
+| ---------- | ------- | -------------------------------------------------------------------------- |
+| `postgres` | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `redis`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `mysql`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+
+The job gets `DATABASE_URL` (when there's one database), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
+for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST`, `MYSQL_TCP_PORT` and `MYSQL_PWD` for MySQL. On GitHub Actions
+each service gets a health check that GitHub waits for, and the host and port are chosen when the job runs: a service's
+name in a container job, `127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary
+image beside the job's `image` (which it needs), and a step waits for its port.
+
+There's no default version. The hash holds the image reference as you wrote it: a tag such as `postgres:17` isn't
+resolved, so when it moves to a new release a job that passed can still skip. Pin a digest
+(`postgres: { image: 'postgres:17@sha256:<digest>' }`) to rerun when the image changes. Its full reference is
+[`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
+
 ## More modules
 
-Services (Postgres, an S3-compatible store), a shared compile cache and Ruby with Bundler come next. The
+An S3-compatible store, a shared compile cache and Ruby with Bundler come next. The
 [module catalogue](https://github.com/DocSpring/cigen/blob/main/src/modules/README.md) lists the ones that exist.

@@ -1,0 +1,123 @@
+//! What the services module adds on each provider.
+//!
+//! - **GitHub Actions** starts service containers before the job's steps and waits for their
+//!   health checks. A container job reaches a service by its name at its own port; a job on
+//!   the runner reaches it on `127.0.0.1` at the host port Docker picked. The step that sets
+//!   the connection variables chooses between them from the `job` context, so it's right
+//!   whichever way the job runs.
+//! - **CircleCI** runs services as secondary images beside the job's image, sharing its
+//!   network, with no health checks: a step waits until each port accepts connections.
+//!
+//! The host is `127.0.0.1`, not `localhost`, which the MySQL client takes to mean its socket.
+use super::{Configured, Services};
+use crate::modules::steps::run;
+use crate::modules::{Expansion, Service};
+use anyhow::{Result, bail};
+use std::collections::BTreeMap;
+
+/// How long a service gets to become ready: GitHub's retries times its interval, and the
+/// seconds the CircleCI step waits.
+const HEALTH_RETRIES: u32 = 30;
+const HEALTH_INTERVAL_SECONDS: u32 = 2;
+const WAIT_SECONDS: u32 = HEALTH_RETRIES * HEALTH_INTERVAL_SECONDS;
+
+impl Services {
+    pub(super) fn github(&self) -> Result<Expansion> {
+        let mut services = BTreeMap::new();
+        let mut script = String::new();
+        for service in &self.services {
+            let (name, port) = (&service.name, service.kind.port);
+            services.insert(
+                name.clone(),
+                Service {
+                    image: service.image.clone(),
+                    environment: service.env.clone(),
+                    ports: vec![port.to_string()],
+                    options: Some(format!(
+                        "--health-cmd \"{}\" --health-interval {HEALTH_INTERVAL_SECONDS}s --health-timeout 5s --health-retries {HEALTH_RETRIES}",
+                        service.kind.health
+                    )),
+                },
+            );
+            script.push_str(&format!(
+                "host=${{{{ job.container.id && '{name}' || '127.0.0.1' }}}}\n\
+                 port=${{{{ job.container.id && '{port}' || job.services.{name}.ports['{port}'] }}}}\n"
+            ));
+            for (key, value) in self.exports(service, "$host", "$port")? {
+                script.push_str(&format!("echo \"{key}={value}\" >> \"$GITHUB_ENV\"\n"));
+            }
+        }
+        Ok(Expansion {
+            before: vec![run("Connect to the job's services", script)],
+            after: Vec::new(),
+            services,
+        })
+    }
+
+    pub(super) fn circleci(&self) -> Result<Expansion> {
+        if self.job_image.is_empty() {
+            bail!(
+                "on CircleCI, services run beside the job's own container, so the job needs an `image` (such as `cimg/base:current`)"
+            );
+        }
+        let mut services = BTreeMap::new();
+        let mut ports = Vec::new();
+        let mut exports = String::new();
+        for service in &self.services {
+            let port = service.kind.port.to_string();
+            services.insert(
+                service.name.clone(),
+                Service {
+                    image: service.image.clone(),
+                    environment: service.env.clone(),
+                    ports: Vec::new(),
+                    options: None,
+                },
+            );
+            for (key, value) in self.exports(service, "127.0.0.1", &port)? {
+                exports.push_str(&format!("echo 'export {key}={value}' >> \"$BASH_ENV\"\n"));
+            }
+            ports.push(port);
+        }
+        let script = format!(
+            "command -v bash >/dev/null || {{ echo \"Waiting for the job's services needs bash in the job's image\" >&2; exit 1; }}\n\
+             for port in {ports}; do\n  \
+               tries=0\n  \
+               until bash -c \"exec 3<>/dev/tcp/127.0.0.1/$port\" 2>/dev/null; do\n    \
+                 tries=$((tries + 1))\n    \
+                 if [ \"$tries\" -ge {WAIT_SECONDS} ]; then\n      \
+                   echo \"Nothing accepted connections on port $port within {WAIT_SECONDS} seconds; the service's output is in the job's 'Spin up environment' step\" >&2\n      \
+                   exit 1\n    \
+                 fi\n    \
+                 sleep 1\n  \
+               done\n\
+             done\n\
+             {exports}",
+            ports = ports.join(" "),
+        );
+        Ok(Expansion {
+            before: vec![run("Wait for the job's services", script)],
+            after: Vec::new(),
+            services,
+        })
+    }
+
+    /// The service's connection variables. `DATABASE_URL` only when it's the one database.
+    fn exports(
+        &self,
+        service: &Configured,
+        host: &str,
+        port: &str,
+    ) -> Result<Vec<(String, String)>> {
+        let databases = self
+            .services
+            .iter()
+            .filter(|service| service.kind.database)
+            .count();
+        let mut vars = service.kind.exports(&service.env, host, port)?;
+        if databases > 1 {
+            vars.retain(|(key, _)| key != "DATABASE_URL");
+        }
+        Ok(vars)
+    }
+}
