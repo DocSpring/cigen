@@ -1,3 +1,4 @@
+import { COMPARE_INDEX, comparePath, comparisons } from "./compare";
 import { BASE_PATH, docPath, orderedDocs } from "./docs";
 
 export const SITE_NAME = "cigen";
@@ -35,6 +36,7 @@ export function cardKey(pathname: string): string {
 /** Every page with a social card. A page missing here gets no card, and check-seo fails the build. */
 export async function cardPages(): Promise<CardPage[]> {
   const docs = await orderedDocs();
+  const compared = await comparisons();
   return [
     { key: "index", section: "", ...HOME },
     ...docs.map((doc) => ({
@@ -42,6 +44,13 @@ export async function cardPages(): Promise<CardPage[]> {
       section: "Docs",
       title: doc.id === "index" ? "cigen docs" : doc.data.title,
       description: doc.data.description,
+    })),
+    { key: "compare", section: "Compare", ...COMPARE_INDEX },
+    ...compared.map((entry) => ({
+      key: cardKey(comparePath(entry)),
+      section: "Compare",
+      title: entry.data.title,
+      description: entry.data.description,
     })),
   ];
 }

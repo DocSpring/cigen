@@ -26,4 +26,20 @@ const caseStudies = defineCollection({
   }),
 });
 
-export const collections = { docs, caseStudies };
+
+/** Honest comparisons with tools people use instead of cigen, one page per tool. */
+const compare = defineCollection({
+  loader: glob({ pattern: "**/*.md", base: "./src/content/compare" }),
+  schema: z.object({
+    title: z.string(),
+    description: z.string(),
+    /** The tool compared, as people write it. */
+    alternative: z.string(),
+    alternativeUrl: z.url(),
+    published: z.coerce.date(),
+    /** When the claims about the other tool were last checked against its docs. */
+    checked: z.coerce.date(),
+  }),
+});
+
+export const collections = { docs, caseStudies, compare };
