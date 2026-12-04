@@ -14,6 +14,8 @@ Each release's section is its GitHub release notes.
 - `cigen validate` expands each job's modules for every provider, as `generate` does, so it reports what used to fail
   only at generation: a module that fails for one provider, two different services of one name, and a module listed
   before the one it needs.
+- A job's or step's `env` values may be numbers or booleans (`RUST_BACKTRACE: 1`, passed on as `'1'`). A list, a
+  mapping or an empty value is an error that names the key (#48).
 
 ## 0.2.0
 
