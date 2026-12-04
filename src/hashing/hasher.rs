@@ -81,6 +81,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         let workflow = job.workflow.clone().unwrap_or_else(|| "ci".to_string());
 
         let mut hasher = Sha256::new();
+        // The version covers what a release decides for a job: the CircleCI provider's default
+        // image (`SETUP_IMAGE`), install steps, module expansions. Don't drop it.
         hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
         hasher.update(job_id.as_bytes());
         hasher.update([0u8]);
