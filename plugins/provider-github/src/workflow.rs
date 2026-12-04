@@ -131,6 +131,12 @@ pub(crate) fn default_on_value() -> Value {
     );
 
     let mut on_mapping = Mapping::new();
+    // A merge queue waits for the required checks of its merge group, and they report only if
+    // the workflow runs on `merge_group`. Without a queue the event never fires.
+    on_mapping.insert(
+        Value::String("merge_group".into()),
+        Value::Mapping(Mapping::new()),
+    );
     on_mapping.insert(
         Value::String("pull_request".into()),
         Value::Mapping(Mapping::new()),

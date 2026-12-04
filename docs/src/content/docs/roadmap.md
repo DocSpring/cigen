@@ -12,7 +12,8 @@ right. This page lists what's planned. Nothing on it exists yet; what exists is 
    release matrices), each adding the inputs it knows about. A Rust module adds `rust-toolchain.toml` and `Cargo.lock`
    to the jobs that use Rust, and to no others.
 2. **A planner job for GitHub Actions.** One cheap job computes every hash and looks them all up in one batch. Jobs that
-   already passed never start a runner, and a final job counts "skipped" as passed for required checks.
+   already passed never start a runner, and a final job counts "skipped" as passed for required checks. Under a merge
+   queue, `main` reuses the results of the merge group it just tested instead of running those jobs again.
 3. **Pluggable pass-record stores.** The GitHub Actions cache by default, self-hosted stores such as Redis and S3, and an
    open protocol. If a store can't be reached, everything runs.
 4. **Agent tools.** `cigen plan`: which jobs will run or skip, and why. (The
