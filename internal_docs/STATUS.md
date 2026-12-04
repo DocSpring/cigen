@@ -78,8 +78,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 5. The JSON schemas in `schemas/v1/` describe the old config format and aren't used by the CLI. They should be
    generated from the schema types.
 6. The plugin directory falls back to the compile-time `CARGO_MANIFEST_DIR`, a development path baked into the binary.
-7. `plugins/provider-circleci/src/main.rs` is 1,600 lines, far over the project's 300-line guideline. The GitHub
-   provider is split into modules under 300 lines.
+7. Resolved (PR #7, #11): both providers are split into modules under 300 lines.
 8. The docs site in `docs/` and the README describe the old config keys and features that don't exist, and the site
    contains images from another project. They will be rewritten with the cigen.dev homepage.
 9. The GitHub skip flow runs `./.cigen/bin/cigen`, which only cigen's own CI provides. The provider treats a job

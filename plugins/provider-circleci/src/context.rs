@@ -1,0 +1,134 @@
+//! Builds both CircleCI files from the schema: the setup config and the continued main config.
+use crate::conditions::WorkflowRunCondition;
+use crate::main_config::generate_main_config;
+use crate::options::{
+    CheckoutConfig, ServiceDefinition, SetupOptions, extract_checkout_config, extract_services,
+    extract_setup_options,
+};
+use crate::setup_config::generate_setup_config;
+use anyhow::{Context, Result, bail};
+use cigen::plugin::protocol::{CigenSchema, Fragment, JobDefinition};
+use serde_yaml::Value;
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+#[derive(Clone, Debug)]
+pub(crate) struct JobVariant<'a> {
+    pub(crate) variant_name: String,
+    pub(crate) job: &'a JobDefinition,
+}
+
+pub(crate) struct CircleciContext<'a> {
+    pub(crate) schema: &'a CigenSchema,
+    pub(crate) setup_options: SetupOptions,
+    pub(crate) checkout: CheckoutConfig,
+    pub(crate) services: BTreeMap<String, ServiceDefinition>,
+    pub(crate) workflow_conditions: BTreeMap<String, Vec<WorkflowRunCondition>>,
+    pub(crate) raw_config: Value,
+}
+
+pub(crate) fn build_circleci_fragments(schema: &CigenSchema) -> Result<Vec<Fragment>> {
+    let raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
+        .context("Failed to parse raw configuration from schema")?;
+
+    let context = CircleciContext {
+        schema,
+        setup_options: extract_setup_options(&raw_config)?,
+        checkout: extract_checkout_config(&raw_config),
+        services: extract_services(&raw_config),
+        workflow_conditions: extract_workflow_conditions(schema)?,
+        raw_config,
+    };
+
+    let mut fragments = Vec::new();
+
+    // 1. Generate .circleci/config.yml (setup workflow)
+    let setup_config = generate_setup_config(&context)?;
+    let setup_yaml = serde_yaml::to_string(&setup_config)?;
+
+    if let Err(e) = validate_config_content(&setup_yaml) {
+        bail!("Validation failed for setup config\nError: {}", e);
+    }
+
+    fragments.push(Fragment {
+        path: ".circleci/config.yml".to_string(),
+        content: setup_yaml,
+        strategy: 0, // Replace
+        format: "yaml".to_string(),
+        order: 0,
+    });
+
+    // 2. Generate .circleci/main.yml (main workflow)
+    let main_config = generate_main_config(&context)?;
+    let main_yaml = serde_yaml::to_string(&main_config)?;
+    validate_config_content(&main_yaml).context("Validation failed for main config")?;
+
+    fragments.push(Fragment {
+        path: ".circleci/main.yml".to_string(),
+        content: main_yaml,
+        strategy: 0, // Replace
+        format: "yaml".to_string(),
+        order: 0,
+    });
+
+    Ok(fragments)
+}
+
+pub(crate) fn validate_config_content(content: &str) -> Result<()> {
+    tracing::info!("Starting validation for content length: {}", content.len());
+    // Check for circleci CLI
+    if Command::new("circleci")
+        .arg("version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_err()
+    {
+        tracing::warn!("[DEBUG] circleci CLI not found, skipping validation");
+        return Ok(()); // Skip if not installed
+    }
+
+    let mut child = Command::new("circleci")
+        .arg("config")
+        .arg("validate")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(content.as_bytes())?;
+    }
+
+    let output = child.wait_with_output()?;
+    tracing::info!("[DEBUG] CircleCI validate status: {:?}", output.status);
+
+    if !output.stdout.is_empty() {
+        tracing::warn!("{}", String::from_utf8_lossy(&output.stdout));
+    }
+    if !output.stderr.is_empty() {
+        tracing::warn!("{}", String::from_utf8_lossy(&output.stderr));
+    }
+
+    if !output.status.success() {
+        bail!("CircleCI validation failed");
+    }
+
+    Ok(())
+}
+
+pub(crate) fn extract_workflow_conditions(
+    schema: &CigenSchema,
+) -> Result<BTreeMap<String, Vec<WorkflowRunCondition>>> {
+    let mut map = BTreeMap::new();
+    for workflow in &schema.workflows {
+        let mut conditions = Vec::new();
+        for proto_cond in &workflow.run_when {
+            conditions.push(WorkflowRunCondition::from_proto(proto_cond)?);
+        }
+        map.insert(workflow.id.clone(), conditions);
+    }
+    Ok(map)
+}
