@@ -293,7 +293,68 @@ The store never decides a skip: `cigen hash` runs before kache is installed, and
 aren't supported yet. Its full reference is
 [`src/modules/kache/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/kache/README.md).
 
+## The `ruby` module
+
+> **Unreleased.** The `ruby` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it.
+
+Installs Ruby, runs `bundle install` with the lockfile frozen, and caches the installed gems. For a project with these
+files:
+
+```ruby title="Gemfile"
+source 'https://rubygems.org'
+gem 'rspec'
+```
+
+```text title="Gemfile.lock"
+GEM
+  remote: https://rubygems.org/
+  specs:
+    rspec (3.13.0)
+
+DEPENDENCIES
+  rspec
+```
+
+```text title=".ruby-version"
+3.4.1
+```
+
+a job lists it in `modules:`:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules: [ruby]
+        inputs: ['lib/**', 'spec/**']
+        steps:
+          - run: bundle exec rspec
+```
+
+| Parameter | Default                                                                            | Meaning                                                                                                      |
+| --------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `version` | what `.ruby-version` or `.tool-versions` in `path` or the root says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has |
+| `install` | `true`                                                                             | run `bundle install` with the lockfile frozen                                                                |
+| `cache`   | `true`                                                                             | cache the installed gems                                                                                     |
+| `without` | `[]`                                                                               | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                      |
+| `path`    | `.`                                                                                | the directory holding the `Gemfile`                                                                          |
+
+On GitHub Actions it uses `ruby/setup-ruby`, pinned to a commit, with its Bundler cache. On CircleCI, Ruby comes from
+the job's image (a `cimg/ruby` or `ruby` image whose tag starts with the pinned version, or `version: preinstalled`),
+and the gem cache is keyed by the architecture, the exact Ruby the image runs and the lockfile, so gems built for one
+Ruby never load in another.
+
+A version without a patch (`3.4`) resolves the same way on every run: setup-ruby picks it from the version list in the
+commit the module pins, and on CircleCI the image decides; both are in the job's hash. A nightly build (`head`,
+`ruby-head`) is refused, since it changes under the same name. `Gemfile`, the lockfile, `.bundle/config`, the gemspecs
+and the version files in `path` and above it are inputs; the installed gems never are. Its full reference is
+[`src/modules/ruby/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/ruby/README.md).
+
 ## More modules
 
-An S3-compatible store and Ruby with Bundler come next. The
+An S3-compatible store comes next. The
 [module catalogue](https://github.com/DocSpring/cigen/blob/main/src/modules/README.md) lists the ones that exist.

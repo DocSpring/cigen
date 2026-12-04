@@ -1,0 +1,21 @@
+provider: [github, circleci]
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+    jobs:
+      test:
+        image: cimg/ruby:3.4.1
+        modules: [ruby]
+        inputs: ["lib/**", "spec/**"]
+        steps:
+          - run: bundle exec rspec
+      api:
+        image: cimg/ruby:3.3.6
+        modules:
+          - ruby: { path: api, without: [development] }
+        inputs: ["api/app/**"]
+        steps:
+          - run: cd api && bundle exec rake test

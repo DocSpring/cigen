@@ -609,7 +609,8 @@ small mockci addition.
   package manager at the `packageManager` version, `restore_cache` keyed by `{{ arch }}` and the lockfile, the install,
   and `save_cache` of a fixed store directory.
 
-**`ruby`**: Ruby, Bundler, a frozen `bundle install` and the gem cache.
+**`ruby`**: Ruby, Bundler, a frozen `bundle install` and the gem cache. Built: STATUS ("What works") and
+`src/modules/ruby/README.md` describe it, and differ from this design where noted below it.
 
 | Parameter | Default                                                                  | Meaning                                           |
 | --------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
@@ -627,6 +628,10 @@ small mockci addition.
 - CircleCI: Ruby from the image, checked against the pin as for Node (`cimg/ruby`, `ruby`); `restore_cache` keyed by
   `{{ arch }}`, the Ruby version file and `Gemfile.lock`; `bundle config set --local path vendor/bundle`, `frozen true`
   and `without`, then `bundle install`; `save_cache` of `vendor/bundle`.
+- As built: GitHub always sets `ruby-version` (a version file at the root isn't one setup-ruby finds from `path`) and
+  writes `BUNDLE_WITHOUT` to `$GITHUB_ENV` so later steps agree; CircleCI sets Bundler's settings in `$BASH_ENV`
+  rather than writing `.bundle/config` (an input), and keys the cache by the exact Ruby the image runs rather than the
+  version file, so a loose pin can't restore gems built for another Ruby. Nightly builds are refused.
 
 **`kache`**: the [kache](https://github.com/kunobi-ninja/kache) build cache for a job's Rust compiles. Built (PR #89):
 STATUS ("What works") and `src/modules/kache/README.md` describe it. The rules it keeps, for any cache module that

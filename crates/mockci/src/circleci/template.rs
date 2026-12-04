@@ -1,5 +1,5 @@
 //! Cache key templates: `{{ checksum "file" }}`, `{{ .Branch }}`, `{{ .Revision }}`,
-//! `{{ .Environment.NAME }}` and `{{ epoch }}`. Anything else is an error.
+//! `{{ .Environment.NAME }}`, `{{ epoch }}` and `{{ arch }}`. Anything else is an error.
 
 use super::paths::JobDirs;
 use anyhow::{Context as _, Result, bail};
@@ -50,6 +50,18 @@ fn expand(expression: &str, ctx: &Context) -> Result<String> {
         ".Branch" => ctx.branch.to_string(),
         ".Revision" => ctx.revision.to_string(),
         "epoch" => ctx.epoch.to_string(),
+        "arch" => arch(),
         other => bail!("mockci doesn't model `{{{{ {other} }}}}` in cache keys"),
     })
+}
+
+/// What CircleCI renders for `{{ arch }}`: the runner's OS and CPU (`arch1-linux-amd64-6_85`).
+/// mockci runs every job on the host, so it's the host's, and the same for every job.
+fn arch() -> String {
+    let cpu = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    format!("arch1-{}-{cpu}", std::env::consts::OS)
 }
