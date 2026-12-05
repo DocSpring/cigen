@@ -94,11 +94,10 @@ fn circleci_one_parallel_container_on_an_older_toolchain_records_nothing() {
 
 #[test]
 fn circleci_a_job_named_like_another_jobs_toolchain_copies_still_needs_its_own_markers() {
-    // `test.toolchains` fails, so it leaves no marker. `test`'s containers hand their toolchains
-    // to its recorder in the workspace the gate reads, and they mustn't pass for its markers.
-    // Two things keep them apart: the job is generated as `test_toolchains` (a provider's job
-    // name has no `.`), and the copies sit in `test/`'s own directory, which the gate counts
-    // only at its top.
+    // `test.toolchains` fails, so it leaves no marker, and `test`'s toolchain copies in the
+    // workspace mustn't pass for one. The job is generated as `test_toolchains` (a provider's job
+    // name has no `.`, `orchestrator::job_names`), so no job's marker directory can be another's
+    // `<job>/toolchains`: this guards that renaming, whatever the copies' layout.
     let failing = "      test.toolchains:\n        image: cimg/base:current\n        \
                    steps:\n          - run: { name: Fail, command: exit 1 }\n";
     let repo = project_with("circleci", "", PARALLEL, failing);
@@ -111,6 +110,26 @@ fn circleci_a_job_named_like_another_jobs_toolchain_copies_still_needs_its_own_m
         Outcome::Failure,
         "{report}"
     );
+    assert_eq!(
+        report.job("cigen_gate").result,
+        Outcome::Failure,
+        "{report}"
+    );
+}
+
+/// A parallel job's containers keep their toolchain copies inside its marker directory, so the
+/// gate must count only the markers directly in it: counted recursively, container 0's copies
+/// would pass for the marker of a container that failed.
+#[test]
+fn circleci_a_parallel_job_one_of_whose_containers_failed_fails_the_gate() {
+    let fail_one = "          - run:\n              name: Fail on container 1\n              \
+                    command: '[ \"${CIRCLE_NODE_INDEX:-0}\" != 1 ] || exit 1'\n";
+    let repo = project_with("circleci", "", PARALLEL, fail_one);
+    let server = dist(SHA_A);
+    let mut sim = simulator(&repo, server.path(), server.path());
+    let sha = repo.commit("initial");
+    let report = support::circleci::run(&mut sim, "main", &sha);
+    assert_eq!(report.job("test").result, Outcome::Failure, "{report}");
     assert_eq!(
         report.job("cigen_gate").result,
         Outcome::Failure,
