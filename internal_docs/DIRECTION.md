@@ -882,8 +882,10 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
 - **CRLF.** cigen hashes the files on disk, so with `core.autocrlf` on, a Windows hash covers the CRLF text the build
   reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
-  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. cigen's own `*.sh`
-  files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
+  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. For the same reason
+  the planner (on Linux) leaves Windows jobs out and they check their own pass; mockci's checkout uses
+  `core.autocrlf=true` on a `windows-*` runner, so a test catches a Windows job hashed anywhere but on Windows. cigen's
+  own `*.sh` files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
 - **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
   match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
   matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). Git for Windows
