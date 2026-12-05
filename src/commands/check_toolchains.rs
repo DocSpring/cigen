@@ -17,10 +17,25 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Args)]
 pub struct CheckToolchainsArgs {
-    /// The file `cigen hash --toolchains` wrote: each Rust toolchain the job hashed, with the
-    /// checksum of the manifest it hashed (`{}` for none). The hash step always writes it, so
-    /// a missing or unreadable file fails the check.
+    /// The file `cigen hash --toolchains` wrote: the job's hash, and each Rust toolchain it
+    /// hashed with the checksum of the manifest it hashed. The hash step always writes it, so a
+    /// missing or unreadable file fails the check.
     pub file: PathBuf,
+
+    /// The job's hash, as its hash step printed it: the file must hold the same, so one that a
+    /// step overwrote (`{}`, or another job's) can't let the job record.
+    #[arg(long = "hash", value_name = "HASH")]
+    pub hash: String,
+}
+
+/// What `cigen hash --toolchains` writes.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct Toolchains {
+    /// The job's hash.
+    pub hash: String,
+    /// Each Rust toolchain the job's own modules hashed (`stable`, `stable-aarch64-apple-darwin`),
+    /// with the sha256 of the manifest it hashed.
+    pub toolchains: BTreeMap<String, String>,
 }
 
 /// The shortest `update-hashes` entry taken as a checksum: rustup writes 20 hex digits.
@@ -29,7 +44,7 @@ const SHORTEST: usize = 16;
 pub fn check_toolchains_command(args: CheckToolchainsArgs) -> Result<bool> {
     // Something removed the file (a step that cleans up), or it isn't what the hash step
     // wrote: what the job hashed is unknown, so it mustn't record.
-    let channels = match read(&args.file) {
+    let channels = match read(&args.file, &args.hash) {
         Ok(channels) => channels,
         Err(error) => {
             println!(
@@ -72,10 +87,21 @@ pub fn check_toolchains_command(args: CheckToolchainsArgs) -> Result<bool> {
     Ok(all_match)
 }
 
-fn read(file: &Path) -> Result<BTreeMap<String, String>> {
+/// The toolchains in `file`, if it's the record of the hash `hash`.
+fn read(file: &Path, hash: &str) -> Result<BTreeMap<String, String>> {
     let text =
         std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("parsing {}", file.display()))
+    let written: Toolchains =
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", file.display()))?;
+    if hash.trim().is_empty() || written.hash != hash.trim() {
+        anyhow::bail!(
+            "{} is the record of hash `{}`, not of this job's hash `{}`",
+            file.display(),
+            written.hash,
+            hash.trim()
+        );
+    }
+    Ok(written.toolchains)
 }
 
 /// `$RUSTUP_HOME`, else `.rustup` in the home directory.

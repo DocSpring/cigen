@@ -15,16 +15,53 @@
 //! Outside one, the same rules are applied to the files on disk. Matching too little is a false
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
+mod disk;
+mod gitlinks;
+
+pub use disk::files_under;
+pub use gitlinks::{pins as submodule_pins, unchecked_submodule};
+
+use disk::files_on_disk;
+
 use anyhow::{Context, Result, bail};
-use globset::{GlobBuilder, GlobSetBuilder};
 use std::path::{Path, PathBuf};
 
 /// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
 pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
+    list(base_dir, pattern, None)
+}
+
+/// What hashing `pattern` reads: [`list_files`], and every submodule the pattern could match a
+/// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]).
+pub fn list_inputs(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
+    list(base_dir, pattern, Some(gitlinks::reaches_inside))
+}
+
+/// What hashing a pattern cigen adds itself reads (`**/package.json`, a module's lockfile):
+/// [`list_files`], and each submodule its literal leading segments reach inside
+/// ([`gitlinks`]), so a pattern that could match anywhere doesn't count every submodule's pin.
+pub fn list_derived(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
+    list(base_dir, pattern, Some(gitlinks::reaches_literally))
+}
+
+/// `reaches` says which submodules the pattern counts by their pins: `None` for none.
+fn list(
+    base_dir: &Path,
+    pattern: &str,
+    reaches: Option<gitlinks::Reaches>,
+) -> Result<Vec<PathBuf>> {
     let globs = globs(pattern)?;
     let mut files = match tracked_files(base_dir, pattern, &globs)? {
-        Some(files) => files,
-        None => files_on_disk(base_dir, pattern, &globs)?,
+        Some(mut files) => {
+            if let Some(reaches) = reaches {
+                files.extend(gitlinks::reached(base_dir, &globs, reaches)?);
+            }
+            files
+        }
+        None => {
+            gitlinks::refuse_outside_git(base_dir)?;
+            files_on_disk(base_dir, pattern, &globs)?
+        }
     };
     files.sort();
     files.dedup();
@@ -191,157 +228,5 @@ pub fn slash(path: &Path) -> String {
         .join("/")
 }
 
-/// Every file under the directory `dir` (relative to `base_dir`; empty for the root), relative
-/// to `base_dir` and sorted: tracked files in a git repository, else the files on disk. Links
-/// count as files and aren't followed, as in `git ls-files`.
-pub fn files_under(base_dir: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
-    let dir_text = dir.to_string_lossy();
-    let output = crate::git::command(base_dir)
-        .args(["ls-files", "-z", "--"])
-        .arg(if dir_text.is_empty() {
-            ":(literal).".to_string()
-        } else {
-            format!(":(literal){dir_text}")
-        })
-        .env("LC_ALL", "C")
-        .output()
-        .with_context(|| format!("running git ls-files for `{dir_text}`"))?;
-    let mut files: Vec<PathBuf> = if output.status.success() {
-        String::from_utf8(output.stdout)
-            .context("git ls-files printed a non-UTF-8 path")?
-            .split('\0')
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-            .collect()
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if !stderr.contains("not a git repository") {
-            bail!("git ls-files failed for `{dir_text}`: {}", stderr.trim());
-        }
-        let mut files = Vec::new();
-        for entry in walkdir::WalkDir::new(base_dir.join(dir))
-            .into_iter()
-            .filter_entry(|entry| entry.file_name() != ".git")
-        {
-            let entry = entry.with_context(|| format!("listing files under `{dir_text}`"))?;
-            if entry.file_type().is_file() || entry.path_is_symlink() {
-                let relative = entry
-                    .path()
-                    .strip_prefix(base_dir)
-                    .expect("walkdir yields paths under its root");
-                files.push(relative.to_path_buf());
-            }
-        }
-        files
-    };
-    files.sort();
-    Ok(files)
-}
-
-/// The same globs, applied to the files on disk.
-fn files_on_disk(base_dir: &Path, pattern: &str, globs: &[String; 2]) -> Result<Vec<PathBuf>> {
-    let mut set = GlobSetBuilder::new();
-    for glob in globs {
-        set.add(
-            GlobBuilder::new(glob)
-                .literal_separator(true)
-                .backslash_escape(true)
-                .build()
-                .with_context(|| invalid_glob(pattern))?,
-        );
-    }
-    let set = set.build().with_context(|| invalid_glob(pattern))?;
-    let mut files = Vec::new();
-    for entry in walkdir::WalkDir::new(base_dir)
-        .into_iter()
-        .filter_entry(|entry| entry.file_name() != ".git")
-    {
-        let entry = entry.with_context(|| format!("listing files under {}", base_dir.display()))?;
-        // git tracks a symlink as a file of its own (it never descends into one), so a link
-        // counts as a file here too, whatever it points at.
-        if !entry.file_type().is_file() && !entry.path_is_symlink() {
-            continue;
-        }
-        let relative = entry
-            .path()
-            .strip_prefix(base_dir)
-            .expect("walkdir yields paths under its root");
-        if set.is_match(slash(relative)) {
-            files.push(relative.to_path_buf());
-        }
-    }
-    Ok(files)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::{check_separators, globs, slash};
-    use std::path::Path;
-
-    #[test]
-    fn a_windows_separator_is_refused_and_an_escape_is_not() {
-        for pattern in [
-            r"docs\guide",
-            r"docs\**",
-            r"docs/guide\b.md",
-            r"src\",
-            r"docs\\guide",
-            r"docs/guide\\",
-        ] {
-            let error = check_separators(pattern).unwrap_err().to_string();
-            assert!(
-                error.contains("separate directories with `/`"),
-                "{pattern}: {error}"
-            );
-            assert!(globs(pattern).is_err(), "{pattern}");
-        }
-        assert!(
-            check_separators(r"docs\guide")
-                .unwrap_err()
-                .to_string()
-                .contains("(`docs/guide`)")
-        );
-        for pattern in [r"a\*.md", r"a\?", r"\[x\]", r"\{a\}", "docs/**"] {
-            check_separators(pattern).unwrap_or_else(|error| panic!("{pattern}: {error}"));
-        }
-    }
-
-    #[test]
-    fn escapes_reach_git_as_classes() {
-        assert_eq!(super::git_glob(r"docs/\[x\].md"), "docs/[[]x[]].md");
-        assert_eq!(super::git_glob(r"a\*b\?"), "a[*]b[?]");
-        assert_eq!(super::git_glob(r"\{a\}"), "{a}");
-        assert_eq!(super::git_glob("docs/**"), "docs/**");
-    }
-
-    #[test]
-    fn slash_joins_components_with_slashes() {
-        assert_eq!(slash(Path::new("docs/guide/b.md")), "docs/guide/b.md");
-        assert_eq!(slash(Path::new("README.md")), "README.md");
-        // On Linux and macOS a backslash is part of a name.
-        #[cfg(unix)]
-        assert_eq!(slash(Path::new("odd\\name/b.md")), "odd\\name/b.md");
-        #[cfg(windows)]
-        assert_eq!(slash(Path::new("docs\\guide\\b.md")), "docs/guide/b.md");
-    }
-
-    #[test]
-    fn globs_follow_gitignore() {
-        let cases = [
-            ("*.md", "**/*.md"),
-            ("/*.md", "*.md"),
-            ("./*.md", "*.md"),
-            ("docs/*.md", "docs/*.md"),
-            ("/docs/", "docs"),
-            ("docs/", "**/docs"),
-            ("Cargo.lock", "**/Cargo.lock"),
-            ("src/**", "src/**"),
-        ];
-        for (pattern, expected) in cases {
-            let [glob, under] = globs(pattern).unwrap();
-            assert_eq!(glob, expected, "{pattern}");
-            assert_eq!(under, format!("{expected}/**"), "{pattern}");
-        }
-        assert!(globs("/").is_err());
-    }
-}
+mod tests;
