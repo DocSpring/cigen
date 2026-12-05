@@ -125,8 +125,12 @@ On top of the job's `inputs`, a job's hash covers:
   binary, a README, text that isn't UTF-8) makes the job always run, since it may find its own place in ways cigen
   can't check. Only a composite or Docker action hashes, so every JavaScript action always runs, and a Docker action's
   `entrypoint` must be `sh` or `bash`, or left to the image. There's no setting to vouch for any other action: keep its
-  logic in shell, or use a remote action pinned to a commit SHA. A shell script can still find its own place in ways
-  no list of words covers, and one that does may skip when a file it reaches changed. A Docker action's image is
+  logic in shell, or use a remote action pinned to a commit SHA. Some routes still skip when a file they reach
+  changed: a step's `shell:` other than bash or sh (`python {0}`); a backslash-continued line, a backtick, or a `(` or
+  `{` inside a word before the action path; a path to the action's files from the workspace
+  (`python3 .github/actions/x/main.sh`) or a `working-directory:` into the action; a `sh` or `bash` that isn't the
+  system's (the action's own `bin/sh`, a `PATH=` before it), and aliases or functions named `sh`, `bash` or
+  `source`. A shell script can also find its own place in ways no list of words covers. A Docker action's image is
   hashed by its name: a Dockerfile `FROM` without a digest, or `image: docker://x:tag`, can change with no change to
   the hash; pin a digest. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action.
   Anything else

@@ -988,11 +988,17 @@ What the code does today, checked against the code in December 2026. Where cigen
     file besides its `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a
     `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`,
     `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript,
-    Python or PowerShell action always runs; no setting vouches for one. What runs a file decides its language, not its
-    name: a literal file under the action path counts only as the command itself with a `sh` or `bash` shebang, or after
-    `sh`, `bash`, `source` or `.` (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a
-    Docker `entrypoint` only as `sh` or `bash`. The shell can find its own place in ways a list of words can't fully
-    cover, and a script that does so may false-skip.
+    Python or PowerShell action always runs; no setting vouches for one. A literal file named through the action path
+    counts only as the command itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`
+    (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
+    `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
+    `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a
+    backtick, or a `(` or `{` inside a word before the action path, which hides what runs the file; a path to the
+    action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name under a
+    `working-directory:` into the action, or such references inside the action's shell files, none of which name the
+    action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary, a
+    `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own
+    place in ways a list of words can't fully cover, and a script that does so may false-skip.
     A path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`,
     `env | grep`) isn't seen.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
