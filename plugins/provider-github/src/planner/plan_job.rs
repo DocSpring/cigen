@@ -175,6 +175,12 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
         }
     }
     for (name, reason) in &planning.always {
+        let job = planning
+            .jobs
+            .iter()
+            .find(|job| job.id == *name)
+            .expect("a workflow job");
+        let reason = cigen::planning::reason_text(reason, job, planning.jobs, planning.install_job);
         args.push(format!(
             "--always {}",
             shell_quote(&format!("{name}={reason}"))

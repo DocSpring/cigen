@@ -184,8 +184,9 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
   are handled) isn't seen. Declare the files it uses in `inputs`.
 - A `cd` through a symbolic link is followed by name, so `cd link && sh ../check.sh` is looked up beside the link, not
   beside the directory it points to.
-- A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
-  the job.
+- Image tags (`rust:latest`) are resolved to the digest their registry gives when the job is hashed (see
+  [moving image tags](/docs/skipping/#moving-image-tags)). A private image runs its job every time, unless it's pinned
+  by digest.
 - Floating Rust channels and the `node` module's loose Node versions are resolved (see
   [floating toolchains](/docs/skipping/#floating-toolchains)).
 - Only the `rust` module's toolchain is resolved. A toolchain a step installs itself (`dtolnay/rust-toolchain@stable`,

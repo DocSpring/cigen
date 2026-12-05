@@ -19,12 +19,16 @@ jobs:
 ```
 
 - Always give a version or an image: there's no default. Quote decimal versions (`'16.10'`).
-- To rerun when the image itself changes, pin a digest: `postgres: { image: 'postgres:17@sha256:<digest>' }`. A tag
-  such as `17` is hashed as written, never resolved, so a job can skip after the tag moves.
+- A tag such as `17` resolves to its digest when the job hashes, so the job reruns when the tag moves; a private image
+  that can't be looked up runs every time. Pin a digest (`postgres: { image: 'postgres:17@sha256:<digest>' }`) to run
+  the exact image the job hashed.
 - Connect with the variables it sets: `DATABASE_URL` (one database), `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`/
   `PGDATABASE`, `REDIS_URL`, `MYSQL_HOST`/`MYSQL_TCP_PORT`. The `mysql` client logs in from the `~/.my.cnf` the
   module writes, so `mysql -e 'select 1'` works as is. Don't hard-code `localhost` or a port: on GitHub
   the host and port differ between container and runner jobs.
+- Rails with parallel tests (`parallelize`) needs `database_url: false`: a `DATABASE_URL` overrides `database.yml` for
+  every worker, so they'd share one database. `database_url: TEST_DATABASE_URL` puts the URL in another variable; it needs exactly one database, and a name the
+  module or CI already sets is refused.
 - Set a database name or user with `env`, such as `postgres: { version: '17', env: { POSTGRES_DB: app_test } }`.
   Credentials must be letters, digits, `.`, `_` or `-`.
 - On CircleCI, the job needs a container `image` with bash in it (the module waits for the services' ports with bash).

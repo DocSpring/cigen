@@ -33,6 +33,7 @@ pub fn config_to_proto(
         }
     }
 
+    let skip_flows = crate::skip_flow::SkipFlows::new(config);
     CigenSchema {
         version: "1".to_string(),
         project: None,
@@ -40,7 +41,7 @@ pub fn config_to_proto(
         jobs: config
             .jobs
             .iter()
-            .map(|(id, job)| job_to_proto(config, id, job, provider))
+            .map(|(id, job)| job_to_proto(config, &skip_flows, id, job, provider))
             .collect(),
         caches: BTreeMap::new(),
         runners: BTreeMap::new(),
@@ -118,6 +119,7 @@ fn command_parameter_to_proto(parameter: &schema::CommandParameter) -> ProtoComm
 
 fn job_to_proto(
     config: &schema::CigenConfig,
+    skip_flows: &crate::skip_flow::SkipFlows,
     id: &str,
     job: &schema::Job,
     provider: &str,
@@ -179,7 +181,7 @@ fn job_to_proto(
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
-        skip_flow: skip_flow(config, id, provider),
+        skip_flow: skip_flow(config, skip_flows, id, provider),
         skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
         matrix_entry: if job.matrix_entry.is_empty() {
@@ -248,8 +250,13 @@ fn workflow_condition_to_proto(
 
 /// Whether the job gets a skip flow. One that would but for a directory cigen can't place
 /// gets a warning, since it loses its skipping silently otherwise.
-fn skip_flow(config: &schema::CigenConfig, id: &str, provider: &str) -> bool {
-    match crate::skip_flow::skip_flow(config, id, provider) {
+fn skip_flow(
+    config: &schema::CigenConfig,
+    skip_flows: &crate::skip_flow::SkipFlows,
+    id: &str,
+    provider: &str,
+) -> bool {
+    match skip_flows.of(id, provider) {
         Ok(()) => true,
         Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
             // Each entry is a word in backticks, as written, or a description.

@@ -25,6 +25,14 @@ pub(super) struct JobHasher<'a, 'f> {
     chain: Vec<String>,
     /// The pipeline values each job uses, mixed into its own digest.
     pipeline: &'a PipelineValues,
+    /// The GitHub matrix entry of the job being explained (`--matrix`), for its images only:
+    /// a job it needs runs no entry of it.
+    github_entry: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The image tags (not digests) of every job hashed so far, the needed jobs' included.
+    image_tags: std::collections::BTreeSet<String>,
+    /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
+    /// worked out on first use.
+    generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -37,7 +45,19 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             done: BTreeMap::new(),
             chain: Vec::new(),
             pipeline: &super::pipeline::NONE,
+            github_entry: None,
+            image_tags: Default::default(),
+            generated_needs: None,
         }
+    }
+
+    /// Fills `${{ matrix.<key> }}` in the explained job's images from `entry`.
+    pub fn with_github_matrix_entry(
+        mut self,
+        entry: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> Self {
+        self.github_entry = entry;
+        self
     }
 
     /// Mixes the pipeline values each job uses into its digest.
@@ -55,7 +75,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         generated_modules: Option<&str>,
     ) -> Result<(Vec<u8>, JobHash)> {
         self.enter(job_id)?;
-        let explained = self.compute(job_id, generated_modules)?;
+        let entry = self.github_entry.clone();
+        let explained = self.compute(job_id, generated_modules, entry)?;
         self.chain.pop();
         Ok(explained)
     }
@@ -74,7 +95,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         let digest = if matrix {
             self.instances_digest(job_id)?
         } else {
-            self.compute(job_id, None)?.0
+            self.compute(job_id, None, None)?.0
         };
         self.chain.pop();
         self.done.insert(job_id.to_string(), digest.clone());
@@ -85,11 +106,16 @@ impl<'a, 'f> JobHasher<'a, 'f> {
     fn instances_digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
         let (base_dir, chain, pipeline) = (self.base_dir, &self.chain, self.pipeline);
         let files = &mut *self.files;
-        super::matrix::instances_digest(self.config, job_id, |config| {
+        let mut image_tags = std::collections::BTreeSet::new();
+        let digest = super::matrix::instances_digest(self.config, job_id, |config| {
             let mut hasher = JobHasher::new(config, base_dir, files).with_pipeline_values(pipeline);
             hasher.chain = chain.clone();
-            Ok(hasher.compute(job_id, None)?.0)
-        })
+            let digest = hasher.compute(job_id, None, None)?.0;
+            image_tags.append(&mut hasher.image_tags);
+            Ok(digest)
+        });
+        self.image_tags.append(&mut image_tags);
+        digest
     }
 
     fn enter(&mut self, job_id: &str) -> Result<()> {
@@ -98,7 +124,25 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         Ok(())
     }
 
-    fn compute(&mut self, job_id: &str, generated: Option<&str>) -> Result<(Vec<u8>, JobHash)> {
+    /// The jobs `job_id` needs as generated: its own `needs`, resolved, and the jobs its stage
+    /// brings in.
+    fn needs_of(&mut self, job_id: &str) -> Result<Vec<String>> {
+        if self.generated_needs.is_none() {
+            self.generated_needs = Some(crate::orchestrator::generated_needs(self.config)?);
+        }
+        let generated = self.generated_needs.as_ref().expect("just worked out");
+        Ok(generated
+            .get(job_id)
+            .map(|needs| needs.iter().cloned().collect())
+            .unwrap_or_default())
+    }
+
+    fn compute(
+        &mut self,
+        job_id: &str,
+        generated: Option<&str>,
+        github_entry: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> Result<(Vec<u8>, JobHash)> {
         let config = self.config;
         let base_dir = self.base_dir;
         let job = config
@@ -127,13 +171,16 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         hasher.update(b"\0workflow\0");
         hasher.update(workflow_settings.as_bytes());
 
-        let derived = inputs::derive(config, job_id, base_dir)?;
-        for (label, json) in &derived.config {
-            hasher.update(b"\0derived\0");
-            hasher.update(label.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(json.as_bytes());
-        }
+        // The job's images are filled in with its own matrix entry and pipeline values.
+        let pipeline_values = self.pipeline.used_by(job_id)?;
+        let context = super::floating::ImageContext {
+            github_entry,
+            pipeline: pipeline_values.clone(),
+        };
+        let derived = super::floating::with_image_context(context, || {
+            inputs::derive(config, job_id, base_dir)
+        })?;
+        super::derived_config::update(&mut hasher, &derived.config);
         for rel in &derived.files {
             let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;
             hasher.update(b"\0file\0");
@@ -182,6 +229,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                     release_outputs.insert(output.clone(), release.clone());
                 }
             }
+            if pin.toolchain == super::floating::IMAGE
+                && !matches!(super::floating::ImageRef::parse(&pin.channel), Ok(None))
+            {
+                self.image_tags.insert(pin.channel.clone());
+            }
             hasher.update(b"\0floating\0");
             hasher.update(pin.toolchain.as_bytes());
             hasher.update([0u8]);
@@ -193,9 +245,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
         let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
 
-        // The jobs it needs, each by its whole hash (see `needs`).
+        // The jobs it needs as generated, its stage's included, each by its whole hash.
+        let job_needs = self.needs_of(job_id)?;
         let mut needs = Vec::new();
-        needs::hash_needs(job_id, &job.needs, &mut hasher, &mut |need| {
+        needs::hash_needs(job_id, &job_needs, &mut hasher, &mut |need| {
             let digest = self.digest(need)?;
             needs.push(NeededJob {
                 job: need.to_string(),
@@ -204,7 +257,6 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             Ok(digest)
         })?;
 
-        let pipeline_values = self.pipeline.used_by(job_id)?;
         super::pipeline::mix(&mut hasher, &pipeline_values);
 
         let digest = hasher.finalize().to_vec();
@@ -228,6 +280,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             hash: hex::encode(&digest),
             node_releases,
             release_outputs,
+            image_tags: self.image_tags.iter().cloned().collect(),
         };
         Ok((digest, explained))
     }

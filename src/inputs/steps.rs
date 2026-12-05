@@ -154,9 +154,10 @@ impl<'a> Walk<'a> {
         // parameters it puts into them as plain values (`crate::modules::plain_parameters`),
         // and the module's entry and inputs hash them. Each step runs in a shell of its own,
         // so where they move doesn't carry over.
-        let (before, after) = job.module_steps;
-        let end = job.steps.len().saturating_sub(after).max(before);
-        let own = job.steps.get(before..end).unwrap_or_default();
+        let own: Vec<_> = (job.steps.iter().enumerate())
+            .filter(|(index, _)| !job.module_steps.contains(index))
+            .map(|(_, step)| step)
+            .collect();
         self.value(&serde_json::to_value(own)?, &starts)?;
         for name in commands {
             self.value(

@@ -28,6 +28,17 @@ pub fn run(repo: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::Ou
     command.output().expect("run cigen replay")
 }
 
+/// The message of the one error a failed `cigen replay --format json` printed on stdout.
+pub fn error_message(output: &std::process::Output) -> String {
+    assert!(!output.status.success(), "cigen replay succeeded");
+    let failure: Value =
+        serde_json::from_slice(&output.stdout).expect("replay prints its errors as JSON");
+    failure["errors"][0]["message"]
+        .as_str()
+        .expect("an error message")
+        .to_string()
+}
+
 /// `(ran, skipped)` for `job`.
 pub fn counts(report: &Value, job: &str) -> (u64, u64) {
     let job = &report["jobs"][job];

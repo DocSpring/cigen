@@ -12,17 +12,17 @@ workflows:
   ci:
     jobs:
       test:
-        image: rust:latest
+        image: ubuntu-latest
         inputs: ['src/**']
         steps:
           - run: cargo test --locked
       docs:
-        image: node:24
+        image: ubuntu-latest
         inputs: ['docs/**']
         steps:
           - run: npm run docs
       audit:
-        image: rust:latest
+        image: ubuntu-latest
         steps:
           - run: cargo audit
 "#;
@@ -255,7 +255,7 @@ fn replay_leaves_no_worktree_behind() {
 fn workflow_picks_which_workflows_to_replay() {
     // Triggers aren't modelled, so a release workflow would count on every commit.
     let config = format!(
-        "{CONFIG}  release:\n    jobs:\n      publish:\n        image: rust:latest\n        steps:\n          - run: cargo publish\n"
+        "{CONFIG}  release:\n    jobs:\n      publish:\n        image: ubuntu-latest\n        steps:\n          - run: cargo publish\n"
     );
     let repo = FixtureRepo::new();
     repo.write("cigen.yml", &config).write("src/lib.rs", "v1");

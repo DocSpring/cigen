@@ -16,6 +16,7 @@ mod db;
 mod event;
 pub mod expr;
 pub mod git;
+mod github_context;
 mod graph;
 mod interrupt;
 mod job;

@@ -2,33 +2,43 @@
 //! what to change. `cigen validate --format json` prints them as they are; the text form is
 //! their `Display`.
 
+use super::code::ErrorCode;
 use serde::Serialize;
 use std::fmt;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
-/// One problem in a config.
+/// One problem in a config. Kept at 120 bytes or less, clippy's limit for an error returned by
+/// value (`result_large_err`): hence a `u32` line and a boxed provider code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ConfigError {
+    /// What kind of problem it is, as a stable name
+    pub code: ErrorCode,
     /// The file the problem is in, when it's known
     pub file: Option<PathBuf>,
     /// The 1-based line in `file`, when it's known (YAML syntax errors)
-    pub line: Option<usize>,
+    pub line: Option<NonZeroU32>,
     /// The key path in the config document, outermost first: `["workflows", "ci", "jobs", "test"]`
     pub path: Vec<String>,
     /// What's wrong
     pub message: String,
     /// What to change, when cigen can tell
     pub suggestion: Option<String>,
+    /// For a `provider_error`, the provider's own code for it (`GITHUB_GENERATE_ERROR`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_code: Option<Box<str>>,
 }
 
 impl ConfigError {
-    pub fn new(message: impl Into<String>) -> Self {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
+            code,
             file: None,
             line: None,
             path: Vec::new(),
             message: message.into(),
             suggestion: None,
+            provider_code: None,
         }
     }
 
@@ -44,7 +54,7 @@ impl ConfigError {
     }
 
     pub fn on_line(mut self, line: usize) -> Self {
-        self.line = Some(line);
+        self.line = u32::try_from(line).ok().and_then(NonZeroU32::new);
         self
     }
 
@@ -120,7 +130,7 @@ mod tests {
 
     #[test]
     fn the_text_form_puts_the_location_first_and_the_fix_last() {
-        let error = ConfigError::new("unknown key `stpes`")
+        let error = ConfigError::new(ErrorCode::UnknownKey, "unknown key `stpes`")
             .in_file(Path::new(".cigen/workflows/ci/jobs/lint.yml"))
             .at(&["workflows", "ci", "jobs", "lint", "stpes"])
             .suggest("did you mean `steps`?");
@@ -129,7 +139,7 @@ mod tests {
             ".cigen/workflows/ci/jobs/lint.yml (at workflows.ci.jobs.lint.stpes): unknown key \
              `stpes`\n  help: did you mean `steps`?"
         );
-        let bare = ConfigError::new("broken")
+        let bare = ConfigError::new(ErrorCode::InvalidYaml, "broken")
             .in_file(Path::new("cigen.yml"))
             .on_line(3);
         assert_eq!(bare.to_string(), "cigen.yml:3: broken");

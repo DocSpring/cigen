@@ -49,6 +49,41 @@ workflows:
 A module's steps go after the checkout and the skip check, before the job's own steps. A module that saves a cache
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
+### Where module steps go
+
+To run a step of the job's own first, such as installing a native library a build needs, put a `- modules:` step where
+the modules' steps should go:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules: [rust]
+        inputs: ['src/**']
+        steps:
+          - run: sudo apt-get install -y libpq-dev
+          - modules: [rust]
+          - run: cargo test
+```
+
+`- modules: [rust]` places the modules named, in the order `modules:` lists them; `- modules: all` places every module
+the job lists. A module no `- modules:` step names keeps its place before the job's own steps. Steps a module adds after
+the job (a `save_cache`) stay at the end. The checkout and the skip check still come first, so a job that skips runs
+none of its steps, on either side of the marker.
+
+Where the marker is changes what the job runs, so moving it reruns the job. `cigen validate` refuses a marker that names
+a module the job doesn't list, places a module twice, is in a job with no modules or in a command's steps, or would run
+a module before one it needs (`playwright` before `node`, including a `playwright` left unplaced, so first, while `node`
+is placed later). A `- modules:` step has no other keys, so a CircleCI command named `modules` needs another name.
+
+A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which
+waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before the steps that use them: with
+`- modules: all` last, setup-node, setup-ruby and the services wait run after the job's own steps.
+
 Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
 the job's file and the fix. From 0.2.1 (unreleased, on `main`), it expands each module for every provider the config
@@ -235,13 +270,15 @@ workflows:
           - run: psql "$DATABASE_URL" -c 'select 1' && redis-cli -u "$REDIS_URL" ping
 ```
 
-| Parameter  | Default | Meaning                                                                    |
-| ---------- | ------- | -------------------------------------------------------------------------- |
-| `postgres` | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `redis`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `mysql`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+| Parameter      | Default        | Meaning                                                                    |
+| -------------- | -------------- | -------------------------------------------------------------------------- |
+| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none               |
 
-The job gets `DATABASE_URL` (when there's one database), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
+The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests,
+and `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
 for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
 the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions
 each service gets a health check that GitHub waits for, and the host and port are chosen when the job runs: a service's
@@ -250,9 +287,9 @@ image beside the job's container `image` (which it needs), and a step waits for 
 lists the module: a job that names another job's module service in its `services:` fails validation, since its hash
 wouldn't cover that service.
 
-There's no default version. The hash holds the image reference as you wrote it: a tag such as `postgres:17` isn't
-resolved, so when it moves to a new release a job that passed can still skip. Pin a digest
-(`postgres: { image: 'postgres:17@sha256:<digest>' }`) to rerun when the image changes. Its full reference is
+There's no default version. The hash holds the digest a tag such as `postgres:17` points to when the job is hashed
+(see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
+(`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up. Its full reference is
 [`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
 
 ## The `kache` module
@@ -346,12 +383,17 @@ workflows:
 | `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                |
 | `cache`       | `true`                                                                                                | cache the installed gems                                                                                     |
 | `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                      |
+| `with`        | `[]`                                                                                                  | optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]`                       |
+| `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`   |
 | `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                          |
 | `save_branch` | `main`                                                                                                | on CircleCI, the only branch whose saved gems other branches restore                                         |
 
-The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the groups left out and
-the lockfile, so gems built for one Ruby never load in another. They're saved right after the install, before the job's
-own steps run.
+The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the Bundler groups and
+the lockfile, so gems built for one Ruby never load in another, and gems installed for one set of groups never restore
+into a job that installs another. The groups are `without`, `with` and `only`, else the `BUNDLE_WITHOUT`, `BUNDLE_WITH`
+or `BUNDLE_ONLY` the job sets in its own `env:`, and Bundler's local config (`.bundle/config` in `path`), which Bundler
+reads before the environment. `only` can't be combined with `with` or `without`. They're saved right
+after the install, before the job's own steps run.
 
 On GitHub Actions it uses `ruby/setup-ruby`, pinned to a commit, and caches with `actions/cache`, saving only under a
 trigger that runs its own ref's code: `pull_request_target`, `issue_comment` and `workflow_run` can build a pull

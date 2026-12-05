@@ -34,6 +34,7 @@ fn alone(build: &str) -> FixtureRepo {
 fn simulator(repo: &FixtureRepo) -> Simulator {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     sim
 }
 

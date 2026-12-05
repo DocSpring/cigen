@@ -22,11 +22,14 @@ fn circleci_keys_the_gem_cache_by_ruby_os_groups_branch_and_lockfile() {
         "echo \"export BUNDLE_PATH=\\\"$PWD/vendor/bundle\\\"\" >> \"$BASH_ENV\"",
         "echo 'export BUNDLE_FROZEN=true' >> \"$BASH_ENV\"",
         "mkdir -p vendor",
-        "RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; } > vendor/.cigen-ruby",
+        "RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; \
+         { printf '%s\\n' \"BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} \
+         BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; (cd . && cat \"${BUNDLE_APP_CONFIG:-.bundle}/config\") \
+         2>/dev/null || true; }; } > vendor/.cigen-ruby",
     ] {
         assert!(before[0].contains(expected), "{expected}\n{}", before[0]);
     }
-    let prefix = "ruby-v1-{{ arch }}-{{ checksum \"vendor/.cigen-ruby\" }}-all-";
+    let prefix = "ruby-v2-{{ arch }}-{{ checksum \"vendor/.cigen-ruby\" }}-";
     let lock = "{{ checksum \"Gemfile.lock\" }}";
     assert_eq!(
         before[1],
@@ -63,13 +66,16 @@ fn circleci_in_a_subdirectory_installs_and_caches_there() {
         before[0]
     );
     assert!(
-        before[0].contains("> api/vendor/.cigen-ruby"),
+        before[0].contains(
+            "printf '%s\\n' \"BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} \
+             BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; (cd api && cat \"${BUNDLE_APP_CONFIG:-.bundle}/config\") \
+             2>/dev/null || true; }; } > api/vendor/.cigen-ruby"
+        ),
         "{}",
         before[0]
     );
     assert!(
-        before[1]
-            .contains("-without:development-release/stable~{{ checksum \"api/gems.locked\" }}"),
+        before[1].contains("}}-release/stable~{{ checksum \"api/gems.locked\" }}"),
         "{}",
         before[1]
     );

@@ -1,0 +1,91 @@
+#!/bin/sh
+# Runs one of the pinned lint tools, fetching it first if this machine doesn't have that version yet:
+#
+#   scripts/tool typos -w src/main.rs
+#   scripts/tool actionlint
+#   scripts/tool lychee --offline docs/dist
+#
+# The commit hook and CI both run tools through this script, so they run the same version. Each tool is the release
+# archive GitHub lists for it, checked against the SHA-256 the releases API gives as its `digest`, unpacked into
+# ${XDG_CACHE_HOME:-~/.cache}/cigen-tools/<tool>-<version>. To upgrade one, change its version and its checksums
+# together.
+set -eu
+
+[ $# -gt 0 ] || { echo "usage: scripts/tool <typos|actionlint|lychee> [args...]" >&2; exit 2; }
+tool=$1
+shift
+
+case $(uname -s)-$(uname -m) in
+  Linux-x86_64) platform=linux-x64 ;;
+  Linux-aarch64 | Linux-arm64) platform=linux-arm64 ;;
+  Darwin-x86_64) platform=mac-x64 ;;
+  Darwin-arm64) platform=mac-arm64 ;;
+  *) platform=unknown ;;
+esac
+
+# Sets version, url and sum for $tool on $platform.
+case $tool-$platform in
+  typos-*)
+    version=1.53.0
+    base=https://github.com/crate-ci/typos/releases/download/v$version/typos-v$version
+    case $platform in
+      linux-x64) url=$base-x86_64-unknown-linux-musl.tar.gz sum=e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681 ;;
+      linux-arm64) url=$base-aarch64-unknown-linux-musl.tar.gz sum=836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6 ;;
+      mac-x64) url=$base-x86_64-apple-darwin.tar.gz sum=5324d78ad8e0ee0579e515fdfb473c5730b5c76ebbc3da99832f5c48bd08e3b2 ;;
+      mac-arm64) url=$base-aarch64-apple-darwin.tar.gz sum=a4877e9ec7062dcd4115a65184c31452dbdc59f06e42c81e13a2230710d92717 ;;
+      *) url= ;;
+    esac ;;
+  actionlint-*)
+    version=1.7.12
+    base=https://github.com/rhysd/actionlint/releases/download/v$version/actionlint_${version}
+    case $platform in
+      linux-x64) url=${base}_linux_amd64.tar.gz sum=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 ;;
+      linux-arm64) url=${base}_linux_arm64.tar.gz sum=325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6 ;;
+      mac-x64) url=${base}_darwin_amd64.tar.gz sum=5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644 ;;
+      mac-arm64) url=${base}_darwin_arm64.tar.gz sum=aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f ;;
+      *) url= ;;
+    esac ;;
+  lychee-*)
+    version=0.24.2
+    base=https://github.com/lycheeverse/lychee/releases/download/lychee-v$version/lychee
+    case $platform in
+      linux-x64) url=$base-x86_64-unknown-linux-musl.tar.gz sum=73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5 ;;
+      linux-arm64) url=$base-aarch64-unknown-linux-musl.tar.gz sum=5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535 ;;
+      mac-x64) url=$base-x86_64-apple-darwin.tar.gz sum=887503a9cff667d322b8d0892b40bf49976eb9507af8483220a3706cdad55978 ;;
+      mac-arm64) url=$base-aarch64-apple-darwin.tar.gz sum=c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977 ;;
+      *) url= ;;
+    esac ;;
+  *)
+    echo "scripts/tool: no pinned tool \`$tool\`: typos, actionlint or lychee" >&2
+    exit 2 ;;
+esac
+[ -n "$url" ] || { echo "scripts/tool: no pinned $tool for $(uname -s) $(uname -m): install $tool $version yourself" >&2; exit 1; }
+
+dir=${XDG_CACHE_HOME:-$HOME/.cache}/cigen-tools/$tool-$version
+if [ ! -x "$dir/$tool" ]; then
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  echo "scripts/tool: fetching $tool $version" >&2
+  curl -fsSL --retry 3 -o "$work/archive.tar.gz" "$url"
+  if command -v sha256sum > /dev/null; then
+    actual=$(sha256sum < "$work/archive.tar.gz" | cut -d ' ' -f 1)
+  else
+    actual=$(shasum -a 256 < "$work/archive.tar.gz" | cut -d ' ' -f 1)
+  fi
+  if [ "$actual" != "$sum" ]; then
+    echo "scripts/tool: the $tool archive doesn't match its pinned checksum (got $actual)" >&2
+    exit 1
+  fi
+  mkdir -p "$work/unpacked" "$(dirname "$dir")"
+  tar -xzf "$work/archive.tar.gz" -C "$work/unpacked"
+  binary=$(find "$work/unpacked" -type f -name "$tool" | head -n 1)
+  [ -n "$binary" ] || { echo "scripts/tool: no \`$tool\` in its archive" >&2; exit 1; }
+  # Into place in one step, so two runs at once never see half an install.
+  mkdir -p "$work/install"
+  mv "$binary" "$work/install/$tool"
+  chmod +x "$work/install/$tool"
+  mv "$work/install" "$dir.$$" && { mv "$dir.$$" "$dir" 2> /dev/null || rm -rf "$dir.$$"; }
+  rm -rf "$work"
+  trap - EXIT
+fi
+exec "$dir/$tool" "$@"
