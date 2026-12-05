@@ -33,6 +33,13 @@ Each release's section is its GitHub release notes.
   the planner runs it with the reason "a job it needs always runs". A need on the `cigen_install` job doesn't count.
   Give the needed job `inputs` to let both skip again.
 
+- In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
+  resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
+  Windows runners check text files out with CRLF, so the planner, hashing LF text on Linux, never matched the job's
+  hash: the job would never have skipped, and warned "cigen hash differs from the plan" on every run. As for any job
+  the planner leaves out, every job a Windows job needs now runs on every commit: a Linux build job that feeds a
+  Windows test job never skips under the planner (give it `skip: in_job` to let it check its own pass).
+
 - The generated install step installs cigen's Windows build under Git Bash, MSYS2's 64-bit shells (`UCRT64`,
   `CLANG64`, `CLANGARM64`) or Cygwin: Arm when `uname -s` ends in `-ARM64` (Git Bash runs as x64 there) or names
   `CLANGARM64`, x64 otherwise (#45). It reads the archive from stdin for `sha256sum` and extracts it from inside its
@@ -97,6 +104,11 @@ Each release's section is its GitHub release notes.
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
 - A scheduled run (`on: schedule`) never skips, and still records its pass.
+- `cigen replay` counts a job or matrix entry on Windows as skipping like any other, now that the install step installs
+  cigen's Windows build (#45), when the release it models has one (from 0.2.1; `CIGEN_REPLAY_VERSION` picks the
+  release, replay's own by default). With `cigen_install: { job }`, a run on another OS or architecture than the
+  install job (or on a runner cigen can't resolve) always runs, as does every run but a Linux one when cigen can't tell
+  the install job's platform, and the notes say why.
 - `cigen replay` resolves floating channels as of each commit's date. `--no-resolve` treats them as never changing, for
   offline use, and says that overstates skips.
 - CircleCI jobs skip when their inputs already passed. The generated setup workflow installs cigen, looks up each job's

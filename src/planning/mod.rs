@@ -5,8 +5,10 @@
 pub mod condition;
 mod install;
 pub mod local;
+mod os;
 
 pub use install::{cigen_from, install_job, runner_platforms};
+pub use os::WINDOWS_REASON;
 
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
@@ -56,6 +58,8 @@ pub fn unplanned_reason(
         Some(no_skip_flow_reason(job))
     } else if job.extra.contains_key("strategy") {
         Some(GITHUB_MATRIX)
+    } else if let Some(reason) = os::os_reason(job) {
+        Some(reason)
     } else if !job.checkout.is_empty() {
         Some("its checkout options differ from the planner's")
     } else {
