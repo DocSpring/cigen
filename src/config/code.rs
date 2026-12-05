@@ -86,6 +86,8 @@ error_codes! {
     ModulePlacement,
     /// A job that calls a reusable workflow and has a key only a job with steps can have
     ReusableCaller,
+    /// A generated GitHub workflow file over the 512,000 bytes GitHub runs
+    WorkflowTooLarge,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -142,6 +144,7 @@ mod tests {
         "invalid_module",
         "module_placement",
         "reusable_caller",
+        "workflow_too_large",
         "provider_error",
         "error",
     ];

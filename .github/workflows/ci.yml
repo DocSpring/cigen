@@ -107,11 +107,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Install build dependencies
       run: |
         set -e
@@ -170,11 +166,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Install protobuf compiler
       run: |
         set -e
@@ -230,11 +222,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Spelling
       run: sh scripts/tool typos
@@ -272,18 +260,17 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Regenerate workflows
       run: cigen generate
     - name: Check for uncommitted changes
       run: |
         # The checkout belongs to another user inside the container; git refuses it otherwise.
         git config --global --add safe.directory "$PWD"
-        if ! git diff --exit-code .github/workflows/; then
+        # `git status`, not `git diff`: a generated file nobody committed is out of sync too.
+        if [ -n "$(git status --porcelain -- .github/workflows/ .github/cigen/)" ]; then
+          git status --short -- .github/workflows/ .github/cigen/
+          git diff -- .github/workflows/ .github/cigen/
           echo "ERROR: Generated workflows are out of sync with .cigen config"
           echo "Please run 'cargo build --workspace && cargo run -- generate' and commit the changes"
           exit 1
@@ -325,11 +312,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Install protobuf compiler
       run: |
         set -e

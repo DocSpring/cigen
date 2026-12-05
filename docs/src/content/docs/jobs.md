@@ -127,7 +127,8 @@ workflows:
 keep the dependencies. A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
 would (see [inputs](/docs/inputs/)). A job that a matrix runs in several stages (`- { stage: us }`, `- { stage: eu }`,
 with `stage_prefix` on) is needed stage by stage: a job in the `us` stage needs `us_build`, and a job in a stage `build`
-has no instance in (an approval in `review`) needs every instance.
+has no instance in (an approval in `review`) needs every instance. A job in a workflow stage that `needs` another
+stage needs every job in that stage, as generated, and hashes them like the jobs it names itself.
 
 ## Services
 
