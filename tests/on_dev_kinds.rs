@@ -8,6 +8,19 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
+/// `command` with none of the caller's environment but `PATH`, `HOME` and `TMPDIR`: the commit
+/// hook runs these tests with git's `GIT_DIR` and `GIT_INDEX_FILE`, and inside an on-dev slot
+/// with its variables, and either would change what git or on-dev does here.
+fn isolated(command: &mut Command) -> &mut Command {
+    command.env_clear();
+    for name in ["PATH", "HOME", "TMPDIR"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    command
+}
+
 /// The kinds a run of `scripts/on-dev true` asks for, with `.dev-host` text `config`.
 fn kinds(config: &str, seed: usize) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
@@ -27,13 +40,13 @@ fn kinds(config: &str, seed: usize) -> Vec<String> {
     // on-dev finds its checkout with git: a repository of its own, so the test needs no `.git`.
     let checkout = dir.path().join("checkout");
     fs::create_dir(&checkout).unwrap();
-    let init = Command::new("git")
+    let init = isolated(&mut Command::new("git"))
         .args(["init", "-q"])
         .current_dir(&checkout)
         .status();
     assert!(init.unwrap().success());
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/on-dev");
-    let output = Command::new("sh")
+    let output = isolated(&mut Command::new("sh"))
         .arg(script)
         .arg("true")
         .current_dir(&checkout)
