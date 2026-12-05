@@ -80,3 +80,39 @@ fn a_process_a_step_left_running_lives_until_the_job_ends() {
         "a background step's process outlived the job"
     );
 }
+
+/// A step that leaves a process running and then fails to run (a bad `GITHUB_OUTPUT` line, an
+/// error rather than a failure) still leaves nothing behind, in the foreground or the
+/// background.
+#[test]
+fn a_step_that_errors_leaves_no_process_behind() {
+    let temp = tempfile::tempdir().unwrap();
+    for background in ["", "        background: true\n"] {
+        let pidfile = temp.path().join(format!("{}.pid", background.len()));
+        let pid = pidfile.display();
+        let repo = support::fixture_repo::FixtureRepo::new();
+        repo.write(
+            support::background::WORKFLOW,
+            &format!(
+                "on: push\njobs:\n  job:\n    runs-on: ubuntu-latest\n    steps:\n      - id: leaves\n{background}        run: |\n          sleep 300 >/dev/null 2>&1 & echo $! > '{pid}'\n          echo badline >> \"$GITHUB_OUTPUT\"\n"
+            ),
+        );
+        let sha = repo.commit("initial");
+        let mut sim = cigen_mockci::Simulator::new(repo.path()).unwrap();
+        let result = sim.run(
+            support::background::WORKFLOW,
+            &cigen_mockci::Event::Push {
+                branch: "main".into(),
+                sha,
+            },
+        );
+        assert!(
+            result.is_err(),
+            "{background:?}: the bad line must fail the run"
+        );
+        assert!(
+            gone(&pidfile),
+            "{background:?}: the process outlived the error"
+        );
+    }
+}

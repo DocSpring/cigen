@@ -14,6 +14,11 @@ Each release's section is its GitHub release notes.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
 
+### Install
+
+- The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
+  README now say to commit `.github/cigen/`, the scripts the generated steps run, with the workflows.
+
 ## 0.2.1
 
 ### Upgrading

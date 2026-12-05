@@ -33,7 +33,7 @@ two-dot diff for pushes (the new head against the previous one)
   change (docs-only changes and a test workflow), a filter is the simplest correct answer.
 - A filtered-out workflow never starts, so it uses no runner. cigen on GitHub Actions still starts each job and skips
   its steps after the checkout ([limits today](/docs/skipping/#limits-today)), so a skipped cigen job costs a few
-  seconds of runner time. A path filter costs nothing. From 0.2.1 (unreleased, on `main`), the
+  seconds of runner time. A path filter costs nothing. From 0.2.1, the
   [planner](/docs/skipping/#the-planner) closes that gap for the jobs it plans: a planned job whose pass exists gets no
   runner.
 - They suit whole workflows that depend on a few paths, such as a docs site build that reads only `docs/`.
@@ -98,6 +98,6 @@ workflows:
 ## What cigen can't do yet
 
 cigen is being rebuilt in the open. On GitHub Actions a skipped job still takes a runner and a checkout, unless its
-workflow uses the [planner](/docs/skipping/#the-planner) (`skip: planner`, from 0.2.1, unreleased, on `main`). Pass
+workflow uses the [planner](/docs/skipping/#the-planner) (`skip: planner`, from 0.2.1). Pass
 records live in the GitHub Actions cache, so they're scoped by branch and expire after 7 days unused. The
 [roadmap](/docs/roadmap/) has the rest.

@@ -20,10 +20,10 @@
 # The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per
 # box, `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
 # machine (a copy under ~/.cache/cigen-on-dev, so the worktree's own target/ isn't shared), and optionally a line
-# `pool <name>` to take the slot from that lease pool, which picks a free box (left out beside a `local` line, until
-# Fleetlayer takes a pool in an `--or` list); a box the pool gives with no line here is left out and the pool asked
-# again. Without a pool line, the slot is any of the lines' kinds, whichever is free first (five of them at most:
-# `local` first, then the rest in turn). fmt, check and clippy take the light kinds (`<kind>-light`, `<pool>-light`).
+# `pool <name>` to take the slot from that lease pool, which picks a free box by its tiers: the `local` lines' kinds
+# come first and the pool after them (`--or <pool>`, the pool's own members left out of the request); a box the pool
+# gives with no line here is left out and the pool asked again. Without a pool line, the slot is any of the lines'
+# kinds, whichever is free first (five of them at most: `local` first, then those with the most slots free). fmt, check and clippy take the light kinds (`<kind>-light`, `<pool>-light`).
 # Without .dev-host this script stops: run the command on this machine instead.
 # internal_docs/REMOTE_BUILDS.md has the details.
 set -eu
@@ -39,9 +39,6 @@ config=${CIGEN_DEV_HOST:-$(grep -v '^[[:space:]]*\(#\|$\)' "$dir/.dev-host" 2> /
 [ -n "$config" ] || die "no build box: write .dev-host at the checkout's root (internal_docs/REMOTE_BUILDS.md), or run \`$*\` on this machine"
 pool=$(printf '%s\n' "$config" | awk '$1 == "pool" {print $2; exit}')
 boxes=$(printf '%s\n' "$config" | awk '$1 != "pool"')
-# Fleetlayer takes a pool only on its own, never in an `--or` list of kinds (its story sc-9946 will expand a pool
-# there), so beside a `local` line a pool line is left out and the run asks for the lines' kinds, this machine's first.
-printf '%s\n' "$boxes" | awk '$1 == "local" {found = 1} END {exit !found}' && pool=
 [ -n "$boxes" ] || die ".dev-host names no box: add a line \`<ssh host> <lease kind>\`"
 # fmt, check and clippy don't link: they take a light slot. Everything else takes a heavy one.
 class=${CIGEN_ON_DEV_CLASS:-heavy}
@@ -250,8 +247,8 @@ esac
 # `fleetlayer lease run` takes at most five kinds, so without a pool a run asks for five of the lines: `local` first,
 # then the four others with the most slots free now (from `fleetlayer lease list`, a light run's `<kind>-light` where
 # there is one), ties going in an order that moves with each run (this script's process ID, or $CIGEN_ON_DEV_SEED), so
-# an empty box is never left out and every box gets used. sync, clean and the run inside the slot still see every line;
-# a pool line (with no `local` line) asks the pool alone.
+# an empty box is never left out and every box gets used. sync, clean and the run inside the slot still see every line.
+# With a pool line, the pool picks instead, after the `local` lines' kinds.
 listing=
 [ -z "$pool" ] && [ "$(printf '%s\n' "$boxes" | wc -l)" -gt 5 ] && listing=$(fleetlayer lease list 2> /dev/null || true)
 asked=$(printf '%s\n' "$boxes" | LISTING=$listing awk -v seed="${CIGEN_ON_DEV_SEED:-$$}" -v class="$class" '
@@ -280,22 +277,33 @@ asked=$(printf '%s\n' "$boxes" | LISTING=$listing awk -v seed="${CIGEN_ON_DEV_SE
     }
   }')
 
-# The slot: from the pool, or any of the lines' kinds. A box without a light kind (`<kind>-light`) takes its light runs
-# on its heavy kind.
+# The slot: any of the asked lines' kinds, or with a pool line, the `local` lines' kinds and then the pool. Fleetlayer
+# refuses a pool beside one of its own members (sc-9946), so a `local` kind in the pool is left to the pool. A box
+# without a light kind (`<kind>-light`) takes its light runs on its heavy kind.
 suffix=
 [ "$class" = light ] && suffix=-light
+listed=
+if [ -n "$suffix$pool" ]; then
+  listed=$(fleetlayer lease list --json 2> /dev/null || true)
+fi
+known=$(printf '%s\n' "$listed" | grep -o '"name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' || true)
+members=
 if [ -n "$pool" ]; then
-  set -- "$pool$suffix"
-else
-  known=
-  if [ -n "$suffix" ]; then
-    known=$(fleetlayer lease list --json 2> /dev/null | grep -o '"name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
-  fi
-  set --
-  for kind in $(printf '%s\n' "$asked" | awk '{print $2}'); do
-    if [ -n "$suffix" ] && printf '%s\n' "$known" | grep -qx "$kind$suffix"; then kind=$kind$suffix; fi
-    if [ $# -eq 0 ]; then set -- "$kind"; else set -- "$@" --or "$kind"; fi
-  done
+  asked=$(printf '%s\n' "$boxes" | awk '$1 == "local"')
+  # Each pool's members: in the pools list, the kinds under each pool's name.
+  members=$(printf '%s\n' "$listed" | awk -v pool="$pool$suffix" '
+    /^  "[a-z]+":/ { pools = ($0 ~ /^  "pools":/) }
+    pools && /"name":/ { name = $0; sub(/.*"name": *"/, "", name); sub(/".*/, "", name) }
+    pools && name == pool && /"kind":/ { kind = $0; sub(/.*"kind": *"/, "", kind); sub(/".*/, "", kind); print kind }')
+fi
+set --
+for kind in $(printf '%s\n' "$asked" | awk '{print $2}'); do
+  if [ -n "$suffix" ] && printf '%s\n' "$known" | grep -qx "$kind$suffix"; then kind=$kind$suffix; fi
+  printf '%s\n' "$members" | grep -qx "$kind" && continue
+  if [ $# -eq 0 ]; then set -- "$kind"; else set -- "$@" --or "$kind"; fi
+done
+if [ -n "$pool" ]; then
+  if [ $# -eq 0 ]; then set -- "$pool$suffix"; else set -- "$@" --or "$pool$suffix"; fi
 fi
 missing=$(mktemp)
 trap 'rm -f "$missing"' EXIT
