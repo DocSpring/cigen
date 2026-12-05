@@ -10,7 +10,7 @@ fn composite(step: &str) -> serde_json::Value {
 }
 
 #[test]
-fn a_path_built_from_the_action_path_escapes() {
+fn any_use_but_a_literal_file_escapes() {
     for step in [
         "run: sh ${{ github.action_path }}/../shared.sh",
         "run: sh ${{github.action_path}}/../../../shared/s.sh",
@@ -35,28 +35,41 @@ fn a_path_built_from_the_action_path_escapes() {
         "run: sh `echo $GITHUB_ACTION_PATH`/x",
         "run: sh $(realpath $GITHUB_ACTION_PATH)/x",
         "run: sh \"${{ format('{0}/x', github.action_path) }}\"",
+        // From the third review: the path handed on bare, to a command, a later step or an output.
+        "run: P=$(echo \"$GITHUB_ACTION_PATH\" | sed 's|/[^/]*/[^/]*/[^/]*$||'); sh \"$P/shared/s.sh\"",
+        "run: echo \"AP=$GITHUB_ACTION_PATH\" >> \"$GITHUB_ENV\"",
+        "run: echo \"d=$GITHUB_ACTION_PATH\" >> \"$GITHUB_OUTPUT\"",
+        "run: cd \"$GITHUB_ACTION_PATH\" && npm ci",
+        "run: npm ci\nworking-directory: ${{ github.action_path }}",
+        "run: X=$GITHUB_ACTION_PATH/run.sh; sh \"$X\"",
+        "run: sh \"$GITHUB_ACTION_PATH\"/run.sh",
+        "run: sh $GITHUB_ACTION_PATH/*.sh",
+        "run: sh $GITHUB_ACTION_PATH/",
+        "run: sh $GITHUB_ACTION_PATH/run.sh\"x\"",
+        "run: cat $GITHUB_ACTION_PATH/a.txt>out",
     ] {
         assert!(escapes(&composite(step)).is_some(), "{step}");
     }
 }
 
 #[test]
-fn a_literal_path_from_the_action_path_is_hashed() {
+fn a_literal_file_under_the_action_path_is_hashed() {
     for step in [
         "run: sh ${{ github.action_path }}/run.sh",
         "run: sh \"$GITHUB_ACTION_PATH/scripts/run.sh\" --flag $OTHER",
         "run: sh ${GITHUB_ACTION_PATH}/run.sh",
+        "run: sh '${{ github.action_path }}/a/b.sh'; sh $GITHUB_ACTION_PATH/c.sh && sh $GITHUB_ACTION_PATH/d",
         // Without the action path, a step's paths are the workspace's, which cigen reads.
         "run: sh ../shared.sh ${{ inputs.x }}",
         "run: echo ... a..b {1..3} $GITHUB_ACTION_PATH/x",
     ] {
         assert!(escapes(&composite(step)).is_none(), "{step}");
     }
-    // Each step is read on its own: an input in another step doesn't count.
+    // The whole action is read at once: an input in another step counts.
     let two = "runs: {using: composite, steps: [{run: 'sh ${{ github.action_path }}/run.sh'}, {run: 'echo ${{ inputs.x }}'}]}";
     let two =
         serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(two).unwrap()).unwrap();
-    assert!(escapes(&two).is_none());
+    assert!(escapes(&two).is_some());
 }
 
 /// Outside the steps too: an input's default, or a Docker action's arguments.

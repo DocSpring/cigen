@@ -651,15 +651,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   step names the config id (`build/test`), not the generated name. `tests/install_cigen.rs` covers an install job in a
   subdirectory, which builds cigen and gets no skip flow.
 - `tests/local_actions.rs`: `uses: $/path` and `./path` actions and what they use in turn are inputs, a `uses:` cigen can't place gives a hash used once, remote actions keep a stable hash, and editing a `$/` action makes the job run in mockci.
-- `tests/local_action_escapes.rs`: links in an action's directory are hashed by what they reach (a file, a directory)
-  and one out of the repository makes the job unhashable, and in mockci editing the shared script an action's
-  `run.sh` links to makes the job run; the action path beside `..` (seven spellings, any case, `working-directory` included),
-  the second review's probes (`github['action_path']`, `dirname`, `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the
-  calling step's `env:`, `${{ inputs.rel }}` from its `with:`) and a dangling link, which says so, are unhashable; a
-  literal path after the action path is hashed; and
-  a JavaScript or Docker action's `main`, `post` or Dockerfile outside its directory, are unhashable; a
-  Dockerfile-only action is hashed; `./` resolves from the repository root for a project in a subdirectory; `uses`
-  inside `env:` or `with:` is data.
+- `tests/local_action_escapes.rs`: links in an action's directory are hashed by what they reach (a file, a directory),
+  and one out of the repository or a dangling one (which says so) makes the job unhashable; in mockci, editing the
+  shared script an action's `run.sh` links to makes the job run; a JavaScript or Docker action's `main`, `post` or
+  Dockerfile outside its directory is unhashable; a Dockerfile-only action is hashed; `./` resolves from the repository
+  root for a project in a subdirectory; `uses` inside `env:` or `with:` is data.
+- `tests/local_action_path.rs`: a literal file under the action path is hashed and an edit to it changes the hash; the
+  action path beside `..` (seven spellings, any case, `working-directory` included), the second review's probes
+  (`github['action_path']`, `dirname`, `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the calling step's `env:`,
+  `${{ inputs.rel }}` from its `with:`) and the third's (the path through `sed`, through `$GITHUB_ENV` or an output to a
+  later step, `cd "$GITHUB_ACTION_PATH"`, a `working-directory` of it) are unhashable.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -896,8 +897,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 40. Reserved for providers' background steps PR; its text replaces this line.
 41. Paths an action or a step computes at run time (from variables, inputs or command output), and absolute workspace
     paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't followed; the job is hashed
-    without what they reach. A local action that builds a path from its own action path in any way but a literal one
-    is the exception: it makes the job unhashable (`src/inputs/named/action.rs`).
+    without what they reach. A local action's own action path is the exception: unless every mention of it is a
+    plain spelling followed by `/` and a literal relative path ending the word, with no `..`, `dirname`, `realpath`,
+    `readlink`, `%` or `#` expansion or input anywhere in the action, the job is unhashable
+    (`src/inputs/named/action.rs`).
 
 ## Next
 

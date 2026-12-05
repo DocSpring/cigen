@@ -7,9 +7,9 @@
 //! actions its steps name. These make the job unhashable, so it always runs: a `uses:` cigen
 //! can't place (a directory that isn't there, a path that leaves the project, a form it doesn't
 //! know), a link that leads out of the repository or nowhere, a JavaScript or Docker action's
-//! script or Dockerfile outside its directory, and a path built from the action path in any way
-//! but a literal one (see `action::escapes`). Paths a step computes at run time without the
-//! action path, and absolute workspace paths, aren't followed (STATUS.md, known problem 41).
+//! script or Dockerfile outside its directory, and any use of the action path but a literal file
+//! under it (see `action::escapes`). Paths a step computes at run time without the action path,
+//! and absolute workspace paths, aren't followed (STATUS.md, known problem 41).
 
 mod action;
 

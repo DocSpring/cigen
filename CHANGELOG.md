@@ -39,8 +39,9 @@ Each release's section is its GitHub release notes.
   symbolic links in its directory, by what they reach. These make the job run every time, with a warning: a `uses:`
   cigen can't place (a directory that isn't there, a path that leaves the project, `$/` with a ref, a form it doesn't
   know), a link out of the repository or a dangling one, a JavaScript or Docker action's script or Dockerfile outside
-  its directory, and a path built from the action path in any way but a literal one (another spelling of it, `..`,
-  `dirname`, a `%` or `#` expansion, an input, or a variable in the same word). `uses: ./` now resolves from the
+  its directory, and any use of the action path but a literal file under it (the path on its own, as in
+  `cd "$GITHUB_ACTION_PATH"`, another spelling of it, anything more in the same word, or a `..`, `dirname`, a `%` or
+  `#` expansion or an input anywhere in the action). `uses: ./` now resolves from the
   repository's root, as GitHub does, for a project in a subdirectory too. Paths a step computes at run time without
   the action path, and absolute workspace paths, aren't followed (known problem 41).
 

@@ -109,12 +109,14 @@ On top of the job's `inputs`, a job's hash covers:
   `Dockerfile` and no `action.yml` is hashed whole. These make the job run every time, with a warning: a directory
   that isn't in the project, a path that leaves it, `$/` with a ref, a link that leads out of the repository or is
   dangling, a JavaScript or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory,
-  a form cigen doesn't know, and a path built from the action path in any way but a literal one. A step (or the
-  metadata outside the steps) that names the action path may use only `${{ github.action_path }}`,
-  `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` followed by literal text: another spelling (`github['action_path']`,
-  one inside a longer expression), a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}`
-  expansion or an `inputs.` reference anywhere in it, or a variable or expression in the same word as the action path,
-  makes the job run. A `uses:` counts only as a step's own key, not inside `with:` or `env:`. Paths a step computes at
+  a form cigen doesn't know, and any use of the action path but a literal file under it. In an action that names its
+  action path, every mention of it, in any spelling, must be `${{ github.action_path }}`, `$GITHUB_ACTION_PATH` or
+  `${GITHUB_ACTION_PATH}` at the start of a word (or just inside a quote), followed by `/` and a literal relative path
+  that ends the word (`sh "${{ github.action_path }}/scripts/run.sh"`), and nothing anywhere in the action may be a
+  `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}` expansion or an `inputs.` reference.
+  Anything else makes the job run: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an
+  assignment, a write to `$GITHUB_ENV` or `$GITHUB_OUTPUT`), another spelling (`github['action_path']`, one inside a
+  longer expression), or anything more in the same word. A `uses:` counts only as a step's own key, not inside `with:` or `env:`. Paths a step computes at
   run time some other way (from a variable, an input or a command's output, without the action path), and absolute
   workspace paths (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a Docker action), aren't followed: the job is
   hashed without what they reach. Actions from other
