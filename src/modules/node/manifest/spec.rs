@@ -37,9 +37,12 @@ pub(super) fn locals(spec: &str) -> Result<Vec<Local>, String> {
         Local::Linked(path(rest))
     } else if let Some(rest) = spec.strip_prefix("exec:") {
         Local::File(path(rest))
-    } else if spec.starts_with("./") || spec.starts_with("../") || spec.starts_with(['/', '~']) {
-        // npm reads a bare path as `file:`. `/` and `~` are outside the project: `resolve`
-        // says so.
+    } else if ["./", "../", "/", "~/"]
+        .iter()
+        .any(|prefix| spec.starts_with(prefix))
+    {
+        // npm reads a bare path as `file:`. `/` and `~/` are outside the project: `resolve`
+        // says so. Only `~/` is a path (npm-package-arg's `~[/]`): `~1.2.3` is a tilde range.
         Local::Copied(spec.to_string())
     } else {
         return Ok(Vec::new());

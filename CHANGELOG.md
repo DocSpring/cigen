@@ -7,7 +7,8 @@ Each release's section is its GitHub release notes.
 ### Upgrading
 
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
-  (`file:/opt/lib`, `link:~/lib`): cigen can't hash it. Move it into the project.
+  (`file:/opt/lib`, `link:~/lib`): cigen can't hash it. Move it into the project. A bare spec is a path only when it
+  starts with `./`, `../`, `/` or `~/`, as npm reads it, so a tilde range (`~1.2.3`) stays a registry range.
 - A job that uses the `rust` module with a floating toolchain (`stable`, the default, or `beta`, `nightly`, `1.80`) now
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
 - A job whose `node` module has a loose Node version (`22`, `lts/*`, an `engines.node` range) on GitHub now hashes the
