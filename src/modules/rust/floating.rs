@@ -2,7 +2,7 @@
 //! the toolchain file, resolved when hashing (`crate::hashing::floating`).
 
 use super::Toolchain;
-use crate::hashing::floating::{FloatingPin, floating_rust_channel, rust_channel_from_file};
+use crate::hashing::floating::{FloatingPin, rust_channel_from_file};
 use anyhow::Result;
 use std::path::Path;
 
@@ -15,8 +15,7 @@ pub(super) fn pins(toolchain: &Toolchain, root: &Path) -> Result<Vec<FloatingPin
     };
     Ok(spec
         .as_deref()
-        .and_then(floating_rust_channel)
-        .map(FloatingPin::rust)
+        .and_then(FloatingPin::rust)
         .into_iter()
         .collect())
 }
