@@ -20,6 +20,9 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+/// The warning `actions/cache/save` gives when none of its paths exists, and saves nothing.
+pub const CACHE_PATH_MISSING: &str = "Warning: Path Validation Error: Path(s) specified in the action for caching do(es) not exist, hence no cache is being saved.";
+
 pub const EVICTION_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 pub struct Cache<'a> {
@@ -132,18 +135,22 @@ impl Cache<'_> {
         Ok(None)
     }
 
-    /// Saves `paths` under `key` in `scope`, unless the key already exists there.
-    pub fn save(&self, key: &str, paths: &[String], scope: &str) -> Result<()> {
+    /// Saves `paths` under `key` in `scope`, unless the key already exists there or none of the
+    /// paths exists (GitHub's `actions/cache/save` then saves nothing, with a warning). Says
+    /// what it did, as the step's log.
+    pub fn save(&self, key: &str, paths: &[String], scope: &str) -> Result<&'static str> {
         let version = version(paths);
         if self
             .db
             .find_exact_cache_entry(key, &version, scope)?
             .is_some()
         {
-            return self.record("save", key, None, Some(scope), "exists");
+            self.record("save", key, None, Some(scope), "exists")?;
+            return Ok("cache not saved: the key already exists");
         }
         if !paths.iter().any(|path| self.resolve(path).exists()) {
-            return self.record("save", key, None, Some(scope), "no-files");
+            self.record("save", key, None, Some(scope), "no-files")?;
+            return Ok(CACHE_PATH_MISSING);
         }
         let id = self.db.insert_cache_entry(key, &version, scope, self.now)?;
         for (index, path) in paths.iter().enumerate() {
@@ -152,7 +159,8 @@ impl Cache<'_> {
                 copy_tree(&source, &self.blob_path(id, index), self.blobs)?;
             }
         }
-        self.record("save", key, None, Some(scope), "saved")
+        self.record("save", key, None, Some(scope), "saved")?;
+        Ok("cache saved")
     }
 
     /// Where a cached path is on the runner.

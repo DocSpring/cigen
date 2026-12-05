@@ -32,6 +32,11 @@ steps:
       name: Check titles, canonical URLs, social cards, JSON-LD and the sitemap
       command: pnpm --dir docs check:seo
 
+  - run:
+      name: Check the site's links
+      # Offline: every link inside the built site, anchors included. External links aren't fetched.
+      command: sh scripts/tool lychee --offline --include-fragments --root-dir "$PWD/docs/dist" --index-files index.html --no-progress docs/dist
+
   - name: Configure Pages
     uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 

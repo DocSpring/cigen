@@ -30,6 +30,11 @@ Each release's section is its GitHub release notes.
   the tag points to, so its hash changes once on upgrading and again each time the tag moves to a new image. Its hash
   step needs to reach the image's registry: a private image, or a runner with no network, runs the job every time,
   with a warning. Pin such an image by digest to let its job skip.
+- A job in a workflow stage that needs another stage now hashes that stage's jobs, as the generated CI already made it
+  need them: before, its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left
+  it skipping on a stale result, in CI and in `cigen replay`. Such a job, and every job that needs it, directly or
+  further down, gets a new hash once. A job whose stage-needed jobs include one without `inputs` now loses its skip
+  flow and runs on every commit, as a job that names such a need itself already did.
 
 ### Skipping
 
@@ -163,6 +168,13 @@ Each release's section is its GitHub release notes.
 
 ### Install
 
+- On GitHub, the steps that install cigen, record a job's pass and install Node under `act` run scripts from files
+  `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`), instead of
+  each step holding the whole script: a workflow with many jobs had passed GitHub's 512,000-byte limit on a workflow
+  file, and GitHub didn't run it. Commit the files with the workflows. A job on Windows, or whose `checkout:` may not
+  hold the files, keeps the scripts inline.
+- `cigen generate` refuses a GitHub workflow over 512,000 bytes (`workflow_too_large`), which GitHub would never run, and warns
+  (`workflow_size`) at 90% of that.
 - Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
   and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,
   `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from
@@ -180,6 +192,11 @@ Each release's section is its GitHub release notes.
 
 ### Config
 
+- A `- modules:` step in a job's `steps:` puts its modules' steps there (`- modules: [ruby]`, or `- modules: all`), so a
+  job can run a step of its own first, such as installing a native library before `bundle install`. Modules no marker
+  names keep their place before the job's steps, and a job without one generates as before. `cigen validate` refuses a
+  marker that names a module the job doesn't list, places one twice, or would run a module before one it needs
+  (`module_placement`).
 - A cigen `matrix:` value that is a whole value where GitHub's workflow schema reads a boolean or a number (the job's
   `continue-on-error`, `timeout-minutes`, `strategy.fail-fast`, `strategy.max-parallel`,
   `concurrency.cancel-in-progress` and `environment.deployment`, and a step's `continue-on-error`, `timeout-minutes`,

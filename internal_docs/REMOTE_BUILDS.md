@@ -5,7 +5,7 @@ agents machine has to spare when several agents build at once. `scripts/on-dev` 
 build box instead, and the commit hook uses it when the checkout has a `.dev-host`.
 
 ```sh
-scripts/on-dev task ci                     # fmt-check, clippy and test there; prettier-check here
+scripts/on-dev task ci                     # clippy and test there; lint (typos, actionlint) here
 scripts/on-dev task test                   # also task clippy, task fmt-check
 scripts/on-dev cargo test --test golden_fixtures
 scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures
@@ -31,8 +31,8 @@ so they share one slot and one copy.
    `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own. If the box has no `protoc`,
    `scripts/on-dev-protoc` installs a pinned, checksummed release under `/opt/code/cigen/tools` first.
 
-`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their
-cargo commands, and `task ci` runs `prettier-check` on this machine before taking the slot.
+`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their cargo
+commands, and `task ci` runs `lint` on this machine before taking the slot.
 
 ## `.dev-host`
 
@@ -56,7 +56,9 @@ pool <lease pool>
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
 - The `pool` line is optional. With it, the slot comes from that pool, which picks a free box; when the pool hands out a
   box no line names, the script leaves that kind out and asks the pool again. Without it, the slot is any of the lines'
-  kinds.
+  kinds. `fleetlayer lease run` takes at most five kinds, so with more than five lines a run asks for five:
+  `local` first, then the other lines from a place that moves with each run, so every box gets used. `sync` and
+  `clean` still reach every line.
 
 Without `.dev-host`, `scripts/on-dev` stops and says to write one or to run the command on this machine, and the commit
 hook runs cargo here as before.

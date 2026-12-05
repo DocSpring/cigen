@@ -58,7 +58,7 @@ impl CigenConfig {
     /// Checks across jobs and workflows. `broken` names jobs that exist but failed to parse,
     /// so naming one in `needs` isn't reported again. Errors carry key paths, not files.
     pub fn validate(&self, broken: &BTreeSet<String>) -> Vec<ConfigError> {
-        let mut errors = Vec::new();
+        let mut errors = super::placement::validate(self);
         if self.jobs.is_empty() && broken.is_empty() {
             errors.push(
                 ConfigError::new(ErrorCode::NoJobs, "the config defines no jobs")

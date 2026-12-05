@@ -4,7 +4,7 @@ mod github;
 
 use super::{Context, Expansion, Module, add_to_job, load};
 use crate::inputs::canonical_json;
-use crate::schema::{CigenConfig, Job};
+use crate::schema::{CigenConfig, Job, Step, placement};
 use anyhow::{Context as _, Result, bail};
 use github::expand_for;
 use sha2::{Digest, Sha256};
@@ -64,6 +64,15 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
                 .with_context(|| context(job_id, name))?,
         );
     }
+    // Where `- modules:` steps place the modules changes the generated steps' order, so it's in
+    // the digest; a job with no marker digests as before.
+    let places = placement::placements(job);
+    if !places.is_empty() {
+        generated.push((
+            "placement".to_string(),
+            canonical_json(&serde_json::json!(places))?,
+        ));
+    }
     result.floating.sort();
     result.floating.dedup();
     result.inputs = inputs.into_iter().collect();
@@ -72,8 +81,9 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
 }
 
 /// Adds each job's module steps around its own steps, for `provider`, and records the digest
-/// its generated hash step passes on. Modules expand in the order listed; the steps they add
-/// after the job's own come in reverse order.
+/// its generated hash step passes on. Modules expand in the order listed: each one's steps go
+/// where a `- modules:` step places it, else before the job's own; the steps they add after the
+/// job's own come in reverse order.
 pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path) -> Result<()> {
     let ids: Vec<String> = config
         .jobs
@@ -83,23 +93,36 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
         .collect();
     for id in ids {
         let digest = for_job(config, &id, project_root)?.digest;
-        let mut before = Vec::new();
+        // The steps each placement adds: `None` is before the job's own steps, `Some(index)`
+        // at the `- modules:` step with that index.
+        let mut placed: BTreeMap<Option<usize>, Vec<Step>> = BTreeMap::new();
         let mut after = Vec::new();
         let mut services = Vec::new();
         let loaded = load_all(config, &id, &config.jobs[&id], project_root)?;
         let job = config.jobs.get_mut(&id).expect("listed above");
+        let places = placement::placements(job);
         for (name, module) in loaded {
             let Expansion {
                 before: steps_before,
                 after: steps_after,
                 services: added,
             } = expand_for(module.as_ref(), provider, job).with_context(|| context(&id, &name))?;
-            before.extend(steps_before);
+            let place = places.get(name.as_str()).copied();
+            placed.entry(place).or_default().extend(steps_before);
             after.splice(0..0, steps_after);
             services.push((name, added));
         }
         let own = std::mem::take(&mut job.steps);
-        job.steps = before.into_iter().chain(own).chain(after).collect();
+        let mut steps = placed.remove(&None).unwrap_or_default();
+        for (index, step) in own.into_iter().enumerate() {
+            match step {
+                Step::Modules { .. } => {
+                    steps.extend(placed.remove(&Some(index)).unwrap_or_default())
+                }
+                step => steps.push(step),
+            }
+        }
+        job.steps = steps.into_iter().chain(after).collect();
         job.modules_digest = Some(digest);
         for (name, added) in services {
             add_to_job(config, &id, added).with_context(|| context(&id, &name))?;
