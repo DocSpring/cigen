@@ -270,7 +270,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     included) is resolved when hashing (see derived inputs).
   - `services`: Postgres, Redis and MySQL as service containers (an `Expansion` can add services, which
     `src/modules/service.rs` defines in the config and names in the job). A version (the official image's tag, never a
-    default) or an image is required; the tag is hashed as written, not resolved. GitHub gets TCP health checks, a
+    default) or an image is required; the tag resolves to its digest when the job hashes, as every image does
+    (`floating()`). GitHub gets TCP health checks, a
     free host port, and a step that sets `DATABASE_URL`, `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
     service's name in a container job, `127.0.0.1` and the published port on the runner). CircleCI gets secondary
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
@@ -730,7 +731,9 @@ What the code does today, checked against the code in December 2026. Where cigen
    that moves in between records a pass for the old image under the new digest (pinning by digest closes it; the
    planner pinning the job's image to the digest it planned is the fix, in DIRECTION.md); a private image runs its job
    every time (cigen sends no credentials); an image from an expression other than `${{ matrix.<key> }}` or a
-   pipeline value the hash step was given runs every time; hosted runner images (`ubuntu-latest`) aren't resolved; replay can't know a tag's past digests, so a job with
+   pipeline value the hash step was given runs every time; hosted runner images (`ubuntu-latest`) aren't resolved, nor
+   is the `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves `image` at its default; replay can't
+   know a tag's past digests, so a job with
    one counts as running on every commit unless `--assume-fixed-images`. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
    as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into

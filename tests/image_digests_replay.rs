@@ -13,16 +13,18 @@ const START: i64 = 1_767_225_600; // 2026-01-01
 
 /// Three commits that change only the README, with `test` in `image`.
 fn history(image: &str) -> FixtureRepo {
+    history_of(&format!(
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: {image}\n        \
+         inputs: ['src/**']\n        steps:\n          - run: echo tested\n"
+    ))
+}
+
+/// Three commits of `config` that change only the README.
+fn history_of(config: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
-    repo.write(
-        "cigen.yml",
-        &format!(
-            "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: {image}\n        \
-             inputs: ['src/**']\n        steps:\n          - run: echo tested\n"
-        ),
-    )
-    .write("src/lib.rs", "v1")
-    .write("README.md", "v1");
+    repo.write("cigen.yml", config)
+        .write("src/lib.rs", "v1")
+        .write("README.md", "v1");
     repo.commit_at("c1", START);
     for (day, text) in [(1, "v2"), (2, "v3")] {
         repo.write("README.md", text);
@@ -98,4 +100,20 @@ fn a_digest_pinned_image_skips_in_replay() {
     let lower = report(repo.path(), &["--last", "3"], &[]);
     assert_eq!(counts(&lower, "test"), (1, 2), "{lower}");
     assert!(!notes(&lower).contains("images by tag"));
+}
+
+/// A matrix job with Windows entries and an image tag (a `postgres:16` service): the tag already
+/// counts every entry as always running, so the Windows entries mustn't be counted again.
+#[test]
+fn a_matrix_job_with_an_image_tag_counts_each_entry_as_always_running_once() {
+    let repo = history_of(
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        \
+         image: '${{ matrix.os }}'\n        inputs: ['src/**']\n        github:\n          \
+         strategy:\n            matrix:\n              os: [ubuntu-latest, windows-latest]\n          \
+         services:\n            postgres:\n              image: postgres:16\n        \
+         steps:\n          - run: echo tested\n",
+    );
+    let report = report(repo.path(), &["--last", "3"], &[]);
+    assert_eq!(counts(&report, "test"), (6, 0), "{report}");
+    assert_eq!(report["jobs"]["test"]["always_runs"], true, "{report}");
 }

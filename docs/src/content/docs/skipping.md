@@ -319,7 +319,10 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
   error, and the job runs every time.
 - `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
   (`docker.io/rust` is `library/rust`).
-- Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved.
+- Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved. On CircleCI, a job that
+  leaves `image` at its default (`ubuntu-latest`) runs in the `cimg/base` image cigen pins (`cimg/base:2026.11`); that
+  tag isn't resolved either, only cigen's version, which names it, is in the hash. Set `image:` to pin the image
+  yourself.
 - Each reference is looked up once per `cigen hash`, with a 5-second timeout, over IPv4 first: a runner whose IPv6
   route drops traffic would otherwise spend the whole timeout on it. If IPv4 can't connect, the lookup tries again over
   any address.

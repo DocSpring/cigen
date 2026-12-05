@@ -49,14 +49,22 @@ fn a_tag_from_a_pipeline_value_resolves_and_moving_it_reruns_the_job() {
     let repo = FixtureRepo::new();
     repo.write(
         "cigen.yml",
-        &workflow(
-            "circleci",
-            "  test:\n    image: 'cimg/ruby:<< pipeline.parameters.ruby >>'\n    inputs: ['src/**']\n    \
-             circleci:\n      docker:\n        - image: 'postgres:<< pipeline.parameters.pg >>'\n    \
-             steps:\n      - run: echo tested\n",
+        &format!(
+            "{}services:\n  db:\n    image: 'postgres:<< pipeline.parameters.pg >>'\n",
+            workflow(
+                "circleci",
+                "  test:\n    image: 'cimg/ruby:<< pipeline.parameters.ruby >>'\n    inputs: ['src/**']\n    \
+                 services: [db]\n    steps:\n      - run: echo tested\n",
+            )
         ),
     )
     .write("src/lib.rs", "one\n");
+    // The config is one generate accepts.
+    support::cigen()
+        .arg("generate")
+        .current_dir(repo.path())
+        .assert()
+        .success();
     repo.commit("initial");
     let dir = tempfile::tempdir().unwrap();
     let values = [
