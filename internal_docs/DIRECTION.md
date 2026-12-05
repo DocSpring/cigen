@@ -66,7 +66,7 @@ cigen_plan:
     test: ${{ steps.plan.outputs.test }} # "run" or "skip"
     test_hash: ${{ steps.plan.outputs.test_hash }}
   steps:
-    - uses: actions/checkout@v4 # the union of the planned jobs' checkout options
+    - uses: actions/checkout@v4 # the file-changing checkout options every planned job shares
     - name: Install cigen 0.3.0 # the install step (cigen_install)
     - id: plan
       run: cigen plan --github-output
@@ -283,9 +283,12 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 ### Why it can't skip falsely
 
 - **One binary.** The planner and the jobs install the same pinned release, or take the same `cigen_install` artifact.
-- **The same files.** The planner's checkout is the union of its jobs' options (submodules, LFS). A job whose checkout
-  the planner can't reproduce (another repository, ref or `path`, or a sparse checkout) is always planned to run, with
-  that as the reason.
+- **The same files, at the same commit.** `lfs` and `filter` go into the planner's checkout when every
+  planned job sets the same literal values; when they don't, the jobs that set any always run. A job whose checkout the
+  planner can't stand in for always runs, with that as the reason: another commit (`ref`), another tree (`repository`,
+  `path`, `github-server-url`), files left out (`sparse-checkout`), submodules the hash doesn't read (`submodules`), history or tags the job may read (`fetch-depth: 0`,
+  `fetch-tags: true`), leftover files (`clean: false`), or an option set from an expression. Options that don't change
+  the files (`persist-credentials`, `token`, a positive `fetch-depth`) don't matter. Built.
 - **Upstream changes reach downstream jobs.** A job's hash includes the hashes of the jobs it `needs`, so a changed
   build makes the tests that use its artifact run. Today's hash does this too (PR #30).
 - **Skips are closed under `needs`.** A job is skipped only if every job that needs it is skipped too, because a

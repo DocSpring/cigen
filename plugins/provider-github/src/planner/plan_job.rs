@@ -11,10 +11,18 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
-    let mut steps = vec![Value::Mapping(build_checkout_step(
-        &JobDefinition::default(),
-    ))];
-    steps.extend(install_steps(planning, context, StepScripts::Shared)?);
+    // The checkout options every planned job sets that change its files, so the planner hashes
+    // the files the jobs will. A `filter` there may leave the shared scripts out.
+    let mut steps = vec![Value::Mapping(build_checkout_step(&JobDefinition {
+        checkout: planning.checkout.clone(),
+        ..JobDefinition::default()
+    }))];
+    let scripts = if crate::scripts::checkout_keeps_root(planning.checkout.keys()) {
+        StepScripts::Shared
+    } else {
+        StepScripts::Inline
+    };
+    steps.extend(install_steps(planning, context, scripts)?);
     steps.push(Value::Mapping(hashes_step(planning, context)));
     if context.pass_store.is_none() {
         for name in planning.planned.keys() {
