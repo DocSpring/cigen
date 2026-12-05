@@ -222,7 +222,7 @@ pub fn parse_key_values(text: &str) -> Result<BTreeMap<String, String>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -255,7 +255,7 @@ mod tests {
     /// Whether process `pid` has exited: no such process, or a zombie no one has reaped yet. In a
     /// container whose PID 1 never reaps the orphans it adopts (GitHub's container jobs run
     /// `tail -f /dev/null` there), a killed process stays a zombie, which `kill -0` still finds.
-    fn exited(pid: &str) -> bool {
+    pub(crate) fn exited(pid: &str) -> bool {
         let pid = pid.trim();
         if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
             // The state follows the command name, which is in parentheses.

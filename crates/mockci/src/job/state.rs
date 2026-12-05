@@ -187,17 +187,23 @@ mod tests {
         let mut groups = StepGroups::default();
         groups.add(Some(spawn("true")));
         assert!(groups.0.is_empty());
-        let left = spawn("sleep 300 >/dev/null 2>&1 &");
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let left = spawn(&format!(
+            "sleep 300 >/dev/null 2>&1 & echo $! > '{}'",
+            pidfile.display()
+        ));
         groups.add(Some(left));
         assert_eq!(groups.0, [left]);
         drop(groups);
+        // Not `kill -0` on the group: in a container whose PID 1 never reaps orphans, the killed
+        // `sleep` stays a zombie, which `kill -0` still reaches.
+        let pid = std::fs::read_to_string(&pidfile).unwrap();
+        let exited = || crate::shell::tests::exited(&pid);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while crate::shell::signal_group(left, "0") && std::time::Instant::now() < deadline {
+        while !exited() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        assert!(
-            !crate::shell::signal_group(left, "0"),
-            "the group outlived the job"
-        );
+        assert!(exited(), "the group outlived the job");
     }
 }
