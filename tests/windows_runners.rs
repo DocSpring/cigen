@@ -58,7 +58,8 @@ fn every_generated_run_step_says_shell_bash() {
 }
 
 /// With `cigen_install: { job }`, a job gets cigen from the install job's artifact: the step
-/// that puts it on PATH must say `shell: bash` too.
+/// that puts it on PATH must say `shell: bash` too. The install job runs on Windows, so its
+/// build is one a Windows job can run.
 #[test]
 fn the_install_jobs_steps_say_shell_bash() {
     let repo = fixture("");
@@ -68,7 +69,7 @@ fn the_install_jobs_steps_say_shell_bash() {
     )
     .write(
         ".cigen/workflows/ci/jobs/build.yml",
-        "image: ubuntu-latest\nsteps:\n  - uses: actions/upload-artifact@v4\n    with:\n      name: cigen-bin\n      path: out\n",
+        "image: windows-latest\nsteps:\n  - uses: actions/upload-artifact@v4\n    with:\n      name: cigen-bin\n      path: out\n",
     )
     .generate();
     let workflow: serde_yaml::Value =
