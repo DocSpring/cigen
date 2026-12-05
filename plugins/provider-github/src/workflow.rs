@@ -46,6 +46,7 @@ pub(crate) fn build_workflow_fragments(
     for (workflow_name, jobs) in jobs_by_workflow {
         let metadata = workflow_metadata.get(&workflow_name);
         let gate = gate_job_name(&workflow_name, planned_workflows > 1);
+        diagnostics.extend(crate::artifacts::warnings(&workflow_name, &jobs));
         match render_workflow_file(&workflow_name, &jobs, metadata, &context, gate) {
             Ok(content) => fragments.push(Fragment {
                 path: format!(".github/workflows/{workflow_name}.yml"),

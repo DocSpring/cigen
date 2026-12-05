@@ -7,8 +7,10 @@
 //!   cigen can't resolve) can't run its cigen build, so it can't skip: `cigen generate` refuses
 //!   such a job's inputs. With the release install, every run can, except on Windows when the
 //!   release replay models has no Windows build (before 0.2.1).
-//! - A job whose `github:` block has an `if:`, and every job that needs it, is left out: replay
-//!   can't evaluate the condition, and many (pull requests only, tags only) never hold on a push.
+//! - A job whose `github:` block has an `if:` that's false on a push (pull requests only, tags
+//!   only), or that replay can't tell (`github.actor`, a job's outputs), is left out, with every
+//!   job that needs it. One that holds on every push (`github.event_name != 'pull_request'`)
+//!   counts.
 
 use crate::schema::{
     CigenConfig, Job, Platform, RunnerOs, build_platform, can_run_build, matrix_entries,
@@ -153,9 +155,10 @@ pub fn instances(config: &CigenConfig, job_id: &str) -> anyhow::Result<Vec<Insta
         .collect()
 }
 
-/// Jobs that don't run on a push to the branch as far as replay can tell, with why: those whose
-/// `github:` block has an `if:`, and every job that needs one of them, directly or not.
-pub fn left_out_jobs(config: &CigenConfig) -> BTreeMap<String, String> {
+/// Jobs that don't run on a push to `branch` as far as replay can tell, with why: those whose
+/// `github:` block has an `if:` that's false on a push or that replay can't tell
+/// ([`super::push_condition`]), and every job that needs one of them, directly or not.
+pub fn left_out_jobs(config: &CigenConfig, branch: Option<&str>) -> BTreeMap<String, String> {
     let mut left_out: BTreeMap<String, String> = config
         .jobs
         .iter()
@@ -168,10 +171,12 @@ pub fn left_out_jobs(config: &CigenConfig) -> BTreeMap<String, String> {
                     .trim()
                     .to_string(),
             };
-            Some((
-                id.clone(),
-                format!("its `if: {text}` may not hold on a push"),
-            ))
+            let reason = match super::push_condition::on_push(&text, branch) {
+                Some(true) => return None,
+                Some(false) => format!("its `if: {text}` is false on a push"),
+                None => format!("its `if: {text}` may not hold on a push"),
+            };
+            Some((id.clone(), reason))
         })
         .collect();
     loop {
