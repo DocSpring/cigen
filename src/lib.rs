@@ -1,3 +1,4 @@
+pub mod checkout_options;
 pub mod config;
 pub mod git;
 pub mod github_events;

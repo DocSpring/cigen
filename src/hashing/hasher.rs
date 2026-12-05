@@ -283,6 +283,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             matrix_entry: None,
             pipeline_values,
             hash: hex::encode(&digest),
+            always_runs: None,
             node_releases,
             release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
