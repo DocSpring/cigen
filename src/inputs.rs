@@ -16,6 +16,7 @@
 //! - **Modules**: each module's resolved parameters and its steps for every provider, and the
 //!   files it contributes (see `crate::modules`).
 
+mod images;
 mod packages;
 
 use crate::schema::{CigenConfig, Job};
@@ -115,6 +116,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.patterns = modules.inputs;
     derived.modules_digest = modules.digest;
     derived.floating = modules.floating;
+    derived.floating.extend(images::pins(config, job_id, job));
+    derived.floating.sort();
+    derived.floating.dedup();
     derived
         .patterns
         .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
