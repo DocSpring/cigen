@@ -6,39 +6,7 @@ mod support;
 
 use support::fixture_repo::FixtureRepo;
 use support::replay::{counts, notes, report, run};
-
-const DAY: i64 = 86_400;
-const START: i64 = 1_767_225_600; // 2026-01-01
-
-/// Three commits: c1 adds everything, c2 and c3 change only the README, so every job with
-/// `src/**` inputs could skip on c2 and c3.
-/// Each test job's image, pinned by digest: replay counts a job on an image tag as running
-/// on every commit.
-const IMAGE: &str =
-    "image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'";
-
-fn history(config: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    repo.write("cigen.yml", config)
-        .write("src/lib.rs", "v1")
-        .write("README.md", "v1");
-    repo.commit_at("c1", START);
-    repo.write("README.md", "v2");
-    repo.commit_at("c2", START + DAY);
-    repo.write("README.md", "v3");
-    repo.commit_at("c3", START + 2 * DAY);
-    repo
-}
-
-fn job(id: &str, extra: &str) -> String {
-    format!(
-        "      {id}:\n        {IMAGE}\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
-    )
-}
-
-fn config(provider: &str, workflow_github: &str, jobs: &str) -> String {
-    format!("provider: {provider}\nworkflows:\n  ci:\n{workflow_github}    jobs:\n{jobs}")
-}
+use support::replay_history::{DAY, IMAGE, START, config, five_commits, history, job};
 
 #[test]
 fn a_config_without_github_is_refused() {
@@ -155,19 +123,6 @@ fn a_job_with_inputs_at_some_commits_doesnt_always_run() {
 }
 
 /// Five commits: c1 adds everything, c2 to c5 change only the README.
-fn five_commits(config: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    repo.write("cigen.yml", config)
-        .write("src/lib.rs", "v1")
-        .write("README.md", "v1");
-    repo.commit_at("c1", START);
-    for n in 2..=5 {
-        repo.write("README.md", &format!("v{n}"));
-        repo.commit_at(&format!("c{n}"), START + n * DAY);
-    }
-    repo
-}
-
 #[test]
 fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
     let matrix = "        matrix:\n          rust: ['1.80', '1.81', '1.82', '1.83']\n";
@@ -308,53 +263,6 @@ fn a_github_matrix_from_an_expression_counts_as_one_run_and_says_so() {
     );
     assert_eq!(counts(&report, "test"), (1, 4));
     assert!(notes(&report).contains("comes from an expression"));
-}
-
-#[test]
-fn a_job_with_an_if_and_the_jobs_that_need_it_are_left_out() {
-    let gated = "        github:\n          if: github.event_name == 'pull_request'\n";
-    let jobs =
-        job("preview", gated) + &job("comment", "        needs: [preview]\n") + &job("test", "");
-    let report = report(
-        five_commits(&config("github", "", &jobs)).path(),
-        &["--last", "5"],
-        &[],
-    );
-    assert_eq!(counts(&report, "test"), (1, 4));
-    assert!(report["jobs"].get("preview").is_none());
-    let left_out = &report["left_out_jobs"];
-    assert!(
-        left_out["preview"]
-            .as_str()
-            .unwrap()
-            .contains("pull_request"),
-        "{left_out}"
-    );
-    assert!(
-        left_out["comment"]
-            .as_str()
-            .unwrap()
-            .contains("needs `preview`"),
-        "{left_out}"
-    );
-}
-
-/// A job whose need has no `inputs` always runs: that need runs on every commit, and what it
-/// makes can change each time.
-#[test]
-fn a_job_whose_need_always_runs_always_runs() {
-    let floating = "      floating:\n        image: rust:latest\n        steps:\n          - run: make install\n";
-    let jobs = floating.to_string() + &job("combine", "        needs: [floating]\n");
-    let report = report(
-        history(&config("github", "", &jobs)).path(),
-        &["--last", "3"],
-        &[],
-    );
-    assert_eq!(counts(&report, "combine"), (3, 0));
-    assert_eq!(
-        report["jobs"]["combine"]["always_runs_because"][0],
-        "a job it needs always runs"
-    );
 }
 
 /// pydantic's shape: each entry's runner under `platform`. A nested key resolves per entry; a
