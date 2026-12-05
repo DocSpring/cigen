@@ -50,9 +50,10 @@ Each release's section is its GitHub release notes.
   past digests; `--assume-fixed-images` gives the upper bound. See
   [Skipping: moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
 - `cigen generate` warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`) when a job has an `actions/download-artifact` step and a
-  job it needs, directly or through other jobs, checks its own pass in the job (`skip: in_job`): when that job skips
-  its steps it uploads nothing, and the download finds nothing. Use `skip: planner`, which runs every job a running job
-  needs. A download in a script (`gh run download`) goes unseen.
+  job it needs, directly or through other jobs, checks its own pass in the job (`skip: in_job`, or a job the planner
+  leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
+  it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
+  unseen.
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
@@ -183,7 +184,9 @@ Each release's section is its GitHub release notes.
   output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
 - `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
   ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
-  counted it as skipped, as under `skip: in_job`. Replay estimates for planner workflows drop to match.
+  counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
+  replay leaves out for its `if:`, which the planner plans all the same. Replay estimates for planner workflows drop to
+  match.
 - `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
   holds on every push (`github.event_name != 'pull_request'`, `!github.event.pull_request.head.repo.fork`). Before, it
   left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell (`github.actor`,

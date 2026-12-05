@@ -114,7 +114,13 @@ or delete the branch, and the jobs before it passed. So `github.event_name != 'p
 `!github.event.pull_request.head.repo.fork` count. A condition that's false on a push (pull requests only, tags only) is
 left out, with every job that needs it, and so is one that depends on what replay can't tell: who pushed
 (`github.actor`), a job's outputs, `vars`, the commit message. They're listed the same way, each with why
-(`left_out_jobs` in JSON).
+(`left_out_jobs` in JSON). Replay takes every push as an update to a branch that exists, so `github.event.created` and
+`github.event.deleted` are false. An `if:` with text around a `${{ }}` (`${{ github.event_name }} == 'push'`) is a
+string to GitHub, and holds whenever it isn't empty.
+
+Under `skip: planner` the planner plans a job without reading its `if:`, so a job replay leaves out still runs the jobs
+it needs whenever its own pass misses, and on every push when its `if:` is false on a push: it never runs there, so it
+never records a pass.
 
 ## The model
 

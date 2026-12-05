@@ -25,6 +25,10 @@ fn what_holds_on_a_push() {
             Some(false),
         ),
         ("contains(github.event.head_commit.message, '[skip]')", None),
+        // Text around a `${{ }}` makes the whole `if:` a string, true when it isn't empty.
+        ("${{ github.event_name }} == 'pull_request'", Some(true)),
+        ("${{ false }} || ${{ false }}", Some(true)),
+        ("${{ false }}${{ false }}", None),
         // Status functions, on a push whose jobs pass.
         ("success()", Some(true)),
         ("always()", Some(true)),

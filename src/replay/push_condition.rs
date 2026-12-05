@@ -16,6 +16,9 @@ mod tokens;
 /// What `expression` (with or without `${{ }}`) is on a push to `branch`: `Some(true)` when it
 /// holds, `Some(false)` when it doesn't, and `None` when replay can't tell.
 pub fn on_push(expression: &str, branch: Option<&str>) -> Option<bool> {
+    if let Some(value) = interpolated(expression) {
+        return value;
+    }
     let expression = crate::planning::condition::unwrap_expression(expression);
     let tokens = tokenize(expression)?;
     let mut parser = Parser {
@@ -28,6 +31,29 @@ pub fn on_push(expression: &str, branch: Option<&str>) -> Option<bool> {
         return None;
     }
     value.truthy()
+}
+
+/// An `if:` that isn't one whole `${{ }}` but has one inside (`${{ github.event_name }} ==
+/// 'push'`) is a string GitHub fills in, so it holds whenever any text stands outside the
+/// expressions: `Some(Some(true))`. With none (`${{ a }}${{ b }}`) replay can't tell what the
+/// string comes to: `Some(None)`. `None` when it's an expression as usual.
+fn interpolated(expression: &str) -> Option<Option<bool>> {
+    let mut rest = expression.trim();
+    let (mut parts, mut outside) = (0, String::new());
+    while let Some(start) = rest.find("${{") {
+        outside.push_str(&rest[..start]);
+        let Some(end) = rest[start..].find("}}") else {
+            // An unclosed `${{`: leave it to the parser, which can't read it.
+            return None;
+        };
+        parts += 1;
+        rest = &rest[start + end + 2..];
+    }
+    outside.push_str(rest);
+    if parts == 0 || (parts == 1 && outside.trim().is_empty()) {
+        return None;
+    }
+    Some((!outside.is_empty()).then_some(true))
 }
 
 /// A value, or what replay knows about one it can't tell.

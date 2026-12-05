@@ -3,7 +3,10 @@
 //! behind. Replay reads the workflow as `cigen plan --local` does
 //! ([`crate::planning::local::plan_workflow`]), and turns each planned job's skip into a run when
 //! a job that needs it runs, or one the planner leaves out (which always runs, as far as the
-//! planner can tell). Under `skip: in_job` each job checks its own pass, so nothing changes.
+//! planner can tell). A job replay leaves out of its counts for its `if:` is planned all the same
+//! (the planner doesn't read a job's `if:`), so it runs what it needs whenever its pass misses,
+//! and always when it never runs on a push. Under `skip: in_job` each job checks its own pass, so
+//! nothing changes.
 
 use super::commit::Pending;
 use super::model::Outcome;
@@ -18,10 +21,10 @@ pub(super) fn run_needs(config: &CigenConfig, root: &Path, runs: &mut [Pending])
     let Ok(workflows) = github_workflows(config, "cigen.yml", root) else {
         return;
     };
-    let ran: BTreeSet<String> = runs
+    let ran: BTreeSet<&str> = runs
         .iter()
         .filter(|run| !matches!(run.outcome, Ok(Outcome::Skipped)))
-        .map(|run| run.name.clone())
+        .map(|run| run.name.as_str())
         .collect();
     let mut runs_now: BTreeSet<String> = BTreeSet::new();
     for (name, jobs) in &workflows {
@@ -37,13 +40,28 @@ pub(super) fn run_needs(config: &CigenConfig, root: &Path, runs: &mut [Pending])
         if !plan.planner {
             continue;
         }
+        // Replay names a job by its config id (`build/b`, `pre/setup`) and an instance of a
+        // cigen `matrix:` job by its generated name; the plan names each by its generated name.
+        let replay_name: BTreeMap<&str, &str> = plan
+            .jobs
+            .iter()
+            .map(|job| {
+                let name = if job.matrix.is_some() {
+                    &job.id
+                } else {
+                    &job.config_id
+                };
+                (job.id.as_str(), name.as_str())
+            })
+            .collect();
+        let name_of = |id: &str| replay_name.get(id).copied().unwrap_or(id).to_string();
         // The jobs that run: those the planner leaves out, and planned jobs that missed.
         let mut running: BTreeSet<&str> = plan
             .jobs
             .iter()
             .filter(|job| {
                 job.verdict == Verdict::Runs
-                    || (job.verdict == Verdict::LooksUp && ran.contains(&job.id))
+                    || (job.verdict == Verdict::LooksUp && ran.contains(name_of(&job.id).as_str()))
             })
             .map(|job| job.id.as_str())
             .collect();
@@ -52,7 +70,7 @@ pub(super) fn run_needs(config: &CigenConfig, root: &Path, runs: &mut [Pending])
             plan.jobs
                 .iter()
                 .filter(|job| job.planned && job.verdict == Verdict::Runs)
-                .map(|job| job.id.clone()),
+                .map(|job| name_of(&job.id)),
         );
         loop {
             let more: Vec<&str> = plan
@@ -67,7 +85,7 @@ pub(super) fn run_needs(config: &CigenConfig, root: &Path, runs: &mut [Pending])
             }
             for id in more {
                 running.insert(id);
-                runs_now.insert(id.to_string());
+                runs_now.insert(name_of(id));
             }
         }
     }

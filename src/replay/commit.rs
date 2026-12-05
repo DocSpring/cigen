@@ -45,6 +45,9 @@ pub(super) struct Pending {
     pub outcome: Result<Outcome, String>,
     /// It runs in an image by tag, and `--assume-fixed-images` isn't on: every entry always runs
     pub image_tags: bool,
+    /// Whether it counts. A job replay leaves out for its `if:` doesn't, but the planner still
+    /// plans it, so it can make the jobs it needs run.
+    pub counted: bool,
 }
 
 const NO_CIGEN: &str = "its runner can't run the cigen the `cigen_install` job builds";
@@ -82,11 +85,28 @@ pub(super) fn replay_commit(
             state.left_out.entry(workflow.to_string()).or_insert(reason);
             continue;
         }
-        if let Some(reason) = left_out_jobs.get(id) {
+        let left_out = left_out_jobs.get(id);
+        if let Some(out) = left_out {
             state
                 .left_out_jobs
                 .entry(id.clone())
-                .or_insert_with(|| reason.clone());
+                .or_insert_with(|| out.reason.clone());
+        }
+        let counted = left_out.is_none();
+        if left_out.is_some_and(|out| out.never) {
+            // It never runs on a push, so it never records a pass: the planner runs it (GitHub
+            // then skips it for its `if:`), and the jobs it needs, every time.
+            let instances = runs::instances(config, id)
+                .unwrap_or_else(|_| vec![runs::Instance::whole(id, job)]);
+            for instance in instances {
+                pending.push(Pending {
+                    name: instance.name,
+                    entries: runs::entries(&instance.job, source),
+                    outcome: Ok(Outcome::Ran),
+                    image_tags: false,
+                    counted,
+                });
+            }
             continue;
         }
         let eligible = skip_flow(config, id, "github");
@@ -104,7 +124,9 @@ pub(super) fn replay_commit(
             let mut image_tags = false;
             let outcome = match eligible {
                 Err(reason) => {
-                    state.always_runs.insert(reason);
+                    if counted {
+                        state.always_runs.insert(reason);
+                    }
                     Err(reason.to_string())
                 }
                 Ok(()) if !hashable => Ok(Outcome::Ran),
@@ -118,7 +140,7 @@ pub(super) fn replay_commit(
                     &crate::hashing::PipelineValues::default(),
                 ) {
                     Ok(hash) => {
-                        if !hash.image_tags.is_empty() {
+                        if counted && !hash.image_tags.is_empty() {
                             image_tags = state.image_tags_run;
                             state
                                 .image_jobs
@@ -132,10 +154,12 @@ pub(super) fn replay_commit(
                     Err(error) => {
                         let error =
                             format!("{error:#}").replace(&format!("{}/", root.display()), "");
-                        result.hash_errors.push(HashError {
-                            job: name.clone(),
-                            error,
-                        });
+                        if counted {
+                            result.hash_errors.push(HashError {
+                                job: name.clone(),
+                                error,
+                            });
+                        }
                         Ok(Outcome::Ran)
                     }
                 },
@@ -145,6 +169,7 @@ pub(super) fn replay_commit(
                 entries,
                 outcome,
                 image_tags,
+                counted,
             });
         }
     }
@@ -154,8 +179,12 @@ pub(super) fn replay_commit(
         entries,
         outcome,
         image_tags,
+        counted,
     } in pending
     {
+        if !counted {
+            continue;
+        }
         if !entries.listed {
             state.unlisted_matrix.insert(name.clone());
         }

@@ -155,11 +155,20 @@ pub fn instances(config: &CigenConfig, job_id: &str) -> anyhow::Result<Vec<Insta
         .collect()
 }
 
+/// A job replay leaves out of its counts, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    pub reason: String,
+    /// It never runs on a push (its `if:` is false there, or it needs a job whose is), so it
+    /// never records a pass. Otherwise replay can't tell, and models it as running.
+    pub never: bool,
+}
+
 /// Jobs that don't run on a push to `branch` as far as replay can tell, with why: those whose
 /// `github:` block has an `if:` that's false on a push or that replay can't tell
 /// ([`super::push_condition`]), and every job that needs one of them, directly or not.
-pub fn left_out_jobs(config: &CigenConfig, branch: Option<&str>) -> BTreeMap<String, String> {
-    let mut left_out: BTreeMap<String, String> = config
+pub fn left_out_jobs(config: &CigenConfig, branch: Option<&str>) -> BTreeMap<String, LeftOut> {
+    let mut left_out: BTreeMap<String, LeftOut> = config
         .jobs
         .iter()
         .filter_map(|(id, job)| {
@@ -171,22 +180,27 @@ pub fn left_out_jobs(config: &CigenConfig, branch: Option<&str>) -> BTreeMap<Str
                     .trim()
                     .to_string(),
             };
-            let reason = match super::push_condition::on_push(&text, branch) {
+            let (reason, never) = match super::push_condition::on_push(&text, branch) {
                 Some(true) => return None,
-                Some(false) => format!("its `if: {text}` is false on a push"),
-                None => format!("its `if: {text}` may not hold on a push"),
+                Some(false) => (format!("its `if: {text}` is false on a push"), true),
+                None => (format!("its `if: {text}` may not hold on a push"), false),
             };
-            Some((id.clone(), reason))
+            Some((id.clone(), LeftOut { reason, never }))
         })
         .collect();
     loop {
-        let more: Vec<(String, String)> = config
+        let more: Vec<(String, LeftOut)> = config
             .jobs
             .iter()
             .filter(|(id, _)| !left_out.contains_key(*id))
             .filter_map(|(id, job)| {
                 let need = job.needs.iter().find(|need| left_out.contains_key(*need))?;
-                Some((id.clone(), format!("it needs `{need}`, which is left out")))
+                let never = job
+                    .needs
+                    .iter()
+                    .any(|need| left_out.get(need).is_some_and(|out| out.never));
+                let reason = format!("it needs `{need}`, which is left out");
+                Some((id.clone(), LeftOut { reason, never }))
             })
             .collect();
         if more.is_empty() {

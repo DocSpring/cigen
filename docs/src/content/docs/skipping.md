@@ -390,11 +390,13 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 A job that skips its steps uploads no artifacts. Under `skip: in_job` each job checks its own pass, so a job that
 passed before skips its steps even when a job that needs it runs, and that job's `actions/download-artifact` finds
 nothing. Under [`skip: planner`](#the-planner) the planner runs every job a running job needs, so a job that downloads
-another's artifacts gets them. `cigen generate` warns about each job with an `actions/download-artifact` step and each
+the artifacts of a job the planner plans gets them. A job the planner leaves out (a GitHub `strategy.matrix`, a Windows
+runner, an `if: always()`: `cigen plan --local` says why) checks its own pass in the job, as under `skip: in_job`.
+`cigen generate` warns about each job with an `actions/download-artifact` step and each
 job it needs, directly or through other jobs, that checks its own pass in the job:
 
 ```text
-Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; give the workflow `skip: planner` (and `build` no `skip: in_job`), so the planner runs `build` whenever `test` runs
+Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan --local` for why it leaves a job out), so it runs `build` whenever `test` runs
 ```
 
 It's a warning, not an error: a job can download an artifact it doesn't depend on.
