@@ -181,8 +181,8 @@ and step `env` values may be numbers or booleans. The full list is in the
   every commit. Giving a job inputs, or a cigen `matrix:` in place of GitHub's, lets its needs skip. A job that a
   Windows job needs can check its own pass with `skip: in_job`.
 - A job that needs a job without `inputs`, directly or through other jobs, always runs, on both providers.
-- A job that calls a reusable workflow (`uses:` in its `github:` block) always runs, and so does every job that needs it,
-  even under the planner: cigen doesn't hash the workflow it calls.
+- A job that calls a reusable workflow (`uses:` in its `github:` block) always runs, and so does every job that needs
+  it, even under the planner: cigen doesn't hash the workflow it calls.
 - On CircleCI, some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>` or
   `<< pipeline.number >>`, picks its executor with a pipeline value or uses an orb you haven't listed as reading no
   pipeline values, and a few other uses ([skipping on CircleCI](/docs/skipping/#on-circleci)). CircleCI's cache is
