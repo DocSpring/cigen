@@ -80,7 +80,7 @@ jobs:
         cigen hash \
           --job app \
           --base-dir . \
-          --modules-digest 0fcab3321240136f \
+          --modules-digest 6288f2ea3c4ae3b9 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -212,7 +212,7 @@ jobs:
         cigen hash \
           --job clippy \
           --base-dir . \
-          --modules-digest 71eff9682fdeca18 \
+          --modules-digest 06be4b894d6bf521 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -341,7 +341,7 @@ jobs:
         cigen hash \
           --job fmt \
           --base-dir . \
-          --modules-digest 6db55a9739c964ad \
+          --modules-digest 8acb5e367d550b6d \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
