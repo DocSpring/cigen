@@ -50,8 +50,10 @@ workflows:
 cigen generate
 ```
 
-cigen finds `cigen.yml` (or `.cigen/`) in the current directory and writes `.github/workflows/ci.yml`. Run it again and
-you get the same bytes. Commit `cigen.yml` and the workflow together.
+cigen finds `cigen.yml` (or `.cigen/`) in the current directory and writes `.github/workflows/ci.yml`, plus the
+scripts its steps run in `.github/cigen/` (`install.sh`, which installs cigen in each job, and others such as
+`record.sh`, with a `.gitattributes`). Run it again and you get the same bytes. Commit `cigen.yml`, the workflow and
+`.github/cigen/` together: the jobs run those scripts from the checkout, so a job fails without them.
 
 If the config has a mistake, `cigen generate` stops with an error that names the file, the key and the fix
 ([`cigen validate`](/docs/cli/#cigen-validate) checks without generating):

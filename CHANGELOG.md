@@ -12,6 +12,11 @@ Each release's section is its GitHub release notes.
   the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
   downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
 
+### Install
+
+- The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
+  README now say to commit `.github/cigen/`, the scripts the generated steps run, with the workflows.
+
 ### Config
 
 - The `kache` module's `remote` shares compiles through an S3-compatible bucket (S3, R2, MinIO), with keys from the

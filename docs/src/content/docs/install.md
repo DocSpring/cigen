@@ -44,6 +44,19 @@ put them in one directory on your `PATH`.
 The `docspringcom/cigen` image has cigen and both providers on its `PATH`, tagged with each release's version and
 `latest`.
 
+## Upgrading
+
+Run the install command again: it installs the latest release over the one you have. Then run `cigen generate` and
+commit the generated files with the upgrade, since each generated install step installs the release that generated it
+([installing cigen on the runner](/docs/skipping/#installing-cigen-on-the-runner)).
+
+**The first push after upgrading cigen runs every job.** Each job's hash covers the version of cigen that hashed it,
+along with the job's definition and its workflow's settings (`cigen explain <job>` lists them under "Also hashed"). A
+new version gives every job a new hash that no earlier pass matches, so every job runs once and records a new pass, and
+from the next push jobs skip again. On one project with 15 jobs, that first push ran all 15, about 38 job-minutes. A
+release's Upgrading notes in the [changelog](https://github.com/DocSpring/cigen/blob/main/CHANGELOG.md) list anything
+else that changes.
+
 ## From source
 
 For the unreleased code on `main`, or a platform without a build. You need:
