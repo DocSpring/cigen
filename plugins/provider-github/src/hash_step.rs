@@ -52,7 +52,7 @@ pub(crate) fn compute_hash_step(
             "# Keep cigen's state out of `git status` and untracked-file checks.\n",
             "if exclude=\"$(git rev-parse --git-path info/exclude 2>/dev/null)\"; then\n",
             "  mkdir -p \"$(dirname \"$exclude\")\"\n",
-            "  for state in .cigen/skip-cache/ .cigen/cache/; do\n",
+            "  for state in .cigen/skip-cache/ .cigen/cache/ .cigen/bin/; do\n",
             "    grep -qxF \"$state\" \"$exclude\" 2>/dev/null || printf '%s\\n' \"$state\" >> \"$exclude\"\n",
             "  done\n",
             "fi\n",

@@ -36,7 +36,7 @@ jobs:
         # Keep cigen's state out of `git status` and untracked-file checks.
         if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
           mkdir -p "$(dirname "$exclude")"
-          for state in .cigen/skip-cache/ .cigen/cache/; do
+          for state in .cigen/skip-cache/ .cigen/cache/ .cigen/bin/; do
             grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
           done
         fi
@@ -115,7 +115,7 @@ jobs:
         # Keep cigen's state out of `git status` and untracked-file checks.
         if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
           mkdir -p "$(dirname "$exclude")"
-          for state in .cigen/skip-cache/ .cigen/cache/; do
+          for state in .cigen/skip-cache/ .cigen/cache/ .cigen/bin/; do
             grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
           done
         fi
