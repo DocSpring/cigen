@@ -23,9 +23,12 @@ pub enum AlwaysRuns {
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
     NoInputs,
-    /// A job it needs, directly or further up, always runs (it has no `inputs`), and what that
-    /// job makes can change on any commit.
+    /// A job it needs, directly or further up, always runs (it has no `inputs`, or calls a
+    /// reusable workflow), and what that job makes can change on any commit.
     NeedAlwaysRuns,
+    /// A GitHub job that calls a reusable workflow runs no steps of its own, and cigen doesn't
+    /// hash the workflow it calls.
+    ReusableCaller,
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -35,6 +38,7 @@ impl fmt::Display for AlwaysRuns {
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
             Self::NeedAlwaysRuns => "a job it needs always runs",
+            Self::ReusableCaller => "it calls a reusable workflow, which cigen doesn't hash",
         })
     }
 }
@@ -101,6 +105,9 @@ impl<'a> SkipFlows<'a> {
         let Some(job) = job else {
             return Err(AlwaysRuns::NoInputs);
         };
+        if provider == "github" && crate::schema::is_reusable_caller(job) {
+            return Err(AlwaysRuns::ReusableCaller);
+        }
         if job.inputs.is_empty() {
             return Err(AlwaysRuns::NoInputs);
         }
