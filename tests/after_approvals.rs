@@ -36,7 +36,7 @@ fn run(config: &str, args: &[&str]) -> (bool, String) {
 }
 
 #[test]
-fn generate_plan_and_validate_refuse_an_approval_upstream_of_an_after_job() {
+fn generate_and_validate_refuse_an_approval_upstream_of_an_after_job() {
     for args in [&["generate"][..], &["validate"][..]] {
         let (ok, out) = run(CONFIG, args);
         assert!(!ok, "{args:?} succeeded: {out}");

@@ -15,12 +15,12 @@ Each release's section is its GitHub release notes.
   workspace. They're generated and hashed like `needs`, but under the planner (`skip: planner`, and skipping CircleCI
   pipelines) a job that runs no longer makes a passed job in its `after` run too: a frontend build that needs its e2e
   tests and runs after the unit-test shards no longer reruns the shards when only the e2e tests changed. The commands
-  `cigen generate`, `cigen plan` and `cigen validate` refuse an `after` job the dependent can be seen to take
-  something from (`after_consumed`: a `needs.<job>` read; an artifact download or a cache restore that could find what
+  `cigen generate` and `cigen validate`, and `cigen plan` for GitHub workflows, refuse an `after` job the dependent
+  can be seen to take something from (`after_consumed`: a `needs.<job>` read; an artifact download or a cache restore that could find what
   it, or a job upstream of it, uploads or saves; the `cigen_install` job; or on CircleCI an attached workspace it
-  persists), and say to move it to `needs`. On CircleCI they also refuse an approval upstream of an `after` job that
-  the dependent doesn't need itself (`after_approval`), which would be left out with it and let the dependent run
-  unapproved; an approval in `after` itself still holds the job back. The command
+  persists), and say to move it to `needs`. On CircleCI, `generate` and `validate` also refuse an approval upstream
+  of an `after` job that the dependent doesn't need itself (`after_approval`), which would be left out with it and
+  let the dependent run unapproved; an approval in `after` itself still holds the job back. The command
   `cigen explain` lists `after` jobs apart from needs, the plan says why one skipped while its dependent ran, and
   `cigen replay` now follows the planner's closure: under `skip: planner` a passed job counts as ran when a job that
   needs it runs (`ran_for`), unless it's in that job's `after` (`skipped_while`).

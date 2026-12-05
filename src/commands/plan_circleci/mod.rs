@@ -10,6 +10,7 @@
 //! `matrix` entry, or the same name for different jobs in two workflows. Before writing, it
 //! checks that every remaining `requires` names an entry still in its workflow.
 
+mod approvals;
 pub(crate) mod channels;
 mod entries;
 mod rewrite;
@@ -171,7 +172,7 @@ pub fn plan(
 
     let gates = gates(&root);
     let recorders = recorders(&root);
-    let (names, approvals, dependents) = {
+    let (names, approvals, dependents, requires_of) = {
         let workflows = workflows(&root)?;
         check_names(&workflows)?;
         let mut names = BTreeSet::new();
@@ -181,11 +182,17 @@ pub fn plan(
         let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         // The `after` edges found as `requires`: one that isn't would be a generation bug.
         let mut order_only = BTreeSet::new();
+        // Every `requires` edge, `after` ones too.
+        let mut requires_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (_, entries) in &workflows {
             for entry in entries.iter().filter(|entry| {
                 !gates.contains(&entry.name) && !recorders.contains_key(&entry.name)
             }) {
                 for required in entry.requires()? {
+                    requires_of
+                        .entry(entry.name.clone())
+                        .or_default()
+                        .push(required.clone());
                     if after.contains(&(entry.name.clone(), required.clone())) {
                         order_only.insert((entry.name.clone(), required));
                         continue;
@@ -214,7 +221,7 @@ pub fn plan(
                     .insert(job.clone());
             }
         }
-        (names, approvals, dependents)
+        (names, approvals, dependents, requires_of)
     };
 
     // Passed jobs, and approvals something waits on, can go; then keep each one that something
@@ -243,6 +250,7 @@ pub fn plan(
             leaving.remove(&job);
         }
     }
+    let gained = approvals::kept(&names, &approvals, &requires_of, &mut leaving);
     let (mut dropped_approvals, skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
         .iter()
         .cloned()
@@ -282,6 +290,7 @@ pub fn plan(
         .map(|(name, _)| name.clone())
         .collect();
     leaving.extend(idle);
+    rewrite::add_requires(&mut root, &gained)?;
     rewrite::without(&mut root, &leaving, &gates)?;
     rewrite::check_requires(&root)?;
     channels::apply(&mut root, channels);

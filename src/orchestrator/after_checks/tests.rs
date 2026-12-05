@@ -262,6 +262,13 @@ fn an_approval_upstream_of_the_after_job_is_refused() {
         let needed = workflow(migrate_needs, "        needs: [hold]\n");
         assert_eq!(refusals_in(&needed, "circleci"), Vec::<String>::new());
     }
+    // The #226 r3 review's a11: `deploy` needs `build`, which has `hold` in its `after`, so
+    // `hold` stays while `deploy` runs.
+    let a11 = workflow("hold", "        needs: [build]\n").replace(
+        "      gate:\n",
+        "      build:\n        after: [hold]\n        steps:\n          - run: ./build\n      gate:\n",
+    );
+    assert_eq!(refusals_in(&a11, "circleci"), Vec::<String>::new());
     assert_eq!(
         refusals_in(
             &workflow("gate", "").replace("provider: circleci", "provider: github"),
