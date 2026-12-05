@@ -31,6 +31,11 @@ Each release's section is its GitHub release notes.
   a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is read per instance,
   with the instance's values filled in.
 
+### Install
+
+- The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
+  README now say to commit `.github/cigen/`, the scripts the generated steps run, with the workflows.
+
 ## 0.2.1
 
 ### Upgrading

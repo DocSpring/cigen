@@ -2,7 +2,7 @@
 # Installs cigen (https://github.com/DocSpring/cigen) from a GitHub release.
 #
 #   curl -fsSL https://cigen.dev/install.sh | sh
-#   curl -fsSL https://cigen.dev/install.sh | sh -s -- 0.2.0
+#   curl -fsSL https://cigen.dev/install.sh | sh -s -- 0.2.1
 #
 # The argument, or CIGEN_VERSION, picks a version; without one it installs the latest release.
 # CIGEN_INSTALL_DIR is where the binaries go (default: ~/.local/bin). CIGEN_DOWNLOAD_URL replaces

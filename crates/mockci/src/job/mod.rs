@@ -2,6 +2,7 @@
 //! environment rules, then the post steps actions left behind.
 
 mod background;
+mod group;
 mod interrupt;
 mod snapshot;
 mod state;
@@ -161,7 +162,7 @@ fn run_step(
     state: &mut State,
 ) -> Result<()> {
     if let Some(group) = &step.group {
-        return background::run_group(ctx, job, step, group, github, needs, state);
+        return group::run_group(ctx, job, step, group, github, needs, state);
     }
     run_or_start(ctx, job, step, github, needs, state, false)
 }
