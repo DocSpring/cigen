@@ -166,6 +166,10 @@ Each release's section is its GitHub release notes.
   directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
   (#97).
 
+- The generated hash step adds `.cigen/cache/` and `.cigen/skip-cache/` to the repository's `.git/info/exclude`, so a
+  job step that fails on untracked files (`git status --porcelain`, `git ls-files --others --exclude-standard`) no
+  longer fails on cigen's own state.
+
 ### Install
 
 - On GitHub, the steps that install cigen, record a job's pass and install Node under `act` run scripts from files

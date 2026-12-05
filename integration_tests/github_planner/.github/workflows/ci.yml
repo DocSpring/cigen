@@ -134,6 +134,13 @@ jobs:
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
+        # Keep cigen's state out of `git status` and untracked-file checks.
+        if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
+          mkdir -p "$(dirname "$exclude")"
+          for state in .cigen/skip-cache/ .cigen/cache/; do
+            grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
+          done
+        fi
         cigen hash \
           --job build \
           --base-dir . \
@@ -170,6 +177,13 @@ jobs:
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
+        # Keep cigen's state out of `git status` and untracked-file checks.
+        if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
+          mkdir -p "$(dirname "$exclude")"
+          for state in .cigen/skip-cache/ .cigen/cache/; do
+            grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
+          done
+        fi
         cigen hash \
           --job lint \
           --base-dir . \
@@ -234,6 +248,13 @@ jobs:
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
+        # Keep cigen's state out of `git status` and untracked-file checks.
+        if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
+          mkdir -p "$(dirname "$exclude")"
+          for state in .cigen/skip-cache/ .cigen/cache/; do
+            grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
+          done
+        fi
         cigen hash \
           --job platforms \
           --base-dir . \
@@ -288,6 +309,13 @@ jobs:
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
+        # Keep cigen's state out of `git status` and untracked-file checks.
+        if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
+          mkdir -p "$(dirname "$exclude")"
+          for state in .cigen/skip-cache/ .cigen/cache/; do
+            grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
+          done
+        fi
         cigen hash \
           --job test \
           --base-dir . \
@@ -328,6 +356,13 @@ jobs:
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
+        # Keep cigen's state out of `git status` and untracked-file checks.
+        if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
+          mkdir -p "$(dirname "$exclude")"
+          for state in .cigen/skip-cache/ .cigen/cache/; do
+            grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
+          done
+        fi
         cigen hash \
           --job toolchains \
           --base-dir . \
@@ -366,6 +401,13 @@ jobs:
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
+        # Keep cigen's state out of `git status` and untracked-file checks.
+        if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
+          mkdir -p "$(dirname "$exclude")"
+          for state in .cigen/skip-cache/ .cigen/cache/; do
+            grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
+          done
+        fi
         cigen hash \
           --job toolchains \
           --base-dir . \
@@ -403,6 +445,13 @@ jobs:
         set -euo pipefail
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
+        # Keep cigen's state out of `git status` and untracked-file checks.
+        if exclude="$(git rev-parse --git-path info/exclude 2>/dev/null)"; then
+          mkdir -p "$(dirname "$exclude")"
+          for state in .cigen/skip-cache/ .cigen/cache/; do
+            grep -qxF "$state" "$exclude" 2>/dev/null || printf '%s\n' "$state" >> "$exclude"
+          done
+        fi
         cigen hash \
           --job web \
           --base-dir . \

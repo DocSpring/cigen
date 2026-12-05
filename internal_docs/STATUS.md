@@ -338,7 +338,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
     (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
-    is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
+    is generated as `test` or `build_test`, and `cigen_install` finds its job the same way; the step first adds `.cigen/cache/` and `.cigen/skip-cache/` to
+    the repository's `info/exclude`, found with `git rev-parse --git-path`, so untracked-file checks don't see cigen's
+    state), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
     on GitHub (`expand_for` in `src/modules/expand/github.rs`), for Windows runners, whose default shell is PowerShell
     (#45: on Windows the install step installs the `pc-windows-msvc` release, Arm from a `uname -s` ending in
@@ -637,6 +639,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
   changes a file and checks whether the hash changes. The same tree hashes the same in git and outside it; the
   `windows` job in cigen's own CI runs these tests and the library's on `windows-latest`.
+- `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on untracked files
+  passes: cigen's state under `.cigen/` is excluded.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other
