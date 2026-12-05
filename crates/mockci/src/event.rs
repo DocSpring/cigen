@@ -1,7 +1,6 @@
 //! The events that start a workflow run, and the trigger and cache-scope rules that follow
 //! from them.
 
-use crate::expr::Value;
 use anyhow::{Context, Result, bail};
 use globset::GlobBuilder;
 use serde_yaml::Value as Yaml;
@@ -26,10 +25,25 @@ pub enum Event {
         base: String,
         sha: String,
     },
+    /// `pull_request_target` for pull request `number`, from `head` (at `head_sha`, perhaps a
+    /// fork's commit) into `base`. Since 8 December 2025 GitHub runs it from the repository's
+    /// default branch, whatever `base` is: `branch` is that branch and `sha` its latest commit,
+    /// which give the workflow file, the ref (and so the cache scope), `GITHUB_SHA` and what
+    /// `actions/checkout` checks out by default. The run gets secrets and OIDC tokens even for
+    /// a fork's pull request; the pull request's own code runs only if a step checks out
+    /// `github.event.pull_request.head.sha`.
+    PullRequestTarget {
+        number: u64,
+        head: String,
+        head_sha: String,
+        base: String,
+        branch: String,
+        sha: String,
+    },
     /// Any other trigger, named `name`, running the workflow from `branch` at `sha`:
     /// `issue_comment`, `schedule`, `workflow_run` and `repository_dispatch` on the default
-    /// branch, `pull_request_target` on the pull request's base, `workflow_dispatch` on the branch
-    /// it was dispatched on. Its ref, and so its cache scope, is the branch's.
+    /// branch, `workflow_dispatch` on the branch it was dispatched on. Its ref, and so its cache
+    /// scope, is the branch's. (`pull_request_target` without a pull request's details, too.)
     OnBranch {
         name: String,
         branch: String,
@@ -43,6 +57,7 @@ impl Event {
             Event::Push { .. } => "push",
             Event::PullRequest { .. } => "pull_request",
             Event::MergeGroup { .. } => "merge_group",
+            Event::PullRequestTarget { .. } => "pull_request_target",
             Event::OnBranch { name, .. } => name,
         }
     }
@@ -52,15 +67,16 @@ impl Event {
             Event::Push { sha, .. }
             | Event::PullRequest { sha, .. }
             | Event::MergeGroup { sha, .. }
+            | Event::PullRequestTarget { sha, .. }
             | Event::OnBranch { sha, .. } => sha,
         }
     }
 
     pub fn git_ref(&self) -> String {
         match self {
-            Event::Push { branch, .. } | Event::OnBranch { branch, .. } => {
-                format!("refs/heads/{branch}")
-            }
+            Event::Push { branch, .. }
+            | Event::PullRequestTarget { branch, .. }
+            | Event::OnBranch { branch, .. } => format!("refs/heads/{branch}"),
             Event::PullRequest { number, .. } => format!("refs/pull/{number}/merge"),
             Event::MergeGroup { .. } => format!("refs/heads/{}", self.ref_name()),
         }
@@ -69,7 +85,9 @@ impl Event {
     /// `github.ref_name`.
     pub(crate) fn ref_name(&self) -> String {
         match self {
-            Event::Push { branch, .. } | Event::OnBranch { branch, .. } => branch.clone(),
+            Event::Push { branch, .. }
+            | Event::PullRequestTarget { branch, .. }
+            | Event::OnBranch { branch, .. } => branch.clone(),
             Event::PullRequest { number, .. } => format!("{number}/merge"),
             Event::MergeGroup { number, base, sha } => {
                 format!("gh-readonly-queue/{base}/pr-{number}-{sha}")
@@ -90,38 +108,6 @@ impl Event {
             scopes.push(default);
         }
         scopes
-    }
-
-    pub fn github_context(
-        &self,
-        workspace: &str,
-        run_id: i64,
-        attempt: u32,
-        (repository_id, owner_id): (u64, u64),
-    ) -> Value {
-        let ref_name = self.ref_name();
-        let (head_ref, base_ref) = match self {
-            Event::Push { .. } | Event::MergeGroup { .. } | Event::OnBranch { .. } => {
-                (String::new(), String::new())
-            }
-            Event::PullRequest { head, base, .. } => (head.clone(), base.clone()),
-        };
-        Value::object([
-            ("event_name", Value::string(self.name())),
-            ("ref", Value::string(self.git_ref())),
-            ("ref_name", Value::string(ref_name)),
-            ("head_ref", Value::string(head_ref)),
-            ("base_ref", Value::string(base_ref)),
-            ("sha", Value::string(self.sha())),
-            ("repository", Value::string("mockci/repo")),
-            ("repository_id", Value::string(repository_id.to_string())),
-            ("repository_owner_id", Value::string(owner_id.to_string())),
-            ("workspace", Value::string(workspace)),
-            ("run_id", Value::string(run_id.to_string())),
-            ("run_number", Value::string(run_id.to_string())),
-            ("run_attempt", Value::string(attempt.to_string())),
-            ("event", Value::object::<&str>([])),
-        ])
     }
 
     /// Whether a workflow's `on:` starts a run for this event.
@@ -148,7 +134,9 @@ impl Event {
         // A pull request's and a merge group's branch filters match the branch they merge into.
         let branch = match self {
             Event::Push { branch, .. } => branch,
-            Event::PullRequest { base, .. } | Event::MergeGroup { base, .. } => base,
+            Event::PullRequest { base, .. }
+            | Event::MergeGroup { base, .. }
+            | Event::PullRequestTarget { base, .. } => base,
             Event::OnBranch { name, .. } => {
                 // Their filters (`types`, `inputs`, `workflows`, `cron`) don't decide anything
                 // mockci models; branch filters mean different things for each.

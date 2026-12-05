@@ -495,7 +495,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` may record (`issue_comment` and the rest can't);
   grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; a fork's
   pull request gets no token and no secrets, so it records nothing, while a tokenless lookup reads a public
-  repository's trusted passes only (never a pull request's, and nothing of a private repository); and the down,
+  repository's trusted passes only (never a pull request's, and nothing of a private repository); a fork's
+  `pull_request_target` run that builds the fork's head gives the fork's code a token, yet its record is refused (403)
+  and `main`'s next push runs (`tests/pass_store_pull_request_target.rs`); and the down,
   slow, garbage, wrong-key, error and quota modes each leave the job running and green. The scenario's steps play a
   client with curl. `tests/store_http.rs`: cigen's own client (`HttpStore`) against the same store: `main`'s pass is
   found by `main` and pull requests, a pull request's only by itself; untrusted events and tokenless runs never record;
@@ -866,6 +868,23 @@ What the code does today, checked against the code in December 2026. Where cigen
     newest release in nodejs.org's index, but `actions/setup-node` installed the newest one in its own manifest, which
     lags nodejs.org by hours, so a job could pass on an older Node than its hash named. setup-node now installs the
     release the hash step resolved, and a planned job the release its plan hashed.
+37. On GitHub, the Actions cache store can't keep untrusted code from writing a pass. A workflow in the repository
+    (cigen's or not) that runs a pull request's code under `pull_request_target`, `issue_comment` or `workflow_run` runs
+    in the default branch's cache scope, and that code can save to the cache directly (publicly described as GitHub
+    Actions cache poisoning), so it can save a pass key `main` will trust; cigen's own save steps stay out of it (known
+    problem 27), but they can't stop other code. The HTTP store's server checks the run's event and refuses such
+    records (`tests/pass_store_pull_request_target.rs`), but it keeps only `skip: planner` workflows' passes.
+    `cigen generate` warns when one of cigen's own workflows has such a trigger and a job checks out the pull request's
+    code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`, `merge_commit_sha`,
+    `github.head_ref`, `github.event.workflow_run.head_*`, `refs/pull/` or `pull/`) while any job's passes are in the
+    cache (`tests/untrusted_checkout_warning.rs`); it can't see other workflows, a `run:` step that checks the code out
+    itself, or a cigen workflow called (`workflow_call`) from one of those triggers.
+38. Resolved (PR #172): a cigen `matrix:` value that was a whole value where GitHub's workflow schema reads a boolean
+    or a number (`continue-on-error`, `timeout-minutes`, `strategy.fail-fast` and the like) went in as text
+    (`continue-on-error: 'false'`), and GitHub refused the whole workflow file as invalid ("Unexpected value 'false'",
+    [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
+    keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
+    reads them (`tests/matrix_typed_values.rs`).
 
 ## Next
 

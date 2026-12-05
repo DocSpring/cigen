@@ -15,7 +15,7 @@ open an issue first so we can agree on the approach.
 - [Task](https://taskfile.dev) runs the checks.
 - Node and pnpm, then `pnpm install`. It installs the git hooks (lefthook) and the formatters they run (prettier and
   biome). The hooks format staged files and run the checks before each commit. Never skip them with `--no-verify`; fix
-  what they report.
+  what they report. Each git worktree needs its own `pnpm install`: in one without it, the hook fails and says so.
 
 ## The dev loop
 
