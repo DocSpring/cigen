@@ -81,7 +81,7 @@ fn with_no_default_a_step_runs_in_the_workspace() {
 }
 
 #[test]
-fn defaults_run_refuses_what_github_refuses() {
+fn defaults_run_refuses_unknown_keys_and_the_expressions_mockci_cant_evaluate() {
     let parse = |defaults: &str| {
         cigen_mockci::workflow::parse(&format!(
             "on: push\ndefaults:\n  run:\n{defaults}jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: 'true'\n"
@@ -89,8 +89,9 @@ fn defaults_run_refuses_what_github_refuses() {
     };
     let error = parse("    working-directory: ${{ github.workspace }}/a\n").unwrap_err();
     assert!(
-        format!("{error:#}").contains("expressions"),
-        "GitHub allows no expressions in `defaults.run`: {error:#}"
+        format!("{error:#}")
+            .contains("doesn't evaluate expressions in `defaults.run.working-directory` yet"),
+        "mockci says it can't evaluate them, rather than run the step elsewhere: {error:#}"
     );
     let error = parse("    shel: bash\n").unwrap_err();
     assert!(format!("{error:#}").contains("shel"), "{error:#}");

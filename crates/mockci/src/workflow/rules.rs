@@ -91,7 +91,8 @@ pub(super) struct RunDefaults {
     pub(super) working_directory: Option<String>,
 }
 
-/// GitHub allows only these under `defaults.run`, and no expressions in them.
+/// GitHub allows only these under `defaults.run`. It evaluates expressions in them (`github`,
+/// `vars` and `inputs`, and at job level `needs`, `strategy` and `matrix` too); mockci refuses them.
 pub(super) fn run_defaults(map: &Mapping) -> Result<RunDefaults> {
     let Some(defaults) = map.get("defaults") else {
         return Ok(RunDefaults::default());
@@ -112,7 +113,7 @@ pub(super) fn run_defaults(map: &Mapping) -> Result<RunDefaults> {
     let value = |key: &str| -> Result<Option<String>> {
         let value = optional_scalar(run, key)?;
         if value.as_deref().is_some_and(|value| value.contains("${{")) {
-            bail!("GitHub allows no expressions in `defaults.run.{key}`");
+            bail!("mockci doesn't evaluate expressions in `defaults.run.{key}` yet");
         }
         Ok(value)
     };
