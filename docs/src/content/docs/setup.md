@@ -110,6 +110,12 @@ or both run. Commit the config and the generated workflows together. Never edit 
 config and generate again. Generated jobs install the cigen release that generated them, and every job with `inputs`
 runs on its first push, then skips when its inputs are unchanged ([skipping](/docs/skipping/)).
 
+Exclude the generated files from the project's formatters and hooks: the workflows cigen wrote in `.github/workflows/`
+(or `.circleci/`) and everything in `.github/cigen/`. A formatter that rewrites them (yamlfmt reindents sequences,
+beautysh reindents scripts) makes the commit differ from what `cigen generate` writes, and the next generate undoes it.
+The scripts in `.github/cigen/` start with `#!/bin/sh` and pass `shellcheck -s sh`, so a shellcheck hook can still check
+them.
+
 ## 8. Tell the human
 
 Report:
