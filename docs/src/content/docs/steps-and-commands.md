@@ -199,5 +199,8 @@ steps:
 On GitHub these are errors: a parameter with no value and no default, a value for a parameter the command doesn't
 declare, a parameter of type `steps`, a command that uses itself, and `<< pipeline.x >>`.
 
+cigen has no templating language: a `{{ name }}` placeholder in a step or a command (not a GitHub `${{ ... }}`
+expression) passes through to the generated config as written.
+
 A command a job uses, and every command that command uses, is part of the job's [hash](/docs/inputs/#derived-inputs):
 changing a command reruns the jobs that use it, and no others.

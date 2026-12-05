@@ -51,6 +51,6 @@ The [roadmap](/docs/roadmap/) has the order of work.
 
 ## For agents
 
-Every page is also plain Markdown: add `.md` to its address, as in [`/docs/quick-start.md`](/docs/quick-start.md).
+Every docs page is also plain Markdown: add `.md` to its address, as in [`/docs/quick-start.md`](/docs/quick-start.md).
 [`/llms.txt`](/llms.txt) lists the pages, and [`/llms-full.txt`](/llms-full.txt) holds all of them in one file. To
 install cigen, an agent can read [`/install.md`](/install.md).
