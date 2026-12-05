@@ -9,6 +9,7 @@ mod job;
 mod params;
 mod planner;
 mod runner;
+mod scripts;
 mod services;
 mod setup;
 mod skip;
