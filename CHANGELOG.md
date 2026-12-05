@@ -30,6 +30,11 @@ Each release's section is its GitHub release notes.
   the tag points to, so its hash changes once on upgrading and again each time the tag moves to a new image. Its hash
   step needs to reach the image's registry: a private image, or a runner with no network, runs the job every time,
   with a warning. Pin such an image by digest to let its job skip.
+- A job in a workflow stage that needs another stage now hashes that stage's jobs, as the generated CI already made it
+  need them: before, its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left
+  it skipping on a stale result, in CI and in `cigen replay`. Such a job, and every job that needs it, directly or
+  further down, gets a new hash once. A job whose stage-needed jobs include one without `inputs` now loses its skip
+  flow and runs on every commit, as a job that names such a need itself already did.
 
 ### Skipping
 
