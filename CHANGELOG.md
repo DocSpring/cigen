@@ -146,6 +146,10 @@ Each release's section is its GitHub release notes.
 - `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
   providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
   Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).
+- Every command run with `--format json` prints its errors as JSON on stdout (`{"errors": [...]}`), each with a stable
+  `code` (`unknown_key`, `unknown_need`, `config_not_found`…), its file and key path, the message and the fix.
+  `cigen generate` takes `--format json` too, and prints the files it wrote and its warnings, each with a code. Text
+  output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
 
 ### Config
 
