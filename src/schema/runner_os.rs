@@ -189,6 +189,35 @@ mod tests {
     }
 
     #[test]
+    fn a_nested_matrix_key_is_resolved_per_entry() {
+        // pydantic's shape: each entry's runner under `platform`.
+        let matrix = Some(
+            "matrix:\n  platform:\n    - { name: linux, runs-on: ubuntu-latest }\n    - { name: windows, runs-on: windows-latest }\n    - { name: mac, runs-on: macos-15 }",
+        );
+        assert_eq!(
+            oses(Some("${{ matrix.platform.runs-on }}"), "", matrix),
+            [Some(Linux), Some(Windows), Some(MacOs)]
+        );
+        // A key an entry lacks, or one that holds a map, stays unresolved for that entry.
+        let partial = Some(
+            "matrix:\n  include:\n    - { platform: { runs-on: windows-latest } }\n    - { platform: { os: x } }\n    - { platform: { runs-on: { group: big } } }",
+        );
+        assert_eq!(
+            oses(Some("${{ matrix.platform.runs-on }}"), "", partial),
+            [Some(Windows), None, None]
+        );
+        // A compound expression stays unresolvable.
+        assert_eq!(
+            oses(
+                Some("${{ matrix.platform.runs-on || 'ubuntu-latest' }}"),
+                "",
+                matrix
+            ),
+            [None, None, None]
+        );
+    }
+
+    #[test]
     fn an_expression_cigen_cant_resolve_is_unknown() {
         assert_eq!(oses(Some("${{ inputs.runner }}"), "", None), [None]);
         assert_eq!(oses(None, "${{ matrix.os }}", None), [None]);

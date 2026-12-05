@@ -79,14 +79,19 @@ release someone replaced.
 Set `CIGEN_RELEASE_URL` on the runner to download from a mirror with the same layout as the GitHub releases.
 
 The script lives in one file that `cigen generate` writes beside the workflows, `.github/cigen/install.sh`, and each job's
-install step runs it from the checkout (`sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"`), so a workflow with many
-jobs stays under GitHub's limit on a workflow file. The step that records a job's pass runs
+install step runs it from the checkout (`sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" <version>`), so a workflow with
+many jobs stays under GitHub's limit on a workflow file. The step that records a job's pass runs
 `.github/cigen/record.sh` the same way, and so does the step that installs Node under `act`
 (`.github/cigen/act-node.sh`). Commit these files with the workflows; `cigen generate` rewrites them, so a hand edit
-doesn't survive, and writes only the ones a step runs. A job whose checkout may not hold these files, or holds another
-commit's, has the scripts in its steps instead: a job on Windows (or a runner cigen can't resolve), where text checks out with CRLF line endings that
-`sh` refuses, a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
-planner's gate job, which checks nothing out.
+doesn't survive, and writes only the ones a step runs, with a `.github/cigen/.gitattributes` that keeps their line
+endings LF in every checkout. The install step passes the version it was generated for, and the script fails it when it
+installs another, so a file left from another `cigen generate` stops the job rather than install the wrong cigen.
+
+A job whose checkout may not hold these files, or holds another commit's, has the scripts in its steps instead: a job on
+Windows (or a runner cigen can't resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or
+`filter`, and the planner's gate job, which checks nothing out. If the files are missing anyway (`.github/cigen/` deleted or not committed, or a later step that checks out a ref
+without them over the workspace), the step that runs one fails, and so does the job, which records no pass: it never
+skips on a missing script.
 
 GitHub refuses a workflow file over 512,000 bytes (500 KiB) as a "workflow file issue", and the workflow never runs.
 GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow padded with comment lines to exactly

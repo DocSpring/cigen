@@ -46,15 +46,18 @@ pub(crate) fn prepare_script_file() -> String {
     )
 }
 
-/// The file at [`INSTALL_SCRIPT`]: the same script for every job, pinned to `version`.
+/// The file at [`INSTALL_SCRIPT`]: the same script for every job, pinned to `version`. Each step
+/// passes the version it was generated for, and a file from another `cigen generate` (another
+/// ref's checkout, or one left behind after an upgrade) fails it rather than install another
+/// cigen.
 pub(crate) fn install_script_file(version: &str) -> String {
-    format!(
-        "{}{}",
-        header(&format!(
-            "Installs cigen {version} from its release, checked against the release's checksum."
-        )),
-        release_script(version)
-    )
+    let header = header(&format!(
+        "Installs cigen {version} from its release, checked against the release's checksum: sh install.sh {version}"
+    ));
+    let check = format!(
+        "if [ \"${{1:-}}\" != '{version}' ]; then\n  echo \"$0 installs cigen {version}, but this step was generated for ${{1:-no version}}: run cigen generate and commit .github/\" >&2\n  exit 1\nfi\n"
+    );
+    format!("{header}{check}{}", release_script(version))
 }
 
 /// The install step for `version`.
@@ -65,7 +68,7 @@ pub(crate) fn install_release_step(version: &str, from: StepScripts) -> Mapping 
         Value::String(format!("Install cigen {version}")),
     );
     let run = match from {
-        StepScripts::Shared => run_shared(INSTALL_SCRIPT, ""),
+        StepScripts::Shared => run_shared(INSTALL_SCRIPT, version),
         StepScripts::Inline => Value::String(release_script(version)),
     };
     step.insert(Value::String("run".into()), run);
@@ -142,8 +145,29 @@ mod tests {
         let shared = install_release_step("1.2.3", StepScripts::Shared);
         assert_eq!(
             shared.get("run").and_then(Value::as_str),
-            Some("sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\"\n")
+            Some("sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\" 1.2.3\n")
         );
+    }
+
+    /// A step generated for another version, or none, fails before it installs anything.
+    #[test]
+    fn the_shared_script_refuses_a_step_generated_for_another_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("install.sh");
+        std::fs::write(&path, install_script_file("1.2.3")).unwrap();
+        for args in [&["1.2.4"][..], &[]] {
+            let output = std::process::Command::new("sh")
+                .arg(&path)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(!output.status.success(), "{args:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("installs cigen 1.2.3, but this step was generated for"),
+                "{stderr}"
+            );
+        }
     }
 
     fn job(image: &str, checkout: &[(&str, &str)]) -> cigen::plugin::protocol::JobDefinition {
