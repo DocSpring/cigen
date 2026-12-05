@@ -157,7 +157,7 @@ impl<'a> SkipFlows<'a> {
 }
 
 /// Whether `job` is a CircleCI approval job (`circleci: { type: approval }`).
-fn is_approval(job: &Job) -> bool {
+pub(crate) fn is_approval(job: &Job) -> bool {
     job.circleci
         .as_ref()
         .and_then(|block| block.get("type"))

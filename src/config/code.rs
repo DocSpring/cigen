@@ -64,6 +64,9 @@ error_codes! {
     /// A job that consumes something from a job in its `after` (an output, an artifact, a cache,
     /// the workspace), or names one of cigen's own jobs there
     AfterConsumed,
+    /// A job whose `after` job has a CircleCI approval upstream of it that the job doesn't need
+    /// itself, which leaving the `after` job out would leave out too
+    AfterApproval,
     /// A job with both a cigen `matrix:` and a GitHub `strategy`
     MatrixAndStrategy,
     /// A workflow condition with no kind, or an empty expression
@@ -138,6 +141,7 @@ mod tests {
         "unknown_need",
         "needs_and_after",
         "after_consumed",
+        "after_approval",
         "matrix_and_strategy",
         "invalid_condition",
         "unsupported_condition",

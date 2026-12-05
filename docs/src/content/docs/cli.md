@@ -119,6 +119,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `unknown_need`             | A job that needs a job that isn't defined                                            |
 | `needs_and_after`          | A job named in both a job's `needs` and its `after`                                  |
 | `after_consumed`           | A job that takes something from a job in its `after`, or names `cigen_install` there |
+| `after_approval`           | A CircleCI approval upstream of a job's `after` job that the job doesn't need itself |
 | `matrix_and_strategy`      | A job with both a cigen `matrix:` and a GitHub `strategy`                            |
 | `invalid_condition`        | A workflow condition with no kind, or an empty expression                            |
 | `unsupported_condition`    | A workflow condition its provider can't evaluate                                     |

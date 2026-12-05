@@ -31,7 +31,23 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
             let Some(after) = config.jobs.get(after_id) else {
                 continue;
             };
-            for reason in reasons(config, provider, &used, dependent_id, after_id, after) {
+            let producers = producers(config, dependent_id, after_id);
+            if provider == "circleci" {
+                for (approval, label) in producers.iter().skip(1) {
+                    if crate::skip_flow::is_approval(&config.jobs[approval]) {
+                        let error = approval_error(
+                            dependent_id,
+                            dependent,
+                            after_id,
+                            after,
+                            approval,
+                            label,
+                        );
+                        errors.entry(error.to_string()).or_insert(error);
+                    }
+                }
+            }
+            for reason in reasons(config, provider, &used, &producers, after_id, after) {
                 let message =
                     format!("job `{dependent_id}` has `{after_id}` in its `after`, but {reason}");
                 let error = ConfigError::new(ErrorCode::AfterConsumed, message.clone())
@@ -85,6 +101,38 @@ pub fn check_providers(config: &CigenConfig, project_root: &std::path::Path) -> 
     errors.into_values().collect()
 }
 
+/// An approval upstream of the `after` job that the dependent doesn't need itself: when the
+/// dependent runs and the `after` job skips, CircleCI's plan leaves the approval out with it, and
+/// the dependent would run unapproved.
+fn approval_error(
+    dependent_id: &str,
+    dependent: &Job,
+    after_id: &str,
+    after: &Job,
+    approval: &str,
+    label: &str,
+) -> ConfigError {
+    let after_config_id = config_id(after_id, after);
+    ConfigError::new(
+        ErrorCode::AfterApproval,
+        format!(
+            "job `{dependent_id}` has `{after_id}` in its `after`, but {label} is an approval: \
+             when `{after_id}` skips it's left out too, and `{dependent_id}` would run unapproved"
+        ),
+    )
+    .at(&[
+        "workflows",
+        dependent.workflow.as_deref().unwrap_or_default(),
+        "jobs",
+        config_id(dependent_id, dependent),
+        "after",
+    ])
+    .suggest(format!(
+        "Move `{after_config_id}` from `after` to `needs`, or add `{approval}` to `{dependent_id}`'s \
+         `needs` so the approval holds it back directly."
+    ))
+}
+
 fn config_id<'a>(instance_id: &'a str, job: &'a Job) -> &'a str {
     job.config_id.as_deref().unwrap_or(instance_id)
 }
@@ -94,7 +142,7 @@ fn reasons(
     config: &CigenConfig,
     provider: &str,
     used: &Uses,
-    dependent_id: &str,
+    producers: &[(String, String)],
     after_id: &str,
     after: &Job,
 ) -> Vec<String> {
@@ -106,26 +154,22 @@ fn reasons(
 
     // What could be missing when the dependent runs and `after` skips: its uploads and saves,
     // and those of every job upstream of it that only it kept running.
-    for (producer_id, label) in producers(config, dependent_id, after_id) {
-        let producer = &config.jobs[&producer_id];
+    for (producer_id, label) in producers {
+        let producer = &config.jobs[producer_id];
         let produced = Uses::of(producer, provider);
         if let Some(download) = used.downloads.iter().find(|download| {
             produced
                 .uploads
                 .iter()
-                .any(|upload| scan::same_artifact(download, upload))
+                .any(|upload| scan::same_artifact(&download.name, upload))
                 || !producer.artifacts.is_empty()
         }) {
             reasons.push(format!(
                 "downloads {} and {label} uploads artifacts",
-                download
-                    .as_deref()
-                    .map_or("every artifact".to_string(), |name| format!(
-                        "artifact `{name}`"
-                    ))
+                download.describe()
             ));
         }
-        if let Some(reason) = cache_reason(&used.caches, &produced.caches, &label) {
+        if let Some(reason) = cache_reason(&used.caches, &produced.caches, label) {
             reasons.push(reason);
         }
     }
@@ -139,9 +183,13 @@ fn reasons(
         );
     }
 
+    // The workspace a job attaches holds what every job upstream of it persisted, so a persist
+    // by one that skips with `after` is missing.
     if provider == "circleci"
         && used.attaches_workspace
-        && let Some(persister) = upstream_persister(config, provider, after_id)
+        && let Some((persister, _)) = producers
+            .iter()
+            .find(|(id, _)| Uses::of(&config.jobs[id], provider).persists_workspace)
     {
         let upstream = if persister == after_id {
             String::new()
@@ -193,7 +241,7 @@ fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], label: &str) -> Optio
     None
 }
 
-/// The jobs whose uploads and saves may be missing when `dependent_id` runs and `after_id`
+/// The jobs whose uploads, saves, persists and approvals may be missing when `dependent_id` runs and `after_id`
 /// skips, each with how to name it: `after_id` itself, and every job it needs, directly or not,
 /// that the dependent doesn't make run through a consuming need of its own.
 fn producers(config: &CigenConfig, dependent_id: &str, after_id: &str) -> Vec<(String, String)> {
@@ -223,26 +271,6 @@ fn producers(config: &CigenConfig, dependent_id: &str, after_id: &str) -> Vec<(S
         }
     }
     producers
-}
-
-/// The first job, `after_id` itself or one it needs (directly or not), that persists to the
-/// CircleCI workspace.
-fn upstream_persister(config: &CigenConfig, provider: &str, after_id: &str) -> Option<String> {
-    let mut seen = BTreeSet::new();
-    let mut queue = vec![after_id.to_string()];
-    while let Some(id) = queue.pop() {
-        if !seen.insert(id.clone()) {
-            continue;
-        }
-        let Some(job) = config.jobs.get(&id) else {
-            continue;
-        };
-        if Uses::of(job, provider).persists_workspace {
-            return Some(id);
-        }
-        queue.extend(job.needs.iter().cloned());
-    }
-    None
 }
 
 /// The part of a job a provider generates from: everything but the other provider's block.

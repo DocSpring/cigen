@@ -169,8 +169,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`after_checks/keys.rs`: text,
   expressions compared as written, unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails
   on a miss or whose `cache-hit` is read when the `after` job saves any cache; the `cigen_install` job; and on
-  CircleCI `attach_workspace` against a `persist_to_workspace` in the `after` job or upstream of it. Consumption it
-  can't see (a reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
+  CircleCI `attach_workspace` against a `persist_to_workspace` in the `after` job or upstream of it (also among
+  `producers`). On CircleCI it also refuses (`after_approval`) an approval among the `after` job's `producers`: the
+  continue plan would drop it with the `after` job and the dependent would run unapproved, and keeping it would need
+  `rewrite::without` to carry it into the dependent's `requires`. Consumption it can't see (a reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and

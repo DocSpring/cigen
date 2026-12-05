@@ -37,8 +37,8 @@ pub(super) struct CacheUse {
 #[derive(Default)]
 pub(super) struct Uses {
     pub needs_reads: Vec<NeedsRead>,
-    /// Artifact downloads by name; `None` downloads any (no name, or a `pattern`).
-    pub downloads: Vec<Option<String>>,
+    /// Artifact downloads.
+    pub downloads: Vec<Download>,
     /// Artifact uploads by name; `None` is one cigen can't name.
     pub uploads: Vec<Option<String>>,
     pub caches: Vec<CacheUse>,
@@ -132,8 +132,14 @@ impl Uses {
         let input = |name: &str| with.get(name).map(scalar);
         match action.as_str() {
             "actions/download-artifact" => self.downloads.push(match input("pattern") {
-                Some(_) => None,
-                None => input("name"),
+                Some(pattern) => Download {
+                    name: None,
+                    pattern: Some(pattern),
+                },
+                None => Download {
+                    name: input("name"),
+                    pattern: None,
+                },
             }),
             "actions/upload-artifact" => {
                 self.uploads
@@ -154,6 +160,25 @@ impl Uses {
                 self.caches.push(cache);
             }
             _ => {}
+        }
+    }
+}
+
+/// An `actions/download-artifact` step. A download with no `name` (one with a `pattern`, or
+/// with neither) is taken to fetch any artifact: a pattern isn't matched against names.
+#[derive(Debug, Default, Clone)]
+pub struct Download {
+    pub name: Option<String>,
+    pub pattern: Option<String>,
+}
+
+impl Download {
+    /// What it downloads, for a refusal's reason.
+    pub fn describe(&self) -> String {
+        match (&self.name, &self.pattern) {
+            (Some(name), _) => format!("artifact `{name}`"),
+            (None, Some(pattern)) => format!("artifacts matching `{pattern}`"),
+            (None, None) => "every artifact".to_string(),
         }
     }
 }

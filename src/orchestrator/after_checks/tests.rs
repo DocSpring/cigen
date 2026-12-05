@@ -112,7 +112,7 @@ fn downloading_what_the_after_job_uploads_is_refused_3b() {
         "github",
         upload,
         &download("    with: { pattern: 'd*' }\n"),
-        "downloads every artifact",
+        "downloads artifacts matching `d*`",
     );
     allowed("github", upload, &download("    with: { name: other }\n"));
     allowed("github", RUN, &download(""));
@@ -217,6 +217,58 @@ fn attaching_a_workspace_persisted_upstream_is_refused_3e() {
             .any(|line| line.contains("which `setup` persists to upstream of `build`")),
         "{refusals:#?}"
     );
+    // `test` needs `setup` itself, so it runs with `test` and its persist is there (the #226
+    // r2 review's c05).
+    let needed = text.replace("      test:\n", "      test:\n        needs: [setup]\n");
+    assert_eq!(refusals_in(&needed, "circleci"), Vec::<String>::new());
+}
+
+/// An approval upstream of the `after` job is left out with it on CircleCI when the dependent
+/// runs and it skips, so the dependent would run unapproved: refused, whether the approval is the
+/// `after` job's direct need or further up (the #226 r2 review's probe). Allowed when the
+/// dependent needs the approval itself, and on GitHub, which has no approval jobs.
+#[test]
+fn an_approval_upstream_of_the_after_job_is_refused() {
+    let workflow = |migrate_needs: &str, deploy: &str| {
+        format!(
+            "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      hold:\n        circleci: {{ type: approval }}\n      \
+             gate:\n        needs: [hold]\n        steps:\n          - run: ./gate\n      \
+             smoke:\n        needs: [hold]\n        steps:\n          - run: ./smoke\n      \
+             migrate:\n        needs: [{migrate_needs}]\n        steps:\n          - run: ./migrate\n      \
+             deploy:\n{deploy}        after: [migrate]\n        steps:\n          - run: ./deploy\n"
+        )
+    };
+    let direct = refusals_in(&workflow("hold", ""), "circleci");
+    assert!(
+        direct.iter().any(|line| line.contains(
+            "job `deploy` has `migrate` in its `after`, but `hold`, upstream of `migrate`, is an approval"
+        )),
+        "{direct:#?}"
+    );
+    assert!(
+        direct
+            .iter()
+            .any(|line| line.contains("add `hold` to `deploy`'s `needs`")),
+        "{direct:#?}"
+    );
+    let two_levels = refusals_in(&workflow("gate", ""), "circleci");
+    assert!(
+        two_levels
+            .iter()
+            .any(|line| line.contains("`hold`, upstream of `migrate`, is an approval")),
+        "{two_levels:#?}"
+    );
+    for migrate_needs in ["hold", "gate"] {
+        let needed = workflow(migrate_needs, "        needs: [hold]\n");
+        assert_eq!(refusals_in(&needed, "circleci"), Vec::<String>::new());
+    }
+    assert_eq!(
+        refusals_in(
+            &workflow("gate", "").replace("provider: circleci", "provider: github"),
+            "github"
+        ),
+        Vec::<String>::new()
+    );
 }
 
 /// Matrix instances are checked one by one: only the instance whose key matches is refused.
@@ -253,7 +305,7 @@ fn what_a_job_upstream_of_the_after_job_produces_counts_3b_3c() {
     let refusals = refusals_in(&upstream(upload, download), "github");
     assert!(
         refusals.iter().any(|line| line.contains(
-            "downloads every artifact and `setup`, upstream of `build`, uploads artifacts"
+            "downloads artifacts matching `reports-*` and `setup`, upstream of `build`, uploads artifacts"
         )),
         "{refusals:#?}"
     );
