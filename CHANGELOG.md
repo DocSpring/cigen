@@ -4,6 +4,22 @@ Each release's section is its GitHub release notes.
 
 ## Unreleased
 
+### Skipping
+
+- The step that puts cigen on the runner adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` (where an
+  install job's cigen lands) to the repository's `.git/info/exclude`, so a job step that fails on untracked files
+  (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
+  the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
+  downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- `planner: { runs_on }`, at the top level or on a workflow, runs a `skip: planner` workflow's planner and gate on
+  another runner than `ubuntu-latest`: one label, or the labels a self-hosted runner must all have. A planner on the
+  free plan's shared hosted queue adds its wait to every run of a busy organization. The planner must be Linux: cigen
+  refuses a macOS or Windows label (a case-insensitive or CRLF checkout can hold fewer files than a Linux job's, which
+  could skip a changed job), an expression, a container image and a `planner:` no workflow uses, and the planner plans
+  every job to run on a runner whose `RUNNER_OS` isn't Linux. Configs without it generate exactly as before.
+
+## 0.2.1
+
 ### Upgrading
 
 - Under the planner (`skip: planner`, and every skipping CircleCI pipeline), a job hashes the Rust manifest its plan
@@ -43,6 +59,24 @@ Each release's section is its GitHub release notes.
   flow and runs on every commit, as a job that names such a need itself already did.
 
 ### Skipping
+
+- A step that uses an action from its own repository with GitHub's self-repository form, `uses: $/path`, now hashes the
+  action's files, as `uses: ./path` already did: before, editing such an action could skip the job. Both forms also hash
+  what the action's `action.yml` uses in turn (nested local actions and the files its steps name) and the symbolic links
+  in its directory, by what they reach. These make the job run every time, with a warning: a `uses:` cigen can't place
+  (a directory that isn't there, a path that leaves the project, `$/` with a ref, a form it doesn't know), a link out of
+  the repository or a dangling one, a JavaScript or Docker action's script or Dockerfile outside its directory, any use
+  of the action path but a literal file under it, in the `action.yml` or any file of the action (the path on its own, as
+  in `cd "$GITHUB_ACTION_PATH"`, a directory under it, another spelling of it, anything more in the same word, or a
+  `..`, `dirname`, a `%` or `#` expansion or an input anywhere in the action), a file of the action that finds its
+  own place (`$0`, `${0…}`, `BASH_SOURCE`, `BASH_ARGV0`) or holds a `..` path, and any file of the action that isn't a
+  UTF-8 shell script or a `Dockerfile` (Python, JavaScript, Ruby, PowerShell, a binary): a local action hashes only
+  when it's YAML and shell. A literal file under the action path counts only where a shell runs it (the command itself
+  with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`), only composite and Docker actions hash (a
+  Docker `entrypoint` only as `sh` or `bash`), and `caller`, `declare -F`, `/proc/` and `ps` count as finding a file's
+  own place. `uses: ./` now resolves from the
+  repository's root, as GitHub does, for a project in a subdirectory too. Paths a step computes at run time without
+  naming the action path, and absolute workspace paths, aren't followed (known problem 41).
 
 - A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
   `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
@@ -107,12 +141,6 @@ Each release's section is its GitHub release notes.
   editing those files never reran the job. cigen looks for its provider plugins with the platform's executable suffix,
   `cigen-provider-github.exe` on Windows.
 
-- `planner: { runs_on }`, at the top level or on a workflow, runs a `skip: planner` workflow's planner and gate on
-  another runner than `ubuntu-latest`: one label, or the labels a self-hosted runner must all have. A planner on the
-  free plan's shared hosted queue adds its wait to every run of a busy organization. The planner must be Linux: cigen
-  refuses a macOS or Windows label (a case-insensitive or CRLF checkout can hold fewer files than a Linux job's, which
-  could skip a changed job), an expression, a container image and a `planner:` no workflow uses, and the planner plans
-  every job to run on a runner whose `RUNNER_OS` isn't Linux. Configs without it generate exactly as before.
 - `pass_store: { url, generation }` keeps a `skip: planner` workflow's passes in an HTTP pass-record store instead of
   the GitHub Actions cache: the planner looks every job up in one request and the gate records the jobs that passed
   (`cigen record`), both signed in with the run's OIDC token, so the store decides each pass's scope and a pull request

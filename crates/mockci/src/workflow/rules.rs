@@ -45,6 +45,7 @@ pub(super) const STEP_KEYS: &[&str] = &[
     "continue-on-error",
     "working-directory",
     "timeout-minutes",
+    "background",
 ];
 
 /// A job's `runs-on`: one label, or the list of labels a self-hosted runner must all have.

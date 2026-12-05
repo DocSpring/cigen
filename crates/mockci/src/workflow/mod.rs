@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod rules;
+mod step_groups;
+
+pub use step_groups::StepGroup;
 
 use crate::services::{self, Service};
 use crate::yaml::{check_keys, optional_bool, optional_scalar, scalar, string_map};
@@ -73,6 +76,10 @@ pub struct Step {
     pub continue_on_error: bool,
     /// `timeout-minutes`, as written (see `Job::timeout_minutes`).
     pub timeout_minutes: Option<String>,
+    /// `background:` as written (`true`, or an expression evaluated when the step starts).
+    pub background: Option<String>,
+    /// A step that waits for, stops or groups background steps instead of running anything.
+    pub group: Option<StepGroup>,
 }
 
 impl Step {
@@ -80,6 +87,9 @@ impl Step {
     pub fn display_name(&self) -> String {
         if let Some(name) = &self.name {
             return name.clone();
+        }
+        if let Some(group) = &self.group {
+            return group.display_name();
         }
         if let Some(uses) = &self.uses {
             return format!("Run {uses}");
@@ -198,10 +208,13 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     })
 }
 
-fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
+pub(crate) fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
     let Yaml::Mapping(map) = step else {
         bail!("step is not a mapping");
     };
+    if let Some(step) = step_groups::parse(index, map)? {
+        return Ok(step);
+    }
     check_keys(map, STEP_KEYS, "step")?;
     let step = Step {
         index,
@@ -216,6 +229,8 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
         working_directory: optional_scalar(map, "working-directory")?,
         continue_on_error: optional_bool(map, "continue-on-error")?,
         timeout_minutes: rules::timeout_minutes(map)?,
+        background: step_groups::background(map)?,
+        group: None,
     };
     match (&step.uses, &step.run) {
         (Some(_), Some(_)) => bail!("a step can't have both `uses` and `run`"),
