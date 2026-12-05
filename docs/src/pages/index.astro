@@ -170,7 +170,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       <p class="chip chip--soon"><span class="chip__dot" aria-hidden="true"></span>Started · rust, node, Playwright, services, ruby and kache are built</p>
       <h2 id="modules-title">Modules replace the setup you paste into every job</h2>
       <p>
-        Toolchains, dependency caches, services and upload steps, pinned and tested once. Each module also adds the
+        Toolchains, dependency caches and services, pinned and tested once. Each module also adds the
         inputs it knows about, so a Rust module brings <code>rust-toolchain.toml</code> and <code>Cargo.lock</code> with it.
       </p>
     </div>
@@ -211,7 +211,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
-          <li>More modules: an S3-compatible store and caches</li>
+          <li>More modules: an S3-compatible pass store, and kache with an S3-compatible remote</li>
           <li>A preview that reads past passes, so it says which jobs will skip</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
         </ul>
