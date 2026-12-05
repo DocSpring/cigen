@@ -56,13 +56,20 @@ pub(crate) fn convert_uses_step(uses: &UsesStep) -> Result<Mapping> {
 
 /// GitHub step keys cigen doesn't model, which it passes through untouched.
 const RUN_STEP_KEYS: &[&str] = &[
+    "background",
     "continue-on-error",
     "id",
     "shell",
     "timeout-minutes",
     "working-directory",
 ];
-const USES_STEP_KEYS: &[&str] = &["continue-on-error", "env", "id", "timeout-minutes"];
+const USES_STEP_KEYS: &[&str] = &[
+    "background",
+    "continue-on-error",
+    "env",
+    "id",
+    "timeout-minutes",
+];
 
 /// Copies a step's other keys into it, failing on any key a GitHub step of that kind can't have.
 fn insert_extra_keys(
@@ -82,6 +89,25 @@ fn insert_extra_keys(
         mapping.insert(Value::String(key.clone()), parse_yaml_value(value));
     }
     Ok(())
+}
+
+/// [`apply_condition`] for a job's own step, which may be one of GitHub's step groups: a
+/// `parallel:` group's steps each get the condition, and `wait`, `wait-all` and `cancel` steps,
+/// which GitHub always runs and which take no `if:`, get none (they wait on or cancel steps the
+/// condition already skipped).
+pub(crate) fn apply_step_condition(step: &mut Mapping, condition: &str) {
+    if let Some(Value::Sequence(group)) = step.get_mut("parallel") {
+        for inner in group {
+            if let Value::Mapping(inner) = inner {
+                apply_condition(inner, condition);
+            }
+        }
+    } else if !["wait", "wait-all", "cancel"]
+        .iter()
+        .any(|key| step.contains_key(*key))
+    {
+        apply_condition(step, condition);
+    }
 }
 
 pub(crate) fn apply_condition(step: &mut Mapping, condition: &str) {

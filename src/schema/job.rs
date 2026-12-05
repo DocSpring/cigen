@@ -128,7 +128,7 @@ where
     })
 }
 
-fn default_image() -> String {
+pub(crate) fn default_image() -> String {
     "ubuntu-latest".to_string()
 }
 
