@@ -58,7 +58,8 @@ for entry in $CIGEN_GATE_JOBS; do
   want=1
   case "$entry" in *:*) want="${entry#*:}" ;; esac
   have=0
-  if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -type f | wc -l | tr -d ' '); fi
+  # Only the markers directly in the job's directory: its recorder's copies sit below them.
+  if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -maxdepth 1 -type f | wc -l | tr -d ' '); fi
   if [ "$have" -lt "$want" ]; then missing="$missing $job"; fi
 done
 if [ -n "$missing" ]; then

@@ -367,7 +367,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -746,6 +746,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   flow on GitHub and CircleCI (the expanded config names the instances, since the job graph resolves `needs`).
 - `tests/needs_always_run_circleci.rs`: on CircleCI a job whose need has no inputs gets no pass flow, and an approval
   job passes its needs through (a no-inputs job before it still stops the skip).
+- `tests/no_inputs_need_warning.rs`: `cigen generate` warns once for a no-inputs job that jobs with inputs need,
+  counting each matrix instance and jobs that need it through others, but not an approval job or a reusable workflow
+  caller, with the code `no_inputs_need` in JSON.
 - `tests/needs_always_run.rs`: in mockci, a job whose need has no inputs, directly or two levels up, runs on a commit
   that changes none of its inputs, under `skip: in_job` and under the planner.
 - `tests/stage_needs_hashed.rs`: a job in a stage that needs another stage gets a new `cigen hash` when a job in that
@@ -979,12 +982,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     hash (`--hash`, from `JOB_HASH` on GitHub and the hash file on CircleCI), it records nothing and warns
     (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with `parallelism` records through its
     `cigen_record_<job>` job: each container persists its `update-hashes` to the workspace
-    (`/tmp/cigen/gate/<job>.toolchains/<node>`), and the recorder checks every container's, recording nothing if one is
-    missing or differs. A toolchain file must name a `channel` (the module
-    refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
-    keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
-    resolved. Replay resolves by commit date, not push time, and
-    needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
+    (`/tmp/cigen/gate/<job>/toolchains/<node>`, below its gate markers, which the gate counts alone), and the recorder
+    checks every container's, recording nothing if one is missing or differs. A toolchain file must name a `channel`
+    (the module refuses one that doesn't), and the install step runs `rustup update` on it, since
+    `rustup toolchain install` keeps an older channel the runner image already has. Toolchains installed by a step, not
+    the module, aren't resolved. Replay resolves by commit date, not push time, and needs the release list
+    (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
     `nodejs.org/dist/index.json`, with the same limits. Image tags resolve to digests, with the limits in known
     problem 1. The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.

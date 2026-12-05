@@ -43,6 +43,19 @@ fn worktrees(repo: &FixtureRepo) -> Vec<String> {
         .collect()
 }
 
+/// How many worktrees `git worktree list` shows while the replay may be adding one. `git worktree
+/// add` creates `.git/worktrees/<name>/` before it writes `commondir` there, and a list in between
+/// fails ("failed to read .git/worktrees/tree/commondir"), so a failed list counts as not added yet.
+fn worktrees_while_adding(repo: &FixtureRepo) -> usize {
+    cigen_mockci::git::run(&["worktree", "list", "--porcelain"], repo.path())
+        .map(|out| {
+            out.lines()
+                .filter(|line| line.starts_with("worktree "))
+                .count()
+        })
+        .unwrap_or(0)
+}
+
 #[test]
 fn git_dir_in_the_environment_doesnt_change_which_files_are_hashed() {
     let repo = FixtureRepo::new();
@@ -124,7 +137,7 @@ fn sigterm_stops_the_replay_and_removes_its_worktree() {
         .unwrap();
     // Wait until the replay has its worktree, then stop it.
     let started = std::time::Instant::now();
-    while worktrees(&repo).len() < 2 {
+    while worktrees_while_adding(&repo) < 2 {
         assert!(
             started.elapsed().as_secs() < 30,
             "replay never added a worktree"
