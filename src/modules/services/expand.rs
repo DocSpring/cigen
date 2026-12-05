@@ -114,7 +114,8 @@ impl Services {
         })
     }
 
-    /// The service's connection variables. `DATABASE_URL` only when it's the one database.
+    /// The service's connection variables. The database URL only when it's the one database,
+    /// in the variable `database_url` names (`DATABASE_URL`), and not with `database_url: false`.
     fn exports(
         &self,
         service: &Configured,
@@ -127,8 +128,15 @@ impl Services {
             .filter(|service| service.kind.database)
             .count();
         let mut vars = service.kind.exports(&service.env, host, port)?;
-        if databases > 1 {
-            vars.retain(|(key, _)| key != "DATABASE_URL");
+        match &self.database_url {
+            Some(name) if databases == 1 => {
+                for (key, _) in &mut vars {
+                    if key == "DATABASE_URL" {
+                        key.clone_from(name);
+                    }
+                }
+            }
+            _ => vars.retain(|(key, _)| key != "DATABASE_URL"),
         }
         Ok(vars)
     }
