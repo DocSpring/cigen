@@ -128,8 +128,9 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 
 - Files that a named script mentions aren't followed.
 - Paths in steps are looked up from the project root, so a step with a different working directory can miss its script.
-- A moving image tag such as `rust:latest` isn't resolved to a digest, so a new image under the same tag doesn't rerun
-  the job.
+- Image tags (`rust:latest`) are resolved to the digest their registry gives when the job is hashed (see
+  [moving image tags](/docs/skipping/#moving-image-tags)). A private image runs its job every time, unless it's pinned
+  by digest.
 - Floating Rust channels and the `node` module's loose Node versions are resolved (see
   [floating toolchains](/docs/skipping/#floating-toolchains)).
 - Only the `rust` module's toolchain is resolved. A toolchain a step installs itself (`dtolnay/rust-toolchain@stable`,

@@ -1,0 +1,34 @@
+#!/bin/sh
+# Installs protoc into <dir>/bin on a Linux build box that has none: build.rs compiles the plugin protocol with it.
+# scripts/on-dev runs it there before a command. The version and checksums are the ones GitHub lists for the release
+# assets (their `digest`, from the releases API); ci.yml pins the same version for Windows.
+set -eu
+[ $# -eq 1 ] || { echo "usage: scripts/on-dev-protoc <dir>" >&2; exit 2; }
+dir=$1
+version=36.2
+case $(uname -s)-$(uname -m) in
+  Linux-x86_64) arch=x86_64 expected=121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278 ;;
+  Linux-aarch64 | Linux-arm64) arch=aarch_64 expected=8b8f18bd2b30346efbc698dd5a73dd7c805f3ef8380f6dfc95c768f3f1852f6a ;;
+  *) echo "scripts/on-dev-protoc: no pinned protoc for $(uname -s) $(uname -m): install protoc on the box" >&2; exit 1 ;;
+esac
+[ -x "$dir/bin/protoc" ] && exit 0
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+curl -fsSL --retry 3 -o "$work/protoc.zip" \
+  "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-linux-$arch.zip"
+actual=$(sha256sum < "$work/protoc.zip" | cut -d ' ' -f 1)
+if [ "$actual" != "$expected" ]; then
+  echo "scripts/on-dev-protoc: the protoc archive doesn't match its pinned checksum (got $actual)" >&2
+  exit 1
+fi
+mkdir -p "$dir"
+unzip -qo "$work/protoc.zip" -d "$work/protoc"
+# Into place in one step, so two runs at once never see half an install.
+rm -rf "$dir/protoc-$$"
+mv "$work/protoc" "$dir/protoc-$$"
+# The well-known types first: bin/protoc is what says the install is done.
+rm -rf "$dir/include"
+mv "$dir/protoc-$$/include" "$dir/include"
+mkdir -p "$dir/bin"
+mv "$dir/protoc-$$/bin/protoc" "$dir/bin/protoc"
+rm -rf "$dir/protoc-$$"
