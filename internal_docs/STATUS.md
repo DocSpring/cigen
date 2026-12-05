@@ -194,7 +194,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   `inputs`, the hashes of the jobs it `needs` as generated (transitively, so a changed build reruns the tests that need
   it; a stage's `needs` included, from the job graph, `src/orchestrator/needs.rs`), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
-  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
+  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -749,6 +749,26 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run in mockci: their hash
   step names the config id (`build/test`), not the generated name. `tests/install_cigen.rs` covers an install job in a
   subdirectory, which builds cigen and gets no skip flow.
+- `tests/local_actions.rs`: `uses: $/path` and `./path` actions and what they use in turn are inputs, a `uses:` cigen can't place gives a hash used once, remote actions keep a stable hash, and editing a `$/` action makes the job run in mockci.
+- `tests/local_action_escapes.rs`: links in an action's directory are hashed by what they reach (a file, a directory),
+  and one out of the repository or a dangling one (which says so) makes the job unhashable; in mockci, editing the
+  shared script an action's `run.sh` links to makes the job run; a JavaScript or Docker action's `main`, `post` or
+  Dockerfile outside its directory is unhashable; a Dockerfile-only action is hashed; `./` resolves from the repository
+  root for a project in a subdirectory; `uses` inside `env:` or `with:` is data.
+- `tests/local_action_path.rs`: a literal file under the action path is hashed and an edit to it changes the hash; the
+  action path beside `..` (seven spellings, any case, `working-directory` included), the second review's probes
+  (`github['action_path']`, `dirname`, `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the calling step's `env:`,
+  `${{ inputs.rel }}` from its `with:`), the third's (the path through `sed`, through `$GITHUB_ENV` or an output to a
+  later step, `cd "$GITHUB_ACTION_PATH"`, a `working-directory` of it) and the fourth's (a `cd` or `working-directory`
+  into a directory under it, then `$UP` or an octal `..`; a `run.sh` that sources a path with `..`; a JavaScript action
+  using `__dirname`) are unhashable. `tests/local_action_allowlist.rs`, the fifth's: a Python, Node, Ruby or PowerShell
+  file, a node20 action (`module.filename`, `require.main`, a bare `require`), a UTF-16, Latin-1 or binary file, a
+  shell script using `${0%/*}`, `${0:-}` or `BASH_ARGV0`, and `$GITHUB_ACTION_PATH//etc/hostname` are unhashable; a
+  shell-only action hashes and an edit to its script changes the hash. `tests/local_action_interpreters.rs`, the
+  sixth's: a Python, Node or Ruby body in a `.sh` or `sh`-shebang file run by `python3`, `node` or `ruby`, a node20
+  action whose `main` is `index.sh` or a `sh`-shebang `main` (and one requiring a module above the action), a Docker
+  `entrypoint: python3`, and bash finding its own file through `caller`, `/proc/$$/cmdline`, `declare -F` (under
+  `extdebug` or `--debugger`) or `ps` are unhashable; the same action run by `bash` still hashes.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -995,13 +1015,38 @@ What the code does today, checked against the code in December 2026. Where cigen
     [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
-39. Reserved for PR #169; its text replaces this line.
+39. An action from another repository is hashed by its name (`actions/setup-node@v4`), not by the code its ref points
+    at. A moving ref (a branch such as `@main`, or a tag such as `@v4` that's moved to each release) can start running
+    new code while the job's hash stays the same, so the job keeps skipping. Pin actions to a full commit SHA to make an
+    upgrade change the hash.
 40. Resolved (PR #190): background steps and parallel step groups weren't run end to end, so the `wait-all:` before
     the record step was checked only in generated YAML. mockci now simulates them, and
     `tests/github_background_steps.rs` runs generated jobs with background steps in both skip modes: a named wait
     brings in the step's files, a rerun skips, and a background failure fails the job at the wait and records no pass,
     as it does with no wait of its own, where only the `wait-all:` cigen inserts stops the pass.
-41. Reserved for PR #169; its text replaces this line.
+41. Paths an action or a step computes at run time (from variables, inputs or command output) without naming the action
+    path, and absolute workspace paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't
+    followed; the job is hashed without what they reach. A local action's own action path is the exception: unless every
+    mention of it, in the `action.yml` and in every text file of the action (links followed), is a plain spelling
+    followed by `/` and a literal relative path that ends the word and names a file in the action (never a directory),
+    with no `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion or input anywhere in the `action.yml`, the
+    job is unhashable (`src/inputs/named/action.rs`). A local action hashes only when it's YAML and POSIX shell: any
+    file besides its `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a
+    `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`,
+    `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript,
+    Python or PowerShell action always runs; no setting vouches for one. A literal file named through the action path
+    counts only as the command itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`
+    (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
+    `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
+    `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a
+    backtick, or a `(` or `{` inside a word before the action path, which hides what runs the file; a path to the
+    action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name under a
+    `working-directory:` into the action, or such references inside the action's shell files, none of which name the
+    action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary, a
+    `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own
+    place in ways a list of words can't fully cover, and a script that does so may false-skip.
+    A path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`,
+    `env | grep`) isn't seen.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
     on the ref's old pass; `path`, `repository` and `github-server-url` (the hash read the workspace root, not the
@@ -1016,6 +1061,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
     skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
     needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
+44. A local Docker action is hashed by its files, not by the image they name: a Dockerfile `FROM` without a digest, or
+    `image: docker://x:tag`, can start running a new image with no change to the hash, as a moving ref can for a remote
+    action (39). Pin the image by digest to make an upgrade change the hash.
 
 ## Next
 
