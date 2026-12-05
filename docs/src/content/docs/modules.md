@@ -86,7 +86,7 @@ waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before
 
 Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
-the job's file and the fix. From 0.2.1 (unreleased, on `main`), it expands each module for every provider the config
+the job's file and the fix. From 0.2.1, it expands each module for every provider the config
 names, as `generate` does, so a module
 that fails for one provider (`services` on CircleCI with no job `image`) or two jobs whose modules add different services
 of the same name fail `validate` too. An unknown name suggests the closest one:
@@ -249,8 +249,8 @@ pinned, so neither moves the hash. GitHub Actions only, so far. Its full referen
 
 ## The `services` module
 
-> **Unreleased.** The `services` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it: there, define
-> services at the top level and name them in each job (see [services](/docs/jobs/#services)).
+> From 0.2.1. In 0.2.0, define services at the top level and name them in each job (see
+> [services](/docs/jobs/#services)).
 
 Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables
 the job connects with:
@@ -294,7 +294,7 @@ There's no default version. The hash holds the digest a tag such as `postgres:17
 
 ## The `kache` module
 
-> **Unreleased.** The `kache` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it.
+> From 0.2.1.
 
 Caches the job's Rust compiles with [kache](https://github.com/kunobi-ninja/kache), which wraps `rustc`. List it after
 the `rust` module:
@@ -365,7 +365,7 @@ stores (GCS, OCI) and Windows runners aren't supported yet. Its full reference i
 
 ## The `ruby` module
 
-> **Unreleased.** The `ruby` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it.
+> From 0.2.1.
 
 Installs Ruby, runs `bundle install` with the lockfile frozen, and caches the installed gems. For a project with these
 files:
