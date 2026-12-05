@@ -9,10 +9,15 @@ scripts/on-dev task ci                     # clippy and test there; lint (typos,
 scripts/on-dev task test                   # also task clippy, task fmt-check
 scripts/on-dev cargo test --test golden_fixtures
 scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures
+scripts/on-dev sh -c 'cargo test --lib modules::ruby; cargo test --test module_ruby'   # several filtered runs
 scripts/on-dev fetch integration_tests     # copy paths back from the box after a refresh
 scripts/on-dev sync                        # only copy the checkout to every box
 scripts/on-dev clean                       # delete this checkout's copy and its target/ on every box
 ```
+
+One cargo test filter applies to every test binary it runs: `cargo test --lib modules::ruby --test module_ruby` runs no
+integration test, since none matches `modules::ruby`. For several filtered runs, give them to one `sh -c`, as above,
+so they share one slot and one copy.
 
 ## What it does
 
@@ -62,6 +67,7 @@ hook runs cargo here as before.
   rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
 - Each checkout's copy keeps its own `target/`: run `scripts/on-dev clean` when a worktree is merged.
+- Stopping a run (Ctrl-C, or `kill` with INT or TERM) withdraws its lease if it's still waiting, or releases it.
 - Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
   checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy
   and test may wait on each other there.

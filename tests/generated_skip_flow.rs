@@ -77,3 +77,115 @@ fn only_jobs_cigen_can_hash_get_a_skip_flow() {
         assert_eq!(step["env"]["CIGEN_MATRIX"].as_str(), Some(entry));
     }
 }
+
+/// The install job is found by its config id, never by the name a job is generated as: with a
+/// default stage prefix the install job is `default_build_cigen`, and an instance of `fetch` (no
+/// inputs) whose id is `build_cigen` still makes the job that needs it run.
+#[test]
+fn an_instance_named_like_the_install_job_still_stops_a_skip() {
+    let config = "provider: github
+cigen_install:
+  job: build_cigen
+workflows:
+  ci:
+    stage_prefix: true
+    default_stage_prefix: true
+    jobs:
+      build_cigen:
+        image: rust:latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo build --release
+      fetch:
+        image: rust:latest
+        matrix:
+          stage: [deploy]
+          job_name: [build_cigen]
+        steps:
+          - run: make fetch
+      test:
+        image: rust:latest
+        needs: [fetch]
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+";
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", config).write("src/lib.rs", "v1");
+    support::cigen()
+        .arg("generate")
+        .current_dir(repo.path())
+        .assert()
+        .success();
+    let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    let workflow: Value = serde_yaml::from_str(&text).unwrap();
+    let names: Vec<&str> = workflow["jobs"]
+        .as_mapping()
+        .unwrap()
+        .keys()
+        .filter_map(Value::as_str)
+        .collect();
+    // `fetch`'s instance is keyed `build_cigen` in the expanded config, and generated as
+    // `deploy_build_cigen`; the install job is `default_build_cigen`.
+    assert!(names.contains(&"deploy_build_cigen"), "{names:?}");
+    assert!(names.contains(&"default_build_cigen"), "{names:?}");
+    assert!(!has_hash_step(&workflow, "default_test"), "{text}");
+}
+
+/// Generates `config` with `provider` and returns the job `job`'s definition as YAML text.
+fn generated_job(provider: &str, config: &str, job: &str) -> String {
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", &format!("provider: {provider}\n{config}"))
+        .write("src/lib.rs", "v1")
+        .write("after/a", "v1");
+    support::cigen()
+        .args(["generate", "--config", "cigen.yml"])
+        .current_dir(repo.path())
+        .assert()
+        .success();
+    let path = match provider {
+        "github" => ".github/workflows/ci.yml",
+        _ => ".circleci/main.yml",
+    };
+    let text = std::fs::read_to_string(repo.path().join(path)).unwrap();
+    let workflow: Value = serde_yaml::from_str(&text).unwrap();
+    let definition = &workflow["jobs"][job];
+    assert!(!definition.is_null(), "no job `{job}`:\n{text}");
+    serde_yaml::to_string(definition).unwrap()
+}
+
+const AFTER_MATRIX: &str = "workflows:
+  ci:
+    jobs:
+      test:
+        image: IMAGE
+        inputs: ['src/**']
+        matrix:
+          rust: [stable, beta]
+        steps:
+          - run: cargo test
+      after:
+        image: IMAGE
+        needs: [test]
+        inputs: ['after/**']
+        steps:
+          - run: make after
+";
+
+#[test]
+fn a_job_that_needs_a_matrix_job_keeps_its_skip_flow() {
+    // The providers get the config with one job per instance, while `after` still names the
+    // matrix job by its config id: each of its instances has a skip flow, so `after` has one too.
+    let github = generated_job(
+        "github",
+        &AFTER_MATRIX.replace("IMAGE", "rust:latest"),
+        "after",
+    );
+    assert!(github.contains("Compute source hash"), "{github}");
+    let circleci = generated_job(
+        "circleci",
+        &AFTER_MATRIX.replace("IMAGE", "cimg/base:current"),
+        "after",
+    );
+    assert!(circleci.contains("cigen hash"), "{circleci}");
+}
