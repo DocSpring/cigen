@@ -12,7 +12,6 @@ use support::fixture_repo::FixtureRepo;
 
 const CI: &str = ".github/workflows/ci.yml";
 const TARGET: &str = ".github/workflows/target.yml";
-const KEY: &str = "cigen/1/0/test/9f2c";
 const REPOSITORY_ID: u64 = 42;
 
 /// `main`'s CI: look the job's key up with the run's token, and run the tests unless it's a pass.
