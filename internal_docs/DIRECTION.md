@@ -310,7 +310,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
    implements the same protocol. The reference server is built (`crates/passstore`), and so is the client behind the
    trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
    and `cigen record`, and opt-in config (`pass_store:`) generates both (the GitHub Actions cache stays the default,
-   with byte-identical output). Still to come: mockci scenarios for each failure mode and for fork pull requests.
+   with byte-identical output). Its mockci scenarios, for every failure mode and for fork pull requests, are built
+   (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`).
 5. S3/R2, then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
    (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.
@@ -330,8 +331,17 @@ skip-when-a-need-failed rule.
 - Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
   fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
-- Still to come: a cancelled planner or job (mockci doesn't model cancellation), store-down scenarios once a store
-  client exists, a pull request that can't make `main` skip under a store, and a fork that reads but never writes.
+- Built (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`): the generated `pass_store`
+  workflow against the reference store. `main`'s passes skip `main` and pull requests until an input changes; a pull
+  request's never make `main` skip; the store down, slow, garbage, wrong-key, erroring or without OIDC each run every
+  job with the gate green, and over quota records nothing; a failed job fails the gate and has no pass; a job without
+  its `cigen_passed` or hash isn't recorded; a fork reads a public repository's trusted passes without a token, runs
+  everything for a private one, and never asks for a token or records.
+- Built (`tests/planner_cancel_scenarios.rs`, with the Actions cache and with `pass_store`): a cancelled planner runs
+  no job and leaves no pass; a cancelled job, even one cancelled after its work at the step that marks it passed, has no
+  pass, and the job that needs it ends `cancelled`, never skipped; the gate fails on every cancel; and "re-run all jobs"
+  or the next run runs whatever didn't finish and skips what did. Concurrency groups (`cancel-in-progress`) aren't
+  modelled: mockci runs one run at a time, and what one does to the run it cancels is `cancel_during`.
 
 ## Config: one schema, two layouts
 
@@ -930,9 +940,11 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    Done: in `cigen_install: job` mode a job on another OS or architecture than the install job
    (`cigen::schema::can_run_build`, which replay shares), or on a runner cigen can't resolve, takes no cigen from it,
    and such a job with `inputs` is a generate error; when cigen can't tell the install job's platform, only Linux jobs
-   may have `inputs`. It can skip once it has a Windows cigen to hash with: a
-   Windows build in the install job, or the release install. Still to do: replay stops counting Windows runs as always
-   running, and the docs lose their Windows caveats (skipping.md, setup.md, the case studies, STATUS known problems).
+   may have `inputs`. It can skip once it has a Windows cigen to hash with: a Windows build in the install job, or the
+   release install from 0.2.1, the first release with Windows builds. Then the planner leaves Windows jobs out (CRLF),
+   replay counts Windows runs as skipping like any other (except a run that can't run the install job's build, and
+   every Windows run when the cigen it models has no Windows release), and the docs lose their Windows caveats. Done.
+   The case studies and the 0.2.1 post are marketing's to rerun, after the 0.2.1 version bump.
 
 ## Pipeline values on CircleCI
 
