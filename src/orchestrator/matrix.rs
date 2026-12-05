@@ -78,9 +78,15 @@ pub(super) enum Place {
     Step,
     StepRun,
     Github,
+    /// The job's `github: { strategy: }`, `concurrency:` and `environment:`, which each hold one
+    /// key GitHub reads with a type.
+    GithubStrategy,
+    GithubConcurrency,
+    GithubEnvironment,
     Condition,
-    /// A value GitHub reads with a type (`continue-on-error`, `timeout-minutes`, anything in the
-    /// job's `github:` block): a whole matrix value goes in as a boolean or number, not text.
+    /// A value GitHub's workflow schema types as a boolean or a number: a whole matrix value
+    /// goes in with its YAML type, not as text. Every other value stays text, as GitHub reads
+    /// most of them (`env`, `name`, `runs-on`).
     Typed,
     Other,
 }
@@ -94,10 +100,17 @@ impl Place {
             (Place::Job, Some("github")) => Place::Github,
             (Place::Step, Some("run")) => Place::StepRun,
             (Place::Step | Place::StepRun | Place::Github, Some("if")) => Place::Condition,
-            (Place::Github | Place::Typed, _) => Place::Typed,
-            (Place::Step | Place::StepRun, Some("continue-on-error" | "timeout-minutes")) => {
-                Place::Typed
-            }
+            (Place::Github, Some("continue-on-error" | "timeout-minutes")) => Place::Typed,
+            (Place::Github, Some("strategy")) => Place::GithubStrategy,
+            (Place::Github, Some("concurrency")) => Place::GithubConcurrency,
+            (Place::Github, Some("environment")) => Place::GithubEnvironment,
+            (Place::GithubStrategy, Some("fail-fast" | "max-parallel"))
+            | (Place::GithubConcurrency, Some("cancel-in-progress"))
+            | (Place::GithubEnvironment, Some("deployment")) => Place::Typed,
+            (
+                Place::Step | Place::StepRun,
+                Some("continue-on-error" | "timeout-minutes" | "background" | "wait-all"),
+            ) => Place::Typed,
             _ => Place::Other,
         }
     }
@@ -106,7 +119,6 @@ impl Place {
     pub(super) fn item(self) -> Place {
         match self {
             Place::Steps => Place::Step,
-            Place::Typed => Place::Typed,
             _ => Place::Other,
         }
     }
@@ -274,5 +286,60 @@ mod tests {
         assert!(steps.contains("timeout-minutes: 30\n"), "{steps}");
         // An action's input is text on GitHub whatever its YAML type.
         assert!(steps.contains("flag: 'false'"), "{steps}");
+    }
+
+    #[test]
+    fn only_the_keys_githubs_schema_types_get_a_typed_value() {
+        let job = job(concat!(
+            "matrix: { flag: [true], count: [3], ratio: ['2.5'] }\n",
+            "github:\n",
+            "  name: '${{ matrix.flag }}'\n",
+            "  runs-on: ${{ matrix.count }}\n",
+            "  env: { FLAG: '${{ matrix.flag }}', COUNT: '${{ matrix.count }}', RATIO: '${{ matrix.ratio }}' }\n",
+            "  concurrency: { group: '${{ matrix.count }}', cancel-in-progress: '${{ matrix.flag }}' }\n",
+            "  strategy: { fail-fast: '${{ matrix.flag }}', max-parallel: '${{ matrix.count }}' }\n",
+            "  environment: { name: '${{ matrix.flag }}', deployment: '${{ matrix.flag }}' }\n",
+            "  container: { image: '${{ matrix.count }}' }\n",
+            "  timeout-minutes: '${{ matrix.ratio }}'\n",
+            "steps:\n",
+            "  - run: make\n    background: ${{ matrix.flag }}\n    env: { N: '${{ matrix.count }}' }\n",
+        ));
+        let entry = typed(&[
+            ("flag", MatrixScalar::Bool(true)),
+            ("count", MatrixScalar::Int(3)),
+            // An unquoted number with a fraction is refused (YAML may have shortened it), so it
+            // is always text, even where GitHub reads a number.
+            ("ratio", MatrixScalar::Text("2.5".into())),
+        ]);
+        let instance = substitute(&job, &entry).unwrap();
+        let github = serde_yaml::to_string(&instance.github).unwrap();
+        // Text, as before: GitHub reads these as strings.
+        for text in [
+            "name: 'true'\n",
+            "runs-on: '3'\n",
+            "FLAG: 'true'\n",
+            "COUNT: '3'\n",
+            "RATIO: '2.5'\n",
+            "group: '3'\n",
+            "image: '3'\n",
+            "timeout-minutes: '2.5'\n",
+        ] {
+            assert!(github.contains(text), "{text}{github}");
+        }
+        assert!(
+            github.contains("name: 'true'\n  deployment: true\n"),
+            "{github}"
+        );
+        // Typed: the schema's boolean and number keys.
+        for typed in [
+            "cancel-in-progress: true\n",
+            "fail-fast: true\n",
+            "max-parallel: 3\n",
+        ] {
+            assert!(github.contains(typed), "{typed}{github}");
+        }
+        let steps = serde_yaml::to_string(&instance.steps).unwrap();
+        assert!(steps.contains("background: true\n"), "{steps}");
+        assert!(steps.contains("N: '3'\n"), "{steps}");
     }
 }
