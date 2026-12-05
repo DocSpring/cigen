@@ -137,6 +137,15 @@ runs, and so does every job that needs it. Its hash read the ref's files, or not
 commit that changed the job, or only moved a submodule's pin, could skip on an old pass. `cigen explain` says such a job
 never skips.
 
+**Local actions.** A step that uses an action from its own repository as `uses: $/path` now hashes the action's files,
+as `uses: ./path` already did; in 0.2.0, editing such an action could skip the job. Both forms also hash what the
+action's `action.yml` uses in turn (nested local actions and the files its steps name) and the symlinks in its
+directory, by what they point at. A local action now hashes only when it's YAML and shell: a JavaScript action, or one
+with Python, Ruby, PowerShell or a binary among its files, makes the job run every time, with a warning. So does an
+action cigen can't follow, such as a `uses:` it can't place, a link out of the repository, or a script that finds its
+own location or uses the action's path in a way cigen can't read. `uses: ./` now resolves from the repository's root, as
+GitHub does.
+
 ## The node module follows patches and local packages
 
 The `node` module now hashes the files that `package.json` and `pnpm-workspace.yaml` point the install at, wherever they
@@ -166,6 +175,8 @@ and step `env` values may be numbers or booleans. The full list is in the
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
   (`file:/opt/lib`, `link:~/lib`), since cigen can't hash it. Move it into the project.
 - Jobs whose `node` module has a loose Node version get a new hash once, and again with each matching Node release.
+- A job with a step that uses a local action written in anything but YAML and shell, a JavaScript action included, now
+  runs on every commit, where it used to skip.
 - On CircleCI, the `node` module needs the job's image tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`): a moving tag (`cimg/node:22`, `node:lts`) fails generation, since the job would keep skipping
   on a Node it never ran on. A digest-pinned image only has to match.
@@ -190,6 +201,8 @@ and step `env` values may be numbers or booleans. The full list is in the
 - A job that needs a job without `inputs`, directly or through other jobs, always runs, on both providers.
 - A job whose checkout takes another `ref`, `path` or `repository`, a sparse tree or its submodules always runs, and so
   does every job that needs it ([checkout options](/docs/skipping/#checkout-options)).
+- A step that uses a local action written in anything but YAML and shell (a JavaScript action, a Python script) makes
+  its job run every time.
 - A job that calls a reusable workflow (`uses:` in its `github:` block) always runs, and so does every job that needs
   it, even under the planner: cigen doesn't hash the workflow it calls.
 - On CircleCI, some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>` or
