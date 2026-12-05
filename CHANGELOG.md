@@ -45,7 +45,7 @@ Each release's section is its GitHub release notes.
   does a CircleCI approval job, which the rule looks through to the jobs before it.
   Give the needed job `inputs` to let both skip again.
 
-- A job whose `checkout:` (or an `actions/checkout` step in its steps) sets `ref`, `path`, `repository`,
+- A job whose `checkout:` (or an `actions/checkout` step in its steps, its name in any case) sets `ref`, `path`, `repository`,
   `github-server-url`, `sparse-checkout`, `submodules` or an option cigen doesn't know, or sets an option that may change
   its files from an expression, now always runs, and so does every job that needs it. Its hash read the ref's files, or
   not all of this commit's files, so a commit that changed the job, or only moved a submodule's pin, could skip on an

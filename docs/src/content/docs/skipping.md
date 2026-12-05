@@ -303,10 +303,19 @@ the job's checkout gives the same files and nothing else the job might read:
 `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules` and an option cigen doesn't know, and
 an expression in any option but the ones that never change the files and the history options
 (`token: ${{ secrets.TOKEN }}` is fine), also turn off a job's own skip under `skip: in_job`: its hash would read
-another commit's files, or not all of this one's, and a change to the job could skip on an old pass. An
-`actions/checkout` step in the job's own `steps:` counts as its `checkout:` does. Such a job runs on every commit in
-both modes, and so does every job that needs it, directly or through other jobs, as with
-[a job without inputs](#jobs-that-need-a-job-without-inputs). `cigen explain` says so.
+another commit's files, or not all of this one's, and a change to the job could skip on an old pass. Such a job runs on
+every commit in both modes, and so does every job that needs it, directly or through other jobs, as with
+[a job without inputs](#jobs-that-need-a-job-without-inputs). `cigen explain` says so, and `cigen plan` gives it as the
+job's reason. An expression always counts, even one that names this commit: `ref: ${{ github.sha }}` runs the job every
+time.
+
+An `actions/checkout` step in the job's own `steps:` (any version, its name in any case) is read for the options that
+move the tree: its `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an option cigen
+doesn't know, or an expression turn off the job's skip in both modes, as under `checkout:`. Its history and clean
+options (`fetch-depth`, `fetch-tags`, `clean`) don't leave the job out of the plan the way they do under `checkout:`.
+Only `actions/checkout` steps are read: a fork or a wrapper of the action, or a `run:` step that runs `git checkout`,
+isn't seen, so a job that checks out another tree that way can skip on files it didn't build. Leave out such a
+job's `inputs`, so it always runs.
 
 A job's hash covers the repository's own files, not what's inside its submodules (`cigen hash` reads the files the
 repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). That's

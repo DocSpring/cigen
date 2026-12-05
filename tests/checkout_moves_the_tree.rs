@@ -7,6 +7,7 @@ mod support;
 use cigen_mockci::Outcome;
 use serde_json::Value as Json;
 use support::fixture_repo::FixtureRepo;
+use support::plan_reasons::reason_of;
 use support::planner::{fixture_with, run};
 use support::skip::{TEST_STEP, push, simulator};
 
@@ -60,10 +61,12 @@ fn a_job_whose_checkout_moves_the_tree_runs_when_its_config_changes_in_both_mode
     }
 }
 
-/// An `actions/checkout` step in the job's own steps counts as its `checkout:` does: one with
-/// `ref` checks out the ref's files, so the job must run when its config changes.
+/// An `actions/checkout` step in the job's own steps that sets `ref` checks out the ref's files,
+/// so the job never skips: when the ref moves to a commit whose tests fail, a run on an unrelated
+/// commit must run the job and fail, in both modes. Before, its hash read this commit's files,
+/// which hadn't changed, so it skipped.
 #[test]
-fn a_checkout_step_with_a_ref_runs_the_job_when_its_config_changes_in_both_modes() {
+fn a_checkout_step_with_a_ref_runs_the_job_when_the_ref_moves_in_both_modes() {
     for mode in MODES {
         let (repo, config) = fixture_in(mode, "");
         let config = config.replace(
@@ -83,18 +86,46 @@ fn a_checkout_step_with_a_ref_runs_the_job_when_its_config_changes_in_both_modes
             "{mode}: {first}"
         );
 
-        repo.write(
-            ".cigen/config.yml",
-            &config.replace("command: sh tests/test.sh", "command: exit 1"),
-        )
-        .generate();
-        let sha = repo.commit("break the test job");
-        let broken = run(&mut sim, &push(&sha));
+        // `stable` moves to a side branch's commit whose tests fail.
+        let main = repo.git_output(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        let main = main.trim();
+        repo.git_output(&["checkout", "-q", "-b", "side"]);
+        repo.write("tests/test.sh", "echo broken\nexit 1\n");
+        repo.commit("break the tests on a side branch");
+        repo.git_output(&["tag", "-f", "stable"]);
+        repo.git_output(&["checkout", "-q", main]);
+
+        // An unrelated commit on main: none of the job's inputs change.
+        repo.write("README.md", "unrelated\n");
+        let sha = repo.commit("unrelated");
+        let moved = run(&mut sim, &push(&sha));
         assert_eq!(
-            broken.job("test").result,
+            moved.job("test").result,
             Outcome::Failure,
-            "{mode}: {broken}"
+            "{mode}: {moved}"
         );
+    }
+}
+
+/// `cigen plan` gives the checkout as the reason the job never skips, in both modes (in `in_job`,
+/// where the job has no skip flow, as much as under the planner). GitHub resolves an action's name
+/// whatever its case, so `Actions/Checkout` is read as `actions/checkout`.
+#[test]
+fn cigen_plan_names_a_checkout_step_that_moves_the_tree_in_both_modes() {
+    for uses in ["actions/checkout@v4", "Actions/Checkout@v4"] {
+        for mode in MODES {
+            let (repo, config) = fixture_in(mode, "");
+            let config = config.replace(
+                "          - run: { name: Run tests, command: sh tests/test.sh }",
+                &format!(
+                    "          - uses: {uses}\n            with: {{ ref: stable }}\n          \
+                     - run: {{ name: Run tests, command: sh tests/test.sh }}"
+                ),
+            );
+            repo.write(".cigen/config.yml", &config).generate();
+            let (_, reason) = reason_of(&repo, "test");
+            assert!(reason.contains("sets `ref`"), "{uses} {mode}: {reason}");
+        }
     }
 }
 

@@ -119,9 +119,12 @@ fn is_truthy(value: &Value) -> bool {
     }
 }
 
-/// Whether `uses` is `actions/checkout`, at any version or commit.
+/// Whether `uses` is `actions/checkout`, at any version or commit. GitHub resolves an action's
+/// owner and repository whatever their case, so `Actions/Checkout@v4` is the same action.
 pub fn is_checkout(uses: &str) -> bool {
-    uses.split('@').next() == Some("actions/checkout")
+    uses.split('@')
+        .next()
+        .is_some_and(|action| action.eq_ignore_ascii_case("actions/checkout"))
 }
 
 /// Why `job`'s hash can't stand for this commit's files: its `checkout:` options, or the
@@ -190,6 +193,25 @@ pub fn tree_change<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkout_is_matched_whatever_its_case_and_version() {
+        for uses in [
+            "actions/checkout@v4",
+            "Actions/Checkout@v4",
+            "ACTIONS/CHECKOUT@main",
+            "actions/checkout@0123456789abcdef0123456789abcdef01234567",
+        ] {
+            assert!(is_checkout(uses), "{uses}");
+        }
+        for uses in [
+            "actions/checkout-extra@v1",
+            "someone/checkout@v4",
+            "actions/cache@v4",
+        ] {
+            assert!(!is_checkout(uses), "{uses}");
+        }
+    }
 
     fn change(yaml: &str) -> Option<TreeChange> {
         let options: std::collections::BTreeMap<String, Value> =
