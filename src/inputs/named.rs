@@ -4,11 +4,12 @@
 //! once checked out) and `uses: $/path` (the workflow's own repository at the running commit)
 //! bring every file in the action's directory, symbolic links included (hashed by where they
 //! point and what they reach), and its `action.yml` is read in turn for the files and local
-//! actions its steps name. Anything an action may reach that cigen doesn't model makes the job
-//! unhashable, so it always runs: a `uses:` it can't place (a directory that isn't there, a path
-//! that leaves the project, a form it doesn't know), a link out of the repository, a path that
-//! climbs out of the action's directory, or one built from the action path with `..` in it.
-//! Passing any of these through unhashed would let an edit skip the job.
+//! actions its steps name. These make the job unhashable, so it always runs: a `uses:` cigen
+//! can't place (a directory that isn't there, a path that leaves the project, a form it doesn't
+//! know), a link that leads out of the repository or nowhere, a JavaScript or Docker action's
+//! script or Dockerfile outside its directory, and a path built from the action path in any way
+//! but a literal one (see `action::escapes`). Paths a step computes at run time without the
+//! action path, and absolute workspace paths, aren't followed (STATUS.md, known problem 41).
 
 mod action;
 
@@ -149,12 +150,23 @@ impl<'a> Named<'a> {
             }
             // A link is hashed by its text and what it reaches, file or directory, as long as
             // that's in the repository.
-            if kind.is_symlink()
-                && !std::fs::canonicalize(entry.path())
-                    .is_ok_and(|target| target.starts_with(&repository))
-            {
-                self.cannot(uses, "holds a link that leads out of the repository");
-                return Ok(());
+            if kind.is_symlink() {
+                match std::fs::canonicalize(entry.path()) {
+                    Ok(target) if target.starts_with(&repository) => {}
+                    Ok(_) => {
+                        self.cannot(uses, "holds a link that leads out of the repository");
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        let why = if error.kind() == std::io::ErrorKind::NotFound {
+                            "holds a link that is dangling"
+                        } else {
+                            "holds a link cigen can't follow"
+                        };
+                        self.cannot(uses, why);
+                        return Ok(());
+                    }
+                }
             }
             let path = entry.path().strip_prefix(self.root)?;
             self.files.insert(path.to_string_lossy().replace('\\', "/"));
@@ -169,15 +181,16 @@ impl<'a> Named<'a> {
             }
             return Ok(());
         };
-        if let Some(why) = action::escapes(&text) {
-            self.cannot(uses, why);
-            return Ok(());
-        }
         let Ok(metadata) = serde_yaml::from_str::<serde_yaml::Value>(&text) else {
             self.cannot(uses, "has an action.yml that isn't valid YAML");
             return Ok(());
         };
-        let runs = serde_json::to_value(metadata.get("runs").cloned().unwrap_or_default())?;
+        let metadata = serde_json::to_value(metadata)?;
+        if let Some(why) = action::escapes(&metadata) {
+            self.cannot(uses, why);
+            return Ok(());
+        }
+        let runs = metadata.get("runs").cloned().unwrap_or_default();
         if let Some(why) = action::runs_outside(&runs) {
             self.cannot(uses, why);
             return Ok(());

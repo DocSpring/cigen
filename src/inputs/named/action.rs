@@ -1,26 +1,100 @@
 //! What an action's metadata may reach outside its own directory, which cigen doesn't follow:
-//! a path built from the action path that climbs with `..`, and a JavaScript or Docker action
-//! whose script or Dockerfile lies outside the directory. Each makes the job unhashable.
+//! a path built from the action path in any way but a literal one, and a JavaScript or Docker
+//! action whose script or Dockerfile lies outside the directory. Each makes the job unhashable.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::Value;
 use std::path::{Component, Path};
 
-/// The action's own directory, however a step names it.
-static ACTION_PATH: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)github\.action_path|GITHUB_ACTION_PATH").expect("a valid regex"));
+/// The action path in any spelling: `github.action_path`, `github['action_path']`,
+/// `$GITHUB_ACTION_PATH`, or inside a longer expression.
+static MENTION: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)action_path").expect("a valid regex"));
 
-/// A `..` path component: not part of a longer name (`a..b`, `...`, `{1..3}`).
-static PARENT: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?:^|[^\w.])\.\.(?:[^\w.]|$)").expect("a valid regex"));
+/// The plain spellings of the action path, which a literal path may follow.
+static PLAIN: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"(?i)\$\{\{\s*github\.action_path\s*\}\}|\$\{GITHUB_ACTION_PATH\}|\$GITHUB_ACTION_PATH\b",
+    )
+    .expect("a valid regex")
+});
 
-/// Why the metadata `text` may reach outside the action's directory through its action path:
-/// it names the action path anywhere (in a step, an `env:` value or a `working-directory`) and
-/// holds a `..` component anywhere. Spacing, quoting and spelling don't matter.
-pub(super) fn escapes(text: &str) -> Option<&'static str> {
-    (ACTION_PATH.is_match(text) && PARENT.is_match(text))
-        .then_some("names its action path and a `..` path, which may reach outside its directory")
+/// What computes a path at run time: a `..` component (not part of a longer name, `a..b`,
+/// `...`, `{1..3}`), a command that walks paths, a `${NAME%…}` or `${NAME#…}` expansion, or an
+/// input to the action.
+static COMPUTED: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"(?i)(?:^|[^\w.])\.\.(?:[^\w.]|$)|\b(?:dirname|realpath|readlink)\b|\$\{[^}]*[%#]|\binputs\s*[.\[]",
+    )
+    .expect("a valid regex")
+});
+
+/// A placeholder for a plain action path: no character a step's text can hold.
+const HERE: char = '\u{0}';
+
+/// Why the action's metadata may reach outside its directory through its action path. Each
+/// step is read on its own, and everything outside the steps as one more: when it names the
+/// action path, the only path it may build from it is the plain spelling followed by literal
+/// text. A `..`, `dirname`, `realpath`, `readlink`, a `%` or `#` expansion or an input anywhere
+/// in it, another spelling of the action path, or a variable or expression in the same word
+/// makes it unhashable: when in doubt, the job runs.
+pub(super) fn escapes(metadata: &Value) -> Option<&'static str> {
+    let mut rest = metadata.clone();
+    let steps = rest
+        .get_mut("runs")
+        .and_then(|runs| runs.as_object_mut())
+        .and_then(|runs| runs.remove("steps"));
+    let mut parts = vec![rest];
+    if let Some(Value::Array(steps)) = steps {
+        parts.extend(steps);
+    }
+    parts
+        .iter()
+        .any(|part| builds_a_path(&text(part)))
+        .then_some("builds a path from its action path that cigen can't follow")
+}
+
+/// Whether `text` builds a path from the action path at run time.
+fn builds_a_path(text: &str) -> bool {
+    if !MENTION.is_match(text) {
+        return false;
+    }
+    if COMPUTED.is_match(text) {
+        return true;
+    }
+    let plain = PLAIN.replace_all(text, HERE.to_string().as_str());
+    if MENTION.is_match(&plain) {
+        return true;
+    }
+    plain
+        .split(char::is_whitespace)
+        .filter(|word| word.contains(HERE))
+        .any(|word| word.replace(HERE, "").contains(['$', '`']))
+}
+
+/// Every key and string in `value`, one to a line.
+fn text(value: &Value) -> String {
+    let mut out = String::new();
+    collect(value, &mut out);
+    out
+}
+
+fn collect(value: &Value, out: &mut String) {
+    match value {
+        Value::String(text) => {
+            out.push_str(text);
+            out.push('\n');
+        }
+        Value::Array(items) => items.iter().for_each(|item| collect(item, out)),
+        Value::Object(map) => {
+            for (key, item) in map {
+                out.push_str(key);
+                out.push('\n');
+                collect(item, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Why a JavaScript or Docker action's `runs` reaches outside its directory: the runner joins
@@ -62,55 +136,4 @@ fn inside(path: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{escapes, runs_outside};
-
-    #[test]
-    fn the_action_path_beside_any_parent_component_escapes() {
-        for text in [
-            "run: sh ${{ github.action_path }}/../shared.sh",
-            "run: sh ${{github.action_path}}/../../../shared/s.sh",
-            "run: sh \"$GITHUB_ACTION_PATH\"/../../../shared/s.sh",
-            "run: sh $GITHUB_ACTION_PATH/../x",
-            "run: sh ${GITHUB_ACTION_PATH}/../x",
-            "run: sh ${{ GITHUB.ACTION_PATH }}/..\\x",
-            "working-directory: ${{ github.action_path }}\nrun: sh ../../../shared/s.sh",
-            "env:\n  D: ${{ github.action_path }}\nrun: cd \"$D\" && cd .. && sh x",
-        ] {
-            assert!(escapes(text).is_some(), "{text}");
-        }
-        for text in [
-            "run: sh ${{ github.action_path }}/run.sh",
-            "run: sh ../shared.sh",
-            "run: echo ... a..b {1..3} $GITHUB_ACTION_PATH/x",
-        ] {
-            assert!(escapes(text).is_none(), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_script_or_dockerfile_outside_the_directory_escapes() {
-        let runs = |yaml: &str| {
-            serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(yaml).unwrap()).unwrap()
-        };
-        for yaml in [
-            "{using: node20, main: ../../../shared/index.js}",
-            "{using: node20, main: dist/index.js, post: ../post.js}",
-            "{using: node20, main: dist/../../x.js}",
-            "{using: docker, image: ../../../shared/Dockerfile}",
-            "{using: docker, image: /etc/Dockerfile}",
-            "{using: node20, main: .}",
-            "{using: node20, main: [x]}",
-        ] {
-            assert!(runs_outside(&runs(yaml)).is_some(), "{yaml}");
-        }
-        for yaml in [
-            "{using: node20, main: dist/index.js, pre: ./setup.js}",
-            "{using: docker, image: Dockerfile}",
-            "{using: docker, image: 'docker://alpine:3'}",
-            "{using: composite, steps: []}",
-        ] {
-            assert!(runs_outside(&runs(yaml)).is_none(), "{yaml}");
-        }
-    }
-}
+mod tests;

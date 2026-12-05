@@ -181,7 +181,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
   `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
-  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action that may reach outside its directory (a link out of the repository, the action path beside a `..` path, a JavaScript or Docker action's file outside it, `src/inputs/named/action.rs`) is unhashable; a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
+  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -651,7 +651,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/local_actions.rs`: `uses: $/path` and `./path` actions and what they use in turn are inputs, a `uses:` cigen can't place gives a hash used once, remote actions keep a stable hash, and editing a `$/` action makes the job run in mockci.
 - `tests/local_action_escapes.rs`: links in an action's directory are hashed by what they reach (a file, a directory)
   and one out of the repository makes the job unhashable, and in mockci editing the shared script an action's
-  `run.sh` links to makes the job run; the action path beside `..` (seven spellings, any case, `working-directory` included), and
+  `run.sh` links to makes the job run; the action path beside `..` (seven spellings, any case, `working-directory` included),
+  the second review's probes (`github['action_path']`, `dirname`, `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the
+  calling step's `env:`, `${{ inputs.rel }}` from its `with:`) and a dangling link, which says so, are unhashable; a
+  literal path after the action path is hashed; and
   a JavaScript or Docker action's `main`, `post` or Dockerfile outside its directory, are unhashable; a
   Dockerfile-only action is hashed; `./` resolves from the repository root for a project in a subdirectory; `uses`
   inside `env:` or `with:` is data.
@@ -873,6 +876,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     at. A moving ref (a branch such as `@main`, or a tag such as `@v4` that's moved to each release) can start running
     new code while the job's hash stays the same, so the job keeps skipping. Pin actions to a full commit SHA to make an
     upgrade change the hash.
+40. Reserved for providers' background steps PR; its text replaces this line.
+41. Paths an action or a step computes at run time (from variables, inputs or command output), and absolute workspace
+    paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't followed; the job is hashed
+    without what they reach. A local action that builds a path from its own action path in any way but a literal one
+    is the exception: it makes the job unhashable (`src/inputs/named/action.rs`).
 
 ## Next
 

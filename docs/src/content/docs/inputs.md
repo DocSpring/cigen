@@ -106,12 +106,18 @@ On top of the job's `inputs`, a job's hash covers:
   workflow's own repository at the running commit), both resolved from the repository's root, brings every file in its
   directory, symbolic links included (hashed by where they point and what they reach, a file or a whole directory),
   and what its `action.yml` names in turn: the local actions its steps use and the files they name. A directory with a
-  `Dockerfile` and no `action.yml` is hashed whole. Anything an action may reach that cigen doesn't follow makes the job
-  run every time, with a warning: a directory that isn't in the project, a path that leaves it, `$/` with a ref, a link
-  that leads out of the repository, an `action.yml` that names its action path (`${{ github.action_path }}`,
-  `$GITHUB_ACTION_PATH`, in a step, an `env:` value or a `working-directory`) and also holds a `..` path anywhere, a
-  JavaScript or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory, or a form
-  cigen doesn't know. A `uses:` counts only as a step's own key, not inside `with:` or `env:`. Actions from other
+  `Dockerfile` and no `action.yml` is hashed whole. These make the job run every time, with a warning: a directory
+  that isn't in the project, a path that leaves it, `$/` with a ref, a link that leads out of the repository or is
+  dangling, a JavaScript or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory,
+  a form cigen doesn't know, and a path built from the action path in any way but a literal one. A step (or the
+  metadata outside the steps) that names the action path may use only `${{ github.action_path }}`,
+  `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` followed by literal text: another spelling (`github['action_path']`,
+  one inside a longer expression), a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}`
+  expansion or an `inputs.` reference anywhere in it, or a variable or expression in the same word as the action path,
+  makes the job run. A `uses:` counts only as a step's own key, not inside `with:` or `env:`. Paths a step computes at
+  run time some other way (from a variable, an input or a command's output, without the action path), and absolute
+  workspace paths (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a Docker action), aren't followed: the job is
+  hashed without what they reach. Actions from other
   repositories (`owner/repo@ref`) and `docker://` images are part of the job's config, by name only: a moving ref such
   as `@v4` or `@main` that starts pointing at new code doesn't rerun the job.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
