@@ -16,7 +16,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -28,6 +28,7 @@ jobs:
           --job cross_browser \
           --base-dir . \
           --modules-digest 70c61e8ed4306d71 \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -88,9 +89,14 @@ jobs:
     - run: pnpm exec playwright test --project firefox --project webkit
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
+          exit 0
+        fi
         sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" cross_browser
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
@@ -99,7 +105,7 @@ jobs:
       with:
         path: .cigen/skip-cache/cross_browser
         key: job-skip-${{ runner.os }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   e2e:
     runs-on: ubuntu-24.04
     steps:
@@ -107,7 +113,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -119,6 +125,7 @@ jobs:
           --job e2e \
           --base-dir . \
           --modules-digest c82a10d50775d85a \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -227,9 +234,14 @@ jobs:
     - run: pnpm exec playwright test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
+          exit 0
+        fi
         sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" e2e
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
@@ -238,4 +250,4 @@ jobs:
       with:
         path: .cigen/skip-cache/e2e
         key: job-skip-${{ runner.os }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'

@@ -3,6 +3,7 @@
 //! (`JobDefinition.skip_flow`); `cigen replay` asks the same question, so its estimate counts a
 //! skip only where generated CI could make one.
 
+use crate::checkout_options::TreeChange;
 use crate::schema::{CigenConfig, Job};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -29,6 +30,9 @@ pub enum AlwaysRuns {
     /// A job it needs, directly or further up, always runs (it has no `inputs`, or calls a
     /// reusable workflow), and what that job makes can change on any commit.
     NeedAlwaysRuns,
+    /// Its `checkout:` options keep its hash from reading this commit's files
+    /// (`cigen::checkout_options`): a change could skip on an old pass.
+    CheckoutElsewhere(TreeChange),
     /// A GitHub job that calls a reusable workflow runs no steps of its own, and cigen doesn't
     /// hash the workflow it calls.
     ReusableCaller,
@@ -44,6 +48,7 @@ impl fmt::Display for AlwaysRuns {
                 "a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow)"
             }
             Self::NeedAlwaysRuns => "a job it needs always runs",
+            Self::CheckoutElsewhere(change) => return change.fmt(f),
             Self::ReusableCaller => "it calls a reusable workflow, which cigen doesn't hash",
         })
     }
@@ -122,6 +127,9 @@ impl<'a> SkipFlows<'a> {
         let unplaced = crate::inputs::unplaced_directories(config, job_id);
         if !unplaced.is_ok_and(|unplaced| unplaced.is_empty()) {
             return Err(AlwaysRuns::UnplacedDirectory);
+        }
+        if let Some(change) = crate::checkout_options::job_tree_change(job) {
+            return Err(AlwaysRuns::CheckoutElsewhere(change));
         }
         if !seen.insert(job_id.to_string()) {
             return Ok(());

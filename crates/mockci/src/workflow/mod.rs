@@ -34,8 +34,8 @@ pub struct Job {
     pub env: BTreeMap<String, String>,
     pub outputs: BTreeMap<String, String>,
     pub shell: Option<String>,
-    /// `defaults.run.working-directory`, the job's or else the workflow's: where its `run:`
-    /// steps start unless they set their own.
+    /// `defaults.run.working-directory`: the job's, else the workflow's. A `run` step without
+    /// its own runs there, relative to the workspace.
     pub working_directory: Option<String>,
     pub continue_on_error: bool,
     /// `timeout-minutes`, as written. mockci doesn't time anything; `Simulator::time_out_during`
@@ -105,8 +105,7 @@ pub fn parse(text: &str) -> Result<Workflow> {
         bail!("workflow has no `jobs:` mapping");
     };
     let workflow_id_token = grants_id_token(root.get("permissions"))?.unwrap_or(false);
-    let (default_shell, default_directory) =
-        crate::run_defaults::parse(&root).context("in the workflow's `defaults`")?;
+    let workflow_defaults = rules::run_defaults(&root).context("in the workflow's `defaults`")?;
     let mut jobs = BTreeMap::new();
     for (id, job) in jobs_map {
         let id = scalar(id).context("job ids must be strings")?;
@@ -115,11 +114,12 @@ pub fn parse(text: &str) -> Result<Workflow> {
         parsed.id_token = grants_id_token(job.get("permissions"))
             .with_context(|| format!("in job `{id}`"))?
             .unwrap_or(workflow_id_token);
-        // A job's own `defaults.run` keys win over the workflow's, key by key.
-        parsed.shell = parsed.shell.or_else(|| default_shell.clone());
+        // GitHub takes the most specific `defaults.run`: the job's, then the workflow's, for each
+        // key on its own.
+        parsed.shell = parsed.shell.or_else(|| workflow_defaults.shell.clone());
         parsed.working_directory = parsed
             .working_directory
-            .or_else(|| default_directory.clone());
+            .or_else(|| workflow_defaults.working_directory.clone());
         jobs.insert(id, parsed);
     }
     for job in jobs.values() {
@@ -167,8 +167,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
             parse_step(index, step).with_context(|| format!("in step {}", index + 1))
         })
         .collect::<Result<Vec<_>>>()?;
-    let (shell, working_directory) =
-        crate::run_defaults::parse(map).context("in the job's `defaults`")?;
+    let defaults = rules::run_defaults(map)?;
     let name = optional_scalar(map, "name")?;
     if name.as_deref().is_some_and(|name| name.contains("${{")) {
         bail!("mockci doesn't evaluate expressions in a job's `name` yet");
@@ -188,8 +187,8 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         condition: optional_scalar(map, "if")?,
         env: string_map(map, "env")?,
         outputs: string_map(map, "outputs")?,
-        shell,
-        working_directory,
+        shell: defaults.shell,
+        working_directory: defaults.working_directory,
         continue_on_error: optional_bool(map, "continue-on-error")?,
         timeout_minutes: rules::timeout_minutes(map)?,
         has_matrix,

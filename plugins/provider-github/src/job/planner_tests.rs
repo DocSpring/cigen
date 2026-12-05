@@ -89,7 +89,7 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
     assert_eq!(
         linux_runs,
         [
-            "sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\"\n",
+            "sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\" 9.9.9\n",
             "sh \"$GITHUB_WORKSPACE/.github/cigen/act-node.sh\"\n",
             "sh \"$GITHUB_WORKSPACE/.github/cigen/record.sh\" JOB\n",
         ]

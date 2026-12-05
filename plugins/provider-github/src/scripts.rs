@@ -19,6 +19,11 @@ pub(crate) enum StepScripts {
 /// `pull_request_target`).
 const CHECKOUT_MOVES_FILES: &[&str] = &["ref", "repository", "path", "sparse-checkout", "filter"];
 
+/// Whether a checkout with these options keeps this generation's files at the workspace's root.
+pub(crate) fn checkout_keeps_root<'a>(mut options: impl Iterator<Item = &'a String>) -> bool {
+    options.all(|key| !CHECKOUT_MOVES_FILES.contains(&key.as_str()))
+}
+
 /// Where `job` finds the scripts: the shared files, unless it runs on Windows (or a runner cigen
 /// can't resolve), where the checkout gives text CRLF line endings that `sh` refuses, or its
 /// checkout options may leave the files out or put another commit's in.
@@ -30,11 +35,7 @@ pub(crate) fn step_scripts(job: &JobDefinition) -> StepScripts {
                 .as_ref()
                 .is_some_and(|platform| platform.os != cigen::schema::RunnerOs::Windows)
         });
-    let checkout_keeps_root = job
-        .checkout
-        .keys()
-        .all(|key| !CHECKOUT_MOVES_FILES.contains(&key.as_str()));
-    if not_windows && checkout_keeps_root {
+    if not_windows && checkout_keeps_root(job.checkout.keys()) {
         StepScripts::Shared
     } else {
         StepScripts::Inline
@@ -45,12 +46,17 @@ pub(crate) fn step_scripts(job: &JobDefinition) -> StepScripts {
 /// `${{ github.workspace }}`: in a container job only the variable is the path inside the
 /// container.
 pub(crate) fn run_shared(path: &str, args: &str) -> Value {
+    Value::String(shared_command(path, args))
+}
+
+/// The command `run_shared` runs, for a step that runs more around it.
+pub(crate) fn shared_command(path: &str, args: &str) -> String {
     let args = if args.is_empty() {
         String::new()
     } else {
         format!(" {args}")
     };
-    Value::String(format!("sh \"$GITHUB_WORKSPACE/{path}\"{args}\n"))
+    format!("sh \"$GITHUB_WORKSPACE/{path}\"{args}\n")
 }
 
 /// The header of every shared file.
@@ -117,5 +123,19 @@ pub(crate) fn shared_files<'a>(
             ),
         ));
     }
+    if !files.is_empty() {
+        // A Windows runner's checkout gives text files CRLF line endings by default, which `sh`
+        // refuses: these keep LF everywhere.
+        files.push((
+            GITATTRIBUTES,
+            format!(
+                "{}* text eol=lf\n",
+                header("Keeps these scripts' line endings LF in every checkout.")
+            ),
+        ));
+    }
     files
 }
+
+/// Keeps the shared scripts' line endings LF in every checkout.
+pub(crate) const GITATTRIBUTES: &str = ".github/cigen/.gitattributes";

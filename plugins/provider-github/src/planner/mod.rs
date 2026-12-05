@@ -10,12 +10,12 @@
 //! container without zstd would never match the planner's lookup.
 mod condition;
 mod gate;
+mod graph;
 mod plan_job;
 
 use crate::context::Context;
-use crate::job::cigen_from;
 use anyhow::{Result, bail};
-use cigen::planning::{SELF_DECIDED, unplanned_reason};
+use cigen::planning::{SELF_DECIDED, workflow_planning};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,8 +41,8 @@ pub(crate) fn gate_job_name(workflow: &str, several_planned: bool) -> String {
 
 /// Whether the planner plans any of `jobs`, so their workflow gets a planner and a gate.
 pub(crate) fn plans_any(jobs: &[JobDefinition], install_job: Option<&str>) -> bool {
-    jobs.iter()
-        .any(|job| matches!(unplanned_reason(job, install_job), Ok(None)))
+    workflow_planning(jobs, install_job)
+        .is_ok_and(|planning| planning.reasons.values().any(Option::is_none))
 }
 
 /// Gives every run step of the planner or the gate `shell: bash`, which its scripts are written
@@ -96,6 +96,8 @@ pub(crate) struct Planning<'a> {
     self_decided: BTreeSet<&'a str>,
     install_job: Option<&'a str>,
     gate: String,
+    /// The planner's own checkout options: those every planned job sets that change the files.
+    checkout: BTreeMap<String, String>,
 }
 
 impl<'a> Planning<'a> {
@@ -108,8 +110,9 @@ impl<'a> Planning<'a> {
         let mut planned = BTreeMap::new();
         let mut always = BTreeMap::new();
         let mut self_decided = BTreeSet::new();
+        let planning = workflow_planning(jobs, install_job)?;
         for job in jobs {
-            match unplanned_reason(job, install_job)? {
+            match planning.reasons[job.id.as_str()] {
                 None => {
                     planned.insert(job.id.as_str(), job);
                 }
@@ -137,46 +140,12 @@ impl<'a> Planning<'a> {
             self_decided,
             install_job,
             gate,
+            checkout: planning.checkout,
         }))
     }
 
     pub(crate) fn gate_name(&self) -> &str {
         &self.gate
-    }
-
-    /// Whether `job` waits, directly or through other jobs, for a planned job.
-    fn follows_a_planned_job(&self, job: &JobDefinition) -> bool {
-        let by_id: BTreeMap<&str, &JobDefinition> =
-            self.jobs.iter().map(|job| (job.id.as_str(), job)).collect();
-        let mut seen = BTreeSet::new();
-        let mut queue = self.needs(job);
-        while let Some(need) = queue.pop() {
-            if self.is_planned(need) {
-                return true;
-            }
-            if seen.insert(need)
-                && let Some(need) = by_id.get(need)
-            {
-                queue.extend(self.needs(need));
-            }
-        }
-        false
-    }
-
-    pub(crate) fn is_planned(&self, id: &str) -> bool {
-        self.planned.contains_key(id)
-    }
-
-    /// Every job a job waits for: its own `needs`, then the install job if it takes cigen from
-    /// it (`cigen_from`).
-    fn needs(&self, job: &'a JobDefinition) -> Vec<&'a str> {
-        let mut needs: Vec<&str> = job.needs.iter().map(String::as_str).collect();
-        if let Some(install) = cigen_from(job, self.jobs, self.install_job)
-            && !needs.contains(&install)
-        {
-            needs.push(install);
-        }
-        needs
     }
 
     pub(crate) fn plan_job(&self, context: &Context) -> Result<Mapping> {
