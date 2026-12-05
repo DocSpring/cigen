@@ -81,7 +81,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest dab98333aae72725 \
+          --modules-digest 3ce3afdb4a79e444 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -114,7 +114,7 @@ jobs:
         echo 'BUNDLE_WITHOUT=development' >> "$GITHUB_ENV"
         echo "ruby=$(ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM')" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-        echo "groups=$(printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}" | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        echo "groups=$({ printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd api && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: ruby_api
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Restore gems
@@ -229,7 +229,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 01ed49877bc89c86 \
+          --modules-digest b0ccf93e2cdcc861 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -259,7 +259,7 @@ jobs:
         echo 'BUNDLE_FROZEN=true' >> "$GITHUB_ENV"
         echo "ruby=$(ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM')" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-        echo "groups=$(printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}" | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        echo "groups=$({ printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd . && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: ruby
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Restore gems

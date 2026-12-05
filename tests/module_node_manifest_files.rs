@@ -120,6 +120,18 @@ fn a_local_tarball_or_copied_directory_reruns_the_job() {
         &[("lib/index.js", "module.exports = 1;\n")],
         "lib/index.js",
     );
+    // Any spec starting with `.` is a path to npm, not only `./` and `../`.
+    reruns_when_changed(
+        r#", "dependencies": {"pkg": ".lib/pkg"}"#,
+        &[("web/.lib/pkg/index.js", "module.exports = 1;\n")],
+        "web/.lib/pkg/index.js",
+    );
+    // `.` is the manifest's own folder: every file in it counts.
+    reruns_when_changed(
+        r#", "dependencies": {"self": "."}"#,
+        &[("web/README.md", "readme\n")],
+        "web/README.md",
+    );
 }
 
 #[test]

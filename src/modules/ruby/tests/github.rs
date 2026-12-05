@@ -25,7 +25,7 @@ fn github_caches_the_gems_and_saves_only_under_a_trusted_trigger() {
     assert!(before[1].contains("/etc/os-release"), "{}", before[1]);
     assert!(
         before[1].contains(
-            "echo \"groups=$(printf '%s\\n' \"BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}\" | cksum | cut -d ' ' -f 1)\" >> \"$GITHUB_OUTPUT\""
+            "echo \"groups=$({ printf '%s\\n' \"BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; (cd . && cat \"${BUNDLE_APP_CONFIG:-.bundle}/config\") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)\" >> \"$GITHUB_OUTPUT\""
         ),
         "the key names the groups the job's own env sets\n{}",
         before[1]

@@ -1,6 +1,9 @@
 # Lefthook configuration for cigen
 # https://github.com/evilmartians/lefthook
 
+# Makes the hook fail, not skip, in a checkout without lefthook (a worktree without node_modules).
+rc: scripts/lefthook-rc
+
 pre-commit:
   jobs:
     - name: trim-trailing-whitespace
@@ -42,12 +45,19 @@ pre-commit:
       glob: "*.rs"
       run: cargo fmt --all
       stage_fixed: true
+    # With a .dev-host (internal_docs/REMOTE_BUILDS.md), these build on a remote box: scripts/on-dev.
     clippy:
       glob: "*.rs"
-      run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      run: |
+        if [ -f .dev-host ]; then
+          sh scripts/on-dev cargo clippy --workspace --all-targets --all-features -- -D warnings
+        else
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+        fi
     test:
       glob: "*.rs"
-      run: cargo test --workspace
+      run: |
+        if [ -f .dev-host ]; then sh scripts/on-dev cargo test --workspace; else cargo test --workspace; fi
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
       run: |

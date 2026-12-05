@@ -7,7 +7,9 @@ Each release's section is its GitHub release notes.
 ### Upgrading
 
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
-  (`file:/opt/lib`, `link:~/lib`): cigen can't hash it. Move it into the project.
+  (`file:/opt/lib`, `link:~/lib`, `C:/lib`): cigen can't hash it. Move it into the project. A bare spec is a path when
+  it starts with `.`, `/`, `~/` or a drive, as npm reads it: a tilde range (`~1.2.3`) stays a registry range, and
+  `.lib/pkg` is a local package whose files rerun the job.
 - A job that uses the `rust` module with a floating toolchain (`stable`, the default, or `beta`, `nightly`, `1.80`) now
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
 - A job whose `node` module has a loose Node version (`22`, `lts/*`, an `engines.node` range) on GitHub now hashes the
@@ -24,8 +26,22 @@ Each release's section is its GitHub release notes.
   runs on, because a job's hash covers its modules' steps for every provider the config names: the run steps modules
   add on GitHub now say `shell: bash` (except in a container job), and the `node` module's `setup-node` now reads the
   release the hash step resolved.
+- A job that runs in or beside a container image named by a tag (`rust:latest`, `postgres:17`) now hashes the digest
+  the tag points to, so its hash changes once on upgrading and again each time the tag moves to a new image. Its hash
+  step needs to reach the image's registry: a private image, or a runner with no network, runs the job every time,
+  with a warning. Pin such an image by digest to let its job skip.
 
 ### Skipping
+
+- A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
+  `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
+  registry which digest a tag points to now (an anonymous manifest `HEAD`, which Docker Hub doesn't count as a pull),
+  so a new image under the same tag reruns the job (known problem 1). An image pinned by digest isn't looked up. An
+  image from `${{ matrix.<key> }}` is filled in from the job's matrix entry, and one from a CircleCI pipeline value
+  (`postgres:<< pipeline.parameters.pg >>`) from the value the job uses; any other expression runs the job every
+  time. `cigen replay` counts a job with an image tag as running on every commit, since no registry keeps a tag's
+  past digests; `--assume-fixed-images` gives the upper bound. See
+  [Skipping: moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
@@ -98,6 +114,11 @@ Each release's section is its GitHub release notes.
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
 - A scheduled run (`on: schedule`) never skips, and still records its pass.
+- `cigen replay` counts a job or matrix entry on Windows as skipping like any other, now that the install step installs
+  cigen's Windows build (#45), when the release it models has one (from 0.2.1; `CIGEN_REPLAY_VERSION` picks the
+  release, replay's own by default). With `cigen_install: { job }`, a run on another OS or architecture than the
+  install job (or on a runner cigen can't resolve) always runs, as does every run but a Linux one when cigen can't tell
+  the install job's platform, and the notes say why.
 - `cigen replay` resolves floating channels as of each commit's date. `--no-resolve` treats them as never changing, for
   offline use, and says that overstates skips.
 - CircleCI jobs skip when their inputs already passed. The generated setup workflow installs cigen, looks up each job's
@@ -121,6 +142,10 @@ Each release's section is its GitHub release notes.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
   never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
+- `cigen generate` warns when a workflow on `pull_request_target`, `issue_comment`, `workflow_run` or another trigger
+  that doesn't record checks out the pull request's code (an `actions/checkout` or `checkout:` `ref` naming its head or
+  a `refs/pull/` ref) while any job keeps its passes in the GitHub Actions cache: that code runs in the default
+  branch's cache scope and can save a pass `main` would skip on. An HTTP pass store refuses passes from those triggers.
 - On GitHub Actions, each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job
   is hashed as that instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes
   each of its instances, so it reruns when any one of them does. Instances used to run on every commit.
@@ -141,9 +166,18 @@ Each release's section is its GitHub release notes.
 - `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
   providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
   Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).
+- Every command run with `--format json` prints its errors as JSON on stdout (`{"errors": [...]}`), each with a stable
+  `code` (`unknown_key`, `unknown_need`, `config_not_found`…), its file and key path, the message and the fix.
+  `cigen generate` takes `--format json` too, and prints the files it wrote and its warnings, each with a code. Text
+  output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
 
 ### Config
 
+- A cigen `matrix:` value that is a whole value where GitHub's workflow schema reads a boolean or a number (the job's
+  `continue-on-error`, `timeout-minutes`, `strategy.fail-fast`, `strategy.max-parallel`,
+  `concurrency.cancel-in-progress` and `environment.deployment`, and a step's `continue-on-error`, `timeout-minutes`,
+  `background` and `wait-all`) keeps its YAML type: `continue-on-error: ${{ matrix.xfail }}` generates
+  `continue-on-error: false`, where it used to generate `'false'`, which GitHub refuses as an invalid workflow file.
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
   connections, and sets the variables a job connects with (`PGHOST`, `REDIS_URL`, `DATABASE_URL` and the rest; MySQL
   gets `~/.my.cnf`). A version or image change reruns the job.
@@ -174,7 +208,7 @@ Each release's section is its GitHub release notes.
 - The `ruby` module installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI, whose tag must
   be an exact version), runs a frozen `bundle install` and caches the gems, keyed by the Ruby that runs, the OS release,
   the Bundler groups and the lockfile. `without`, `with` and `only` set `BUNDLE_WITHOUT`, `BUNDLE_WITH` and
-  `BUNDLE_ONLY`, and the key also names those the job sets in its own `env:`, so gems installed for one set of groups
+  `BUNDLE_ONLY`, and the key also names those the job sets in its own `env:` and Bundler's local config, so gems installed for one set of groups
   never restore into another. Gems are saved on GitHub only under a trigger that runs its own ref's code, and on
   CircleCI each branch saves under its own name, so `save_branch` never restores another branch's gems. `.ruby-version`,
   `.tool-versions`, `Gemfile`, the lockfile, `.bundle/config` and the gemspecs (path gems' too) are inputs. A nightly

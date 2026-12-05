@@ -54,6 +54,28 @@ impl Entry {
     }
 }
 
+/// The value `text` stands for when it is one whole `${{ matrix.<key> }}` and the entry's value
+/// is a boolean or a number, with that YAML type: `None` for text, or anything around the
+/// expression.
+pub fn whole_typed_value(text: &str, entry: &Entry) -> Option<serde_yaml::Value> {
+    let spans = expressions(text);
+    let [(start, end)] = spans.as_slice() else {
+        return None;
+    };
+    if !text[..*start].trim().is_empty() || !text[*end..].trim().is_empty() {
+        return None;
+    }
+    let literal = entry.literal(matrix_key(&text[start + 3..end - 2])?)?;
+    if literal.starts_with('\'') {
+        return None;
+    }
+    // A boolean or an integer's literal is its YAML spelling.
+    match serde_yaml::from_str(literal).ok()? {
+        value @ (serde_yaml::Value::Bool(_) | serde_yaml::Value::Number(_)) => Some(value),
+        _ => None,
+    }
+}
+
 /// `text` with the instance's values in it. `condition` says it's an `if:`, whose whole text is
 /// an expression when it has no `${{ }}`.
 pub fn substitute_text(text: &str, entry: &Entry, condition: bool) -> Result<String> {

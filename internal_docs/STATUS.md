@@ -10,8 +10,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   differs from the planner's, and a planned job passes the planner's hash to it). Without `--output`, generated files go in the
   project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
   the config and exits non-zero with every problem it found; `--format json` prints
-  `{valid, config, errors: [{file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
-  the same way (`src/commands/report.rs`).
+  `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
+  the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
+  failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
+  test; a provider plugin's error is `provider_error` with its own code in `provider_code`; any other failure is `error`). `generate --format json` prints `{files, warnings}`, warnings
+  coded through `src/report.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
   by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
@@ -112,11 +115,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   `if:`, and every job that needs it, is left out and listed (`src/replay/runs.rs`). Each instance of a cigen
   `matrix:` job counts as a job of its own, hashed with its entry, a GitHub `strategy.matrix` job counts one run per entry
   (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
-  and a run on a Windows runner never skips (DocSpring/cigen#45). Each run's OS comes from `cigen::schema::runner_oses`:
-  a `container:` job, or one whose image is a container image, runs every matrix entry on Linux, so a job counted as
-  Linux here can be a Windows one on GitHub in three cases: `image: windows-latest` with a `container:`, `runs-on:
-  windows-latest` with a `container:` (both fail on GitHub, which runs container jobs only on Linux), and an image
-  with a tag or a registry such as `windows:ltsc2022`, which cigen reads as a container image. A config with no GitHub provider is refused with
+  and a run that can't run the cigen its skip steps would get never skips (`runs::CigenSource`, with
+  `cigen::schema::can_run_build`): with `cigen_install: { job }` a run on another OS or architecture than the install
+  job, or every run but a Linux one when cigen can't tell the install job's platform; with the release install, a
+  Windows run when the release replay models (`CIGEN_REPLAY_VERSION`, else its own version) is older than
+  `FIRST_WINDOWS_RELEASE` (0.2.1). Windows runs otherwise skip like any other (#45). A `.gitattributes` change doesn't
+  rerun a Windows job in replay, though on a runner it can change the bytes checked out. A `container:` job, or one whose image
+  is a container image, runs every matrix entry on Linux, so a run counted as Linux here can be a Windows one on GitHub
+  in three cases: `image: windows-latest` with a `container:`, `runs-on: windows-latest` with a `container:` (both fail
+  on GitHub, which runs container jobs only on Linux), and an image with a tag or a registry such as
+  `windows:ltsc2022`, which cigen reads as a container image. A config with no GitHub provider is refused with
   `--config` and left out per commit (replay models only GitHub workflows). A job it can't hash at a commit counts as ran there and is
   listed with the commit. It assumes every run passed and one push per commit, models no pull requests, and its notes
   say which way each assumption moves the number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a
@@ -265,7 +273,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     included) is resolved when hashing (see derived inputs).
   - `services`: Postgres, Redis and MySQL as service containers (an `Expansion` can add services, which
     `src/modules/service.rs` defines in the config and names in the job). A version (the official image's tag, never a
-    default) or an image is required; the tag is hashed as written, not resolved. GitHub gets TCP health checks, a
+    default) or an image is required; the tag resolves to its digest when the job hashes, as every image does
+    (`floating()`). GitHub gets TCP health checks, a
     free host port, and a step that sets `DATABASE_URL`, `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
     service's name in a container job, `127.0.0.1` and the published port on the runner). CircleCI gets secondary
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
@@ -288,7 +297,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     under a key with the Ruby that runs, the OS release, the Bundler groups and the lockfile, saved right after the
     install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,
     `BUNDLE_ONLY`; `only` with either other is an error), and for each one the module leaves empty, the variable as the
-    job sets it, read at run time (a checksum in a step output on GitHub, a line of `.cigen-ruby` on CircleCI).
+    job sets it, read at run time, with Bundler's local config (`.bundle/config` in `path`, or
+    `$BUNDLE_APP_CONFIG`), which Bundler reads first (a checksum in a step output on GitHub, lines of `.cigen-ruby` on
+    CircleCI).
     GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
     file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and the groups in
     `$GITHUB_ENV`; `actions/cache/restore` and `save`, the save only under a trusted trigger (`recording_event()`) and
@@ -325,7 +336,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
     on GitHub (`expand_for` in `src/modules/expand/github.rs`), for Windows runners, whose default shell is PowerShell
     (#45: on Windows the install step installs the `pc-windows-msvc` release, Arm from a `uname -s` ending in
-    `-ARM64`; replay still counts Windows runs as always running), except in a container job
+    `-ARM64`, and the planner leaves Windows jobs to check their own pass), except in a container job
     (`Job::runs_in_github_container`, also deciding the provider's `container:`), whose steps run with the container's
     `sh`, as `shell: bash` fails in an image without bash. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
@@ -489,7 +500,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` may record (`issue_comment` and the rest can't);
   grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; a fork's
   pull request gets no token and no secrets, so it records nothing, while a tokenless lookup reads a public
-  repository's trusted passes only (never a pull request's, and nothing of a private repository); and the down,
+  repository's trusted passes only (never a pull request's, and nothing of a private repository); a fork's
+  `pull_request_target` run that builds the fork's head gives the fork's code a token, yet its record is refused (403)
+  and `main`'s next push runs (`tests/pass_store_pull_request_target.rs`); and the down,
   slow, garbage, wrong-key, error and quota modes each leave the job running and green. The scenario's steps play a
   client with curl. `tests/store_http.rs`: cigen's own client (`HttpStore`) against the same store: `main`'s pass is
   found by `main` and pull requests, a pull request's only by itself; untrusted events and tokenless runs never record;
@@ -503,6 +516,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/cigen_store_plan.rs`: the same through the `cigen` binary with a job's environment: `main`'s recorded pass
   skips on `main` and pull requests, a pull request's never on `main`, untrusted events and tokenless runs record
   nothing, every failure mode plans the job to run within the deadline, and every failed record still exits 0.
+- `tests/planner_cancel_scenarios.rs`: a cancelled `skip: planner` run, with the Actions cache and with `pass_store`:
+  a cancelled planner runs no job and leaves no pass; a job cancelled while working, or at the step that marks it
+  passed, has no pass and its dependent ends `cancelled`, never skipped; the gate fails on every cancel; "re-run all
+  jobs" and the next run run what didn't finish and skip what did.
 - `tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs`: the generated `pass_store`
   workflow in mockci against the reference store: `main`'s passes skip `main` and pull requests until an input changes,
   a pull request's never skip `main`, every store failure (down, slow, garbage, wrong key, 500, OIDC down) runs every
@@ -618,9 +635,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   runs, each cigen `matrix:` instance skips on its own, a workflow behind a path filter or cigen's default trigger on another branch is left
   out unless named, a job it can't hash at one commit counts as ran there, a job with inputs at some commits isn't
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
-  entries always run; one from an expression counts as one and says so), a container job counts every entry of its
-  matrix (and a matrix with no entries none), and a job with an `if:` and the jobs that
-  need it are left out.
+  entries skip too; one from an expression counts as one and says so), without a Windows release (before 0.2.1) Windows
+  runs always run, with an install job a run on another OS or architecture, or any but a Linux run when the install
+  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no entries none), and a job with an `if:`
+  and the jobs that need it are left out.
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against
@@ -719,8 +737,16 @@ What the code does today, checked against the code in December 2026. Where cigen
 ## Known problems
 
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
-   steps are looked up from the project root, so a step with a different `working-directory` can miss its script. A
-   moving image tag (`rust:latest`) isn't resolved to a digest. A Rust toolchain a step installs itself
+   steps are looked up from the project root, so a step with a different `working-directory` can miss its script.
+   Image tags (`rust:latest`) resolve to the digest their registry gives when the job hashes
+   (`src/hashing/floating/image.rs`), with these limits: the job pulls its image before its hash step asks, so a tag
+   that moves in between records a pass for the old image under the new digest (pinning by digest closes it; the
+   planner pinning the job's image to the digest it planned is the fix, in DIRECTION.md); a private image runs its job
+   every time (cigen sends no credentials); an image from an expression other than `${{ matrix.<key> }}` or a
+   pipeline value the hash step was given runs every time; hosted runner images (`ubuntu-latest`) aren't resolved, nor
+   is the `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves `image` at its default; replay can't
+   know a tag's past digests, so a job with
+   one counts as running on every commit unless `--assume-fixed-images`. A Rust toolchain a step installs itself
    (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
    as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into
    every job, so a `yarn.lock` change reruns Rust jobs.
@@ -819,8 +845,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
     needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
-    `nodejs.org/dist/index.json`, with the same limits. Moving image tags aren't resolved
-    (known problem 1). The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
+    `nodejs.org/dist/index.json`, with the same limits. Image tags resolve to digests, with the limits in known
+    problem 1. The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
@@ -843,6 +869,23 @@ What the code does today, checked against the code in December 2026. Where cigen
     newest release in nodejs.org's index, but `actions/setup-node` installed the newest one in its own manifest, which
     lags nodejs.org by hours, so a job could pass on an older Node than its hash named. setup-node now installs the
     release the hash step resolved, and a planned job the release its plan hashed.
+37. On GitHub, the Actions cache store can't keep untrusted code from writing a pass. A workflow in the repository
+    (cigen's or not) that runs a pull request's code under `pull_request_target`, `issue_comment` or `workflow_run` runs
+    in the default branch's cache scope, and that code can save to the cache directly (publicly described as GitHub
+    Actions cache poisoning), so it can save a pass key `main` will trust; cigen's own save steps stay out of it (known
+    problem 27), but they can't stop other code. The HTTP store's server checks the run's event and refuses such
+    records (`tests/pass_store_pull_request_target.rs`), but it keeps only `skip: planner` workflows' passes.
+    `cigen generate` warns when one of cigen's own workflows has such a trigger and a job checks out the pull request's
+    code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`, `merge_commit_sha`,
+    `github.head_ref`, `github.event.workflow_run.head_*`, `refs/pull/` or `pull/`) while any job's passes are in the
+    cache (`tests/untrusted_checkout_warning.rs`); it can't see other workflows, a `run:` step that checks the code out
+    itself, or a cigen workflow called (`workflow_call`) from one of those triggers.
+38. Resolved (PR #172): a cigen `matrix:` value that was a whole value where GitHub's workflow schema reads a boolean
+    or a number (`continue-on-error`, `timeout-minutes`, `strategy.fail-fast` and the like) went in as text
+    (`continue-on-error: 'false'`), and GitHub refused the whole workflow file as invalid ("Unexpected value 'false'",
+    [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
+    keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
+    reads them (`tests/matrix_typed_values.rs`).
 
 ## Next
 

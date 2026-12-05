@@ -250,9 +250,9 @@ image beside the job's container `image` (which it needs), and a step waits for 
 lists the module: a job that names another job's module service in its `services:` fails validation, since its hash
 wouldn't cover that service.
 
-There's no default version. The hash holds the image reference as you wrote it: a tag such as `postgres:17` isn't
-resolved, so when it moves to a new release a job that passed can still skip. Pin a digest
-(`postgres: { image: 'postgres:17@sha256:<digest>' }`) to rerun when the image changes. Its full reference is
+There's no default version. The hash holds the digest a tag such as `postgres:17` points to when the job is hashed
+(see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
+(`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up. Its full reference is
 [`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
 
 ## The `kache` module
@@ -354,7 +354,8 @@ workflows:
 The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the Bundler groups and
 the lockfile, so gems built for one Ruby never load in another, and gems installed for one set of groups never restore
 into a job that installs another. The groups are `without`, `with` and `only`, else the `BUNDLE_WITHOUT`, `BUNDLE_WITH`
-or `BUNDLE_ONLY` the job sets in its own `env:`. `only` can't be combined with `with` or `without`. They're saved right
+or `BUNDLE_ONLY` the job sets in its own `env:`, and Bundler's local config (`.bundle/config` in `path`), which Bundler
+reads before the environment. `only` can't be combined with `with` or `without`. They're saved right
 after the install, before the job's own steps run.
 
 On GitHub Actions it uses `ruby/setup-ruby`, pinned to a commit, and caches with `actions/cache`, saving only under a

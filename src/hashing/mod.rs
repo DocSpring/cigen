@@ -1,6 +1,7 @@
 //! Hashing what a job depends on: file digests (`files`) and a job's hash with the inputs
 //! that went into it (`job`, computed in `hasher`).
 
+mod derived_config;
 mod files;
 pub mod floating;
 mod hasher;

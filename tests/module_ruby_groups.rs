@@ -1,6 +1,7 @@
 //! The `ruby` module's Bundler groups end to end, in mockci on GitHub Actions and CircleCI: a
-//! change to the groups (`without`, `with`, `only`, or `BUNDLE_WITHOUT` in the job's own `env`)
-//! reruns the job and never restores gems installed for other groups.
+//! change to the groups (`without`, `with`, `only`, `BUNDLE_WITHOUT` in the job's own `env`, or a
+//! committed `.bundle/config`, which Bundler reads first) reruns the job and never restores gems
+//! installed for other groups.
 
 mod support;
 
@@ -17,18 +18,43 @@ fn job_with(image: &str, env: &str, params: &str) -> String {
 }
 
 /// Each change to the groups: `(env before, params before, env after, params after, what the
-/// install then prints)`.
-const CHANGES: &[(&str, &str, &str, &str, &str)] = &[
+/// install then prints, a file it writes as `(path, contents)`)`.
+type Change<'a> = (
+    &'a str,
+    &'a str,
+    &'a str,
+    &'a str,
+    &'a str,
+    Option<(&'a str, &'a str)>,
+);
+
+const CHANGES: &[Change] = &[
     (
         "",
         ": { without: [development] }",
         "",
         ": { without: [test] }",
         "WITHOUT=test",
+        None,
     ),
-    ("", "", "", ": { with: [extra] }", "WITH=extra"),
-    ("", "", "", ": { only: [default] }", "ONLY=default"),
-    ("", "", "env:\n  BUNDLE_WITHOUT: test\n", "", "WITHOUT=test"),
+    ("", "", "", ": { with: [extra] }", "WITH=extra", None),
+    ("", "", "", ": { only: [default] }", "ONLY=default", None),
+    (
+        "",
+        "",
+        "env:\n  BUNDLE_WITHOUT: test\n",
+        "",
+        "WITHOUT=test",
+        None,
+    ),
+    (
+        "",
+        ": { without: [development] }",
+        "",
+        ": { without: [development] }",
+        "",
+        Some((".bundle/config", "---\nBUNDLE_WITHOUT: \"test\"\n")),
+    ),
 ];
 
 /// A run of the workflow on `sha`: `(the test job ran, its install's log)`.
@@ -40,7 +66,7 @@ fn assert_groups_change_reruns_and_misses_the_cache(
     new_simulator: &dyn Fn(&FixtureRepo) -> Simulator,
     run: &mut Run,
 ) {
-    for (env, params, new_env, new_params, prints) in CHANGES {
+    for (env, params, new_env, new_params, prints, file) in CHANGES {
         let repo = files(provider, image, params);
         repo.write(JOB, &job_with(image, env, params)).generate();
         let mut sim = new_simulator(&repo);
@@ -54,16 +80,20 @@ fn assert_groups_change_reruns_and_misses_the_cache(
         let (ran, log) = run(&mut sim, &changed);
         assert!(ran && log.contains("gems restored"), "{log}");
 
+        if let Some((path, contents)) = file {
+            repo.write(path, contents);
+        }
         repo.write(JOB, &job_with(image, new_env, new_params))
             .generate();
         let regrouped = repo.commit("change the groups");
         let (ran, log) = run(&mut sim, &regrouped);
-        assert!(ran, "{provider}: {new_env}{new_params} must rerun the job");
+        let change = format!("{new_env}{new_params}{file:?}");
+        assert!(ran, "{provider}: {change} must rerun the job");
         assert!(log.contains(prints), "{provider}: {log}");
         assert!(
             !log.contains("gems restored"),
             "{provider}: gems installed for other groups must not be restored after \
-             {new_env}{new_params}\n{log}"
+             {change}\n{log}"
         );
     }
 }

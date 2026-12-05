@@ -44,7 +44,9 @@ Gems go to `<path>/vendor/bundle`. The cache's key names the Ruby that runs (eng
 release, the Bundler groups and the lockfile, so gems with native extensions never load in another Ruby or OS, and
 gems installed for one set of groups never restore into a job that installs another. The groups in the key are the
 module's `without`, `with` and `only`, and for any it leaves empty, the `BUNDLE_WITHOUT`, `BUNDLE_WITH` or
-`BUNDLE_ONLY` the job sets itself (in its `env:`), read when the job runs.
+`BUNDLE_ONLY` the job sets itself (in its `env:`), read when the job runs. The key also has Bundler's local config
+(`<path>/.bundle/config`, or the folder `BUNDLE_APP_CONFIG` names), whose group settings come before the environment's,
+so a committed `.bundle/config` that sets `BUNDLE_WITHOUT` changes the key as well as the job's hash.
 The gems are saved right after the install, before the job's own steps run, and `bundle clean` first removes gems the
 lockfile no longer names.
 
@@ -58,8 +60,8 @@ lockfile no longer names.
    when the module moves to a newer commit, which changes the job's hash. That holds on GitHub-hosted runners, which
    setup-ruby has builds for. `version: preinstalled` adds no setup step.
 2. A step that sets `BUNDLE_PATH`, `BUNDLE_FROZEN=true` and the group settings in `$GITHUB_ENV`, so the install, the
-   cache key and every later `bundle exec` agree, and records the Ruby, the OS release and a checksum of the groups for
-   the key.
+   cache key and every later `bundle exec` agree, and records the Ruby, the OS release and a checksum of the groups and
+   Bundler's local config for the key.
 3. `actions/cache/restore`, falling back to the newest cache for the same Ruby, OS and groups.
 4. `bundle install`, after `cd <path> &&` when `path` isn't `.`.
 5. `actions/cache/save`, when the restore missed, and only under a trigger that runs its own ref's code (`push`,

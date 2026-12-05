@@ -197,9 +197,11 @@ impl Ruby {
     }
 
     /// A shell command that prints the Bundler groups the install will use, for the cache key:
-    /// each setting the module makes, else the job's own (its `env:` or the workflow's), so a
-    /// cache built for one set of groups never restores into another.
-    fn groups(&self) -> String {
+    /// each setting the module makes, else the job's own (its `env:` or the workflow's), and
+    /// Bundler's local config (`.bundle/config` in `path`, or `$BUNDLE_APP_CONFIG`), whose group
+    /// settings come before the environment's. So a cache built for one set of groups never
+    /// restores into another.
+    pub(super) fn groups(&self) -> String {
         let parts: Vec<String> = self
             .group_settings()
             .iter()
@@ -211,7 +213,12 @@ impl Ruby {
                 }
             })
             .collect();
-        format!("printf '%s\\n' \"{}\"", parts.join(" "))
+        // Bundler finds a relative `BUNDLE_APP_CONFIG` from the app's root, which is `path`.
+        format!(
+            "{{ printf '%s\\n' \"{}\"; (cd {} && cat \"${{BUNDLE_APP_CONFIG:-.bundle}}/config\") 2>/dev/null || true; }}",
+            parts.join(" "),
+            self.path
+        )
     }
 
     fn install_command(&self) -> String {

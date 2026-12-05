@@ -258,7 +258,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job api --modules-digest dab98333aae72725)
+          hash=$(cigen hash --job api --modules-digest 3ce3afdb4a79e444)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/api"
           echo "Hash: $hash"
     - run:
@@ -268,7 +268,7 @@ jobs:
           echo 'export BUNDLE_FROZEN=true' >> "$BASH_ENV"
           echo 'export BUNDLE_WITHOUT=development' >> "$BASH_ENV"
           mkdir -p api/vendor
-          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; } > api/vendor/.cigen-ruby
+          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; { printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd api && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; }; } > api/vendor/.cigen-ruby
     - restore_cache:
         name: Restore gems
         keys:
@@ -379,7 +379,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 01ed49877bc89c86)
+          hash=$(cigen hash --job test --modules-digest b0ccf93e2cdcc861)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -388,7 +388,7 @@ jobs:
           echo "export BUNDLE_PATH=\"$PWD/vendor/bundle\"" >> "$BASH_ENV"
           echo 'export BUNDLE_FROZEN=true' >> "$BASH_ENV"
           mkdir -p vendor
-          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; } > vendor/.cigen-ruby
+          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; { printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd . && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; }; } > vendor/.cigen-ruby
     - restore_cache:
         name: Restore gems
         keys:

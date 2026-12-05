@@ -23,8 +23,9 @@ fn circleci_keys_the_gem_cache_by_ruby_os_groups_branch_and_lockfile() {
         "echo 'export BUNDLE_FROZEN=true' >> \"$BASH_ENV\"",
         "mkdir -p vendor",
         "RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; \
-         printf '%s\\n' \"BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} \
-         BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; } > vendor/.cigen-ruby",
+         { printf '%s\\n' \"BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} \
+         BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; (cd . && cat \"${BUNDLE_APP_CONFIG:-.bundle}/config\") \
+         2>/dev/null || true; }; } > vendor/.cigen-ruby",
     ] {
         assert!(before[0].contains(expected), "{expected}\n{}", before[0]);
     }
@@ -67,7 +68,8 @@ fn circleci_in_a_subdirectory_installs_and_caches_there() {
     assert!(
         before[0].contains(
             "printf '%s\\n' \"BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} \
-             BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; } > api/vendor/.cigen-ruby"
+             BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; (cd api && cat \"${BUNDLE_APP_CONFIG:-.bundle}/config\") \
+             2>/dev/null || true; }; } > api/vendor/.cigen-ruby"
         ),
         "{}",
         before[0]

@@ -132,6 +132,10 @@ struct Ruby {
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
+    Ok(Box::new(load_ruby(params, context)?))
+}
+
+fn load_ruby(params: &Mapping, context: &Context) -> Result<Ruby> {
     let root = context.root;
     let params: Params = parse_params(params)?;
     let path = module_path(&params.path, root)?;
@@ -165,7 +169,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         Err(_) => Vec::new(),
     };
     let circleci_image_error = expand::circleci_image_error(context.image, &version);
-    Ok(Box::new(Ruby {
+    Ok(Ruby {
         path,
         version,
         install: params.install,
@@ -178,7 +182,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         path_gems,
         save_branch: params.save_branch,
         circleci_image_error,
-    }))
+    })
 }
 
 /// The Gemfile in `path` (`Gemfile`, or `gems.rb`) and its lockfile.

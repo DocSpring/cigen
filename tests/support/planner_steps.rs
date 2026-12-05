@@ -60,6 +60,7 @@ pub fn run_step(
         .env("CIGEN_NODE_RELEASES", "")
         .env("CIGEN_NODE_DIST_URL", super::node_dist_url())
         .env("CIGEN_RUST_DIST_URL", super::rust_dist_url())
+        .env("CIGEN_IMAGE_DIGESTS", super::image_digests_url())
         .envs(env);
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_") {
