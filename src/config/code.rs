@@ -81,6 +81,8 @@ error_codes! {
     UnknownModuleParameter,
     /// A module whose parameters, project files or order in `modules:` are wrong
     InvalidModule,
+    /// A generated GitHub workflow file over the 512,000 bytes GitHub runs
+    WorkflowTooLarge,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -135,6 +137,7 @@ mod tests {
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",
+        "workflow_too_large",
         "provider_error",
         "error",
     ];

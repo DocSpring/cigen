@@ -168,7 +168,7 @@ Each release's section is its GitHub release notes.
   each step holding the whole script: a workflow with many jobs had passed GitHub's 512,000-byte limit on a workflow
   file, and GitHub didn't run it. Commit the files with the workflows. A job on Windows, or whose `checkout:` may not
   hold the files, keeps the scripts inline.
-- `cigen generate` refuses a GitHub workflow over 512,000 bytes, which GitHub would never run, and warns
+- `cigen generate` refuses a GitHub workflow over 512,000 bytes (`workflow_too_large`), which GitHub would never run, and warns
   (`workflow_size`) at 90% of that.
 - Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
   and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,

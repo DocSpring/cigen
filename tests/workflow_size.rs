@@ -104,6 +104,16 @@ fn a_workflow_over_githubs_limit_is_refused_and_not_written() {
     );
     assert!(stderr.contains("(211 jobs)"), "{stderr}");
     assert!(stderr.contains("over 512000 bytes"), "{stderr}");
+
+    let json = generate(211, &["--format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let error = &report["errors"][0];
+    assert_eq!(error["code"], "workflow_too_large", "{report}");
+    assert_eq!(error["file"], ".github/workflows/ci.yml", "{report}");
+    assert_eq!(
+        error["suggestion"], "split its jobs into more than one workflow",
+        "{report}"
+    );
 }
 
 #[test]

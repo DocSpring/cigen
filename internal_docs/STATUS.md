@@ -347,8 +347,10 @@ What the code does today, checked against the code in December 2026. Where cigen
       each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
       resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
       planner's gate job get the scripts inline. `cigen generate` refuses a workflow over GitHub's 512,000-byte limit
-      on a workflow file (found by probing: 512,000 bytes ran, 512,001 didn't) and warns `workflow_size` at 90%
-      (`src/workflow_size.rs`, `tests/workflow_size.rs`): inlined in every job, the scripts once took a real
+      on a workflow file (`workflow_too_large`; measured on 5 Dec 2026: a one-job workflow padded with comment lines
+      ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
+      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script makes
+      the pass): inlined in every job, the scripts once took a real
       repository's workflow past the limit.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the

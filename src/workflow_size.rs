@@ -7,7 +7,9 @@
 //! workflow over the limit, which would never run, and warns from 90% of it, so a growing
 //! workflow is caught before it breaks.
 
-use anyhow::{Result, bail};
+use crate::config::{ConfigError, ErrorCode};
+use anyhow::Result;
+use std::path::Path;
 
 /// The largest workflow file GitHub runs, in bytes.
 pub const LIMIT: usize = 512_000;
@@ -29,9 +31,15 @@ pub fn check<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<
         let size = content.len();
         let jobs = job_count(content);
         if size > LIMIT {
-            bail!(
-                "{path} would be {size} bytes ({jobs} jobs), and GitHub refuses a workflow file over {LIMIT} bytes (500 KiB): it would never run. Split its jobs into more than one workflow."
-            );
+            return Err(ConfigError::new(
+                ErrorCode::WorkflowTooLarge,
+                format!(
+                    "{path} would be {size} bytes ({jobs} jobs), and GitHub refuses a workflow file over {LIMIT} bytes (500 KiB): it would never run"
+                ),
+            )
+            .in_file(Path::new(path))
+            .suggest("split its jobs into more than one workflow")
+            .into());
         }
         if size >= WARN_AT {
             warnings.push(format!(

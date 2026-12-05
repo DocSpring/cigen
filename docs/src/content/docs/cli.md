@@ -124,6 +124,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `unknown_module`           | A module that isn't in the registry                                       |
 | `unknown_module_parameter` | A module parameter the module doesn't take                                |
 | `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong |
+| `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs       |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`           |
 | `error`                    | Any other failure                                                         |
 
