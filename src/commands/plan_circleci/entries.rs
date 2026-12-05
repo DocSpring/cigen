@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use serde_yaml::{Mapping, Value};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn key(name: &str) -> Value {
     Value::String(name.to_string())
@@ -107,4 +108,36 @@ pub fn workflows(root: &Value) -> Result<Vec<(String, Vec<Entry<'_>>)>> {
         all.push((name, jobs.iter().map(entry).collect::<Result<Vec<_>>>()?));
     }
     Ok(all)
+}
+
+/// Refuses what the name model can't plan: a `matrix` entry (its instances and its `alias`
+/// have names cigen doesn't derive), or one name for different entries, since a pass is
+/// recorded by name.
+pub(super) fn check_names(workflows: &[(String, Vec<Entry<'_>>)]) -> Result<()> {
+    let mut seen: BTreeMap<&str, (&str, &Entry<'_>)> = BTreeMap::new();
+    for (workflow, entries) in workflows {
+        let mut in_workflow = BTreeSet::new();
+        for entry in entries {
+            if entry.has("matrix") {
+                bail!(
+                    "workflow `{workflow}` runs `{}` with `matrix`, which cigen plan doesn't model",
+                    entry.job
+                );
+            }
+            if !in_workflow.insert(entry.name.as_str()) {
+                bail!("workflow `{workflow}` has two jobs named `{}`", entry.name);
+            }
+            if let Some((other, earlier)) = seen.get(entry.name.as_str()) {
+                if earlier.job != entry.job || earlier.settings != entry.settings {
+                    bail!(
+                        "workflows `{other}` and `{workflow}` both have a job named `{}`, running different jobs or settings",
+                        entry.name
+                    );
+                }
+            } else {
+                seen.insert(&entry.name, (workflow, entry));
+            }
+        }
+    }
+    Ok(())
 }

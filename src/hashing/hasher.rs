@@ -221,8 +221,13 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // What each floating pin resolves to now: a new release changes the hash.
         let mut node_releases = std::collections::BTreeMap::new();
         let mut release_outputs = std::collections::BTreeMap::new();
+        let mut own_rust_channels = std::collections::BTreeMap::new();
         for pin in &derived.floating {
             let resolution = super::floating::resolve(pin);
+            if pin.toolchain == "rust" && super::floating::is_checksum(&resolution.value) {
+                // By the toolchain rustup installs: `update-hashes` names its file so.
+                own_rust_channels.insert(pin.rust_toolchain(), resolution.value.clone());
+            }
             if let Some(release) = &resolution.release {
                 node_releases.insert(pin.channel.clone(), release.clone());
                 if let Some(output) = &pin.output {
@@ -282,6 +287,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             node_releases,
             release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
+            rust_channels: std::collections::BTreeMap::new(),
+            own_rust_channels,
         };
         Ok((digest, explained))
     }

@@ -28,6 +28,7 @@ jobs:
           --job release \
           --base-dir . \
           --modules-digest b12bd33165f4f150 \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -75,9 +76,14 @@ jobs:
     - run: cargo build --release
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
+          exit 0
+        fi
         sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" release
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
@@ -85,7 +91,7 @@ jobs:
       with:
         path: .cigen/skip-cache/release
         key: job-skip-${{ runner.os }}-release-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   test:
     runs-on: ubuntu-latest
     container:
@@ -106,6 +112,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 4b75faaacb2846a8 \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -153,9 +160,14 @@ jobs:
     - run: cargo test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
+          exit 0
+        fi
         sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" test
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
@@ -163,4 +175,4 @@ jobs:
       with:
         path: .cigen/skip-cache/test
         key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'

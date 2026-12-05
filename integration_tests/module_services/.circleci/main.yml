@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job mysql --modules-digest 9de1f31c479ed2ea)
+          hash=$(cigen hash --job mysql --modules-digest 9de1f31c479ed2ea --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/mysql.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/mysql"
           echo "Hash: $hash"
     - run:
@@ -302,6 +302,10 @@ jobs:
           set -eu
           if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
             echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/mysql.json"; then
             circleci step halt
             exit 0
           fi
@@ -384,7 +388,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 4d805a009a093784)
+          hash=$(cigen hash --job test --modules-digest 4d805a009a093784 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -429,6 +433,10 @@ jobs:
           set -eu
           if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
             echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json"; then
             circleci step halt
             exit 0
           fi
