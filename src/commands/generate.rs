@@ -71,6 +71,21 @@ pub fn generate_command(
         .map(PathBuf::from)
         .unwrap_or_else(|| project_root(&config_path));
 
+    // A workflow GitHub would refuse is never written; one near the limit is a warning.
+    let size_warnings = cigen::workflow_size::check(
+        result
+            .files
+            .iter()
+            .map(|(path, content)| (path.as_str(), content.as_str())),
+    )?;
+    for warning in size_warnings {
+        cigen::report::warn(
+            cigen::workflow_size::CODE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
+
     say(format!("\nGenerated {} file(s):", result.files.len()));
     let mut written = Vec::new();
     for (path, content) in &result.files {

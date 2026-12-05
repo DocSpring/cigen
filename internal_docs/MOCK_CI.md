@@ -76,7 +76,9 @@ what GitHub would do with it.
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
   exact hit, and go to the run's own ref; entries unused for 7 days are evicted. Paths are relative to the workspace,
   or to the job's `HOME` when they start with `~/`. Symlinks are cached as symlinks, and a restore never writes through
-  a symlink to outside the workspace or `HOME`. `actions/cache/restore` and `actions/cache/save` work too.
+  a symlink to outside the workspace or `HOME`. A save when none of its paths exists saves nothing and logs the
+  action's warning ("Path Validation Error: … hence no cache is being saved"). `actions/cache/restore` and
+  `actions/cache/save` work too.
   `lookup-only: true` sets the same outputs (`cache-hit` and `cache-matched-key` on a match, nothing on a miss, as the
   action's source does) and downloads nothing; it's recorded as a `lookup` event and, like a restore, counts as a use
   for eviction (GitHub doesn't document whether it does).

@@ -31,6 +31,7 @@ pub(crate) struct SkipFlow {
 /// pass marker per entry.
 pub(crate) fn build_skip_flow(
     job_id: &str,
+    scripts: crate::scripts::StepScripts,
     config_id: &str,
     config_flag: &str,
     modules_digest: &str,
@@ -108,18 +109,14 @@ pub(crate) fn build_skip_flow(
     record_step.insert(Value::String("if".into()), Value::String(records));
     record_step.insert(
         Value::String("run".into()),
-        Value::String(format!(
-            "set -e
-HASH=\"${{JOB_HASH}}\"
-if [ -z \"$HASH\" ]; then
-  echo 'JOB_HASH missing' >&2
-  exit 1
-fi
-MARKER=.cigen/skip-cache/{job_id}/$HASH
-mkdir -p \"$(dirname \"$MARKER\")\"
-date > \"$MARKER\"
-"
-        )),
+        match scripts {
+            crate::scripts::StepScripts::Shared => {
+                crate::scripts::run_shared(crate::scripts::RECORD_SCRIPT, job_id)
+            }
+            crate::scripts::StepScripts::Inline => {
+                Value::String(crate::scripts::record_script(job_id))
+            }
+        },
     );
 
     let mut record_env = Mapping::new();
@@ -162,7 +159,14 @@ mod tests {
 
     #[test]
     fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
-        let flow = build_skip_flow("clippy", "clippy", "", "", &Matrix::None);
+        let flow = build_skip_flow(
+            "clippy",
+            crate::scripts::StepScripts::Inline,
+            "clippy",
+            "",
+            "",
+            &Matrix::None,
+        );
         let with = flow
             .restore_step
             .get(Value::String("with".into()))
@@ -184,7 +188,14 @@ mod tests {
 
     #[test]
     fn only_runs_of_their_own_refs_code_record_or_save() {
-        let flow = build_skip_flow("test", "test", "", "", &Matrix::None);
+        let flow = build_skip_flow(
+            "test",
+            crate::scripts::StepScripts::Inline,
+            "test",
+            "",
+            "",
+            &Matrix::None,
+        );
         let condition = |step: &Mapping| {
             step[&Value::String("if".into())]
                 .as_str()
