@@ -3,10 +3,13 @@
 //! locally reads the same answer, so the two never disagree.
 
 pub mod condition;
+mod install;
 pub mod local;
 
+pub use install::{cigen_from, install_job, runner_platforms};
+
 use crate::plugin::protocol::JobDefinition;
-use anyhow::{Result, bail};
+use anyhow::Result;
 
 /// Job `id`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where the planner looks
 /// its pass up and records it. The hash covers the job's runner, so the key needs no OS part.
@@ -20,30 +23,6 @@ pub const GITHUB_MATRIX: &str = "it runs GitHub's own matrix, so each entry chec
 /// The reason given for a job whose own `if` calls `failure()`, `always()` or `cancelled()`.
 pub const SELF_DECIDED: &str =
     "its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs";
-
-/// The workflow's `cigen_install` job (by the name it's generated as), which builds the cigen
-/// its other jobs use, if it has one. `install` is the config id `cigen_install` names, or
-/// None when jobs install a release.
-pub fn install_job<'a>(
-    jobs: &'a [JobDefinition],
-    install: Option<&str>,
-) -> Result<Option<&'a str>> {
-    // `cigen_install` names the job's config id (`tools/build`); the workflow uses the name it's
-    // generated as (`build`).
-    let Some(id) = install else {
-        return Ok(None);
-    };
-    if let Some(job) = jobs.iter().find(|job| job.config_id == id) {
-        return Ok(Some(job.id.as_str()));
-    }
-    if let Some(job) = jobs.iter().find(|job| !job.source_files.is_empty()) {
-        bail!(
-            "job '{}' needs cigen to check its inputs, but the `cigen_install` job '{id}' is in another workflow. Jobs take cigen from the install job in their own workflow.",
-            job.id
-        );
-    }
-    Ok(None)
-}
 
 /// Why the planner leaves a job out, or `None` if it plans it.
 pub fn unplanned_reason(

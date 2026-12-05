@@ -1,7 +1,16 @@
-//! Where a job runs (a runner label or a container image), and whether it needs Node for the
-//! JavaScript actions cigen adds.
 use crate::steps::is_node_action;
 use serde_yaml::{Mapping, Value};
+
+/// The OS of each run of `job`: `cigen::planning::runner_platforms` without the architecture.
+#[cfg(test)]
+pub(crate) fn runner_oses(
+    job: &cigen::plugin::protocol::JobDefinition,
+) -> Vec<Option<cigen::schema::RunnerOs>> {
+    cigen::planning::runner_platforms(job)
+        .into_iter()
+        .map(|platform| platform.map(|platform| platform.os))
+        .collect()
+}
 
 /// Check if job needs Node runtime (for GitHub Actions that require it)
 pub(crate) fn job_needs_node_runtime(
@@ -51,6 +60,40 @@ pub(crate) fn determine_runner(image: &str) -> (Option<Value>, Option<Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cigen::plugin::protocol::JobDefinition;
+
+    #[test]
+    fn a_jobs_runner_os_comes_from_runs_on_strategy_and_container() {
+        let job = |image: &str, extra: &[(&str, &str)]| JobDefinition {
+            image: image.into(),
+            extra: extra
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
+            ..Default::default()
+        };
+        use cigen::schema::RunnerOs::{Linux, Windows};
+        assert_eq!(runner_oses(&job("windows-latest", &[])), [Some(Windows)]);
+        assert_eq!(
+            runner_oses(&job("rust:latest", &[("runs-on", "windows-2022")])),
+            [Some(Windows)]
+        );
+        assert_eq!(
+            runner_oses(&job("windows-latest", &[("container", "rust:latest")])),
+            [Some(Linux)]
+        );
+        assert_eq!(
+            runner_oses(&job(
+                "${{ matrix.os }}",
+                &[("strategy", "matrix:\n  os: [ubuntu-latest, windows-latest]")]
+            )),
+            [Some(Linux), Some(Windows)]
+        );
+        assert_eq!(
+            runner_oses(&job("", &[("runs-on", "${{ inputs.runner }}")])),
+            [None]
+        );
+    }
 
     #[test]
     fn runner_labels_become_runs_on_and_images_become_containers() {
