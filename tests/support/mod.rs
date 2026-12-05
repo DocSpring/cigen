@@ -18,6 +18,7 @@ pub mod playwright;
 pub mod registry;
 pub mod release;
 pub mod replay;
+pub mod replay_history;
 pub mod ruby;
 pub mod rust_planned;
 pub mod skip;
