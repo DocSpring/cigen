@@ -315,12 +315,12 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                               | Meaning                                                                                                                           |
-| ------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                  |
-| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                |
-| `remote`            | none                                  | an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`) |
-| `write_environment` | `kache-write`, with `remote`          | GitHub: the environment holding the bucket's write keys; `null` names none                                                        |
+| Parameter           | Default                               | Meaning                                                                                                                                                    |
+| ------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                           |
+| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                         |
+| `remote`            | none                                  | from 0.2.2 (unreleased), an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`) |
+| `write_environment` | `kache-write`, with `remote`          | from 0.2.2 (unreleased), GitHub: the environment holding the bucket's write keys; `null` names none                                                        |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
 saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
@@ -332,8 +332,8 @@ own config can still write under `save_branch`'s key
 keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
 
-With `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The keys are the
-`KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets, never config. Only `save_branch` writes:
+From 0.2.2 (unreleased), with `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
+keys are the `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets, never config. Only `save_branch` writes:
 
 - On GitHub, keep read-only keys in repository secrets, and write keys under the same names in a `kache-write`
   environment whose deployment branches are `save_branch`. The job names the environment only on a push to
