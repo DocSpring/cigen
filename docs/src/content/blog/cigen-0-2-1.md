@@ -115,12 +115,20 @@ Changing a link's target reruns the job, even when the target is outside the job
 directory stopped `cigen hash` ("Is a directory"), so every job whose inputs included one failed (#97). A link that
 leaves the project or dangles now hashes instead of failing.
 
-## A false skip fixed
+## False skips fixed
 
 **A job that needs a job without `inputs`.** Such a job, whether it needs it directly or through other jobs, now always
 runs, on GitHub, on CircleCI and in `cigen replay`. The job without inputs runs on every commit, so what it hands on can
 change while the dependent's own hash stays the same; in 0.2.0 the dependent could skip on a stale result. A need on the
 `cigen_install` job doesn't count. Give the needed job `inputs` and both skip again.
+
+**A job in a stage that needs another stage.** Such a job now hashes the earlier stage's jobs, which the generated CI
+already made it wait for. In 0.2.0 its hash read only the `needs:` it wrote, so a change to an earlier stage's job could
+leave it skipping on a stale result. If one of those jobs has no `inputs`, the job now runs on every commit, as above.
+
+**Background steps.** A job that runs a step in the background (`background: true`) now waits for it before recording
+its pass. A background step's failure fails the job only when something waits for it, so in 0.2.0 the job could record
+a pass first and later skip on it.
 
 ## The node module follows patches and local packages
 
@@ -173,6 +181,8 @@ and step `env` values may be numbers or booleans. The full list is in the
   every commit. Giving a job inputs, or a cigen `matrix:` in place of GitHub's, lets its needs skip. A job that a
   Windows job needs can check its own pass with `skip: in_job`.
 - A job that needs a job without `inputs`, directly or through other jobs, always runs, on both providers.
+- A job that calls a reusable workflow (`uses:` in its `github:` block) always runs, and so does every job that needs
+  it, even under the planner: cigen doesn't hash the workflow it calls.
 - On CircleCI, some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>` or
   `<< pipeline.number >>`, picks its executor with a pipeline value or uses an orb you haven't listed as reading no
   pipeline values, and a few other uses ([skipping on CircleCI](/docs/skipping/#on-circleci)). CircleCI's cache is
