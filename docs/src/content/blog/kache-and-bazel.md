@@ -75,6 +75,14 @@ For a Cargo workspace, three things together get most of what a team hopes Bazel
    reruns only the jobs that read it. That's close to Bazel skipping an unchanged test target, at the granularity of a
    job rather than a test.
 
+For a workspace with two crates:
+
+```toml title="Cargo.toml"
+[workspace]
+members = ["crates/parser", "crates/server"]
+resolver = "3"
+```
+
 ```yaml
 # cigen.yml
 provider: github
