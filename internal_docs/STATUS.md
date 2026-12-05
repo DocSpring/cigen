@@ -382,7 +382,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     records its pass.
     - The install script, the record step's script and act's Node step run from files `cigen generate` writes beside the
       workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
-      each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
+      each written only when a step runs it, so each step is one line. Each script starts with `#!/bin/sh` (steps run it
+      with `sh`; the shebang is for shellcheck's SC2148), checked by `tests/generated_scripts.rs`. A job on Windows (or a runner cigen can't
       resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
       planner's gate job get the scripts inline. A `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them;
       whether a Windows job could then use them is untested. The install step passes its version, and `install.sh`
