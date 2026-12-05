@@ -128,9 +128,11 @@ pub(super) fn execute(
     }
     let script = expr::interpolate(step.run.as_deref().unwrap_or_default(), scope)?;
     env.extend(step_env);
-    let cwd = match &step.working_directory {
-        Some(dir) => ctx.workspace.join(expr::interpolate(dir, scope)?),
-        None => ctx.workspace.clone(),
+    // The step's own, interpolated; else the job's `defaults.run`, which holds none.
+    let cwd = match (&step.working_directory, &job.working_directory) {
+        (Some(dir), _) => ctx.workspace.join(expr::interpolate(dir, scope)?),
+        (None, Some(dir)) => ctx.workspace.join(dir),
+        (None, None) => ctx.workspace.clone(),
     };
     let shell = step.shell.as_deref().or(job.shell.as_deref());
     if shell.is_none() && job.runner_os() == "Windows" {

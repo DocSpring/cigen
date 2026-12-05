@@ -42,7 +42,9 @@ The config has 2 problems. `cigen validate --format json` lists them as data.
 ```
 
 With `--format json`, it prints one object on stdout, for agents and scripts. `line` is set for YAML syntax errors, and
-`suggestion` is `null` when there's nothing to suggest:
+`suggestion` is `null` when there's nothing to suggest. `warnings` lists problems that don't stop the config generating,
+each with a stable `code` ([warning codes](#warning-codes)) and its `message`; the text form prints them on stderr as
+`warning: …`, and so does `cigen generate`:
 
 ```json
 {
@@ -57,7 +59,8 @@ With `--format json`, it prints one object on stdout, for agents and scripts. `l
       "message": "unknown key `requires`",
       "suggestion": "`requires` is now `needs`."
     }
-  ]
+  ],
+  "warnings": []
 }
 ```
 
@@ -84,7 +87,8 @@ with `--format json`) prints a failure as JSON on stdout too, and exits 1. Logs 
 }
 ```
 
-The fields are the ones `validate` prints. `validate --format json` keeps its own `{valid, config, errors}` object. A
+The fields are the ones `validate` prints. `validate --format json` keeps its own `{valid, config, errors, warnings}`
+object. A
 provider plugin's error has the code `provider_error`, the provider's own code in `provider_code`
 (`GITHUB_GENERATE_ERROR`), and its fix hint as the suggestion. Any other failure (the file system, the network) is one
 error with the code `error`, no file or path, and the whole message. A command line clap can't parse (an unknown
@@ -133,6 +137,16 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 `module_placement` is for a `- modules:` step that parses but can't be placed. One that doesn't parse
 (`- modules: node`, or `modules: all` beside another key) is an `invalid_value` at the job.
 
+## Warning codes
+
+A warning doesn't stop the config generating. Its `code` is stable in the same way as an error's.
+
+| Code                 | What it means                                                                                                                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nothing_planned`    | A `skip: planner` workflow whose planner can plan none of its jobs, so every job runs every time; the message gives each job's reason ([checkout options](/docs/skipping/#checkout-options))                                                                              |
+| `untrusted_checkout` | A workflow that keeps passes in the GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (`pull_request_target`, `issue_comment`, `workflow_run`), which could save a pass the default branch trusts ([skipping](/docs/skipping/)) |
+| `workflow_size`      | A GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file ([skipping](/docs/skipping/#installing-cigen-on-the-runner))                                                                                                                                |
+
 ## `cigen generate`
 
 Loads the config, checks it, and writes the generated files.
@@ -155,11 +169,8 @@ generating again changes nothing.
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
 With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
-warnings, each with a stable code: `untrusted_checkout`, a workflow that keeps passes in the GitHub Actions cache and
-checks out a pull request's code on a trigger that runs untrusted code (see [skipping](/docs/skipping/)), and
-`workflow_size`, a GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file
-([skipping](/docs/skipping/#installing-cigen-on-the-runner)); a workflow over the limit fails generation. Providers
-report errors only. A failure prints [errors as JSON](#errors-as-json).
+warnings, each with a stable [code](#warning-codes); a GitHub workflow over the 512,000 bytes GitHub allows a
+workflow file fails generation. Providers report errors only. A failure prints [errors as JSON](#errors-as-json).
 
 ```json
 {

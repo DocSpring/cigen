@@ -21,7 +21,10 @@ what GitHub would do with it.
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
   values or an array's items, then a property of each item that has it).
 - **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, `continue-on-error` on steps and jobs,
-  `defaults.run.shell`. A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
+  `defaults.run.shell` and `defaults.run.working-directory`, each the job's, else the workflow's. A `run` step runs in
+  its own `working-directory`, else that default, relative to `GITHUB_WORKSPACE` (`tests/mockci_working_directory.rs`).
+  `defaults.run` refuses other keys, as GitHub does, and expressions, which GitHub evaluates but mockci doesn't yet.
+  A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
   say ("a failure or skip applies to all jobs in the dependency chain from the point of failure or skip onwards";
   "`failure()` returns true if any ancestor job fails"): a job with no status function is skipped when any ancestor,
   not only a job it needs directly, failed or was skipped, even if the jobs between succeeded under `always()`. A job
@@ -102,8 +105,12 @@ what GitHub would do with it.
   whose ref and cache scope are that branch's; branch filters on those are an error, and `github.event` is empty.
 - **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
   the step names one; a `ref` that doesn't exist fails the step. A second checkout in the same job fetches and checks
-  out with `--force`, then cleans, as the action's `clean: true` does. Its inputs are checked: `ref`, and
-  `fetch-depth`, which is ignored (mockci clones the whole history).
+  out with `--force`, then cleans, as the action's `clean: true` does. `sparse-checkout` checks out only its
+  patterns (cone mode, which keeps every file at the root, unless `sparse-checkout-cone-mode: false`), and a later
+  checkout without it gets every file again. Its inputs are checked: `ref`, the sparse-checkout options, and
+  `fetch-depth` (mockci clones the whole history), `fetch-tags`, `persist-credentials`, `clean`, `lfs`, `submodules`,
+  `filter`, `show-progress`, `set-safe-directory` and `token`, which are ignored. `path` and `repository` are
+  refused.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
