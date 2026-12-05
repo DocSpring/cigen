@@ -121,6 +121,14 @@ impl NodeIndex {
         Ok(Self { releases })
     }
 
+    /// The LTS line `version` was published in, if the index lists it as an LTS release.
+    fn lts_of(&self, version: &Version) -> Option<&str> {
+        self.releases
+            .iter()
+            .find(|release| &release.version == version)
+            .and_then(|release| release.lts.as_deref())
+    }
+
     /// The newest release `spec` takes in, published on or before `date` if one is given.
     pub fn newest(&self, spec: &NodeSpec, date: Option<&str>) -> Option<&NodeRelease> {
         self.releases
@@ -154,7 +162,14 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
     };
     if let Source::Live = source
         && let Some(tag) = super::planned_node_release(spec)
-        && let Some(planned) = planned(spec, &parsed, &tag)
+        && let Some(planned) = planned(
+            spec,
+            &parsed,
+            &tag,
+            matches!(parsed, NodeSpec::Lts | NodeSpec::LtsLine(_))
+                .then(|| live_node_index().ok())
+                .flatten(),
+        )
     {
         return planned;
     }
@@ -202,15 +217,24 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
     }
 }
 
-/// The release a planner resolved `spec` to, if `tag` is a stable release `spec` can take in.
-/// The LTS forms can't be checked without the index, so any stable release passes for them;
-/// the planner wrote the tag from the same index.
-fn planned(text: &str, spec: &NodeSpec, tag: &str) -> Option<Resolution> {
+/// The release a planner resolved `spec` to, if `tag` is a stable release `spec` takes in.
+/// Whether a release is LTS, and of which line, is in the index alone: `index` is the job's own,
+/// which lists every release the planner's did, since the index only grows. Without it, an LTS
+/// form takes no planned release, and the job resolves it itself.
+fn planned(
+    text: &str,
+    spec: &NodeSpec,
+    tag: &str,
+    index: Option<&NodeIndex>,
+) -> Option<Resolution> {
     let version = Version::parse(tag.trim_start_matches('v')).ok()?;
+    let lts = || index.and_then(|index| index.lts_of(&version));
     let fits = version.pre_release().is_empty()
         && match spec {
             NodeSpec::Range(range) => range.satisfies(&version),
-            NodeSpec::Latest | NodeSpec::Lts | NodeSpec::LtsLine(_) => true,
+            NodeSpec::Latest => true,
+            NodeSpec::Lts => lts().is_some(),
+            NodeSpec::LtsLine(line) => lts() == Some(line.as_str()),
         };
     fits.then(|| Resolution {
         value: format!("v{version}"),

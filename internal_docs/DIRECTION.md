@@ -310,7 +310,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
    implements the same protocol. The reference server is built (`crates/passstore`), and so is the client behind the
    trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
    and `cigen record`, and opt-in config (`pass_store:`) generates both (the GitHub Actions cache stays the default,
-   with byte-identical output). Still to come: mockci scenarios for each failure mode and for fork pull requests.
+   with byte-identical output). Its mockci scenarios, for every failure mode and for fork pull requests, are built
+   (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`).
 5. S3/R2, then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
    (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.
@@ -330,8 +331,13 @@ skip-when-a-need-failed rule.
 - Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
   fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
-- Still to come: a cancelled planner or job (mockci doesn't model cancellation), store-down scenarios once a store
-  client exists, a pull request that can't make `main` skip under a store, and a fork that reads but never writes.
+- Built (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`): the generated `pass_store`
+  workflow against the reference store. `main`'s passes skip `main` and pull requests until an input changes; a pull
+  request's never make `main` skip; the store down, slow, garbage, wrong-key, erroring or without OIDC each run every
+  job with the gate green, and over quota records nothing; a failed job fails the gate and has no pass; a job without
+  its `cigen_passed` or hash isn't recorded; a fork reads a public repository's trusted passes without a token, runs
+  everything for a private one, and never asks for a token or records.
+- Still to come: a cancelled planner or job.
 
 ## Config: one schema, two layouts
 
@@ -876,8 +882,10 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
 - **CRLF.** cigen hashes the files on disk, so with `core.autocrlf` on, a Windows hash covers the CRLF text the build
   reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
-  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. cigen's own `*.sh`
-  files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
+  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. For the same reason
+  the planner (on Linux) leaves Windows jobs out and they check their own pass; mockci's checkout uses
+  `core.autocrlf=true` on a `windows-*` runner, so a test catches a Windows job hashed anywhere but on Windows. cigen's
+  own `*.sh` files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
 - **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
   match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
   matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). Git for Windows

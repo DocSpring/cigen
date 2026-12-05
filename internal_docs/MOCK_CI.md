@@ -12,8 +12,10 @@ what GitHub would do with it.
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
   is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*`:
   `macOS`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
-  of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with `CARGO_HOME` and
-  `RUSTUP_HOME` still pointing at the host's Rust toolchain.
+  of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Its `actions/checkout` clones
+  with `core.autocrlf=true`, as GitHub's Windows images set it, so text files have CRLF unless `.gitattributes` says
+  otherwise. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with
+  `CARGO_HOME` and `RUSTUP_HOME` still pointing at the host's Rust toolchain.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
@@ -241,6 +243,8 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 `tests/planner_scenarios.rs` runs the generated planner (`skip: planner`) and its gate.
 `tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/` tests the store
 over HTTP (`protocol.rs` scopes, `tokens.rs` grants and tokens, `failures.rs` modes and request limits).
+`tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs` run the workflow cigen generates with
+`pass_store:` against it (`tests/support/pass_store.rs`: the store, the planner fixture and a simulator wired together).
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.
 
