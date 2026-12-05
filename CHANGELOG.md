@@ -4,6 +4,18 @@ Each release's section is its GitHub release notes.
 
 ## Unreleased
 
+### Skipping
+
+- The step that puts cigen on the runner adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` (where an
+  install job's cigen lands) to the repository's `.git/info/exclude`, so a job step that fails on untracked files
+  (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
+  the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
+  downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
+  how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
+
+## 0.2.1
+
 ### Upgrading
 
 - Under the planner (`skip: planner`, and every skipping CircleCI pipeline), a job hashes the Rust manifest its plan
@@ -44,13 +56,30 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- A step that uses an action from its own repository with GitHub's self-repository form, `uses: $/path`, now hashes the
+  action's files, as `uses: ./path` already did: before, editing such an action could skip the job. Both forms also hash
+  what the action's `action.yml` uses in turn (nested local actions and the files its steps name) and the symbolic links
+  in its directory, by what they reach. These make the job run every time, with a warning: a `uses:` cigen can't place
+  (a directory that isn't there, a path that leaves the project, `$/` with a ref, a form it doesn't know), a link out of
+  the repository or a dangling one, a JavaScript or Docker action's script or Dockerfile outside its directory, any use
+  of the action path but a literal file under it, in the `action.yml` or any file of the action (the path on its own, as
+  in `cd "$GITHUB_ACTION_PATH"`, a directory under it, another spelling of it, anything more in the same word, or a
+  `..`, `dirname`, a `%` or `#` expansion or an input anywhere in the action), a file of the action that finds its
+  own place (`$0`, `${0…}`, `BASH_SOURCE`, `BASH_ARGV0`) or holds a `..` path, and any file of the action that isn't a
+  UTF-8 shell script or a `Dockerfile` (Python, JavaScript, Ruby, PowerShell, a binary): a local action hashes only
+  when it's YAML and shell. A literal file under the action path counts only where a shell runs it (the command itself
+  with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`), only composite and Docker actions hash (a
+  Docker `entrypoint` only as `sh` or `bash`), and `caller`, `declare -F`, `/proc/` and `ps` count as finding a file's
+  own place. `uses: ./` now resolves from the
+  repository's root, as GitHub does, for a project in a subdirectory too. Paths a step computes at run time without
+  naming the action path, and absolute workspace paths, aren't followed (known problem 41).
+
 - A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
   `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
   stays the same, and the dependent used to skip on a stale result. Under `skip: in_job` it gets no skip flow, and
   the planner runs it with a reason that names the job without inputs. A need on the `cigen_install` job doesn't count, nor
   does a CircleCI approval job, which the rule looks through to the jobs before it.
-  Give the needed job `inputs` to let both skip again. `cigen generate` warns once for each such job without `inputs`
-  (`no_inputs_need`), saying how many jobs it keeps from skipping.
+  Give the needed job `inputs` to let both skip again.
 
 - A job whose `checkout:` (or an `actions/checkout` step in its steps, its name in any case) sets `ref`, `path`, `repository`,
   `github-server-url`, `sparse-checkout`, `submodules` or an option cigen doesn't know, or sets an option that may change
