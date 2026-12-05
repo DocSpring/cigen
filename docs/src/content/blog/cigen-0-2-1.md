@@ -35,9 +35,10 @@ and records the passes of the jobs that ran. If the planner itself fails, every 
 
 The cost is one small job (checkout, install and hashing) before any other job starts. Some jobs aren't planned and run
 as they would without it: jobs with no inputs, jobs that run GitHub's own matrix, jobs with `checkout` options, jobs on
-Windows runners, and jobs whose `if:` calls `failure()`, `always()` or `cancelled()`. Every job the first four need runs
-too, on every commit, so a `test` job without inputs or with a GitHub matrix keeps the `build` job it needs from ever
-skipping. Give it inputs, or use a cigen `matrix:` instead of GitHub's: each instance is planned on its own.
+Windows runners or on a runner cigen can't resolve (`runs-on: ${{ inputs.runner }}`, which might be Windows), and jobs
+whose `if:` calls `failure()`, `always()` or `cancelled()`. Every job the first four need runs too, on every commit, so
+a `test` job without inputs or with a GitHub matrix keeps the `build` job it needs from ever skipping. Give it inputs,
+or use a cigen `matrix:` instead of GitHub's: each instance is planned on its own.
 [The planner](/docs/skipping/#the-planner) has the details.
 
 ## CircleCI jobs skip
@@ -160,10 +161,10 @@ and step `env` values may be numbers or booleans. The full list is in the
 ## What doesn't work yet
 
 - On GitHub Actions, the planner is opt-in. Without `skip: planner`, a skipped job still starts a runner. Under it, the
-  jobs it can't plan (no inputs, GitHub's own matrix, `checkout` options, a Windows runner, an `if:` with `failure()`,
-  `always()` or `cancelled()`) still start one, and every job the first four need runs on every commit. Giving a job
-  inputs, or a cigen `matrix:` in place of GitHub's, lets its needs skip. A job that a Windows job needs can check its
-  own pass with `skip: in_job`.
+  jobs it can't plan (no inputs, GitHub's own matrix, `checkout` options, a Windows runner or one cigen can't resolve,
+  an `if:` with `failure()`, `always()` or `cancelled()`) still start one, and every job the first four need runs on
+  every commit. Giving a job inputs, or a cigen `matrix:` in place of GitHub's, lets its needs skip. A job that a
+  Windows job needs can check its own pass with `skip: in_job`.
 - On CircleCI, some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>` or
   `<< pipeline.number >>`, picks its executor with a pipeline value or uses an orb you haven't listed as reading no
   pipeline values, and a few other uses ([skipping on CircleCI](/docs/skipping/#on-circleci)). CircleCI's cache is
