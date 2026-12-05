@@ -115,8 +115,13 @@ On top of the job's `inputs`, a job's hash covers:
   followed by `/` and a literal relative path that ends the word and names a file in the action
   (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory. Nothing in the `action.yml` of an action that
   names its action path may be a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}` expansion or
-  an `inputs.` reference, and nothing in the action's other text files may be one of those, `__dirname`, `__filename`,
-  `import.meta`, `$0` or `BASH_SOURCE`, so a bundled JavaScript action holding such strings always runs. Anything else
+  an `inputs.` reference. A local action hashes only when it's YAML and POSIX shell: every file besides its
+  `action.yml` must be a shell script (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in
+  UTF-8, with none of those, nor `$0` in any form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `__dirname`, `__filename`
+  or `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a binary, a README, text that isn't UTF-8)
+  makes the job always run, since it may find its own place in ways cigen can't check; so does every JavaScript
+  action. There's no setting to vouch for such an action: keep its logic in shell, or use a remote action pinned to a
+  commit SHA. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action. Anything else
   makes the job run: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an assignment, a write to
   `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling
   (`github['action_path']`, one inside a longer expression), or anything more in the same word. A `uses:` counts only as

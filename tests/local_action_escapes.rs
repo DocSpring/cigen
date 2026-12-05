@@ -140,23 +140,24 @@ fn a_script_or_dockerfile_outside_the_action_is_unhashable() {
         );
         unhashable(&repo, runs);
     }
-    // Inside the directory, every file is hashed.
-    let hash = |script: &str| {
+    // Inside the directory, every file is hashed (a Docker action's: a JavaScript one's files
+    // aren't shell, so it always runs, `tests/local_action_allowlist.rs`).
+    let hash = |dockerfile: &str| {
         let repo = repo(
             USES,
             &[
                 (
                     ".github/actions/check/action.yml",
-                    "runs: {using: node20, main: dist/index.js}\n",
+                    "runs: {using: docker, image: Dockerfile}\n",
                 ),
-                (".github/actions/check/dist/index.js", script),
+                (".github/actions/check/Dockerfile", dockerfile),
             ],
             &[],
         );
         hash_in(&repo, ".")
     };
-    assert_eq!(hash("one\n"), hash("one\n"));
-    assert_ne!(hash("one\n"), hash("two\n"));
+    assert_eq!(hash("FROM alpine\n"), hash("FROM alpine\n"));
+    assert_ne!(hash("FROM alpine\n"), hash("FROM debian\n"));
 }
 
 /// A directory holding only a Dockerfile is an action GitHub builds: it's hashed.

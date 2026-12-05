@@ -706,7 +706,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `${{ inputs.rel }}` from its `with:`), the third's (the path through `sed`, through `$GITHUB_ENV` or an output to a
   later step, `cd "$GITHUB_ACTION_PATH"`, a `working-directory` of it) and the fourth's (a `cd` or `working-directory`
   into a directory under it, then `$UP` or an octal `..`; a `run.sh` that sources a path with `..`; a JavaScript action
-  using `__dirname`) are unhashable.
+  using `__dirname`) are unhashable. `tests/local_action_allowlist.rs`, the fifth's: a Python, Node, Ruby or PowerShell
+  file, a node20 action (`module.filename`, `require.main`, a bare `require`), a UTF-16, Latin-1 or binary file, a
+  shell script using `${0%/*}`, `${0:-}` or `BASH_ARGV0`, and `$GITHUB_ACTION_PATH//etc/hostname` are unhashable; a
+  shell-only action hashes and an edit to its script changes the hash.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -954,10 +957,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     followed; the job is hashed without what they reach. A local action's own action path is the exception: unless every
     mention of it, in the `action.yml` and in every text file of the action (links followed), is a plain spelling
     followed by `/` and a literal relative path that ends the word and names a file in the action (never a directory),
-    with no `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion or input anywhere in the `action.yml`, and
-    none of those nor `__dirname`, `__filename`, `import.meta`, `$0` or `BASH_SOURCE` in the action's other files, the
-    job is unhashable (`src/inputs/named/action.rs`); a bundled JavaScript action holding such strings always runs. A
-    path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`, `env | grep`) isn't seen.
+    with no `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion or input anywhere in the `action.yml`, the
+    job is unhashable (`src/inputs/named/action.rs`). A local action hashes only when it's YAML and POSIX shell: any
+    file besides its `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a
+    `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`,
+    `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript, Python or PowerShell action
+    always runs; no setting vouches for one. A path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`,
+    `env | grep`) isn't seen.
 42. Reserved for PR #179; its text replaces this line.
 43. Resolved (PR #192): a job in a workflow stage that needs another stage needed that stage's jobs in the generated
     CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it

@@ -31,10 +31,17 @@ static COMPUTED: Lazy<Regex> = Lazy::new(|| {
     .expect("a valid regex")
 });
 
-/// What finds a file's own place, which a file in the action may build a path from: Node's
-/// `__dirname`, `__filename` and `import.meta`, and the shell's `$0` and `BASH_SOURCE`.
+/// What finds a file's own place, which a file in the action may build a path from: the shell's
+/// `$0` (and `${0…}` in any form), `BASH_SOURCE` and `BASH_ARGV0`, and Node's `__dirname`,
+/// `__filename` and `import.meta` (a shell script may still run them).
 static OWN_PLACE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"__dirname|__filename|import\.meta|\$0\b|\$\{0\}|BASH_SOURCE")
+    Regex::new(r"__dirname|__filename|import\.meta|\$0\b|\$\{0|BASH_SOURCE|BASH_ARGV0")
+        .expect("a valid regex")
+});
+
+/// A POSIX shell script by its first line: `#!/bin/sh`, `#!/usr/bin/env bash` and the like.
+static SHELL_SHEBANG: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^#!\s*(?:/usr)?(?:/bin/|/usr/bin/env\s+|/bin/env\s+)(?:sh|bash)(?:\s|$)")
         .expect("a valid regex")
 });
 
@@ -52,6 +59,20 @@ pub(super) fn escapes(metadata: &Value, dir: &Path) -> Option<&'static str> {
         .then_some("uses its action path other than as a literal file under it")
 }
 
+/// The text of a file of the action that cigen can read for paths, which only a POSIX shell
+/// script (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile` is, and only
+/// as UTF-8. Every other file (Python, JavaScript, Ruby, PowerShell, a binary, UTF-16) may find
+/// its own place in ways no list of tokens covers, so it makes the job unhashable: `None`.
+pub(super) fn readable(path: &Path, bytes: &[u8]) -> Option<String> {
+    let text = String::from_utf8(bytes.to_vec()).ok()?;
+    let name = path.file_name()?.to_str()?;
+    let shell = match path.extension() {
+        Some(extension) => extension == "sh",
+        None => name == "Dockerfile" || SHELL_SHEBANG.is_match(&text),
+    };
+    shell.then_some(text)
+}
+
 /// Whether a file of the action may reach outside its directory: the metadata's rule, and
 /// anything that computes a path or finds the file's own place, even without the action path.
 pub(super) fn file_escapes(text: &str, dir: &Path) -> bool {
@@ -66,7 +87,7 @@ fn uses_its_path(text: &str, dir: &Path) -> bool {
     let literal = PLAIN
         .find_iter(text)
         .filter_map(|found| literal_file(text, found.start(), found.end()))
-        .filter(|path| dir.join(path).is_file())
+        .filter(|path| inside(path) && dir.join(path).is_file())
         .count();
     COMPUTED.is_match(text) || literal != MENTION.find_iter(text).count()
 }

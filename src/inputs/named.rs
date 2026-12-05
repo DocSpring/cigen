@@ -212,7 +212,7 @@ impl<'a> Named<'a> {
 
     /// Why a text file in the action directory `dir`, links followed, may reach outside it
     /// (`action::file_escapes`). `metadata` names the action.yml read, which isn't checked
-    /// again as text. A file that isn't UTF-8 is data, not a script.
+    /// again as text. Any file but a shell script or a `Dockerfile` makes the action unhashable.
     fn files_escape(&self, dir: &Path, metadata: &str) -> Result<Option<String>> {
         for entry in walkdir::WalkDir::new(dir)
             .follow_links(true)
@@ -224,18 +224,21 @@ impl<'a> Named<'a> {
             if !entry.file_type().is_file() || entry.path() == dir.join(metadata) {
                 continue;
             }
-            let Ok(text) = String::from_utf8(std::fs::read(entry.path())?) else {
-                continue;
+            let file = entry
+                .path()
+                .strip_prefix(dir)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let Some(text) = action::readable(entry.path(), &std::fs::read(entry.path())?) else {
+                return Ok(Some(format!(
+                    "has a file, `{file}`, that isn't a shell script cigen can read for paths \
+                     (only `action.yml`, `.sh` or `sh`/`bash` scripts and a `Dockerfile` are)"
+                )));
             };
             if action::file_escapes(&text, dir) {
-                let file = entry
-                    .path()
-                    .strip_prefix(dir)?
-                    .to_string_lossy()
-                    .replace('\\', "/");
                 return Ok(Some(format!(
-                    "has a file, `{file}`, that computes a path (`..`, `__dirname`, `$0`, \
-                     `BASH_SOURCE`, …) or uses its action path other than as a literal file under it"
+                    "has a file, `{file}`, that computes a path (`..`, `$0`, `BASH_SOURCE`, …) or \
+                     uses its action path other than as a literal file under it"
                 )));
             }
         }
