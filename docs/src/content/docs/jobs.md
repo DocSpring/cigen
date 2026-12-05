@@ -89,8 +89,8 @@ other jobs, always runs too, and the planner never plans it.
 
 ## `image`
 
-- **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15` or `windows-latest` becomes `runs-on`. Anything
-  else is a container image, and the job runs in it on `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`.
+- **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15`, `windows-latest` or one of Depot's
+  (`depot-ubuntu-24.04`) becomes `runs-on`. Anything else is a container image, and the job runs in it on `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`.
 - **CircleCI:** a Docker image for the job's executor. A job with no `image` runs in `cimg/base`, CircleCI's base image,
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
   the tag reruns those jobs once, as every new release does, since a job's hash includes the cigen version. Set `image`

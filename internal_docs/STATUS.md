@@ -403,7 +403,8 @@ What the code does today, checked against the code in December 2026. Where cigen
       instead makes every other job in that workflow `need` that job and take cigen from the `cigen-bin` artifact it
       uploads. The job must exist and share a workflow with the jobs that skip. Only a job whose every run is on the
       install job's platform takes it (`cigen::planning::install_job`, which `cigen plan --local` shares, with
-      `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one; `${{ matrix.<key> }}` in a runner
+      `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one (a
+      Depot label reads as the GitHub label it mirrors, `src/schema/vendor_labels.rs`); `${{ matrix.<key> }}` in a runner
       is filled in per entry, a nested key included (`matrix.platform.runs-on`), and any other expression stays
       unresolved (`src/schema/github_matrix.rs`). A job on another platform, or on a runner cigen can't resolve,
       neither needs the install job nor downloads `cigen-bin`, and with `inputs` it's a generate error naming its config

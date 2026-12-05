@@ -43,9 +43,10 @@ pub fn runner_oses(
 /// entry of its `strategy.matrix` when the matrix lists them. A job with a `container:`, or whose
 /// image is a container image, runs on Linux (on `ubuntu-latest`, x64, without a `runs-on`).
 /// Labels name the OS: `windows-*` or `windows`, `macos-*` or `macos`; any other labels
-/// (`ubuntu-latest`, `self-hosted`, a group without labels) count as Linux. `None` for a run
-/// whose labels still hold an expression (`${{ inputs.runner }}`, or `${{ matrix.os }}` with a
-/// matrix built from an expression).
+/// (`ubuntu-latest`, `self-hosted`, a group without labels) count as Linux. A runner vendor's
+/// label reads as the GitHub-hosted label it mirrors (`depot-windows-2025`,
+/// [`super::vendor_labels`]). `None` for a run whose labels still hold an expression
+/// (`${{ inputs.runner }}`, or `${{ matrix.os }}` with a matrix built from an expression).
 pub fn runner_platforms(
     runs_on: Option<&Value>,
     image: &str,
@@ -60,7 +61,10 @@ pub fn runner_platforms(
     entries
         .iter()
         .map(|entry| {
-            let labels = fill_matrix(&runner, entry);
+            let labels: Vec<String> = fill_matrix(&runner, entry)
+                .iter()
+                .map(|label| super::vendor_labels::github_label(label))
+                .collect();
             let container_image = runs_on.is_none()
                 && labels
                     .iter()
@@ -141,6 +145,31 @@ mod tests {
     }
 
     use RunnerOs::{Linux, MacOs, Windows};
+
+    #[test]
+    fn depot_labels_name_their_platform() {
+        use super::super::platform::Arch::{Arm64, X64};
+        let platform = |runs_on: &str| {
+            let runs_on = Value::String(runs_on.into());
+            runner_platforms(Some(&runs_on), "", false, None)[0].unwrap()
+        };
+        for (label, os, arch) in [
+            ("depot-ubuntu-24.04", Linux, X64),
+            ("depot-ubuntu-24.04-16", Linux, X64),
+            ("depot-ubuntu-24.04-arm", Linux, Arm64),
+            ("depot-ubuntu-24.04-arm-16", Linux, Arm64),
+            ("depot-ubuntu-latest", Linux, X64),
+            ("depot-windows-2025", Windows, X64),
+            ("depot-windows-2022-8", Windows, X64),
+            ("depot-windows-latest", Windows, X64),
+            ("depot-macos-15", MacOs, Arm64),
+            ("depot-macos-26", MacOs, Arm64),
+            ("depot-macos-latest", MacOs, Arm64),
+        ] {
+            let platform = platform(label);
+            assert_eq!((platform.os, platform.arch), (os, Some(arch)), "{label}");
+        }
+    }
 
     #[test]
     fn labels_and_images_name_the_os() {

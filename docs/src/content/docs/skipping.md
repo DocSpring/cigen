@@ -150,6 +150,8 @@ cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows
 runner's labels); any other runner, a runner group without `labels:` included, counts as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
+Depot's runner labels read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as `ubuntu-24.04-arm`,
+`depot-windows-2025` as Windows x64, and `depot-macos-15` as an Arm Mac.
 A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the install
 job's own platform (its runner is an expression, or a matrix over several), only Linux jobs may take its build:
 `cigen generate` refuses `inputs` on any other job.
