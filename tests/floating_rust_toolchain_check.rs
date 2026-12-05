@@ -141,3 +141,82 @@ fn a_job_that_cleans_its_checkout_still_records_a_checked_pass() {
     let second = sim.run(WORKFLOW, &push(&sha)).unwrap();
     assert!(!support::skip::tests_ran(&second), "{second}");
 }
+
+const PARALLEL: &str = "        circleci:\n          parallelism: 2\n";
+
+/// The recorder's log, where a parallel job's toolchains are checked.
+fn recorder_log(report: &cigen_mockci::PipelineReport) -> String {
+    support::circleci::log(report, "cigen_record_test")
+}
+
+#[test]
+fn circleci_a_parallel_job_that_installed_an_older_toolchain_records_nothing() {
+    let repo = project("circleci", "", PARALLEL);
+    let (new, old) = (dist(SHA_B), dist(SHA_A));
+    let mut sim = simulator(&repo, new.path(), old.path());
+    let sha = repo.commit("initial");
+    let run = |sim: &mut Simulator| support::circleci::run(sim, "main", &sha);
+
+    let first = run(&mut sim);
+    assert!(circleci_ran(&first), "{first}");
+    assert!(recorder_log(&first).contains(UNCHECKED), "{first}");
+    let second = run(&mut sim);
+    assert!(
+        circleci_ran(&second),
+        "a pass on an older toolchain mustn't be recorded\n{second}"
+    );
+
+    sim.runner_env("FAKE_RUSTUP_DIST", &url(new.path()));
+    let third = run(&mut sim);
+    assert!(circleci_ran(&third), "{third}");
+    assert!(!recorder_log(&third).contains(UNCHECKED), "{third}");
+    let fourth = run(&mut sim);
+    assert!(!circleci_ran(&fourth), "{fourth}");
+}
+
+#[test]
+fn circleci_a_parallel_job_one_of_whose_containers_left_no_toolchains_records_nothing() {
+    // The second container's toolchains are gone by the time it hands them to the recorder.
+    let repo = project_with(
+        "circleci",
+        "",
+        PARALLEL,
+        "          - run:\n              name: Lose the toolchains on one container\n              \
+         command: '[ \"${CIRCLE_NODE_INDEX:-0}\" != 1 ] || rm -rf \"$RUSTUP_HOME/update-hashes\"'\n",
+    );
+    let server = dist(SHA_A);
+    let mut sim = simulator(&repo, server.path(), server.path());
+    let sha = repo.commit("initial");
+    let run = |sim: &mut Simulator| support::circleci::run(sim, "main", &sha);
+
+    let first = run(&mut sim);
+    assert!(circleci_ran(&first), "{first}");
+    let second = run(&mut sim);
+    assert!(
+        circleci_ran(&second),
+        "a container whose toolchains can't be checked mustn't let the job record\n{second}"
+    );
+}
+
+#[test]
+fn a_toolchains_file_a_step_overwrote_records_nothing() {
+    // A well-formed record saying "no Rust channel", but not of this job's hash.
+    let repo = project_with(
+        "github",
+        "",
+        "",
+        "          - run:\n              name: Overwrite\n              \
+         command: echo '{\"hash\":\"0\",\"toolchains\":{}}' > \"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\"\n",
+    );
+    let server = dist(SHA_A);
+    let mut sim = simulator(&repo, server.path(), server.path());
+    let sha = repo.commit("initial");
+    assert!(support::skip::tests_ran(
+        &sim.run(WORKFLOW, &push(&sha)).unwrap()
+    ));
+    let second = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(
+        support::skip::tests_ran(&second),
+        "an overwritten record mustn't let the job record\n{second}"
+    );
+}

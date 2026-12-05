@@ -925,10 +925,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     planner (`skip: in_job`, or an unplanned CircleCI pipeline), a runner that can't reach the dist server runs every
     job using one (with a warning), unless `CIGEN_RUST_DIST_URL` names a mirror it can reach. Before recording, a module
     job runs `cigen check-toolchains`: if rustup's `update-hashes` file for a channel doesn't start with the checksum
-    the job hashed, or is missing, or the file the hash step wrote (outside the checkout) is gone, it records nothing
-    and warns (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with
-    `parallelism` records through its `cigen_record_<job>` job, which doesn't install the toolchain, so its pass isn't
-    checked. A toolchain file must name a `channel` (the module
+    the job hashed, or is missing, or the file the hash step wrote (outside the checkout) is gone or names another job
+    hash (`--hash`, from `JOB_HASH` on GitHub and the hash file on CircleCI), it records nothing and warns
+    (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with `parallelism` records through its
+    `cigen_record_<job>` job: each container persists its `update-hashes` to the workspace
+    (`/tmp/cigen/gate/<job>.toolchains/<node>`), and the recorder checks every container's, recording nothing if one is
+    missing or differs. A toolchain file must name a `channel` (the module
     refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and

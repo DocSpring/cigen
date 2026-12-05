@@ -10,7 +10,8 @@ Each release's section is its GitHub release notes.
   resolved for each floating channel instead of fetching it: a runner that can't reach `static.rust-lang.org` now skips,
   and a release while the run waits no longer makes the job's hash differ from its plan. Before recording a pass, a
   module job now runs `cigen check-toolchains`, and records nothing if rustup installed a different manifest from the one
-  its hash covered. Regenerate the CI config to get both: the hash and record steps change, the hashes don't.
+  its hash covered, or if the toolchains file names another job hash. A CircleCI job with `parallelism` checks every
+  container's toolchains. Regenerate the CI config to get both: the hash and record steps change, the hashes don't.
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
   (`file:/opt/lib`, `link:~/lib`, `C:/lib`): cigen can't hash it. Move it into the project. A bare spec is a path when
   it starts with `.`, `/`, `~/` or a drive, as npm reads it: a tilde range (`~1.2.3`) stays a registry range, and
@@ -227,7 +228,7 @@ Each release's section is its GitHub release notes.
   left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell (`github.actor`,
   a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is read per instance,
   with the instance's values filled in.
-- `cigen check-toolchains <file>` checks that the Rust toolchains a job installed are the manifests its hash covered,
+- `cigen check-toolchains <file> --hash <hash>` checks that the Rust toolchains a job installed are the manifests its hash covered,
   from the file `cigen hash --toolchains` writes; `cigen hash --rust-channels` (or `CIGEN_RUST_CHANNELS`) takes the
   manifests a planner resolved. See [`cigen check-toolchains`](https://cigen.dev/docs/cli/#cigen-check-toolchains).
 
