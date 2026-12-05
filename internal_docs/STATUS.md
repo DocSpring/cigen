@@ -936,12 +936,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     hash (`--hash`, from `JOB_HASH` on GitHub and the hash file on CircleCI), it records nothing and warns
     (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with `parallelism` records through its
     `cigen_record_<job>` job: each container persists its `update-hashes` to the workspace
-    (`/tmp/cigen/gate/<job>.toolchains/<node>`), and the recorder checks every container's, recording nothing if one is
-    missing or differs. A toolchain file must name a `channel` (the module
-    refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
-    keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
-    resolved. Replay resolves by commit date, not push time, and
-    needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
+    (`/tmp/cigen/gate/<job>/toolchains/<node>`, below its gate markers, which the gate counts alone), and the recorder
+    checks every container's, recording nothing if one is missing or differs. A toolchain file must name a `channel`
+    (the module refuses one that doesn't), and the install step runs `rustup update` on it, since
+    `rustup toolchain install` keeps an older channel the runner image already has. Toolchains installed by a step, not
+    the module, aren't resolved. Replay resolves by commit date, not push time, and needs the release list
+    (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
     `nodejs.org/dist/index.json`, with the same limits. Image tags resolve to digests, with the limits in known
     problem 1. The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
