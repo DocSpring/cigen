@@ -203,7 +203,7 @@ fn decide_takes_a_job_with_two_needs() {
 
 #[test]
 fn decide_refuses_a_malformed_needs_edge() {
-    for edge in ["c", "=a", "c="] {
+    for edge in ["c", "=a", "c=", "c=a=b"] {
         let output = support::cigen()
             .args([
                 "plan",

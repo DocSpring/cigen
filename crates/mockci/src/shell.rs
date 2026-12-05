@@ -108,26 +108,33 @@ pub fn run(
         .spawn()
         .with_context(|| format!("starting `{}`", argv.join(" ")))?;
     let group = child.id();
-    let (status, killed) = match stop {
-        None => (child.wait()?, false),
-        Some(stop) => wait_stopping(&mut child, stop)?,
-    };
-
-    let mut log = String::from_utf8_lossy(&std::fs::read(&stdout_path)?).into_owned();
-    log.push_str(&String::from_utf8_lossy(&std::fs::read(&stderr_path)?));
-    Ok(ShellResult {
-        killed,
-        group: cfg!(unix).then_some(group),
-        success: status.success() && !killed,
-        log,
-        outputs: parse_key_values(&std::fs::read_to_string(&output_path)?)?,
-        env: parse_key_values(&std::fs::read_to_string(&env_path)?)?,
-        path: std::fs::read_to_string(&path_path)?
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .map(str::to_string)
-            .collect(),
-    })
+    let result = (|| {
+        let (status, killed) = match stop {
+            None => (child.wait()?, false),
+            Some(stop) => wait_stopping(&mut child, stop)?,
+        };
+        let mut log = String::from_utf8_lossy(&std::fs::read(&stdout_path)?).into_owned();
+        log.push_str(&String::from_utf8_lossy(&std::fs::read(&stderr_path)?));
+        Ok(ShellResult {
+            killed,
+            group: cfg!(unix).then_some(group),
+            success: status.success() && !killed,
+            log,
+            outputs: parse_key_values(&std::fs::read_to_string(&output_path)?)?,
+            env: parse_key_values(&std::fs::read_to_string(&env_path)?)?,
+            path: std::fs::read_to_string(&path_path)?
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(str::to_string)
+                .collect(),
+        })
+    })();
+    // A step that fails to run (a bad line in `GITHUB_OUTPUT`) hands back no group for the job
+    // to kill, so what it left running dies here.
+    if result.is_err() {
+        signal_group(group, "KILL");
+    }
+    result
 }
 
 /// Waits for `child` until `stop.after`, then sends its process group `SIGTERM` (so a `trap`
@@ -165,18 +172,22 @@ fn wait_until(
     }
 }
 
-/// Sends `signal` (`TERM`, `KILL`) to every process in process group `group`: the step's shell
-/// and whatever it started, a `sleep` or a server, that hasn't left the group. A group with no
-/// process left is no error.
-pub fn signal_group(group: u32, signal: &str) {
+/// Sends `signal` (`TERM`, `KILL`, or `0` to check) to every process in process group
+/// `group`: the step's shell and whatever it started, a `sleep` or a server, that hasn't left
+/// the group. True when the group had a process to send it to.
+pub fn signal_group(group: u32, signal: &str) -> bool {
     #[cfg(unix)]
-    let _ = Command::new("kill")
+    return Command::new("kill")
         .args([&format!("-{signal}"), "--", &format!("-{group}")])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .status()
+        .is_ok_and(|status| status.success());
     #[cfg(not(unix))]
-    let _ = (group, signal);
+    {
+        let _ = (group, signal);
+        false
+    }
 }
 
 /// Parses `name=value` lines and `name<<DELIMITER` blocks.
@@ -211,7 +222,7 @@ pub fn parse_key_values(text: &str) -> Result<BTreeMap<String, String>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -244,7 +255,7 @@ mod tests {
     /// Whether process `pid` has exited: no such process, or a zombie no one has reaped yet. In a
     /// container whose PID 1 never reaps the orphans it adopts (GitHub's container jobs run
     /// `tail -f /dev/null` there), a killed process stays a zombie, which `kill -0` still finds.
-    fn exited(pid: &str) -> bool {
+    pub(crate) fn exited(pid: &str) -> bool {
         let pid = pid.trim();
         if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
             // The state follows the command name, which is in parentheses.
@@ -366,6 +377,36 @@ mod tests {
         .unwrap();
         assert!(!result.killed && result.success, "{}", result.log);
         assert_eq!(result.log, "done\n");
+    }
+
+    /// A step that fails to run after starting a process (a bad `GITHUB_OUTPUT` line) hands back
+    /// no group, so the process dies with the error.
+    #[test]
+    fn a_step_that_errors_kills_what_it_started() {
+        let temp = tempfile::tempdir().unwrap();
+        let pidfile = temp.path().join("left.pid");
+        let result = run(
+            &format!(
+                "sleep 300 >/dev/null 2>&1 &\necho $! > '{}'\necho badline >> \"$GITHUB_OUTPUT\"\n",
+                pidfile.display()
+            ),
+            None,
+            temp.path(),
+            &BTreeMap::new(),
+            &[],
+            temp.path(),
+            None,
+        );
+        assert!(
+            result.is_err(),
+            "a bad GITHUB_OUTPUT line must fail the step"
+        );
+        let pid = std::fs::read_to_string(&pidfile).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !exited(&pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(exited(&pid), "{pid} outlived its step's error");
     }
 
     #[test]

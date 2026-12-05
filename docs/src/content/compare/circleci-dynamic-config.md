@@ -2,7 +2,7 @@
 title: cigen vs CircleCI dynamic config and path filtering
 description:
   CircleCI's setup workflows and path-filtering orb pick the work a change needs at runtime. cigen builds on setup
-  workflows to skip jobs that passed, from its next release, 0.2.1.
+  workflows to skip jobs that passed, from 0.2.1.
 alternative: CircleCI dynamic config (`path-filtering` orb)
 alternativeUrl: https://circleci.com/docs/guides/orchestrate/dynamic-config/
 published: 2026-12-04
@@ -11,8 +11,8 @@ checked: 2026-12-04
 
 CircleCI's dynamic configuration lets a small "setup" workflow decide what the rest of the pipeline runs. Its
 path-filtering orb is the common way to use it: map changed paths to pipeline parameters, and continue with only the
-work those parameters switch on. cigen's CircleCI provider is built on the same mechanism. Its skipping works on `main`
-and comes in 0.2.1; the 0.2.0 release can't skip CircleCI jobs.
+work those parameters switch on. cigen's CircleCI provider is built on the same mechanism. Its skipping works from
+0.2.1.
 
 ## What CircleCI does
 
@@ -29,7 +29,7 @@ base branch itself, `same-base-run` (default true) compares it with the previous
 
 ## Where CircleCI's tools are the better choice
 
-- They're released and maintained by CircleCI. cigen's CircleCI skipping isn't in a release until 0.2.1 (below).
+- They're maintained by CircleCI, and have been in use for years. cigen's CircleCI skipping is new in 0.2.1.
 - Nothing extra to install: an orb and a mapping.
 - Parameters can switch whole workflows on and off, which suits monorepos with one workflow per project.
 
@@ -50,11 +50,9 @@ once, whichever paths the next commit touches. `cigen_gate` stands for the skipp
 
 ## What cigen can't do yet
 
-- It isn't released: CircleCI skipping comes in 0.2.1. In 0.2.0 the setup job can't run end to end, so use cigen to
-  generate CircleCI config without skipping, or use the path-filtering orb.
 - Some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>`,
-  `<< pipeline.number >>` or an unlisted orb, and a few other uses ([limits](/docs/skipping/#on-circleci)). From 0.2.1
-  (unreleased, on `main`), other pipeline values are hashed per value.
+  `<< pipeline.number >>` or an unlisted orb, and a few other uses ([limits](/docs/skipping/#on-circleci)). Other
+  pipeline values are hashed per value.
 - Passes are keyed by branch, and `main` trusts only its own, but CircleCI's cache is shared by every branch, so anyone
   who can push can write a pass that `main` will trust.
 - It can't switch whole workflows on and off by parameter, as the orb can. Modules and other parity with GitHub Actions
@@ -62,6 +60,6 @@ once, whichever paths the next commit touches. `cigen_gate` stands for the skipp
 
 ## When to pick which
 
-- **The path-filtering orb**: CircleCI projects that need to skip work today, especially monorepos with a workflow per
+- **The path-filtering orb**: CircleCI projects that skip by what changed, especially monorepos with a workflow per
   project.
 - **cigen**: GitHub Actions today, and CircleCI from 0.2.1, for skipping by what passed rather than by what changed.

@@ -28,12 +28,12 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
 4. **Record job completion** and **Save skip cache.** If every step passed, a marker is saved under that key
-   (`actions/cache/save`), so the next run with the same hash skips. From 0.2.1 (unreleased, on `main`), only runs that
+   (`actions/cache/save`), so the next run with the same hash skips. From 0.2.1, only runs that
    test their own branch's code record: `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`.
    Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`, …) a job runs on input it doesn't
    control, and its ref is usually `main`, whose cache every pull request reads, so it may skip on a pass but never
    saves one. In 0.2.0, one `actions/cache` step restores and saves, and a passing job records under any trigger: if a
-   workflow runs on one of those other triggers, don't give its jobs `inputs` until 0.2.1.
+   workflow runs on one of those other triggers, generate it with 0.2.1 or later before giving its jobs `inputs`.
 
 Every run step cigen generates says `shell: bash`, and so do the run steps [modules](/docs/modules/) add: GitHub runs a
 step without one with PowerShell on a Windows runner (bash there is Git Bash), and with bash already on Linux and macOS.
@@ -165,7 +165,7 @@ job's own platform (its runner is an expression, or a matrix over several), only
 
 ## The planner
 
-From 0.2.1 (unreleased, on `main`), a workflow with `skip: planner` decides which jobs run before any of them starts,
+From 0.2.1, a workflow with `skip: planner` decides which jobs run before any of them starts,
 so a job that passed with the same hash never gets a runner:
 
 ```yaml
@@ -525,8 +525,8 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## On CircleCI
 
-> **Unreleased.** Skipping on CircleCI works on `main` and comes in 0.2.1. In 0.2.0, the generated setup job can't run
-> end to end, so CircleCI jobs don't skip: generate CircleCI config without skipping, or use GitHub Actions.
+> From 0.2.1. In 0.2.0, the generated setup job can't run end to end, so CircleCI jobs don't skip: generate with 0.2.1
+> or later.
 
 CircleCI can't skip a job from inside it, so the decision is made before the jobs exist, in a setup workflow:
 

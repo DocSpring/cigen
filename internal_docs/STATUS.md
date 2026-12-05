@@ -513,7 +513,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
   (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves
   `install.sh` at `https://cigen.dev/install.sh` (`docs/src/lib/install-script.mjs` copies it into the build), and
-  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with the next release after 0.2.0. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
+  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with 0.2.1. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
@@ -904,8 +904,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 8. Resolved (PR #19, #22): the README and the docs site described old keys and features that don't exist.
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
-10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs cigen v0.2.0 with `install.sh`, so
-    it can't be built until v0.2.0 is released. With act's default image, jobs in a
+10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs the cigen release its Dockerfile's
+    `CIGEN_VERSION` names (0.2.0) with `install.sh`. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
     because the runner provides Node to container jobs.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
@@ -987,12 +987,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     hash (`--hash`, from `JOB_HASH` on GitHub and the hash file on CircleCI), it records nothing and warns
     (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with `parallelism` records through its
     `cigen_record_<job>` job: each container persists its `update-hashes` to the workspace
-    (`/tmp/cigen/gate/<job>.toolchains/<node>`), and the recorder checks every container's, recording nothing if one is
-    missing or differs. A toolchain file must name a `channel` (the module
-    refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
-    keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
-    resolved. Replay resolves by commit date, not push time, and
-    needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
+    (`/tmp/cigen/gate/<job>/toolchains/<node>`, below its gate markers, which the gate counts alone), and the recorder
+    checks every container's, recording nothing if one is missing or differs. A toolchain file must name a `channel`
+    (the module refuses one that doesn't), and the install step runs `rustup update` on it, since
+    `rustup toolchain install` keeps an older channel the runner image already has. Toolchains installed by a step, not
+    the module, aren't resolved. Replay resolves by commit date, not push time, and needs the release list
+    (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
     `nodejs.org/dist/index.json`, with the same limits. Image tags resolve to digests, with the limits in known
     problem 1. The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.

@@ -19,6 +19,11 @@ Each release's section is its GitHub release notes.
   leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out; an include that matches adds
   only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 
+### Install
+
+- The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
+  README now say to commit `.github/cigen/`, the scripts the generated steps run, with the workflows.
+
 ## 0.2.1
 
 ### Upgrading
