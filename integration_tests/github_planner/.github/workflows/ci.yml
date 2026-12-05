@@ -96,7 +96,7 @@ jobs:
           --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
           --github-job toolchains-stable:toolchains \
           --github-matrix 'toolchains-stable={"toolchain":"stable"}' \
-          --github-job web:web=dc71b3272432d488
+          --github-job web:web=843100b47a9f9abb
       shell: bash
     - name: Look up build
       id: lookup_build
@@ -862,7 +862,7 @@ jobs:
         cigen hash \
           --job web \
           --base-dir . \
-          --modules-digest dc71b3272432d488 \
+          --modules-digest 843100b47a9f9abb \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --output job_hash \

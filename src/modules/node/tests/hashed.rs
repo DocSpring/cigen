@@ -58,10 +58,14 @@ fn a_version_file_is_setup_nodes_fallback() {
     let dir = project(PNPM);
     let output = node_release_output(".");
     let with = setup_node(hashed_node("{}", &dir).as_ref());
-    assert_eq!(with["node-version-file"], ".nvmrc");
     assert_eq!(
         with["node-version"],
         format!("${{{{ steps.compute_hash.outputs.{output} }}}}")
+    );
+    // Only when the output is empty: setup-node warns when it gets both.
+    assert_eq!(
+        with["node-version-file"],
+        format!("${{{{ steps.compute_hash.outputs.{output} == '' && '.nvmrc' || '' }}}}")
     );
 }
 
