@@ -12,4 +12,5 @@ pub mod replay;
 pub mod schema;
 pub mod skip_flow;
 pub mod store;
+pub mod untrusted_checkout;
 pub mod yaml11;

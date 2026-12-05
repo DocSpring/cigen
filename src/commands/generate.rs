@@ -13,6 +13,9 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
     let config = cigen::config::load(&config_path)?;
 
     println!("Parsed config with {} job(s)", config.jobs.len());
+    for warning in cigen::untrusted_checkout::warnings(&config) {
+        eprintln!("warning: {warning}");
+    }
 
     // Determine plugin directory (where provider binaries are)
     let plugin_dir = determine_plugin_dir();
