@@ -167,6 +167,14 @@ Each release's section is its GitHub release notes.
 
 ### Config
 
+- A job whose `github:` block has `uses:` calls a reusable workflow: cigen generates only its `github:` keys and `needs`
+  (no `runs-on`, checkout or steps, which GitHub refuses), and it always runs, also under the planner. Steps, inputs,
+  `image` and the other keys only a job with steps can have, and `github:` keys GitHub doesn't allow on a calling job,
+  are config errors (`reusable_caller`).
+- A container job's `github: { container }` options (`options`, `env`, `ports`, `volumes`, `credentials`) are kept: they
+  used to be dropped when the job's `image:` was a container image. A different `image` there is a config error.
+- GitHub's step groups pass through: `parallel:`, `wait:`, `wait-all:`, `cancel:`, and `background: true` on a step.
+  `parallel:` failed generation before. A job that runs a step in the background waits for it before recording its pass.
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
   connections, and sets the variables a job connects with (`PGHOST`, `REDIS_URL`, `DATABASE_URL` and the rest; MySQL
   gets `~/.my.cnf`). A version or image change reruns the job.

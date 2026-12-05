@@ -363,6 +363,16 @@ What the code does today, checked against the code in December 2026. Where cigen
       block sets wins (the whole value, not a deep merge).
     - Any step it can't render (a CircleCI step such as `restore_cache`, or a name that isn't a command) is an error
       that names the job and step.
+    - A job whose `github:` block has `uses:` calls a reusable workflow (`reusable_caller` in `job/mod.rs`): only its
+      `github:` keys and `needs`, no `runs-on`, checkout or steps. The config check refuses steps, inputs and the other
+      keys only a job with steps has, and `github:` keys GitHub doesn't allow on a calling job; it never skips, and the
+      planner never plans it. The reusable workflow's file isn't hashed, which matters only once a caller can skip.
+    - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
+      (`merge_container`); a different `image` there is a config error.
+    - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.
+      A skip condition goes on each step of a `parallel:` group and on no wait or cancel step (GitHub refuses `if:`
+      there). A job with a background step gets a `wait-all:` step before it records its pass, since a background
+      step's failure fails the job only at a wait. mockci doesn't simulate step groups or background steps.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
@@ -860,6 +870,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     newest release in nodejs.org's index, but `actions/setup-node` installed the newest one in its own manifest, which
     lags nodejs.org by hours, so a job could pass on an older Node than its hash named. setup-node now installs the
     release the hash step resolved, and a planned job the release its plan hashed.
+37. Reserved for PR #168 (the GitHub Actions cache store and untrusted code); its text replaces this line.
+38. Reserved for PR #172 (matrix value types); its text replaces this line.
+39. Reserved for PR #169 (remote actions on a moving ref); its text replaces this line.
+40. Background steps and parallel step groups aren't run end to end: mockci doesn't simulate them, so the `wait-all:`
+    before the record step is checked only in generated YAML (`tests/github_step_groups.rs`).
 
 ## Next
 

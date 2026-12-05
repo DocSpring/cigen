@@ -81,6 +81,8 @@ error_codes! {
     UnknownModuleParameter,
     /// A module whose parameters, project files or order in `modules:` are wrong
     InvalidModule,
+    /// A job that calls a reusable workflow and has a key only a job with steps can have
+    ReusableCaller,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -135,6 +137,7 @@ mod tests {
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",
+        "reusable_caller",
         "provider_error",
         "error",
     ];

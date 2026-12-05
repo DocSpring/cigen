@@ -1,0 +1,143 @@
+//! A job whose `github:` block has `uses:` calls a reusable workflow. GitHub refuses `runs-on`
+//! and `steps` on such a job, so cigen generates only its `github:` keys and `needs`. It runs no
+//! steps of its own, so it never skips and the planner never plans it, and the config check
+//! refuses anything only a job with steps can have.
+
+mod support;
+
+use serde_json::Value as Json;
+use serde_yaml::Value;
+use support::fixture_repo::FixtureRepo;
+
+const CALLER: &str = "fuzzing:\n        needs: [build]\n        github:\n          \
+    uses: ./.github/workflows/fuzzing.yml\n          if: github.event_name == 'pull_request'\n          \
+    with: { rounds: 3 }\n          secrets: inherit\n";
+
+fn config(skip: &str, caller: &str) -> String {
+    format!(
+        "provider: github\nworkflows:\n  ci:\n{skip}    jobs:\n      \
+         build:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+         steps:\n          - run: cargo build\n      {caller}"
+    )
+}
+
+fn generated(repo: &FixtureRepo) -> Value {
+    let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    serde_yaml::from_str(&text).unwrap()
+}
+
+fn keys(job: &Value) -> Vec<String> {
+    job.as_mapping()
+        .unwrap()
+        .keys()
+        .map(|key| key.as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_caller_job_is_its_github_keys_and_needs_with_no_runner_or_steps() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config("", CALLER))
+        .generate();
+    let workflow = generated(&repo);
+    let job = &workflow["jobs"]["fuzzing"];
+    assert_eq!(
+        keys(job),
+        ["if", "secrets", "uses", "with", "needs"],
+        "{job:?}"
+    );
+    assert_eq!(job["uses"], Value::from("./.github/workflows/fuzzing.yml"));
+    assert_eq!(job["secrets"], Value::from("inherit"));
+    assert_eq!(job["with"]["rounds"], Value::from(3));
+    assert_eq!(
+        job["needs"],
+        serde_yaml::from_str::<Value>("[build]").unwrap()
+    );
+}
+
+#[test]
+fn under_the_planner_a_caller_is_never_planned_and_its_needs_run() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config("    skip: planner\n", CALLER))
+        .generate();
+    let workflow = generated(&repo);
+    let job = &workflow["jobs"]["fuzzing"];
+    assert!(
+        job.get("runs-on").is_none() && job.get("steps").is_none(),
+        "{job:?}"
+    );
+    let needs: Vec<&str> = job["needs"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|need| need.as_str().unwrap())
+        .collect();
+    assert!(needs.contains(&"build"), "{needs:?}");
+
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["plan", "--format", "json", "--workflow", "ci"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let plan: Json = serde_json::from_slice(&output.stdout).unwrap();
+    let jobs = plan["workflows"][0]["jobs"].as_array().unwrap();
+    let find = |id: &str| jobs.iter().find(|job| job["id"] == id).unwrap();
+    assert_eq!(find("fuzzing")["verdict"], "runs", "{plan}");
+    assert!(
+        find("fuzzing")["reason"]
+            .as_str()
+            .unwrap()
+            .contains("calls a reusable workflow"),
+        "{plan}"
+    );
+    // It always runs, so what it needs runs too.
+    assert_eq!(find("build")["verdict"], "runs", "{plan}");
+}
+
+fn validate_errors(caller: &str) -> Vec<String> {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config("", caller));
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--config", ".cigen", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: Json = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["valid"], false, "{report}");
+    report["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|error| error["code"] == "reusable_caller")
+        .map(|error| error["message"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn steps_inputs_and_keys_github_refuses_on_a_caller_are_errors() {
+    let errors = validate_errors(&format!(
+        "{CALLER}        inputs: ['fuzz/**']\n        steps:\n          - run: make fuzz\n"
+    ));
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("can't have `inputs`")),
+        "{errors:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("can't have `steps`")),
+        "{errors:?}"
+    );
+
+    let errors = validate_errors(&format!("{CALLER}          runs-on: ubuntu-latest\n"));
+    assert_eq!(
+        errors,
+        [
+            "job `fuzzing` calls a reusable workflow, and GitHub doesn't allow `runs-on` on such a job"
+        ]
+    );
+}

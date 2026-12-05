@@ -22,6 +22,10 @@ pub fn pass_key(id: &str, hash: &str) -> String {
 /// The reason given for a job that runs GitHub's own matrix (`strategy`).
 pub const GITHUB_MATRIX: &str = "it runs GitHub's own matrix, so each entry checks its own pass";
 
+/// The reason given for a job that calls a reusable workflow (`github: { uses }`).
+pub const REUSABLE_CALLER: &str =
+    "it calls a reusable workflow, whose own jobs check nothing cigen hashes";
+
 /// The reason given for a job whose own `if` calls `failure()`, `always()` or `cancelled()`.
 pub const SELF_DECIDED: &str =
     "its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs";
@@ -34,6 +38,8 @@ pub fn unplanned_reason(
     let own = condition::configured_condition(job)?;
     Ok(if install_job == Some(job.id.as_str()) {
         Some("it builds the cigen the planner runs")
+    } else if job.extra.contains_key("uses") {
+        Some(REUSABLE_CALLER)
     } else if own.as_deref().is_some_and(condition::decides_itself) {
         // Before the other reasons: such a job mustn't run its needs for them, as a job the
         // planner always runs would (a notify job with `if: failure()` would run every job).

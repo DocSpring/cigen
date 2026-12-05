@@ -8,7 +8,7 @@ use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
 use crate::skip::{Matrix, build_skip_flow};
-use crate::steps::apply_condition;
+use crate::steps::{apply_condition, apply_step_condition};
 use crate::user_steps::render_steps;
 use crate::yaml::{map_from_string_map, parse_yaml_value};
 use anyhow::Context as _;
@@ -57,6 +57,9 @@ pub(crate) fn render_job(
     cigen_from: Option<&str>,
     planning: Option<&Planning>,
 ) -> anyhow::Result<Mapping> {
+    if job.extra.contains_key("uses") {
+        return reusable_caller(job, planning);
+    }
     let mut job_map = Mapping::new();
     // A planned job is looked up by the planner and recorded by the gate: it only hashes.
     let planned = planning.is_some_and(|planning| planning.is_planned(&job.id));
@@ -72,7 +75,8 @@ pub(crate) fn render_job(
             job_map.insert(runs_on_key.clone(), runs_on_value);
         }
         if let Some(container_value) = container {
-            job_map.insert(Value::String("container".into()), container_value);
+            let merged = merge_container(job, container_value, job_map.get("container"))?;
+            job_map.insert(Value::String("container".into()), merged);
         }
     }
 
@@ -209,12 +213,24 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, node_step)));
     }
 
+    // A background step that fails fails the job only at the next `wait`, or at GitHub's own
+    // `wait-all` after the last step, so a pass recorded before then could hide its failure.
+    // Anything but a literal `false` (an expression) may run in the background.
+    let background = user_steps.iter().any(|step| {
+        step.get("background")
+            .is_some_and(|value| *value != Value::Bool(false))
+    });
+
     // PHASE 4: User-defined steps (only if not skipped)
     for mut rendered in user_steps {
         if let Some(condition) = skip_condition {
-            apply_condition(&mut rendered, condition);
+            apply_step_condition(&mut rendered, condition);
         }
         steps.push(Value::Mapping(rendered));
+    }
+
+    if background && (skip_flow.is_some() || planned) {
+        steps.push(Value::Mapping(wait_for_background_steps()));
     }
 
     // PHASE 5: Record completion (only if not skipped)
@@ -239,6 +255,83 @@ pub(crate) fn render_job(
     }
 
     Ok(job_map)
+}
+
+/// The container a job runs in when its `image:` is a container image: that image, with the
+/// other keys of its `github: { container }` (`options`, `env`, `ports`, `volumes`,
+/// `credentials`), which cigen passes through. The two must name the same image if both do.
+fn merge_container(
+    job: &JobDefinition,
+    generated: Value,
+    given: Option<&Value>,
+) -> anyhow::Result<Value> {
+    let conflict = |other: &str| {
+        anyhow::anyhow!(
+            "job `{}` has `image: {}` and `github: {{ container: {{ image: {other} }} }}`: keep one, or make them the same image",
+            job.id,
+            job.image
+        )
+    };
+    match given {
+        None => Ok(generated),
+        Some(Value::String(image)) if *image == job.image => Ok(generated),
+        Some(Value::String(image)) => Err(conflict(image)),
+        Some(Value::Mapping(given)) => {
+            match given.get("image") {
+                Some(Value::String(image)) if *image != job.image => return Err(conflict(image)),
+                Some(Value::String(_)) | None => {}
+                Some(other) => return Err(conflict(&format!("{other:?}"))),
+            }
+            let Value::Mapping(mut merged) = generated else {
+                anyhow::bail!(
+                    "the generated container for job `{}` isn't a mapping",
+                    job.id
+                );
+            };
+            for (key, value) in given {
+                if key.as_str() != Some("image") {
+                    merged.insert(key.clone(), value.clone());
+                }
+            }
+            Ok(Value::Mapping(merged))
+        }
+        Some(other) => anyhow::bail!(
+            "job `{}`'s `github: {{ container }}` must be an image name or a mapping, found {other:?}",
+            job.id
+        ),
+    }
+}
+
+/// A job that calls a reusable workflow (`github: { uses }`): GitHub refuses `runs-on` and
+/// `steps` on it, so it's its `github:` keys and `needs` and nothing else. It has no inputs (the
+/// config check refuses them), so it never skips and the planner never plans it; under the
+/// planner it's guarded like any job it doesn't plan.
+fn reusable_caller(job: &JobDefinition, planning: Option<&Planning>) -> anyhow::Result<Mapping> {
+    let mut job_map = Mapping::new();
+    for (key, value_yaml) in &job.extra {
+        job_map.insert(Value::String(key.clone()), parse_yaml_value(value_yaml));
+    }
+    if !job.needs.is_empty() {
+        job_map.insert(
+            Value::String("needs".into()),
+            Value::Sequence(job.needs.iter().cloned().map(Value::String).collect()),
+        );
+    }
+    if let Some(planning) = planning {
+        planning.guard(job, &mut job_map)?;
+    }
+    Ok(job_map)
+}
+
+/// `wait-all`, before a job records its pass: it fails if any background step failed.
+fn wait_for_background_steps() -> Mapping {
+    let mut step = Mapping::new();
+    step.insert(
+        "name".into(),
+        "Wait for background steps before recording the pass".into(),
+    );
+    step.insert("wait-all".into(), Value::Null);
+    step
 }
 
 /// A planned job's last step: sets `cigen_passed=true` only when every step before it succeeded.

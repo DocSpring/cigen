@@ -113,6 +113,43 @@ workflows:
             when: always
 ```
 
+### GitHub step groups
+
+On GitHub, a step can run in the background (`background: true`), and GitHub's
+[step groups](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsparallel)
+pass through as written: `parallel:` runs a list of steps at once and waits for them all, and `wait:`, `wait-all:` and
+`cancel:` wait for or stop background steps. Their steps are part of the job's hash like any other.
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      lint:
+        image: node:24
+        inputs: ['src/**']
+        steps:
+          - run: npm ci
+          - parallel:
+              - name: Lint JS
+                run: npm run lint:js
+              - name: Lint CSS
+                run: npm run lint:css
+          - name: Start the server
+            id: server
+            run: npm start
+            background: true
+          - run: npm run test:e2e
+          - cancel: server
+```
+
+When the job finds its pass and skips, each step inside a `parallel:` group gets the skip condition; `wait:`, `wait-all:`
+and `cancel:` steps get none, as GitHub doesn't allow `if:` on them, and they wait for or stop steps that were skipped. A
+background step that fails fails the job only at the next wait, so a job that runs a step in the background gets a
+`wait-all:` step before it records its pass. mockci doesn't simulate step groups or background steps yet.
+
 ## Commands
 
 A command is a named list of steps that jobs can share. Define it under `commands` in `cigen.yml`, or in

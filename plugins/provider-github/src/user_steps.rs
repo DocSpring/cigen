@@ -37,6 +37,10 @@ pub(crate) fn render_steps(
             StepType::Custom(custom) => {
                 let invocation: Value = serde_yaml::from_str(&custom.yaml)
                     .with_context(|| format!("{}: invalid YAML", label()))?;
+                if let Some(step) = github_step_group(&invocation).with_context(label)? {
+                    rendered.push(step);
+                    continue;
+                }
                 let (name, given) = parse_invocation(&invocation).with_context(label)?;
                 rendered.extend(
                     inline_command(&name, &given, context, stack)
@@ -46,6 +50,39 @@ pub(crate) fn render_steps(
         }
     }
     Ok(rendered)
+}
+
+/// GitHub's own steps that run or wait for other steps: `parallel:` (a group of steps run at
+/// once), `wait:`, `wait-all:` and `cancel:` (on `background: true` steps). They pass through as
+/// written; their steps are hashed like any other, since a job's hash covers its steps.
+pub(crate) const STEP_GROUP_KEYS: &[&str] = &["parallel", "wait", "wait-all", "cancel"];
+
+fn github_step_group(step: &Value) -> Result<Option<Mapping>> {
+    let Value::Mapping(mapping) = step else {
+        return Ok(None);
+    };
+    let Some(key) = STEP_GROUP_KEYS
+        .iter()
+        .find(|key| mapping.contains_key(**key))
+    else {
+        return Ok(None);
+    };
+    if *key == "parallel" {
+        let steps = mapping.get("parallel").and_then(Value::as_sequence);
+        let valid = steps.is_some_and(|steps| {
+            !steps.is_empty()
+                && steps.iter().all(|step| {
+                    step.as_mapping()
+                        .is_some_and(|step| step.contains_key("run") || step.contains_key("uses"))
+                })
+        });
+        if !valid {
+            bail!(
+                "`parallel:` must be a list of steps, each with `run:` or `uses:` (GitHub's step groups)"
+            );
+        }
+    }
+    Ok(Some(mapping.clone()))
 }
 
 /// `- setup_db` or `- setup_db: { name: test }`.
