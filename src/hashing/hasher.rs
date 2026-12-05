@@ -225,7 +225,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         for pin in &derived.floating {
             let resolution = super::floating::resolve(pin);
             if pin.toolchain == "rust" && super::floating::is_checksum(&resolution.value) {
-                own_rust_channels.insert(pin.channel.clone(), resolution.value.clone());
+                // By the toolchain rustup installs: `update-hashes` names its file so.
+                own_rust_channels.insert(pin.rust_toolchain(), resolution.value.clone());
             }
             if let Some(release) = &resolution.release {
                 node_releases.insert(pin.channel.clone(), release.clone());

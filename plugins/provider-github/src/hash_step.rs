@@ -5,7 +5,9 @@ use serde_yaml::{Mapping, Value};
 
 /// Where the hash step writes the job's own Rust channels and the manifests it hashed
 /// (`cigen hash --toolchains`), which `cigen check-toolchains` reads before the job records.
-pub(crate) const TOOLCHAINS_FILE: &str = ".cigen/toolchains.json";
+/// In the runner's temporary directory, not the checkout, so a step that cleans the checkout
+/// (`git clean -xdf`) doesn't remove it.
+pub(crate) const TOOLCHAINS_FILE: &str = "\"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\"";
 
 /// What the hash step passes `cigen hash`.
 pub(crate) struct HashStep<'a> {

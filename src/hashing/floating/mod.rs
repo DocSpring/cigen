@@ -20,7 +20,7 @@ mod planned;
 mod replay;
 mod rust;
 
-pub use channel::{floating as floating_rust_channel, from_file as rust_channel_from_file};
+pub use channel::from_file as rust_channel_from_file;
 pub use context::{ImageContext, image_context, with_image_context};
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
@@ -53,6 +53,10 @@ pub struct FloatingPin {
     /// (Node's: `node_release_<digest of the module's path>`). Not hashed.
     #[serde(skip)]
     pub output: Option<String>,
+    /// The host a Rust toolchain names (`stable-aarch64-apple-darwin`), whose toolchain rustup
+    /// installs, for `cigen check-toolchains`. Not hashed: the name it's in already is.
+    #[serde(skip)]
+    pub host: Option<String>,
 }
 
 /// The `toolchain` of a pin that stands for something the job depends on that cigen can't hash.
@@ -61,11 +65,22 @@ const UNHASHABLE: &str = "unhashable";
 pub const IMAGE: &str = "image";
 
 impl FloatingPin {
-    pub fn rust(channel: String) -> Self {
-        Self {
+    /// The floating Rust toolchain `spec` (`stable`, `1.80-aarch64-apple-darwin`), if it floats.
+    pub fn rust(spec: &str) -> Option<Self> {
+        let channel = channel::floating(spec)?;
+        Some(Self {
             toolchain: "rust".to_string(),
+            host: channel::host(spec),
             channel,
             output: None,
+        })
+    }
+
+    /// The name rustup knows the toolchain by: the channel, with its host when it names one.
+    pub fn rust_toolchain(&self) -> String {
+        match &self.host {
+            Some(host) => format!("{}-{host}", self.channel),
+            None => self.channel.clone(),
         }
     }
 
@@ -77,6 +92,7 @@ impl FloatingPin {
             toolchain: UNHASHABLE.to_string(),
             channel: reason,
             output: None,
+            host: None,
         }
     }
 
@@ -87,6 +103,7 @@ impl FloatingPin {
             toolchain: IMAGE.to_string(),
             channel: reference,
             output: None,
+            host: None,
         }
     }
 
@@ -96,6 +113,7 @@ impl FloatingPin {
             toolchain: "node".to_string(),
             channel: spec,
             output: Some(node_release_output(path)),
+            host: None,
         }
     }
 }
@@ -195,34 +213,13 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
         return image::resolve(channel, &source);
     }
     match source {
-        Source::Live => live_rust(channel),
+        Source::Live => planned::live_rust(channel),
         Source::AsOf { date, channels } => match channels.index() {
             Ok(index) => rust::as_of(channel, &date, index),
             Err(error) => unresolved(&rust::name(channel), error),
         },
         Source::Fixed { .. } => fixed(&rust::name(channel)),
     }
-}
-
-/// A Rust channel now: the checksum its plan resolved, or else the one it has on the dist server.
-fn live_rust(channel: &str) -> Resolution {
-    if let Some(checksum) = planned::planned(channel) {
-        planned::note(channel, &checksum, false);
-        return Resolution {
-            described: format!(
-                "{}'s manifest as the plan resolved it (sha256 {})",
-                rust::name(channel),
-                &checksum[..12]
-            ),
-            value: checksum,
-            release: None,
-        };
-    }
-    let resolution = rust::live(channel);
-    if planned::is_checksum(&resolution.value) {
-        planned::note(channel, &resolution.value, true);
-    }
-    resolution
 }
 
 pub(super) fn fixed(name: &str) -> Resolution {

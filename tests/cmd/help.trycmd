@@ -134,7 +134,7 @@ Options:
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
       --rust-channels <RUST_CHANNELS>
-          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan [env: CIGEN_RUST_CHANNELS=]
+          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
       --toolchains <FILE>
           Write the checksum each of the job's own Rust channels resolved to here, as JSON, for `cigen check-toolchains` to compare with the toolchains the job installs
   -h, --help

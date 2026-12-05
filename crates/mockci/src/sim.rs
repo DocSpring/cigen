@@ -130,6 +130,15 @@ impl Simulator {
         self
     }
 
+    /// A directory of the simulator's own, created on first use and removed with the simulator:
+    /// for state a fake tool keeps across runs, such as a fake `rustup`'s `RUSTUP_HOME`, which
+    /// would otherwise be the host's (steps get the host's `RUSTUP_HOME`).
+    pub fn scratch_dir(&self, name: &str) -> Result<PathBuf> {
+        let dir = self._state.path().join("scratch").join(name);
+        std::fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
     /// Sets an environment variable on the runner, as a self-hosted runner's environment would.
     pub fn runner_env(&mut self, name: &str, value: &str) -> &mut Self {
         self.runner_env.insert(name.to_string(), value.to_string());

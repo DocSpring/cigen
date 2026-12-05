@@ -51,3 +51,33 @@ fn no_file_or_no_checksum_cant_be_checked() {
     let home = home(&[("stable-x86_64-unknown-linux-gnu", "not a checksum")]);
     assert!(installed_checksum(home.path(), "stable", || None).is_err());
 }
+
+#[test]
+fn a_toolchain_that_names_its_host_reads_that_hosts_file() {
+    let home = home(&[
+        ("stable-x86_64-unknown-linux-gnu", "aaaaaaaaaaaaaaaaaaaa"),
+        ("stable-aarch64-apple-darwin", "bbbbbbbbbbbbbbbbbbbb"),
+    ]);
+    let checksum = installed_checksum(home.path(), "stable-aarch64-apple-darwin", || {
+        panic!("the toolchain names its host")
+    })
+    .unwrap();
+    assert_eq!(checksum, "bbbbbbbbbbbbbbbbbbbb");
+}
+
+#[test]
+fn a_missing_or_unreadable_toolchains_file_fails_the_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("cigen-toolchains.json");
+    let check = |file: &std::path::Path| {
+        super::check_toolchains_command(super::CheckToolchainsArgs {
+            file: file.to_path_buf(),
+        })
+        .unwrap()
+    };
+    assert!(!check(&missing), "a missing file must fail closed");
+    fs::write(&missing, "not json").unwrap();
+    assert!(!check(&missing), "an unreadable file must fail closed");
+    fs::write(&missing, "{}").unwrap();
+    assert!(check(&missing), "a job that hashed no channel may record");
+}

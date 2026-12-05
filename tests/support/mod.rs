@@ -18,6 +18,7 @@ pub mod registry;
 pub mod release;
 pub mod replay;
 pub mod ruby;
+pub mod rust_planned;
 pub mod skip;
 
 use assert_cmd::Command;
@@ -34,6 +35,24 @@ pub fn repo_root() -> PathBuf {
 pub fn plugin_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(build_providers)
+}
+
+/// Puts `FAKE_RUSTUP` on the runner, with a `RUSTUP_HOME` of the simulator's own. mockci gives
+/// each step the host's `RUSTUP_HOME`, so the fake would write into the host's real
+/// `update-hashes`, which tests running at once would share.
+pub trait FakeRustup {
+    fn fake_rustup(&mut self) -> &mut Self;
+}
+
+impl FakeRustup for cigen_mockci::Simulator {
+    fn fake_rustup(&mut self) -> &mut Self {
+        let home = self
+            .scratch_dir("rustup")
+            .expect("make the fake rustup's home");
+        self.provide_command("rustup", FAKE_RUSTUP)
+            .expect("provide the fake rustup")
+            .runner_env("RUSTUP_HOME", &home.to_string_lossy())
+    }
 }
 
 /// The local stand-in for the Rust dist server (`tests/fixtures/rust-dist`), so a floating

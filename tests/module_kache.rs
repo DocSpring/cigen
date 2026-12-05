@@ -4,6 +4,8 @@
 
 mod support;
 
+use support::FakeRustup;
+
 use cigen_mockci::{Event, Outcome, RunReport, Simulator};
 use support::fixture_repo::FixtureRepo;
 use support::skip::{WORKFLOW, push, simulator, tests_ran};
@@ -34,8 +36,7 @@ fn fixture(provider: &str) -> FixtureRepo {
 fn kache_simulator(repo: &FixtureRepo) -> Simulator {
     let mut sim = simulator(repo);
     sim.stub_action("Swatinem/rust-cache", [])
-        .provide_command("rustup", support::FAKE_RUSTUP)
-        .unwrap()
+        .fake_rustup()
         .provide_command(
             "cargo",
             "if [ -n \"${RUSTC_WRAPPER:-}\" ] && [ ! -x \"$RUSTC_WRAPPER\" ]; then\n  echo \"error: could not execute process \\`$RUSTC_WRAPPER\\`\" >&2\n  exit 101\nfi\necho \"cargo $* KACHE_ADAPTIVE_INCREMENTAL=${KACHE_ADAPTIVE_INCREMENTAL:-unset}\"\n",

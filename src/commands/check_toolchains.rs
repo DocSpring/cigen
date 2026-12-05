@@ -17,8 +17,9 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Args)]
 pub struct CheckToolchainsArgs {
-    /// The file `cigen hash --toolchains` wrote: each Rust channel the job hashed, with the
-    /// checksum of the manifest it hashed. A missing file means none.
+    /// The file `cigen hash --toolchains` wrote: each Rust toolchain the job hashed, with the
+    /// checksum of the manifest it hashed (`{}` for none). The hash step always writes it, so
+    /// a missing or unreadable file fails the check.
     pub file: PathBuf,
 }
 
@@ -26,12 +27,15 @@ pub struct CheckToolchainsArgs {
 const SHORTEST: usize = 16;
 
 pub fn check_toolchains_command(args: CheckToolchainsArgs) -> Result<bool> {
-    let channels = match std::fs::read_to_string(&args.file) {
-        Ok(text) => serde_json::from_str::<BTreeMap<String, String>>(&text)
-            .with_context(|| format!("reading {}", args.file.display()))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+    // Something removed the file (a step that cleans up), or it isn't what the hash step
+    // wrote: what the job hashed is unknown, so it mustn't record.
+    let channels = match read(&args.file) {
+        Ok(channels) => channels,
         Err(error) => {
-            return Err(error).with_context(|| format!("reading {}", args.file.display()));
+            println!(
+                "::warning title=cigen check-toolchains::can't tell which Rust toolchains the job's hash covered ({error:#}), so the job's pass isn't recorded, and it runs again next time."
+            );
+            return Ok(false);
         }
     };
     if channels.is_empty() {
@@ -68,6 +72,12 @@ pub fn check_toolchains_command(args: CheckToolchainsArgs) -> Result<bool> {
     Ok(all_match)
 }
 
+fn read(file: &Path) -> Result<BTreeMap<String, String>> {
+    let text =
+        std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("parsing {}", file.display()))
+}
+
 /// `$RUSTUP_HOME`, else `.rustup` in the home directory.
 fn rustup_home() -> PathBuf {
     if let Some(home) = std::env::var_os("RUSTUP_HOME").filter(|home| !home.is_empty()) {
@@ -102,6 +112,10 @@ fn installed_checksum(
     host: impl FnOnce() -> Option<String>,
 ) -> Result<String> {
     let dir = home.join("update-hashes");
+    // A toolchain that names its host (`stable-aarch64-apple-darwin`) is its file's name.
+    if dir.join(channel).is_file() {
+        return read_checksum(&dir.join(channel));
+    }
     let prefix = format!("{channel}-");
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .with_context(|| format!("no {}", dir.display()))?
@@ -122,9 +136,12 @@ fn installed_checksum(
             name
         }
     };
-    let path = dir.join(&name);
+    read_checksum(&dir.join(&name))
+}
+
+fn read_checksum(path: &Path) -> Result<String> {
     let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let checksum = text.trim().to_ascii_lowercase();
     if checksum.len() < SHORTEST || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         anyhow::bail!("{} doesn't hold a checksum", path.display());

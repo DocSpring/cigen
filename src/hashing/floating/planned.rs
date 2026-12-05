@@ -3,6 +3,7 @@
 //! reach the dist server, and a release between the plan and the job doesn't change the job's
 //! hash. And the record of what each Rust channel resolved to while hashing, which the plan
 //! hands on and `cigen check-toolchains` compares with the toolchain the job installed.
+use super::Resolution;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
@@ -35,7 +36,7 @@ pub(super) fn planned(channel: &str) -> Option<String> {
 
 /// Whether a planner passed any channels: a job that then fetches one itself may hash a
 /// different manifest from its plan's, which isn't a bug.
-fn planning() -> bool {
+pub(super) fn planning() -> bool {
     PLANNED.with(|current| !current.borrow().is_empty())
 }
 
@@ -61,4 +62,35 @@ pub fn take_resolved_rust_channels() -> BTreeMap<String, String> {
 /// so its hash can differ from its plan's.
 pub fn resolved_a_rust_channel_itself() -> bool {
     SELF_RESOLVED.with(Cell::get)
+}
+
+/// A Rust channel now: the checksum its plan resolved, or else the one it has on the dist server.
+pub(super) fn live_rust(channel: &str) -> Resolution {
+    if let Some(checksum) = planned(channel) {
+        note(channel, &checksum, false);
+        return Resolution {
+            described: format!(
+                "{}'s manifest as the plan resolved it (sha256 {})",
+                super::rust::name(channel),
+                &checksum[..12]
+            ),
+            value: checksum,
+            release: None,
+        };
+    }
+    if planning() {
+        let message = format!(
+            "the plan handed this job Rust channels, but not `{channel}`, so the job resolves it itself, and its hash can differ from the plan's"
+        );
+        crate::report::warn(
+            "unplanned_rust_channel",
+            message.clone(),
+            format!("warning: {message}"),
+        );
+    }
+    let resolution = super::rust::live(channel);
+    if is_checksum(&resolution.value) {
+        note(channel, &resolution.value, true);
+    }
+    resolution
 }

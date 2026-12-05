@@ -410,7 +410,7 @@ jobs:
           --modules-digest 843100b47a9f9abb \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
-          --toolchains .cigen/toolchains.json \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
@@ -434,7 +434,7 @@ jobs:
       id: cigen_passed
       if: ${{ success() }}
       run: |
-        if cigen check-toolchains .cigen/toolchains.json; then
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
           echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
         fi
       shell: bash

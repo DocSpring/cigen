@@ -28,7 +28,7 @@ jobs:
           --job cross_browser \
           --base-dir . \
           --modules-digest 70c61e8ed4306d71 \
-          --toolchains .cigen/toolchains.json \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -92,7 +92,7 @@ jobs:
       id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        if ! cigen check-toolchains .cigen/toolchains.json; then
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
           exit 0
         fi
         sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" cross_browser
@@ -125,7 +125,7 @@ jobs:
           --job e2e \
           --base-dir . \
           --modules-digest 572c590e25b92bd8 \
-          --toolchains .cigen/toolchains.json \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -237,7 +237,7 @@ jobs:
       id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        if ! cigen check-toolchains .cigen/toolchains.json; then
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
           exit 0
         fi
         sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" e2e

@@ -55,6 +55,7 @@ pub(super) fn planned_rust_channels(json: Option<&str>) -> BTreeMap<String, Stri
     };
     channels
         .into_iter()
+        .map(|(channel, checksum)| (channel, checksum.trim().to_ascii_lowercase()))
         .filter(|(channel, checksum)| {
             let valid = cigen::hashing::floating::is_checksum(checksum);
             if !valid {
@@ -202,6 +203,8 @@ mod tests {
         let channels = planned_rust_channels(Some(&json));
         assert_eq!(channels.len(), 1, "{channels:?}");
         assert_eq!(channels["stable"], good);
+        let upper = planned_rust_channels(Some(&format!(r#"{{"stable":"{}"}}"#, "A".repeat(64))));
+        assert_eq!(upper["stable"], good, "a checksum is hashed lowercased");
         assert!(planned_rust_channels(Some("[1]")).is_empty());
         assert!(planned_rust_channels(Some("")).is_empty());
         assert!(planned_rust_channels(None).is_empty());

@@ -554,15 +554,18 @@ Checks, before a job records its pass, that the Rust toolchains it installed are
 the one `cigen hash --toolchains` wrote: each floating channel the job's hash resolved, with the manifest's sha256.
 
 ```sh
-cigen check-toolchains .cigen/toolchains.json
+cigen check-toolchains "$RUNNER_TEMP/cigen-toolchains.json"
 ```
 
-For each channel it reads the start of the manifest checksum rustup kept when it installed or updated the toolchain
-(`$RUSTUP_HOME/update-hashes/<channel>-<host>`, `~/.rustup` by default; the host from `rustup show`). It exits 0 when
-every one matches, or when the file is missing or names no channel. On a mismatch, or when it can't tell, it prints a
-warning annotation naming the channel and both checksums and exits 1, and the generated record step then records
-nothing, so the job runs again next time. The job's own result doesn't change. Generated workflows run it in each module
-job's record step.
+For each toolchain it reads the start of the manifest checksum rustup kept when it installed or updated it
+(`$RUSTUP_HOME/update-hashes/<channel>-<host>`, `~/.rustup` by default). The host is the one the toolchain names
+(`stable-aarch64-apple-darwin`), else rustup's default host (`rustup show`) when it has the channel for several. It
+exits 0 when every one matches, or when the file names none (`{}`). On a mismatch, or when it can't tell, it prints a
+warning annotation naming the toolchain and both checksums and exits 1, and the generated record step then records
+nothing, so the job runs again next time. A missing or unreadable file can't tell: the hash step always writes one, so
+something removed it. The job's own result doesn't change. Generated workflows run it in each module job's record
+step, with the file outside the checkout (`$RUNNER_TEMP` on GitHub, `$TMPDIR` on CircleCI), where a `git clean`
+doesn't reach it.
 
 ## `cigen replay`
 

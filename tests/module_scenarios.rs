@@ -4,6 +4,8 @@
 
 mod support;
 
+use support::FakeRustup;
+
 use cigen_mockci::{RunReport, Simulator};
 use support::fixture_repo::FixtureRepo;
 use support::skip::{WORKFLOW, push, simulator, tests_ran};
@@ -29,8 +31,7 @@ fn rust_fixture() -> FixtureRepo {
 fn rust_simulator(repo: &FixtureRepo) -> Simulator {
     let mut sim = simulator(repo);
     sim.stub_action("Swatinem/rust-cache", [])
-        .provide_command("rustup", support::FAKE_RUSTUP)
-        .unwrap()
+        .fake_rustup()
         .provide_command("cargo", "echo \"cargo $*\"\n")
         .unwrap();
     sim
