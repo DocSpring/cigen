@@ -56,16 +56,26 @@ impl Node {
             )
         });
         match &self.version {
-            Version::File { file, .. } => {
-                with.insert("node-version-file".to_string(), Value::from(file.clone()));
-                // setup-node reads the file when `node-version` is empty.
-                if let Some(output) = &hashed {
+            Version::File { file, .. } => match &hashed {
+                // setup-node reads the file only when `node-version` is empty, and warns when it
+                // gets both, so the file goes in only when the output is empty.
+                Some(output) => {
                     with.insert(
                         "node-version".to_string(),
                         Value::from(format!("${{{{ {output} }}}}")),
                     );
+                    with.insert(
+                        "node-version-file".to_string(),
+                        Value::from(format!(
+                            "${{{{ {output} == '' && '{}' || '' }}}}",
+                            file.replace('\'', "''")
+                        )),
+                    );
                 }
-            }
+                None => {
+                    with.insert("node-version-file".to_string(), Value::from(file.clone()));
+                }
+            },
             Version::Given(version) | Version::Engines { range: version, .. } => {
                 let value = match &hashed {
                     Some(output) => {
@@ -80,7 +90,10 @@ impl Node {
         // Where setup-node gets the version as written (no hash step, or it couldn't resolve):
         // it takes any Node in the runner's tool cache that satisfies a loose version, and
         // hosted images get new releases days or weeks late, so it must look for the newest.
-        if loose.is_some() {
+        // setup-node reads a version file when the job runs, and it can hold a loose version
+        // by then, so a version file always gets it: the steps then don't depend on what the
+        // file says, and editing it doesn't make the generated config stale.
+        if loose.is_some() || matches!(self.version, Version::File { .. }) {
             with.insert("check-latest".to_string(), Value::from(true));
         }
         if self.cache {
