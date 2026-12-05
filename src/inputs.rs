@@ -21,6 +21,7 @@
 mod images;
 mod named;
 mod packages;
+mod step_files;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
@@ -29,7 +30,9 @@ use packages::package_manager;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::path::{Component, Path};
+use std::path::Path;
+pub(crate) use step_files::project_path;
+use step_files::words;
 
 /// Toolchain version files, hashed into every job that has them in its project root.
 pub const TOOLCHAIN_PINS: &[&str] = &[
@@ -132,11 +135,17 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.config.sort();
 
-    let mut named = named::Named::new(project_root);
     let mut steps = vec![serde_json::to_value(&job.steps)?];
     for name in &commands {
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
+    let mut named = named::Named::new(
+        project_root,
+        crate::pathspec::submodule_pins(project_root)?
+            .into_keys()
+            .map(|path| crate::pathspec::slash(&path))
+            .collect(),
+    );
     for value in &steps {
         named.steps(value)?;
     }
@@ -188,27 +197,6 @@ fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
         }
         _ => {}
     }
-}
-
-/// The words of a step's text: split on whitespace, quotes and shell punctuation, so
-/// `FOO=1 ./bin/run --config=ci/a.yml` gives `./bin/run` and `ci/a.yml`.
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=,{}[]".contains(c))
-        .filter(|word| !word.is_empty())
-}
-
-/// A word as a path inside the project, or None for absolute paths and paths that leave it.
-pub(crate) fn project_path(word: &str) -> Option<String> {
-    let path = Path::new(word.strip_prefix("./").unwrap_or(word));
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => parts.push(part.to_str()?),
-            Component::CurDir => {}
-            _ => return None,
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// JSON with object keys sorted, so equal values always hash the same.

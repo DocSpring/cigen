@@ -217,7 +217,8 @@ fn hashes(
     Ok(outputs)
 }
 
-/// `<name>=<value>` flags, each name at most once.
+/// `--<flag> <name>=<value>` flags that give each name one value (`--hash`, `--hit`,
+/// `--always`), so a repeated name is refused.
 fn pairs(values: &[String], flag: &str) -> Result<Vec<(String, String)>> {
     let mut seen = std::collections::BTreeSet::new();
     values
@@ -254,8 +255,23 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         let hit = hits.get(&name).cloned().unwrap_or_default();
         lookups.planned.insert(name, hit);
     }
-    for (job, need) in pairs(&args.needs, "needs")? {
+    for (job, need) in edges(&args.needs)? {
         lookups.needs.entry(job).or_default().insert(need);
     }
     Ok(lookups)
+}
+
+/// `--needs <job>=<need>`, one per edge of the job graph: a job with several needs is named once
+/// for each, so unlike `pairs` a name may repeat (and an edge given twice is the same edge).
+fn edges(values: &[String]) -> Result<Vec<(String, String)>> {
+    values
+        .iter()
+        .map(|pair| {
+            let (job, need) = pair
+                .split_once('=')
+                .filter(|(job, need)| !job.is_empty() && !need.is_empty())
+                .with_context(|| format!("`--needs {pair}` should be `<job>=<a job it needs>`"))?;
+            Ok((job.to_string(), need.to_string()))
+        })
+        .collect()
 }

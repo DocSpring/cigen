@@ -90,6 +90,7 @@ fn render(job: &JobHash) -> String {
         let pattern = PatternFiles {
             pattern: derived.pattern.clone(),
             files: derived.files.clone(),
+            submodules: derived.submodules.clone(),
         };
         push_pattern(&mut out, "  ", &pattern, &format!("{}, ", derived.reason));
     }
@@ -123,13 +124,25 @@ fn render(job: &JobHash) -> String {
 
 /// A pattern with how many files it matches, then the files.
 fn push_pattern(out: &mut String, indent: &str, pattern: &PatternFiles, note: &str) {
-    let count = match pattern.files.len() {
+    let mut count = match pattern.files.len() {
         0 => "no files".to_string(),
         1 => "1 file".to_string(),
         n => format!("{n} files"),
     };
+    match pattern.submodules.len() {
+        0 => {}
+        1 => count.push_str(", 1 submodule"),
+        n => count.push_str(&format!(", {n} submodules")),
+    }
     out.push_str(&format!("{indent}{} ({note}{count})\n", pattern.pattern));
     for file in &pattern.files {
         out.push_str(&format!("{indent}  {file}\n"));
+    }
+    // A submodule counts by the commit it's pinned to, not by the files in it.
+    for submodule in &pattern.submodules {
+        out.push_str(&format!(
+            "{indent}  submodule {} at {}\n",
+            submodule.path, submodule.pin
+        ));
     }
 }

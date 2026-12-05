@@ -68,16 +68,24 @@ fn a_toolchain_that_names_its_host_reads_that_hosts_file() {
 #[test]
 fn a_missing_or_unreadable_toolchains_file_fails_the_check() {
     let dir = tempfile::tempdir().unwrap();
-    let missing = dir.path().join("cigen-toolchains.json");
-    let check = |file: &std::path::Path| {
+    let file = dir.path().join("cigen-toolchains.json");
+    let check = |hash: &str| {
         super::check_toolchains_command(super::CheckToolchainsArgs {
-            file: file.to_path_buf(),
+            file: file.clone(),
+            hash: hash.to_string(),
         })
         .unwrap()
     };
-    assert!(!check(&missing), "a missing file must fail closed");
-    fs::write(&missing, "not json").unwrap();
-    assert!(!check(&missing), "an unreadable file must fail closed");
-    fs::write(&missing, "{}").unwrap();
-    assert!(check(&missing), "a job that hashed no channel may record");
+    assert!(!check("abc"), "a missing file must fail closed");
+    fs::write(&file, "not json").unwrap();
+    assert!(!check("abc"), "an unreadable file must fail closed");
+    fs::write(&file, "{}").unwrap();
+    assert!(
+        !check("abc"),
+        "a file a step overwrote with `{{}}` must fail closed"
+    );
+    fs::write(&file, r#"{"hash":"abc","toolchains":{}}"#).unwrap();
+    assert!(check("abc"), "a job that hashed no channel may record");
+    assert!(!check("def"), "another hash's record must fail closed");
+    assert!(!check(""), "no hash to compare must fail closed");
 }

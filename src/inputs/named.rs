@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 /// What a job's steps name, collected by [`Named::steps`].
 pub(super) struct Named<'a> {
     root: &'a Path,
+    /// The project's submodules, relative to `root`
+    submodules: Vec<String>,
     /// Files relative to `root`
     pub files: BTreeSet<String>,
     /// Why the job can't be hashed, for each thing that makes it so
@@ -32,9 +34,10 @@ pub(super) struct Named<'a> {
 }
 
 impl<'a> Named<'a> {
-    pub fn new(root: &'a Path) -> Self {
+    pub fn new(root: &'a Path, submodules: Vec<String>) -> Self {
         Self {
             root,
+            submodules,
             files: BTreeSet::new(),
             unhashable: Vec::new(),
             visited: BTreeSet::new(),
@@ -66,7 +69,11 @@ impl<'a> Named<'a> {
                     let Some(relative) = project_path(word) else {
                         continue;
                     };
-                    if self.root.join(&relative).is_file() {
+                    // A file inside a submodule counts by the submodule's pin, as git tracks it,
+                    // whether the submodule is checked out or not.
+                    if let Some(submodule) = self.submodule_holding(&relative) {
+                        self.files.insert(submodule.clone());
+                    } else if self.root.join(&relative).is_file() {
                         self.files.insert(relative);
                     }
                 }
@@ -75,6 +82,15 @@ impl<'a> Named<'a> {
             Value::Object(map) => map.values().for_each(|item| self.strings(item)),
             _ => {}
         }
+    }
+
+    /// The submodule `relative` is, or is inside, if any.
+    fn submodule_holding(&self, relative: &str) -> Option<&String> {
+        self.submodules.iter().find(|submodule| {
+            relative
+                .strip_prefix(submodule.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
     }
 
     fn cannot(&mut self, uses: &str, why: &str) {
@@ -109,6 +125,11 @@ impl<'a> Named<'a> {
                 return Ok(());
             }
         };
+        // An action in a submodule counts by its pin, checked out or not.
+        if let Some(submodule) = self.submodule_holding(&relative) {
+            self.files.insert(submodule.clone());
+            return Ok(());
+        }
         self.directory(uses, &relative)
     }
 

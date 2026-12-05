@@ -103,8 +103,12 @@ fn five_lines_or_fewer_are_all_asked_for() {
     assert_eq!(kinds(five, 3).len(), 5);
 }
 
+/// With a pool, this machine's own slots come first and then the pool, so they're used while
+/// the pool's boxes are busy; the other lines are the pool's to pick.
 #[test]
-fn a_pool_is_asked_for_alone() {
+fn a_pool_comes_after_this_machines_own_kinds() {
     let config = format!("pool shared\n{SIX}");
-    assert_eq!(kinds(&config, 0), ["shared"]);
+    assert_eq!(kinds(&config, 0), ["mine", "shared"]);
+    assert_eq!(kinds(&format!("{SIX}pool shared\n"), 3), ["mine", "shared"]);
+    assert_eq!(kinds("pool shared\nb1 k1\nb2 k2\n", 0), ["shared"]);
 }

@@ -193,7 +193,12 @@ fn gemfile(root: &std::path::Path, path: &str) -> Result<(String, String)> {
         .filter(|(file, _)| root.join(file).is_file())
         .collect();
     match found.as_slice() {
-        [] => bail!("there's no `Gemfile` in `{path}`; set `path:` to the directory that has it"),
+        [] => match super::in_unchecked_submodule(root, path) {
+            Some(error) => Err(error),
+            None => {
+                bail!("there's no `Gemfile` in `{path}`; set `path:` to the directory that has it")
+            }
+        },
         [one] => Ok(one.clone()),
         _ => bail!(
             "`{}` and `{}` are both in `{path}`, and Bundler refuses that; keep one",
