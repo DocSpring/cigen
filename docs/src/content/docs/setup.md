@@ -106,9 +106,11 @@ cigen generate
 ```
 
 Delete each original workflow file you converted, unless its replacement has the same name (cigen overwrites that one),
-or both run. Commit the config and the generated workflows together. Never edit a generated file by hand: change the
-config and generate again. Generated jobs install the cigen release that generated them, and every job with `inputs`
-runs on its first push, then skips when its inputs are unchanged ([skipping](/docs/skipping/)).
+or both run. Commit the config (`cigen.yml` or `.cigen/`), the generated workflows and everything generate writes in
+`.github/cigen/` together: the jobs run the scripts there (`install.sh`, `record.sh` and the like) from the checkout, so
+a job fails if they aren't committed. Never edit a generated file by hand: change the config and generate again.
+Generated jobs install the cigen release that generated them, and every job with `inputs` runs on its first push, then
+skips when its inputs are unchanged ([skipping](/docs/skipping/)).
 
 ## 8. Tell the human
 

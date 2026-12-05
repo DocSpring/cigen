@@ -21,8 +21,9 @@ workflows:
           - run: cargo test --locked
 ```
 
-`cigen generate` writes `.github/workflows/ci.yml`, a plain workflow you commit next to the config. Before the job's own
-steps, it hashes the job's inputs and looks that hash up in GitHub's cache:
+`cigen generate` writes `.github/workflows/ci.yml`, a plain workflow you commit next to the config, together with the
+scripts its steps run in `.github/cigen/`. Before the job's own steps, it hashes the job's inputs and looks that hash up
+in GitHub's cache:
 
 ```yaml
 # generated: .github/workflows/ci.yml (an excerpt)
