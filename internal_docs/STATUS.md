@@ -327,7 +327,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     the default version (the release's `.sha256` for another) and only then sets `RUSTC_WRAPPER`, and after the steps
     `kache daemon stop` and `save_cache` under the job, branch and revision; on
     other branches the shell (`$CIRCLE_BRANCH`, no pipeline value) empties the store before the save. Both set
-    `KACHE_ADAPTIVE_INCREMENTAL=0`. Every `.kache.toml` is an input. No remote stores or Windows yet.
+    `KACHE_ADAPTIVE_INCREMENTAL=0`. Every `.kache.toml` is an input. With `remote` (an S3-compatible bucket, region,
+    `https://` endpoint and prefix, all in the hash), kache shares compiles through the bucket, with the keys from the
+    `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. GitHub: kache-action's `s3-*` inputs; the job names
+    `write_environment` (`kache-write`, `null` for none) only on a push to `save_branch`, with `deployment: false`, so
+    that environment's write keys replace the repository's read-only ones there alone, and `save-cache` (which turns S3
+    uploads off) follows the same condition, with no `github-cache` or `cache-key-prefix` (kache-action uses no Actions
+    cache with a remote); a module key the job's own `github:` sets is refused
+    (`Expansion::github_job`). CircleCI: a `KACHE_CONFIG` file with the remote, read-only (and
+    `KACHE_REMOTE_READONLY=1`) off `save_branch`. No other remote stores, and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
     or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
@@ -387,7 +395,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
       Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
       `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`), each written only when a step runs it, so
-      each step is one line. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
+      each step is one line. Each script starts with `#!/bin/sh` (steps run it with `sh`; the shebang is for
+      shellcheck's SC2148), checked by `tests/generated_scripts.rs`. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
       with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
       repository's `info/exclude` (found with `git rev-parse --git-path`; a newline first when the last line lacks one,
       and a warning rather than a failure when it can't write), so untracked-file checks don't see cigen's state; the
@@ -820,6 +829,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
   planned; only a trusted trigger on `save_branch` saves the store (never `pull_request_target`, `issue_comment` or
   `workflow_run` on `main`); and two jobs save under different keys.
+- `tests/module_kache_remote.rs`: with a `remote`, only a push to `save_branch` names the write environment and gets
+  its keys and `save-cache: true`; another branch, a pull request, a schedule, and `pull_request_target` and
+  `workflow_run` on `main` get the repository's read-only keys; a fork's pull request gets no keys and goes green; a
+  change to the bucket, endpoint or prefix reruns the job; a job that sets its own `environment` is refused.
+- `tests/mockci_environments.rs`: mockci's environments: an environment named by an expression replaces only its own
+  secrets, a name of `''` names none, and a fork gets no secrets.
 - `tests/module_placement.rs`: on GitHub and CircleCI, a job step before `- modules: [ruby]` runs before the ruby
   module's install, the skip check runs before both, a skipped job runs neither (on CircleCI the planner leaves it
   out), and moving the marker reruns the job.
@@ -974,7 +989,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     (until #73 the key had no branch, and a pass on any branch was reused on `main`). But CircleCI's cache is shared
     by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
     `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
-    is always `main`.
+    is always `main`. The same holds for the kache module's remote on CircleCI: a branch that edits its own config can
+    drop the read-only setting, so with write keys the bucket's policy is the only boundary. Restricting them to
+    `save_branch` with a context doesn't work: cigen attaches a job's contexts to every run, and a context restricted
+    to one branch fails every other branch's workflow as unauthorized.
 29. Resolved (PR #99): on CircleCI, a job with `parallelism` never recorded a pass, so it always ran: each container
     would save its own cache, and one container passing doesn't mean the job did.
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
@@ -1089,5 +1107,5 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 ## Next
 
-More modules: an S3-compatible store (and kache's remote store on it); the `narrow_inputs`
+More modules: an S3-compatible pass store; the `narrow_inputs`
 opt-in is in review (PR #26). See "Modules" in DIRECTION.md.

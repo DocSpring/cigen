@@ -10,14 +10,17 @@ right. This page lists what's planned, in order. What's released is on the other
 
 1. **More modules.** Packaged setups that each add the inputs they know about. `rust`, `node` and `playwright` are in
    0.2.0, and [`services`](/docs/modules/#the-services-module) (Postgres, Redis, MySQL),
-   [`ruby`](/docs/modules/#the-ruby-module) and [`kache`](/docs/modules/#the-kache-module) are in 0.2.1. Next: Docker
-   builds, release matrices, an S3-compatible store and a shared compile cache.
+   [`ruby`](/docs/modules/#the-ruby-module) and [`kache`](/docs/modules/#the-kache-module) are in 0.2.1. From 0.2.2
+   (unreleased), kache can also share compiles through an S3-compatible remote. Next: Docker builds, release matrices
+   and an S3-compatible pass store.
 2. **The planner for GitHub Actions.** [`skip: planner`](/docs/skipping/#the-planner) is in 0.2.1: one job
    hashes every job and looks each up before any starts, jobs that already passed never start a runner, and
    `cigen_gate` is the one required check. Next: planning each entry of a GitHub matrix job, and, under a merge queue,
    `main` reusing the results of the merge group it just tested instead of running those jobs again.
-3. **Pluggable pass-record stores.** The GitHub Actions cache by default, self-hosted stores such as Redis and S3, and an
-   open protocol. If a store can't be reached, everything runs.
+3. **Pluggable pass-record stores.** The GitHub Actions cache by default, and from 0.2.1 any store that speaks cigen's
+   HTTP pass-record protocol, for a GitHub workflow with `skip: planner`
+   ([an HTTP pass store](/docs/skipping/#an-http-pass-store)). Next: self-hosted stores such as Redis and S3. If a store
+   can't be reached, everything runs.
 4. **Agent tools.** [`cigen plan`](/docs/cli/#locally), run locally, previews what the GitHub planner does with each job,
    and why; it's in 0.2.1. Next: the same preview reading a pass store you can reach from your machine, so it
    can say which jobs passed before. (The [JSON schemas](/docs/configuration/#json-schemas),

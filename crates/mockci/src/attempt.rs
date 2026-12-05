@@ -90,6 +90,7 @@ impl Simulator {
                     steps: Vec::new(),
                     outputs: BTreeMap::new(),
                     cache_events: Vec::new(),
+                    environment: None,
                 }
             };
             for (position, step) in report.steps.iter().enumerate() {
