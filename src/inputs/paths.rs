@@ -8,10 +8,9 @@ mod strict;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
-use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
-pub(super) use guard::{may_change_directory, normalize};
+pub(super) use guard::{may_change_directory, normalize, templates_restored};
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
 pub(super) use strict::strict_moves;
@@ -46,9 +45,6 @@ pub(super) struct Rules {
     /// out (`~/project`, `$HOME/project`, `/home/circleci/project`), longest first. Any other
     /// home or absolute path is unknown there, as it may lead back into the checkout.
     circleci: Option<Vec<String>>,
-    /// The job's matrix keys whose every value is a plain word, so `${{ matrix.<key> }}` in an
-    /// argument stands for a word and can't add shell syntax.
-    pub(super) plain_matrix: BTreeSet<String>,
 }
 
 impl Rules {
@@ -71,10 +67,7 @@ impl Rules {
             spellings.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
             spellings
         });
-        Self {
-            circleci,
-            plain_matrix: BTreeSet::new(),
-        }
+        Self { circleci }
     }
 
     /// Whether the job runs on CircleCI.
@@ -106,7 +99,7 @@ impl Rules {
         let rest = text.strip_prefix(ROOT).unwrap_or(text);
         // An absolute path (not from the root) doesn't join: `join` gives None.
         let unplaceable =
-            rest.contains(['$', '`', '~', '*', '?', '[', '{', ':']) || text.is_empty();
+            rest.contains(['$', '`', '~', '*', '?', '[', '{', ':', '<', '>']) || text.is_empty();
         if unplaceable {
             return Place::Unknown;
         }
@@ -144,6 +137,34 @@ pub(super) fn words(text: &str) -> impl Iterator<Item = &str> {
 /// A word as a path inside the project, or None for absolute paths and paths that leave it.
 pub(crate) fn project_path(word: &str) -> Option<String> {
     resolve("", word)
+}
+
+/// Whether reading `path` from `dir` (both inside the project under `root`) steps back with `..`
+/// out of a symbolic link: the kernel follows the link first and goes back from where it leads,
+/// so the name cigen resolves isn't where the path goes.
+pub(super) fn pops_a_link(root: &Path, dir: &str, path: &str) -> bool {
+    let (dir, path) = match path.strip_prefix(ROOT) {
+        Some(rest) => ("", rest.trim_start_matches('/')),
+        None => (dir, path),
+    };
+    let path = path.replace('\\', "/");
+    let mut parts: Vec<String> = (dir.split('/'))
+        .filter(|part| !part.is_empty())
+        .map(String::from)
+        .collect();
+    for component in Path::new(&path).components() {
+        match component {
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+            Component::ParentDir => {
+                if !parts.is_empty() && root.join(parts.join("/")).is_symlink() {
+                    return true;
+                }
+                parts.pop();
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// `word` as a path inside the project when it starts from `dir` (itself a path inside the

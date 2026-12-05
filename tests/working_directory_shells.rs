@@ -125,7 +125,7 @@ fn a_circleci_checkout_path_followed_by_a_variable_always_runs() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("its steps use a path built from a variable"),
+        stderr.contains("its steps hold a path built from a variable"),
         "{stderr}"
     );
 }

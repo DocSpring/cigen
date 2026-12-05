@@ -2,21 +2,12 @@
 
 use super::checks::{REFUSED, check_set, check_words};
 use super::env_files;
+use super::expansions;
 use super::lex::Word;
-use super::runner;
 use super::{
     CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, Stage, changes_directory_otherwise,
     directory_move, sets_errexit,
 };
-use crate::inputs::paths::ROOT;
-use once_cell::sync::Lazy;
-use regex::Regex;
-
-/// Inside a command substitution, an expansion beside a `/`: its commands may open the path.
-static BUILT_INSIDE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?s)^(?:\$\(|`).*(?:/[$`]|(?:\$[A-Za-z_]\w*|\$\{[^}]*\}|\$[0-9?#@*!$-]|\)|`)/)")
-        .expect("a valid regex")
-});
 
 /// Where a command is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,45 +95,6 @@ impl Parser<'_> {
         }
     }
 
-    /// Redirections after a compound command, checked as a simple command's are.
-    pub(super) fn redirections(&mut self) -> Result<(), Refusal> {
-        let at = self.at();
-        let mut redirects = Vec::new();
-        while let Some(kind) = self.peek() {
-            match kind {
-                Kind::Redirect(redirect) => redirects.push(redirect.clone()),
-                _ => break,
-            }
-            self.index += 1;
-        }
-        let targets: Vec<String> = redirects.iter().map(|r| r.target.text.clone()).collect();
-        check_words(&[], &targets, at)?;
-        if redirects
-            .iter()
-            .any(|r| self.builds_a_path(&r.target, r.reads))
-        {
-            return Err(("a path built from a variable", at));
-        }
-        Ok(())
-    }
-
-    /// Whether `word` reads a path built from a variable: when it `opens` a file, an expansion
-    /// beside a `/` other than the workspace root (`$HOME/project` on CircleCI is only the
-    /// root); anywhere, a command substitution holding one, which runs its commands.
-    fn builds_a_path(&self, word: &Word, opens: bool) -> bool {
-        let beside_a_slash = word.expansions.iter().any(|range| {
-            let (before, after) = (&word.text[..range.start], &word.text[range.end..]);
-            (before.ends_with('/') || after.starts_with('/'))
-                && !self
-                    .rules
-                    .rooted(&word.text[range.start..])
-                    .starts_with(ROOT)
-        });
-        let in_a_substitution = (word.expansions.iter())
-            .any(|range| BUILT_INSIDE.is_match(&self.rules.rooted(&word.text[range.clone()])));
-        in_a_substitution || opens && beside_a_slash
-    }
-
     /// Assignments, a command word and its arguments, and redirections, in any order after the
     /// assignments.
     fn simple(&mut self, context: Context) -> Result<(), Refusal> {
@@ -170,15 +122,24 @@ impl Parser<'_> {
             return self.function(&words[0], at);
         }
         check_words(&words, &targets, at)?;
+        let rooted = |text: &str| self.rules.rooted(text);
+        let substitutes = (words.iter())
+            .chain(redirects.iter().map(|r| &r.target))
+            .any(|word| expansions::substitutes_unseen(word, &rooted));
+        if substitutes {
+            return Err(("a command substitution holding a value cigen can't see", at));
+        }
         // A path built from a variable (`sh ./$D/build.sh`, `< "$D/f"`) names a file cigen can't
-        // tell. An assignment only stores it, `echo` and `printf` only print it, and an output
-        // target only writes it. A write to `$GITHUB_ENV` or `$BASH_ENV` has its own check
+        // tell. An assignment only stores it, a command that runs nothing (`echo`, `test`, `rm`;
+        // not a move, whose directory must be placed) only prints, tests or changes it, and an
+        // output target only writes it. A write to `$GITHUB_ENV` or `$BASH_ENV` has its own check
         // (`env_files`).
         let env_write = (words.iter().map(|word| &word.text))
             .chain(&targets)
             .any(|text| env_files::mentions(text));
-        let prints = matches!(words.first(),
-            Some(word) if word.literal && matches!(word.text.as_str(), "echo" | "printf"));
+        let prints = matches!(words.first(), Some(word) if word.literal
+            && expansions::runs_nothing(&word.text)
+            && !matches!(word.text.as_str(), "cd" | "pushd" | "popd"));
         let built = words
             .iter()
             .any(|w| self.builds_a_path(w, !w.assignment && !prints))
@@ -259,11 +220,6 @@ impl Parser<'_> {
         {
             return Err(("a script that may change directory", at));
         }
-        if !prints
-            && runner::runs_an_unnamed_script(&words[first..], &|text| self.rules.rooted(text))
-        {
-            return Err(("a script named by a variable", at));
-        }
         let args: Vec<String> = words[first + 1..]
             .iter()
             .map(|word| self.rules.rooted(&word.text))
@@ -285,6 +241,17 @@ impl Parser<'_> {
         } else {
             Move::Command
         };
+        // A value cigen doesn't see may name a script wherever it stands, except in a command
+        // that runs nothing (`expansions`).
+        let unseen = words[first..]
+            .iter()
+            .any(|word| expansions::unseen(word, &rooted))
+            || redirects
+                .iter()
+                .any(|r| r.reads && expansions::unseen(&r.target, &rooted));
+        if unseen && !expansions::runs_nothing(&name) {
+            return Err(("a value cigen can't see where it may name a script", at));
+        }
         if restricted && step != Move::Command {
             return Err(("a move, `set` or `exit` in a pipeline or after `!`", at));
         }

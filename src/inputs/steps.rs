@@ -13,7 +13,7 @@ use super::paths::{Place, Rules, Shell, unquote};
 use crate::schema::{CigenConfig, Job};
 use anyhow::Result;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// More directory changes than this in one step and cigen stops following them: the job always
@@ -34,6 +34,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 mod actions;
 mod follow;
 mod matrix;
+mod parameters;
 mod shells;
 mod text;
 use shells::{quoted, runner_shell};
@@ -44,6 +45,10 @@ pub(super) struct Walk<'a> {
     rules: Rules,
     /// The project's submodules, relative to `root`: a path inside one counts the submodule.
     submodules: Vec<String>,
+    /// The values each matrix key of the job may take, where cigen knows them all.
+    matrix: BTreeMap<String, BTreeSet<String>>,
+    /// The values each parameter of the command being read may take, where cigen knows them all.
+    parameters: BTreeMap<String, BTreeSet<String>>,
     /// Project files the steps name.
     pub files: BTreeSet<String>,
     /// What the steps name that cigen can't place: each word quoted in backticks as written,
@@ -67,6 +72,8 @@ impl<'a> Walk<'a> {
             root,
             rules: Rules::default(),
             submodules: Vec::new(),
+            matrix: BTreeMap::new(),
+            parameters: BTreeMap::new(),
             files: BTreeSet::new(),
             unplaced: BTreeSet::new(),
         }
@@ -114,7 +121,7 @@ impl<'a> Walk<'a> {
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
         }
-        self.rules.plain_matrix = matrix::plain_keys(job.github.as_ref());
+        self.matrix = matrix::values(job.github.as_ref());
         let blocks = [
             job.github.as_ref(),
             workflow.and_then(|workflow| workflow.github.as_ref()),
@@ -177,10 +184,18 @@ impl<'a> Walk<'a> {
             .filter(|(index, _)| !job.module_steps.contains(index))
             .map(|(_, step)| step)
             .collect();
-        self.value(&serde_json::to_value(own)?, &starts)?;
+        let own = serde_json::to_value(own)?;
+        self.value(&own, &starts)?;
+        // Every step that may call a command: the job's own and the other commands'.
+        let mut calls = vec![own];
+        for name in commands {
+            calls.push(serde_json::to_value(&config.commands[name].steps)?);
+        }
         for name in commands {
             let command = &config.commands[name];
+            self.parameters = parameters::values(name, command, &calls);
             self.value(&serde_json::to_value(&command.steps)?, &starts)?;
+            self.parameters.clear();
             // A parameter's default fills `<< parameters.x >>` when a call leaves it out, so
             // it's read like any other step string (a call's own values are in its step).
             for parameter in command.parameters.values() {

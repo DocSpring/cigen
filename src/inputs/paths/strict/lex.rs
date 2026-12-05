@@ -1,8 +1,6 @@
 //! The strict grammar's words and operators. Anything outside the small set it reads is an
 //! error naming what it met, so a script is read exactly or not at all.
 
-use std::collections::BTreeSet;
-
 /// A word or operator, with where it starts in the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Token {
@@ -49,14 +47,8 @@ fn literal_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "_-./:=@+,~^%".contains(c)
 }
 
-/// The tokens of `text`, or what the grammar doesn't read and where. `plain_matrix` names the
-/// matrix keys whose every value is a plain word (`${{ matrix.<key> }}` may stand in an
-/// argument).
-pub(super) fn tokens(
-    text: &str,
-    windows: bool,
-    plain_matrix: &BTreeSet<String>,
-) -> Result<Vec<Token>, (&'static str, usize)> {
+/// The tokens of `text`, or what the grammar doesn't read and where.
+pub(super) fn tokens(text: &str, windows: bool) -> Result<Vec<Token>, (&'static str, usize)> {
     // A carriage return, a vertical tab, a no-break space or other Unicode whitespace splits
     // words where bash doesn't, and `$[` is arithmetic: none is read.
     for (at, c) in text.char_indices() {
@@ -76,7 +68,6 @@ pub(super) fn tokens(
         chars,
         index: 0,
         windows,
-        plain_matrix,
     };
     let mut out = Vec::new();
     while let Some(token) = lexer.next(out.last().map(|token: &Token| &token.kind))? {
@@ -90,7 +81,6 @@ struct Lexer<'a> {
     chars: Vec<(usize, char)>,
     index: usize,
     windows: bool,
-    plain_matrix: &'a BTreeSet<String>,
 }
 
 impl Lexer<'_> {
@@ -178,6 +168,15 @@ impl Lexer<'_> {
         let mut expansions = Vec::new();
         // The length of the start of the word that's plain, unquoted characters
         let mut plain = None;
+        // `~+` is the current directory, `~-` the last one and `~name` a user's home: none of
+        // them is a path cigen places. A lone `~` or `~/` stays (the home, or CircleCI's root).
+        if self.peek(0) == Some('~')
+            && self.peek(1).is_some_and(|next| {
+                next != '/' && !next.is_whitespace() && !";&|()<>".contains(next)
+            })
+        {
+            return Err(("a `~` other than `~/`", at));
+        }
         while let Some(c) = self.peek(0) {
             let here = self.at();
             if !literal_char(c) {
@@ -208,6 +207,11 @@ impl Lexer<'_> {
                             // Literal under bash and sh; still refused under PowerShell and cmd.
                             Some('$' | '\\' | '`') if self.windows => {
                                 return Err(("a `$`, `\\` or backtick in single quotes", here));
+                            }
+                            // GitHub puts an expression's value in before the shell runs, quotes
+                            // or not.
+                            Some('$') if self.rest().starts_with("${{") => {
+                                return Err(("an expression in single quotes", here));
                             }
                             Some(c) => text.push(c),
                         }

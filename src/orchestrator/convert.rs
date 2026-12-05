@@ -265,14 +265,9 @@ fn skip_flow(
                 Ok(unplaced) => unplaced.into_iter().collect(),
                 Err(error) => vec![format!("a step cigen couldn't read ({error:#})")],
             };
-            let fix = if provider == "github" {
-                "a path in the project, or as `${{ github.workspace }}/<path>`"
-            } else {
-                "a path in the project"
-            };
             eprintln!(
-                "warning: job `{id}` always runs: its steps use {}, which cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow), so it can't tell which files they reach. Write each directory as {fix} to let the job skip.",
-                unplaced.join(", ")
+                "warning: job `{id}` always runs: {}",
+                always_runs::why(&unplaced, provider)
             );
             false
         }
@@ -280,5 +275,6 @@ fn skip_flow(
     }
 }
 
+mod always_runs;
 #[cfg(test)]
 mod tests;

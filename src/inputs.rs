@@ -158,10 +158,12 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     for value in &steps {
         named.steps(value)?;
     }
+    // What the walk couldn't place: from the config alone, the job has no skip flow already
+    // (`unplaced_directories`); what only the checkout shows (a `..` after a symbolic link)
+    // makes it unhashable here, so it runs.
     derived.floating.extend(
-        named
-            .unhashable
-            .into_iter()
+        (named.unhashable.into_iter())
+            .chain(walk.unplaced.iter().cloned())
             .map(crate::hashing::floating::FloatingPin::unhashable),
     );
     let mut files = named.files;

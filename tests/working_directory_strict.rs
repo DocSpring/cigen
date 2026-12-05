@@ -50,7 +50,7 @@ fn a_circleci_here_doc_always_runs() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("job `test` always runs: its steps use a here-doc"),
+        stderr.contains("job `test` always runs: its steps hold a here-doc"),
         "{stderr}"
     );
 }

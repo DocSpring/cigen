@@ -117,19 +117,23 @@ fn a_command_parameters_default_is_read_like_its_step() {
 }
 
 /// The job always runs, and still runs after an edit to the script it runs.
-fn always_runs_and_follows_edits(repo: &FixtureRepo) {
-    always_runs_because(repo, "a script named by a variable");
+fn always_runs_and_follows_edits(repo: &FixtureRepo, why: &str) {
+    always_runs_because(repo, why);
     repo.write("tools/check.sh", "echo checking harder\n");
     let changed = repo.commit("change the script");
     let run = simulator(repo).run(WORKFLOW, &push(&changed)).unwrap();
     assert!(run.job("test").ran("Run tests"), "{run}");
 }
 
-/// Round 10: a template as a runner's script (`sh << parameters.file >>`) names a file cigen
-/// doesn't resolve, so the job always runs.
+/// Round 10, and the eleventh review's ruling: a command's parameter as a runner's script
+/// (`sh << parameters.file >>`) is read with each value it can take (here its default), so the
+/// job hashes that file and an edit to it reruns the job.
 #[test]
-fn a_template_as_a_runners_script_always_runs() {
-    always_runs_and_follows_edits(&command_repo("tools/check.sh", "sh << parameters.file >>"));
+fn a_parameter_as_a_runners_script_is_read_with_its_value() {
+    editing_reruns(
+        &command_repo("tools/check.sh", "sh << parameters.file >>"),
+        "tools/check.sh",
+    );
 }
 
 /// Round 10: an expansion as a runner's script, slash or not, always runs.
@@ -140,6 +144,9 @@ fn a_variable_as_a_runners_script_always_runs() {
         "S=tools/check.sh; bash \"${S}\"",
         "S=tools/check.sh; timeout 60 sh $S",
     ] {
-        always_runs_and_follows_edits(&fixture("", "", &step(command)));
+        always_runs_and_follows_edits(
+            &fixture("", "", &step(command)),
+            "a value cigen can't see where it may name a script",
+        );
     }
 }

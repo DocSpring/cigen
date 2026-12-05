@@ -5,11 +5,12 @@
 //! don't move (see `compound`). Anything else is an error, so whatever the grammar can't read
 //! costs a run, never a skip.
 
+mod built;
 mod checks;
 mod compound;
 mod env_files;
+mod expansions;
 mod lex;
-mod runner;
 
 use super::Rules;
 use super::moves::{
@@ -36,10 +37,28 @@ pub(in crate::inputs) fn strict_moves(
         }
         Err((what, at)) => vec![Move::Unreadable(format!(
             "{what} (`{}`)",
-            line_at(text, at)
+            numbered(text, at)
         ))],
     }
 }
+
+/// The line of `text` holding byte `at`, with each template `guard::normalize` read as a
+/// variable numbered in the order the step holds them (`<<#2>>`), for
+/// [`crate::inputs::paths::templates_restored`] to put the original back.
+fn numbered(text: &str, at: usize) -> String {
+    let at = at.min(text.len());
+    let start = text[..at].rfind('\n').map_or(0, |index| index + 1);
+    let mut index = text[..start].matches(TEMPLATE).count();
+    let mut line = line_at(text, at);
+    while let Some(found) = line.find(TEMPLATE) {
+        line.replace_range(found..found + TEMPLATE.len(), &format!("<<#{index}>>"));
+        index += 1;
+    }
+    line
+}
+
+/// What `guard::normalize` puts in for a template.
+const TEMPLATE: &str = "${CIGEN_TEMPLATE}";
 
 /// The line of `text` holding byte `at`, its blanks collapsed, cut short past 60 characters.
 fn line_at(text: &str, at: usize) -> String {
@@ -80,7 +99,7 @@ fn read(
     subshell_pipes: bool,
     rules: &Rules,
 ) -> Result<Vec<Move>, Refusal> {
-    let tokens = lex::tokens(text, windows, &rules.plain_matrix)?;
+    let tokens = lex::tokens(text, windows)?;
     if windows {
         single_plain_command(&tokens)?;
     }

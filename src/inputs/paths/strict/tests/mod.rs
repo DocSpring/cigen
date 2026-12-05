@@ -75,7 +75,7 @@ fn reads_the_root_as_a_substitution_or_the_workspace() {
 #[test]
 fn an_expansion_in_an_argument_is_read_but_not_placed() {
     assert_eq!(
-        moves("cd a && rustup update \"$(rustup show | cut -d' ' -f1)\" $X ${Y} $?"),
+        moves("cd a && echo \"$(rustup show | cut -d' ' -f1)\" $X ${Y} $?"),
         [Cd("a".into()), And, Command, End]
     );
     assert_eq!(moves("cd \"$D\""), [Cd("$D".into()), End]);
@@ -106,9 +106,12 @@ fn refuses_what_it_doesnt_read() {
         ),
         ("cd a; sh \"$D\"/build.sh", "a path built from a variable"),
         ("cd a; cat x/$(echo y)", "a path built from a variable"),
-        ("cd a; X=$(cat ./$D/f)", "a path built from a variable"),
-        ("cd a; echo \"$(cat $D/f)\"", "a path built from a variable"),
-        ("cd a; cat `cat ${D}/f`", "a path built from a variable"),
+        ("cd a; X=$(cat ./$D/f)", "a command substitution holding"),
+        (
+            "cd a; echo \"$(cat $D/f)\"",
+            "a command substitution holding",
+        ),
+        ("cd a; cat `cat ${D}/f`", "a command substitution holding"),
         ("cd a; cat < \"$D/f\"", "a path built from a variable"),
         (
             "cd a; while read -r x; do :; done < $D/f",
@@ -116,7 +119,7 @@ fn refuses_what_it_doesnt_read() {
         ),
         (
             "cd a; echo x > \"$(cat $D/f)\"",
-            "a path built from a variable",
+            "a command substitution holding",
         ),
         ("cd a; cat <<< x", "a here-string"),
         ("cd a; diff <(ls) b", "a process substitution"),
@@ -298,5 +301,5 @@ fn powershell_and_cmd_scripts_are_read_only_as_one_plain_command() {
     }
 }
 
+mod expansions;
 mod review8;
-mod runner;

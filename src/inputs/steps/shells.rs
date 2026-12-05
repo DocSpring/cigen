@@ -50,6 +50,14 @@ impl Walk<'_> {
                 .insert("a `working-directory` with a quote that never closes".to_string());
             return None;
         };
+        if self
+            .root
+            .is_some_and(|root| crate::inputs::paths::pops_a_link(root, "", &own))
+        {
+            self.unplaced
+                .insert(format!("`{own}`, a `..` after a symbolic link"));
+            return None;
+        }
         Some(self.rules.directory("", &own))
     }
 }

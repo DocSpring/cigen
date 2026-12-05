@@ -180,3 +180,17 @@ fn the_tokenizer_tells_here_docs_from_parameters_and_here_strings() {
     assert_eq!(unquote("'open", false), None);
     assert_eq!(unquote("'tools'/sub", false), Some("tools/sub".to_string()));
 }
+
+/// A template left in a directory (a CircleCI run step's `working_directory: << x >>`), or any
+/// `<` or `>` (which the shell would read as a redirection), isn't a path cigen places.
+#[test]
+fn a_directory_holding_a_template_or_a_redirection_isnt_placed() {
+    for text in [
+        "<< pipeline.parameters.d >>",
+        "tools/<x",
+        "tools>x",
+        "'a<b'",
+    ] {
+        assert_eq!(github("", text), Place::Unknown, "{text}");
+    }
+}

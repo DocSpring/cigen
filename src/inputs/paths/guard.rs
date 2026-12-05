@@ -49,6 +49,23 @@ pub(in crate::inputs) fn normalize(text: &str, circleci: bool) -> String {
     out
 }
 
+/// `message` with each numbered template (`<<#2>>`, from the strict grammar) put back as `text`
+/// wrote it, so a warning shows the step's own text.
+pub(in crate::inputs) fn templates_restored(text: &str, message: &str) -> String {
+    static NUMBERED: Lazy<Regex> = Lazy::new(|| Regex::new(r"<<#(\d+)>>").expect("a valid regex"));
+    let written: Vec<&str> = TEMPLATE
+        .captures_iter(text)
+        .map(|found| found.get(0).map_or("", |all| all.as_str()))
+        .map(|all| all.trim_start_matches(|c| c != '<'))
+        .collect();
+    NUMBERED
+        .replace_all(message, |found: &regex::Captures| {
+            let index: usize = found[1].parse().unwrap_or(usize::MAX);
+            written.get(index).copied().unwrap_or("<< … >>").to_string()
+        })
+        .into_owned()
+}
+
 /// A word that changes directory, or runs text as a script in this shell, at a word boundary.
 static MOVE_WORD: Lazy<Regex> = Lazy::new(|| {
     Regex::new(

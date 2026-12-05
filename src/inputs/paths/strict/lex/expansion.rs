@@ -12,8 +12,7 @@ impl Lexer<'_> {
     /// An expansion at a `$` or backtick, copied into `text` as written: a plain parameter
     /// (`$NAME`, `${NAME}`, `$?`), a default (`${NAME:-word}`, `${NAME-word}`, with a literal
     /// word), a command substitution whose end reads cleanly (its commands run in a subshell),
-    /// `${{ github.workspace }}`, `${{ matrix.<key> }}` for a key whose values are all plain
-    /// words, or a lone `$`. Returns whether it expands; anything else is refused. A word that
+    /// `${{ github.workspace }}`, or a lone `$`. Returns whether it expands; anything else is refused. A word that
     /// expands is never literal, so it can't name a command or a directory cigen places.
     pub(super) fn expansion(&mut self, text: &mut String) -> Result<bool, (&'static str, usize)> {
         let here = self.at();
@@ -27,11 +26,9 @@ impl Lexer<'_> {
             let Some(end) = inner.find("}}") else {
                 return Err(("an expression that never closes", here));
             };
-            let expression = inner[..end].trim();
-            let plain_matrix = expression
-                .strip_prefix("matrix.")
-                .is_some_and(|key| self.plain_matrix.contains(key));
-            if !expression.eq_ignore_ascii_case("github.workspace") && !plain_matrix {
+            // A matrix value cigen knows is put in before the grammar reads the step
+            // (`steps::matrix`); any expression left is a value it doesn't.
+            if !inner[..end].trim().eq_ignore_ascii_case("github.workspace") {
                 return Err(("an expression other than `github.workspace`", here));
             }
             let length = "${{".len() + end + "}}".len();

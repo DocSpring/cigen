@@ -20,7 +20,12 @@ fn refused_because(text: &str, why: &str) {
 #[test]
 fn single_quotes_are_literal_under_bash_and_sh() {
     read("cd a; echo 'export PATH=\"$HOME/bin:$PATH\"' > out");
-    read("cd a; dpkg-query -W -f='${Version}\\n' curl");
+    // Text another program reads may expand a `$` the shell leaves alone (`sh -c 'sh $0'`),
+    // so outside a command that runs nothing it's refused (#126's eleventh review).
+    refused_because(
+        "cd a; dpkg-query -W -f='${Version}\\n' curl",
+        "a value cigen can't see",
+    );
     read("cd a; echo 'a`b`'");
     // Under PowerShell and cmd they're still refused.
     let windows = strict_moves("echo 'a$b'", true, false, &Rules::default());
@@ -66,29 +71,16 @@ fn a_default_that_only_reads_is_an_argument() {
     );
 }
 
+/// A matrix value cigen knows is put in before the grammar reads the step (`steps::matrix`), so
+/// any `${{ matrix.<key> }}` left is a value it doesn't: refused (#126's eleventh review).
 #[test]
-fn a_plain_matrix_value_is_an_argument() {
-    let rules = Rules {
-        plain_matrix: ["target".to_string()].into(),
-        ..Rules::default()
-    };
-    let read = |text: &str| strict_moves(text, false, true, &rules);
-    assert_eq!(
-        read("echo \"${{ matrix.target }}\" ${{matrix.target}}"),
-        [Move::Command, Move::End]
-    );
-    for (text, why) in [
-        ("echo ${{ matrix.other }}", "an expression other than"),
-        ("${{ matrix.target }} x", "a command word"),
-        (
-            "echo ${{ matrix.target && 'x' }}",
-            "an expression other than",
-        ),
+fn a_matrix_expression_left_in_a_step_is_refused() {
+    for text in [
+        "echo ${{ matrix.other }}",
+        "${{ matrix.target }} x",
+        "echo ${{ matrix.target && 'x' }}",
     ] {
-        match read(text).as_slice() {
-            [Move::Unreadable(got)] => assert!(got.contains(why), "{text}: {got}"),
-            other => panic!("{text} was read: {other:?}"),
-        }
+        refused_because(text, "an expression other than");
     }
 }
 

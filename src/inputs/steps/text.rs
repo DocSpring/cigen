@@ -2,8 +2,8 @@
 
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
-    Move, Place, Shell, cd_moves, may_change_directory, normalize, resolve, shell_tokens,
-    strict_moves, words,
+    Move, Place, Shell, cd_moves, may_change_directory, normalize, pops_a_link, resolve,
+    shell_tokens, strict_moves, templates_restored, words,
 };
 use std::collections::BTreeSet;
 
@@ -13,6 +13,20 @@ impl Walk<'_> {
     /// raw-text check can only refuse it more (a script the grammar reads as not moving, whose
     /// text may move, is refused too). Any other text is data the walker reads for paths.
     pub(super) fn text(&mut self, text: &str, starts: &Starts, script: bool) {
+        // A matrix value GitHub puts in: read the text with each, and count what any names.
+        // A command's parameter, from its default or a call: likewise.
+        if let Some(texts) = super::parameters::instances(text, &self.parameters) {
+            for text in texts {
+                self.text(&text, starts, script);
+            }
+            return;
+        }
+        if let Some(texts) = super::matrix::instances(text, &self.matrix) {
+            for text in texts {
+                self.text(&text, starts, script);
+            }
+            return;
+        }
         let normalized = normalize(text, self.rules.circleci());
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
@@ -22,7 +36,13 @@ impl Walk<'_> {
                 .map(|token| self.rules.rooted(token))
                 .collect();
             let moves = if script {
-                let moves = strict_moves(&normalized, shell.windows, subshell_pipes, &self.rules);
+                let moves = strict_moves(&normalized, shell.windows, subshell_pipes, &self.rules)
+                    .into_iter()
+                    .map(|step| match step {
+                        Move::Unreadable(why) => Move::Unreadable(templates_restored(text, &why)),
+                        step => step,
+                    })
+                    .collect::<Vec<_>>();
                 let reads_a_move = moves
                     .iter()
                     .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));
@@ -75,6 +95,15 @@ impl Walk<'_> {
         let mut dirs = starts.dirs.clone();
         dirs.insert(starts.start.clone());
         dirs.extend(followed);
+        // A `..` after a symbolic link goes back from where the link leads, not from its name.
+        let through_a_link = (targets.iter().map(|target| target.as_str()))
+            .chain(words(text))
+            .find(|path| dirs.iter().any(|dir| pops_a_link(root, dir, path)));
+        if let Some(path) = through_a_link {
+            self.unplaced
+                .insert(format!("`{path}`, a `..` after a symbolic link"));
+            return;
+        }
         for target in targets {
             let reached: Vec<String> = dirs
                 .iter()

@@ -75,7 +75,7 @@ fn too_many_cds_always_run() {
     );
     let warning = always_runs_warning(&repo).expect("a warning");
     assert!(
-        warning.contains("use 70 directory changes in one step (cigen follows up to 64),"),
+        warning.contains("hold 70 directory changes in one step (cigen follows up to 64),"),
         "{warning}"
     );
 }

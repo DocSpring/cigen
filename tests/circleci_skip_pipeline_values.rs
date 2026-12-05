@@ -54,6 +54,9 @@ fn none() -> serde_json::Value {
     serde_json::json!({})
 }
 
+// The value is read only where it can't name a script (`test`): handed to `src/run.sh`, it could
+// (`sh "$1"`), so such a step always runs (#126's eleventh review).
+
 /// Passes with the default, skips with it again, reruns (and fails) with `full`, and skips
 /// again on the default's pass.
 fn check(repo: &FixtureRepo) {
@@ -97,7 +100,7 @@ fn a_job_that_names_a_pipeline_parameter_skips_per_value() {
     repo.write(".cigen/config.yml", CONFIG);
     job(
         &repo,
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: sh src/run.sh << pipeline.parameters.suite >>\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: test << pipeline.parameters.suite >> = full && exit 1; sh src/run.sh\n",
     );
     check(&repo);
 }
@@ -108,7 +111,7 @@ fn a_job_whose_command_names_a_pipeline_parameter_skips_per_value() {
     repo.write(".cigen/config.yml", CONFIG)
         .write(
             ".cigen/commands/suite.yml",
-            "description: Run the suite\nsteps:\n  - run: sh src/run.sh << pipeline.parameters.suite >>\n",
+            "description: Run the suite\nsteps:\n  - run: test << pipeline.parameters.suite >> = full && exit 1; sh src/run.sh\n",
         )
         .write(
             ".cigen/commands/tests.yml",
@@ -127,7 +130,7 @@ fn a_value_in_the_jobs_environment_skips_per_value() {
     repo.write(".cigen/config.yml", CONFIG);
     job(
         &repo,
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nenv:\n  SUITE: << pipeline.parameters.suite >>\nsteps:\n  - run: sh src/run.sh \"$SUITE\"\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nenv:\n  SUITE: << pipeline.parameters.suite >>\nsteps:\n  - run: test \"$SUITE\" = full && exit 1; sh src/run.sh\n",
     );
     check(&repo);
 }

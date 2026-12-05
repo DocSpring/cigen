@@ -120,3 +120,13 @@ fn globs_and_braces_match_only_names_that_move() {
     assert_eq!(braces("{c,}d"), ["cd", "d"]);
     assert_eq!(braces("x"), ["x"]);
 }
+
+#[test]
+fn a_refusal_shows_each_template_as_the_step_wrote_it() {
+    use super::templates_restored;
+    let text = "echo << pipeline.parameters.a >>\nsh x<<parameters.b>>";
+    assert_eq!(
+        templates_restored(text, "no (`sh x<<#1>>`) or (`<<#0>>`, `<<#9>>`)"),
+        "no (`sh x<<parameters.b>>`) or (`<< pipeline.parameters.a >>`, `<< … >>`)"
+    );
+}
