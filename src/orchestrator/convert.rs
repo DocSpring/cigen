@@ -246,7 +246,8 @@ fn workflow_condition_to_proto(
     }
 }
 
-fn step_to_proto(step: &schema::Step) -> Step {
+/// A config step as the plugin protocol carries it.
+pub fn step_to_proto(step: &schema::Step) -> Step {
     match step {
         schema::Step::Run(run) => Step {
             step_type: Some(protocol::step::StepType::Run(run_step_to_proto(run))),
