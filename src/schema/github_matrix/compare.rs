@@ -22,8 +22,8 @@ pub(super) fn lookup<'a>(entry: &'a Mapping, key: &Value) -> Option<&'a Value> {
     })
 }
 
-/// A key as GitHub tells keys apart: its text (`1:` and `'1':` alike), case folded (Unicode, as
-/// .NET's `OrdinalIgnoreCase` compares). `None` for a key that is a map or a list.
+/// A key as GitHub tells keys apart: its text (`1:` and `'1':` alike), case folded as
+/// [`fold`] does. `None` for a key that is a map or a list.
 pub(super) fn folded(key: &Value) -> Option<String> {
     let text = match key {
         Value::String(text) => text.clone(),
@@ -32,7 +32,22 @@ pub(super) fn folded(key: &Value) -> Option<String> {
         Value::Null => String::new(),
         _ => return None,
     };
-    Some(text.to_lowercase())
+    Some(fold(&text))
+}
+
+/// Text with its case folded as .NET's `OrdinalIgnoreCase` folds it: each character becomes its
+/// simple uppercase, and a character whose uppercase is more than one character (`ß`) stays as
+/// it is. So the Kelvin sign and `k` stay apart while `ſ` and `s`, or `σ` and `ς`, are the same.
+pub(super) fn fold(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let mut upper = c.to_uppercase();
+            match (upper.next(), upper.next()) {
+                (Some(single), None) => single,
+                _ => c,
+            }
+        })
+        .collect()
 }
 
 /// Sets `key` in `entry`, replacing a key that is the same ignoring case and keeping its
@@ -63,12 +78,12 @@ fn leaves_match(filter: &Value, value: Option<&Value>) -> bool {
     }
 }
 
-/// GitHub's `==` for a literal and a value: strings ignore case, values of the same kind compare
+/// GitHub's `==` for a literal and a value: strings ignore case (as [`fold`] folds it), values of the same kind compare
 /// as they are, and others compare as numbers (`'1' == 1`, `true == 1`). An object or array
 /// never equals a literal.
 fn equals(literal: &Value, value: &Value) -> bool {
     match (literal, value) {
-        (Value::String(a), Value::String(b)) => a.to_lowercase() == b.to_lowercase(),
+        (Value::String(a), Value::String(b)) => fold(a) == fold(b),
         (Value::Null, Value::Null) => true,
         (Value::Bool(a), Value::Bool(b)) => a == b,
         (_, Value::Mapping(_) | Value::Sequence(_)) => false,

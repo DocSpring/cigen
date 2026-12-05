@@ -389,8 +389,8 @@ What the code does today, checked against the code in December 2026. Where cigen
       different kinds compare as numbers (`src/schema/github_matrix/compare.rs`); an include's keys that are the
       matrix's dimensions (told by their text, ignoring case) filter, and a match adds only its other keys, never
       writing over a dimension's value; an added key replaces one that is the same ignoring case and keeps that
-      key's casing, as GitHub's case-insensitive dictionaries do. Case is folded with Unicode lowercase, close to
-      .NET's `OrdinalIgnoreCase`. A job on another platform, or on a runner cigen can't resolve,
+      key's casing, as GitHub's case-insensitive dictionaries do. Case is folded as .NET's `OrdinalIgnoreCase` folds it,
+      each character by its simple uppercase (the Kelvin sign and `k` stay apart; `ſ` is `S`). A job on another platform, or on a runner cigen can't resolve,
       neither needs the install job nor downloads `cigen-bin`, and with `inputs` it's a generate error naming its config
       id. When cigen can't tell the install job's own platform (an expression, or a matrix over several), only Linux
       jobs may have `inputs`.

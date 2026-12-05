@@ -38,6 +38,20 @@ fn a_matrix_counts_its_entries_as_github_builds_them() {
     assert_eq!(count("{ include: [{ os: x }, { os: y }] }"), Some(2));
 }
 
+/// Case is folded as .NET's `OrdinalIgnoreCase` folds it: each character by its simple
+/// uppercase. So the Kelvin sign and `k`, or `ẞ` and `ß`, stay apart, while `ſ` is `S` and `σ`
+/// is `ς`.
+#[test]
+fn case_folds_by_each_characters_simple_uppercase() {
+    assert_eq!(count("{ v: [\u{212A}], exclude: [{ v: k }] }"), Some(1));
+    assert_eq!(count("{ v: [ẞ], exclude: [{ v: ß }] }"), Some(1));
+    assert_eq!(
+        count("{ ſ: [ubuntu-latest], include: [{ S: windows-latest }] }"),
+        Some(2)
+    );
+    assert_eq!(count("{ os: [σ, b], exclude: [{ os: ς }] }"), Some(1));
+}
+
 /// An include that matches an entry only adds its keys that aren't the matrix's own, never
 /// writing over a dimension's value, and its dimension keys are told ignoring case
 /// (GitHub's `MatrixBuilder`).
