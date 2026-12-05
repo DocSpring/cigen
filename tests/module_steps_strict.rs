@@ -40,6 +40,25 @@ fn a_services_modules_own_steps_keep_the_job_skipping() {
     assert_eq!(always_runs_warning(&repo(job)), None);
 }
 
+/// A module placed among the job's own steps (`- modules:`) is left out where it lands, and
+/// the job's own steps on either side of it are still read.
+#[test]
+fn a_placed_modules_steps_keep_the_job_skipping() {
+    let job = "image: cimg/base:current\ninputs: \"src/**\"\nmodules:\n  - services: { postgres: \"17\" }\nsteps:\n  - run: echo one\n  - modules: [services]\n  - run: psql -c 'select 1'\n";
+    assert_eq!(always_runs_warning(&repo(job)), None);
+}
+
+/// An own step after a placed module, which cigen can't read, still makes the job always run.
+#[test]
+fn an_own_step_after_a_placed_module_is_still_read() {
+    let job = "image: cimg/base:current\ninputs: \"src/**\"\nmodules:\n  - services: { postgres: \"17\" }\nsteps:\n  - run: echo one\n  - modules: [services]\n  - run: echo \"X=$OTHER\" >> \"$GITHUB_ENV\"\n";
+    let warning = always_runs_warning(&repo(job)).expect("a warning");
+    assert!(
+        warning.contains("`$GITHUB_ENV` or `$BASH_ENV`"),
+        "{warning}"
+    );
+}
+
 /// The same kind of write in the job's own step, with a value cigen can't read, is refused.
 #[test]
 fn the_same_text_in_a_jobs_own_step_is_still_read() {

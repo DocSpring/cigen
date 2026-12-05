@@ -89,6 +89,8 @@ fn a_here_doc_fed_to_a_shell_is_refused() {
         "env FOO=1 zsh <<EOF\nmake\nEOF",
         "python3 - <<'EOF'\nprint(1)\nEOF",
         "ssh host bash -s <<'EOF'\nmake\nEOF",
+        // A shell cigen doesn't list, caught by `-s` alone.
+        "docker exec -i app ksh93 -s <<'EOF'\nmake\nEOF",
         "source /dev/stdin <<EOF\nmake\nEOF",
     ] {
         refused_because(text, "a here-doc fed to a shell");
