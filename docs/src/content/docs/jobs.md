@@ -42,6 +42,7 @@ workflows:
 | `image`     | Where the job runs. Without one, each provider picks a default: see below.                          |
 | `steps`     | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
 | `needs`     | Jobs that must finish first: one id or a list.                                                      |
+| `after`     | Jobs that must succeed first, from which the job takes nothing. See below.                          |
 | `inputs`    | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
 | `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1 (unreleased).        |
 | `services`  | Names from the top-level `services`.                                                                |
@@ -129,6 +130,69 @@ would (see [inputs](/docs/inputs/)). A job that a matrix runs in several stages 
 with `stage_prefix` on) is needed stage by stage: a job in the `us` stage needs `us_build`, and a job in a stage `build`
 has no instance in (an approval in `review`) needs every instance. A job in a workflow stage that `needs` another
 stage needs every job in that stage, as generated, and hashes them like the jobs it names itself.
+
+## `after`
+
+`after` takes job ids like `needs`, for jobs that must succeed first but give the job nothing it uses: no outputs,
+artifacts, caches or workspace. The job waits for them as it waits for `needs`, and its hash includes their hashes, so
+it still runs again whenever one of them would. A job can't have the same id in both.
+
+The difference shows under the planner (`skip: planner` on GitHub, and every skipping CircleCI pipeline). There a job
+that runs makes every job it needs run too, even one that passed with the same hash, because a skipped job leaves
+nothing behind. A job in its `after` that passed still skips. Here `build` needs the end-to-end tests, and is ordered
+after the unit-test shards only so that it doesn't start when they fail:
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      unit:
+        matrix:
+          shard: ['1', '2', '3', '4']
+        inputs: ['src/**', 'tests/**']
+        steps:
+          - run: ./test.sh ${{ matrix.shard }}
+      e2e:
+        inputs: ['src/**', 'e2e/**']
+        steps:
+          - run: ./e2e.sh
+      build:
+        needs: [e2e]
+        after: [unit]
+        inputs: ['frontend/**']
+        steps:
+          - run: ./build.sh
+```
+
+A change that only `e2e` reads runs `e2e` and `build`, and the four shards skip. With `unit` in `needs`, they'd run as
+well. A change to a shard's inputs still runs that shard and `build`. `build` runs only when each `after` job succeeded
+or was planned to skip: a failed or cancelled one, or one GitHub skipped because something it needs failed, holds
+`build` back, and `cigen_gate` fails. In a workflow without the planner every job starts and checks its own pass, so
+`after` works like `needs`.
+
+`cigen generate`, `cigen plan` and `cigen validate` refuse an `after` edge (`after_consumed`) across which they can see
+the job take something, one matrix instance at a time, and say to move the job to `needs`:
+
+- a read of `needs.<job>` (or `needs['<job>']`, or the whole `needs` context, such as `toJSON(needs)`) anywhere in the
+  job: steps, `env`, `if`, a step's `with`, the job's `outputs`, or a reusable workflow call's `with:` and `secrets:`;
+- an `actions/download-artifact` step when the `after` job uploads an artifact it could download (by name; a download
+  with no name, or with a `pattern`, matches any);
+- an `actions/cache` restore whose key, or a `restore-keys` prefix, could find a key the `after` job saves (CircleCI's
+  `restore_cache` looks every key up as a prefix). Keys are compared as text, with each expression compared as written:
+  two different expressions, or an expression against plain text, count as a match. A restore with
+  `fail-on-cache-miss: true`, or whose `cache-hit` the job reads, is refused when the `after` job saves any cache;
+- the `cigen_install` job, whose `cigen-bin` artifact every skipping job downloads;
+- on CircleCI, `attach_workspace` when the `after` job, or a job it needs, persists to the workspace.
+
+What cigen can't see stays your responsibility: a reusable workflow's own steps, an action that caches or downloads
+inside itself (`Swatinem/rust-cache` with a shared key, a remote build cache), or a script that fetches another job's
+artifacts through the API. If `build` does take something from a job in its `after`, that job can skip while `build`
+runs and leave nothing new, so `build` fails, or reads what the job's earlier pass left behind. Because the `after` job
+stays in `build`'s hash, a change to it always runs `build` again: a missed dependency shows up as a failure, never as a
+pass reused without it.
 
 ## Services
 

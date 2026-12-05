@@ -11,6 +11,16 @@ Each release's section is its GitHub release notes.
   (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
   the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
   downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- A job's `after:` lists jobs that must succeed first but give it nothing it uses: no outputs, artifacts, caches or
+  workspace. They're generated and hashed like `needs`, but under the planner (`skip: planner`, and skipping CircleCI
+  pipelines) a job that runs no longer makes a passed job in its `after` run too: a frontend build that needs its e2e
+  tests and runs after the unit-test shards no longer reruns the shards when only the e2e tests changed. `cigen
+generate`, `plan` and `validate` refuse an `after` job the dependent can be seen to take something from
+  (`after_consumed`: a `needs.<job>` read, an artifact download, a cache restore that could find its saved key, the
+  `cigen_install` job, or on CircleCI an attached workspace it persists), and say to move it to `needs`. `cigen
+explain` lists `after` jobs apart from needs, the plan says why one skipped while its dependent ran, and `cigen
+replay` now follows the planner's closure: under `skip: planner` a passed job counts as ran when a job that needs it
+  runs (`ran_for`), unless it's in that job's `after` (`skipped_while`).
 
 ## 0.2.1
 

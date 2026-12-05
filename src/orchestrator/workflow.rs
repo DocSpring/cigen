@@ -51,6 +51,7 @@ impl WorkflowOrchestrator {
             // provider blocks.
             let mut provider_config = config.clone();
             crate::modules::expand_jobs(&mut provider_config, provider, project_root)?;
+            super::after_checks::check(&provider_config, provider)?;
             let proto_schema = config_to_proto(&provider_config, provider, config_file);
             // Send PlanRequest
             let plan_request = PlanRequest {

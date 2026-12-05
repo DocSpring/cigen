@@ -15,7 +15,7 @@ mod entries;
 mod rewrite;
 
 use anyhow::{Context, Result, bail};
-use entries::{check_names, workflows};
+use entries::{after_edges, check_names, workflows};
 use serde_yaml::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -81,37 +81,39 @@ pub fn continue_config(
     main: &Path,
     passed_dir: &Path,
     hash_dir: Option<&Path>,
+    after: &[String],
     output: &Path,
 ) -> Result<()> {
     let original =
         std::fs::read_to_string(main).with_context(|| format!("reading {}", main.display()))?;
     let passed = passed_jobs(passed_dir, hash_dir);
     let channels = hash_dir.map(channels::read).unwrap_or_default();
-    let planned = match plan(&original, &passed, &channels) {
-        Ok(planned) => {
-            if planned.skipped.is_empty() {
-                println!("cigen plan: every job runs");
-            } else {
-                let names: Vec<_> = planned.skipped.into_iter().collect();
-                println!("cigen plan: skipping {} (passed)", names.join(", "));
+    let planned =
+        match after_edges(after).and_then(|after| plan(&original, &passed, &channels, &after)) {
+            Ok(planned) => {
+                if planned.skipped.is_empty() {
+                    println!("cigen plan: every job runs");
+                } else {
+                    let names: Vec<_> = planned.skipped.into_iter().collect();
+                    println!("cigen plan: skipping {} (passed)", names.join(", "));
+                }
+                if !planned.dropped_approvals.is_empty() {
+                    let names: Vec<_> = planned.dropped_approvals.into_iter().collect();
+                    println!(
+                        "cigen plan: leaving out {} (nothing left waits on it)",
+                        names.join(", ")
+                    );
+                }
+                planned.text
             }
-            if !planned.dropped_approvals.is_empty() {
-                let names: Vec<_> = planned.dropped_approvals.into_iter().collect();
-                println!(
-                    "cigen plan: leaving out {} (nothing left waits on it)",
-                    names.join(", ")
+            Err(error) => {
+                eprintln!(
+                    "warning: cigen plan can't plan {}, so every job runs: {error:#}",
+                    main.display()
                 );
+                original
             }
-            planned.text
-        }
-        Err(error) => {
-            eprintln!(
-                "warning: cigen plan can't plan {}, so every job runs: {error:#}",
-                main.display()
-            );
-            original
-        }
-    };
+        };
     std::fs::write(output, planned).with_context(|| format!("writing {}", output.display()))
 }
 
@@ -153,11 +155,13 @@ pub struct Planned {
 }
 
 /// Plans `text` with the `passed` jobs left out, and each job that runs given the Rust
-/// `channels` its plan resolved (job name → JSON).
+/// `channels` its plan resolved (job name → JSON). A job in a staying job's `after`, an
+/// `(entry, required job)` pair in `after`, may still leave: that job consumes nothing from it.
 pub fn plan(
     text: &str,
     passed: &BTreeSet<String>,
     channels: &BTreeMap<String, String>,
+    after: &BTreeSet<(String, String)>,
 ) -> Result<Planned> {
     let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;
     root.apply_merge().context("applying `<<` merge keys")?;
@@ -172,11 +176,17 @@ pub fn plan(
         // Who requires whom. The gate requires everything, and a recorder leaves with its job,
         // so neither keeps a job.
         let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        // The `after` edges found as `requires`: one that isn't would be a generation bug.
+        let mut order_only = BTreeSet::new();
         for (_, entries) in &workflows {
             for entry in entries.iter().filter(|entry| {
                 !gates.contains(&entry.name) && !recorders.contains_key(&entry.name)
             }) {
                 for required in entry.requires()? {
+                    if after.contains(&(entry.name.clone(), required.clone())) {
+                        order_only.insert((entry.name.clone(), required));
+                        continue;
+                    }
                     dependents
                         .entry(required)
                         .or_default()
@@ -187,6 +197,9 @@ pub fn plan(
                 }
                 names.insert(entry.name.clone());
             }
+        }
+        if let Some((job, missing)) = after.difference(&order_only).next() {
+            bail!("`--after {job}={missing}`: `{job}` doesn't require `{missing}`");
         }
         (names, approvals, dependents)
     };

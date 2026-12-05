@@ -59,6 +59,11 @@ error_codes! {
     NeedsItself,
     /// A job that needs a job that isn't defined
     UnknownNeed,
+    /// A job named in both a job's `needs` and its `after`
+    NeedsAndAfter,
+    /// A job that consumes something from a job in its `after` (an output, an artifact, a cache,
+    /// the workspace), or names one of cigen's own jobs there
+    AfterConsumed,
     /// A job with both a cigen `matrix:` and a GitHub `strategy`
     MatrixAndStrategy,
     /// A workflow condition with no kind, or an empty expression
@@ -131,6 +136,8 @@ mod tests {
         "no_jobs",
         "needs_itself",
         "unknown_need",
+        "needs_and_after",
+        "after_consumed",
         "matrix_and_strategy",
         "invalid_condition",
         "unsupported_condition",

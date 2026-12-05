@@ -147,7 +147,27 @@ What the code does today, checked against the code in December 2026. Where cigen
   counts. A floating Rust channel resolves as of each commit's UTC date from `static.rust-lang.org/manifests.txt`, and
   a loose Node version from the release dates in `nodejs.org/dist/index.json` (each fetched once per replay, only when
   a job needs it; `src/replay/channels.rs`), so their jobs rerun after each release; without the list replay fails and
-  names `--no-resolve`, which treats them as fixed and says that overstates skips.
+  names `--no-resolve`, which treats them as fixed and says that overstates skips. Under `skip: planner` a passed job
+  that a running job needs counts as ran, as `--github-decide` closes the plan under `needs` (`src/replay/closure.rs`,
+  listed per job as `ran_for`); one in that job's `after` keeps its skip (`skipped_while`).
+- **Order-only needs** (`after:`, `src/schema/job.rs`): jobs that must succeed first and give the job nothing it uses.
+  Loading adds them to `needs` (`src/config/lower.rs` `merge_after`), so generation, the hash, the skip flow and every
+  generated condition treat them as needs; validation refuses an id in both lists (`needs_and_after`), the job itself
+  and an unknown job. The DAG resolves `after` to instances, less any a consuming need or stage need also names
+  (`src/orchestrator/dag.rs`). Only the planner's closure changes: `--github-decide` takes `--after JOB=AFTER`
+  (`plan_github/decide.rs`, emitted by `planner/plan_job.rs`; an edge that isn't also a `--needs` edge is an error),
+  CircleCI's continue plan takes the same flag (`plan_circleci/`, emitted by `setup_job.rs`), and the local plan
+  (`src/planning/local.rs`) skips those edges, each saying why ("`x` is in `y`'s `after`: `y` consumes nothing from
+  it"). `cigen explain` lists them apart from needs, and their `NeededJob` carries `after: true`, which is hashed
+  (moving a job between the lists reruns the dependent once). After matrix instances and modules are expanded for each
+  provider, `src/orchestrator/after_checks.rs` refuses an edge (`after_consumed`, in `generate`, `plan` and `validate`)
+  across which it sees consumption: a `needs` context read naming the job, or one it can't tie to a job, anywhere in the
+  dependent's config but its other provider's block; a download against an upload (by name, `pattern` matching any) or
+  `artifacts:`; a restore key or `restore-keys` prefix that could find a saved key (`after_checks/keys.rs`: text,
+  expressions compared as written, unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails
+  on a miss or whose `cache-hit` is read when the `after` job saves any cache; the `cigen_install` job; and on
+  CircleCI `attach_workspace` against a `persist_to_workspace` in the `after` job or upstream of it. Consumption it
+  can't see (a reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -726,6 +746,18 @@ What the code does today, checked against the code in December 2026. Where cigen
   runs, a marker expires after 7 idle days and a hit refreshes it, a range replays first-parent commits only,
   `--config` applies to a history with no config, `--workflow` filters, and durations give minutes saved.
 - `tests/replay_needs.rs`: a job reruns when a job it `needs` changed.
+- `tests/replay_after.rs`: under `skip: planner` a passed job runs with a job that needs it (`ran_for`), one in that
+  job's `after` skips (`skipped_while`, named in the text), and without the planner neither changes.
+- `tests/after_scenarios.rs` (GitHub planner, mockci) and `tests/after_circleci.rs`: a frontend build that needs e2e
+  and is after two unit-test shards. A change that runs the build leaves the passed shards skipped, a change to a shard
+  reruns the build (which reads the new value), and a failing shard fails the gate and holds the build back. The
+  GitHub test pins the condition's truth table: the dependent runs only when each `after` job succeeded or was planned
+  to skip, not when one failed, was cancelled, or was skipped because something it needs failed.
+- `src/orchestrator/after_checks/tests.rs`: each refusal and the edges it lets through (another job's `needs` read,
+  shell text, `github.event.needs`, another artifact name or cache key), per matrix instance; every check was
+  mutation-tested (removing it fails its test). `tests/after_refusals.rs`: `generate`, `plan` and `validate` refuse,
+  on GitHub and CircleCI. `decide_after_tests.rs`, `tests/plan_local.rs` and `tests/explain.rs` cover the closure,
+  the local plan's agreement with the generated decide step, and explain's listing.
 - `tests/replay_model.rs`: replay counts no skip that generated CI couldn't make: a config with no GitHub provider is
   refused (or its commits left out), several providers model only GitHub, the `cigen_install` job always
   runs, each cigen `matrix:` instance skips on its own, a workflow behind a path filter or cigen's default trigger on another branch is left

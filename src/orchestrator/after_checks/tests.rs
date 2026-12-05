@@ -1,0 +1,235 @@
+//! Each refusal, and the edges it lets through. Every check here has a mutation test: delete
+//! the check and the test that names it fails.
+use super::check;
+
+/// The refusals `check` gives for a two-job workflow: `build` with `build_extra`, and `test`
+/// with `build` in its `after` and `test_extra`.
+fn refusals_for(provider: &str, build_extra: &str, test_extra: &str) -> Vec<String> {
+    let text = format!(
+        "provider: {provider}\nworkflows:\n  ci:\n    jobs:\n      setup:\n        steps:\n          - run: ./setup\n{}      build:\n        needs: [setup]\n{}      test:\n        after: [build]\n{}",
+        "",
+        indent(build_extra),
+        indent(test_extra),
+    );
+    refusals_in(&text, provider)
+}
+
+fn refusals_in(text: &str, provider: &str) -> Vec<String> {
+    let mut config = crate::config::from_str(text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    crate::orchestrator::expand_instances(&mut config).expect("expands");
+    let dir = tempfile::tempdir().unwrap();
+    crate::modules::expand_jobs(&mut config, provider, dir.path()).expect("modules");
+    match check(&config, provider) {
+        Ok(()) => Vec::new(),
+        Err(error) => error.to_string().lines().map(String::from).collect(),
+    }
+}
+
+fn indent(text: &str) -> String {
+    text.lines()
+        .map(|line| format!("        {line}\n"))
+        .collect()
+}
+
+fn refused(provider: &str, build: &str, test: &str, reason: &str) {
+    let refusals = refusals_for(provider, build, test);
+    assert!(
+        refusals.iter().any(|line| line.contains(reason)),
+        "expected `{reason}`, got {refusals:#?}"
+    );
+}
+
+fn allowed(provider: &str, build: &str, test: &str) {
+    assert_eq!(refusals_for(provider, build, test), Vec::<String>::new());
+}
+
+const RUN: &str = "steps:\n  - run: ./go\n";
+
+#[test]
+fn an_edge_that_consumes_nothing_is_allowed() {
+    allowed("github", RUN, RUN);
+    allowed("circleci", RUN, RUN);
+    // `needs` in shell text, or another context's member, isn't the `needs` context.
+    allowed(
+        "github",
+        RUN,
+        "steps:\n  - run: echo \"this needs nothing ${{ github.event.needs }}\"\n",
+    );
+    // A read of a job it really needs.
+    allowed(
+        "github",
+        RUN,
+        "needs: [setup]\nenv:\n  V: ${{ needs.setup.outputs.v }}\nsteps:\n  - run: ./go\n",
+    );
+    allowed(
+        "github",
+        RUN,
+        "needs: [setup]\nsteps:\n  - run: echo ${{ needs[ 'setup' ].result }}\n",
+    );
+}
+
+#[test]
+fn reading_the_needs_context_is_refused_3a() {
+    let reads = [
+        "env:\n  V: ${{ needs.build.outputs.v }}\nsteps:\n  - run: ./go\n",
+        "steps:\n  - run: echo ${{ needs.BUILD.result }}\n",
+        "steps:\n  - run: echo ${{ needs['build'].outputs.v }}\n",
+        "steps:\n  - run: echo '${{ toJSON(needs) }}'\n",
+        "steps:\n  - run: echo ${{ needs[format('{0}', 'build')] }}\n",
+        "steps:\n  - name: Go\n    if: needs.build.result == 'success'\n    run: ./go\n",
+        "github:\n  if: ${{ needs.build.outputs.go }}\nsteps:\n  - run: ./go\n",
+        "github:\n  outputs:\n    v: ${{ needs.build.outputs.v }}\nsteps:\n  - run: ./go\n",
+        "steps:\n  - uses: some/action@v1\n    with:\n      v: ${{ needs.build.outputs.v }}\n",
+    ];
+    for test in reads {
+        refused("github", RUN, test, "but reads `");
+    }
+}
+
+#[test]
+fn a_reusable_calls_inputs_and_secrets_are_read_3a() {
+    for key in ["with", "secrets"] {
+        let test = format!(
+            "github:\n  uses: ./.github/workflows/deploy.yml\n  {key}:\n    v: ${{{{ needs.build.outputs.v }}}}\n"
+        );
+        refused("github", RUN, &test, "reads `needs.build` from it");
+    }
+}
+
+#[test]
+fn downloading_what_the_after_job_uploads_is_refused_3b() {
+    let upload =
+        "steps:\n  - uses: actions/upload-artifact@v4\n    with: { name: dist, path: dist }\n";
+    let download = |with: &str| format!("steps:\n  - uses: actions/download-artifact@v4\n{with}");
+    refused("github", upload, &download(""), "downloads every artifact");
+    refused(
+        "github",
+        upload,
+        &download("    with: { name: dist }\n"),
+        "downloads artifact `dist`",
+    );
+    refused(
+        "github",
+        upload,
+        &download("    with: { pattern: 'd*' }\n"),
+        "downloads every artifact",
+    );
+    allowed("github", upload, &download("    with: { name: other }\n"));
+    allowed("github", RUN, &download(""));
+    let unnamed = "steps:\n  - uses: actions/upload-artifact@v4\n    with: { path: dist }\n";
+    refused(
+        "github",
+        unnamed,
+        &download("    with: { name: artifact }\n"),
+        "uploads artifacts",
+    );
+    let artifacts = "artifacts:\n  - path: dist\nsteps:\n  - run: ./go\n";
+    refused(
+        "github",
+        artifacts,
+        &download("    with: { name: x }\n"),
+        "uploads artifacts",
+    );
+}
+
+#[test]
+fn restoring_what_the_after_job_saves_is_refused_3c() {
+    let save = "steps:\n  - uses: actions/cache/save@v4\n    with: { key: \"deps-${{ hashFiles('a') }}\", path: d }\n";
+    let restore = |with: &str| {
+        format!("steps:\n  - uses: actions/cache/restore@v4\n    with: {{ path: d, {with} }}\n")
+    };
+    refused(
+        "github",
+        save,
+        &restore("key: \"deps-${{hashFiles('a')}}\""),
+        "restores cache key `deps-",
+    );
+    refused(
+        "github",
+        save,
+        &restore("key: other, restore-keys: \"x-\\ndeps-\""),
+        "restores cache key prefix `deps-`",
+    );
+    allowed("github", save, &restore("key: other, restore-keys: other-"));
+    refused(
+        "github",
+        save,
+        &restore("key: other, fail-on-cache-miss: true"),
+        "fails on a miss",
+    );
+    allowed(
+        "github",
+        save,
+        &restore("key: other, fail-on-cache-miss: false"),
+    );
+    let reads_hit = "steps:\n  - id: c\n    uses: actions/cache/restore@v4\n    with: { key: other, path: d }\n  - if: steps.c.outputs.cache-hit != 'true'\n    run: ./install\n";
+    refused("github", save, reads_hit, "reads `cache-hit`");
+    // `actions/cache` restores and saves.
+    let both = "steps:\n  - uses: actions/cache@v4\n    with: { key: \"deps-${{ hashFiles('a') }}\", path: d }\n";
+    refused("github", both, both, "restores cache key");
+    allowed("github", RUN, both);
+}
+
+#[test]
+fn circleci_looks_every_restore_key_up_as_a_prefix_3c() {
+    let save = "steps:\n  - save_cache: { key: 'v1-deps-{{ checksum \"a\" }}', paths: [d] }\n";
+    refused(
+        "circleci",
+        save,
+        "steps:\n  - restore_cache: { keys: ['v1-deps-'] }\n",
+        "restores cache key `v1-deps-`",
+    );
+    allowed(
+        "circleci",
+        save,
+        "steps:\n  - restore_cache: { keys: ['v2-deps-'] }\n",
+    );
+}
+
+#[test]
+fn the_cigen_install_job_is_refused_3d() {
+    let text = "provider: github\ncigen_install: { job: build }\nworkflows:\n  ci:\n    jobs:\n      build:\n        steps:\n          - run: ./build\n      test:\n        after: [build]\n        steps:\n          - run: ./go\n";
+    let refusals = refusals_in(text, "github");
+    assert!(
+        refusals
+            .iter()
+            .any(|line| line.contains("it's the `cigen_install` job")),
+        "{refusals:#?}"
+    );
+}
+
+#[test]
+fn attaching_a_workspace_persisted_upstream_is_refused_3e() {
+    let attach = "steps:\n  - attach_workspace: { at: . }\n";
+    let persist = "steps:\n  - persist_to_workspace: { root: ., paths: [dist] }\n";
+    refused("circleci", persist, attach, "which `build` persists to");
+    allowed("circleci", RUN, attach);
+    // `setup` persists, upstream of `build`.
+    let text = format!(
+        "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      setup:\n{}      build:\n        needs: [setup]\n        steps:\n          - run: ./b\n      test:\n        after: [build]\n{}",
+        indent(persist),
+        indent(attach)
+    );
+    let refusals = refusals_in(&text, "circleci");
+    assert!(
+        refusals
+            .iter()
+            .any(|line| line.contains("which `setup` persists to upstream of `build`")),
+        "{refusals:#?}"
+    );
+}
+
+/// Matrix instances are checked one by one: only the instance whose key matches is refused.
+#[test]
+fn matrix_instances_are_checked_one_by_one_3f() {
+    let text = "provider: github\nworkflows:\n  ci:\n    jobs:\n      shard:\n        matrix:\n          n: ['1', '2']\n        steps:\n          - uses: actions/cache/save@v4\n            with: { key: 'shard-${{ matrix.n }}', path: d }\n      build:\n        after: [shard]\n        steps:\n          - uses: actions/cache/restore@v4\n            with: { key: shard-2, path: d }\n";
+    let refusals = refusals_in(text, "github");
+    assert!(
+        refusals.iter().any(|line| line.contains("shard-2")),
+        "{refusals:#?}"
+    );
+    assert!(
+        !refusals.iter().any(|line| line.contains("`shard-1`")),
+        "{refusals:#?}"
+    );
+}

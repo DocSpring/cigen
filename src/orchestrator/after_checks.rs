@@ -1,0 +1,229 @@
+//! The refusals that keep `after` honest. A job in another job's `after` may skip while that job
+//! runs, so the dependent must consume nothing from it. Each check reads the expanded config one
+//! instance at a time, with the modules' steps in place, and refuses an edge it can see
+//! consumption across: a `needs.<job>` read (outputs, results), an artifact download against an
+//! upload, a cache restore that could find what the job saved, cigen's own install job, and on
+//! CircleCI a workspace attach against a persist upstream. Consumption cigen can't see (a
+//! reusable workflow's own steps, an action's internal cache) is documented; it fails the
+//! dependent's run rather than passing it, since `after` jobs stay in the hash.
+
+mod keys;
+mod scan;
+
+use anyhow::Result;
+use serde_yaml::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::config::{ConfigError, ConfigErrors, ErrorCode};
+use crate::schema::{CigenConfig, CigenInstall, Job};
+use scan::{CacheUse, Uses};
+
+/// Refuses every `after` edge in the expanded `config` (one job per instance, modules expanded
+/// for `provider`) across which the dependent consumes something.
+pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
+    let mut errors = BTreeMap::new();
+    for (dependent_id, dependent) in &config.jobs {
+        if dependent.after.is_empty() {
+            continue;
+        }
+        let used = Uses::of(dependent, provider);
+        for after_id in &dependent.after {
+            let Some(after) = config.jobs.get(after_id) else {
+                continue;
+            };
+            for reason in reasons(config, provider, &used, after_id, after) {
+                let message =
+                    format!("job `{dependent_id}` has `{after_id}` in its `after`, but {reason}");
+                let error = ConfigError::new(ErrorCode::AfterConsumed, message.clone())
+                    .at(&[
+                        "workflows",
+                        dependent.workflow.as_deref().unwrap_or_default(),
+                        "jobs",
+                        config_id(dependent_id, dependent),
+                        "after",
+                    ])
+                    .suggest(format!(
+                        "Move `{after_config_id}` from `after` to `needs`: `{dependent_id}` uses \
+                         what it produces, so `{after_config_id}` can't skip while `{dependent_id}` runs.",
+                        after_config_id = config_id(after_id, after)
+                    ));
+                errors.entry(message).or_insert(error);
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(ConfigErrors(errors.into_values().collect()).into())
+    }
+}
+
+/// The refusals for each provider `config` generates for, as `cigen validate` reports them: the
+/// config expanded the way generation expands it. A config that doesn't expand reports nothing
+/// here; generation reports why.
+pub fn check_providers(config: &CigenConfig, project_root: &std::path::Path) -> Vec<ConfigError> {
+    let mut errors = BTreeMap::new();
+    let mut expanded = config.clone();
+    if super::expand_instances(&mut expanded).is_err() {
+        return Vec::new();
+    }
+    for provider in &config.providers {
+        let mut provider_config = expanded.clone();
+        if crate::modules::expand_jobs(&mut provider_config, provider, project_root).is_err() {
+            continue;
+        }
+        if let Err(error) = check(&provider_config, provider)
+            && let Some(found) = error.downcast_ref::<ConfigErrors>()
+        {
+            for error in found.iter() {
+                errors
+                    .entry(error.to_string())
+                    .or_insert_with(|| error.clone());
+            }
+        }
+    }
+    errors.into_values().collect()
+}
+
+fn config_id<'a>(instance_id: &'a str, job: &'a Job) -> &'a str {
+    job.config_id.as_deref().unwrap_or(instance_id)
+}
+
+/// Why the dependent (`used`) consumes from `after`, one reason per kind of consumption.
+fn reasons(
+    config: &CigenConfig,
+    provider: &str,
+    used: &Uses,
+    after_id: &str,
+    after: &Job,
+) -> Vec<String> {
+    let mut reasons = Vec::new();
+    let names = [after_id, config_id(after_id, after)];
+    if let Some(read) = used.needs_reads.iter().find(|read| read.reads_any(&names)) {
+        reasons.push(format!("reads `{}` from it", read.text));
+    }
+
+    let produced = Uses::of(after, provider);
+    if let Some(download) = used.downloads.iter().find(|download| {
+        produced
+            .uploads
+            .iter()
+            .any(|upload| scan::same_artifact(download, upload))
+            || !after.artifacts.is_empty()
+    }) {
+        reasons.push(format!(
+            "downloads {} and `{after_id}` uploads artifacts",
+            download
+                .as_deref()
+                .map_or("every artifact".to_string(), |name| format!(
+                    "artifact `{name}`"
+                ))
+        ));
+    }
+
+    if let Some(reason) = cache_reason(&used.caches, &produced.caches, after_id) {
+        reasons.push(reason);
+    }
+
+    if let CigenInstall::Job(install) = &config.cigen_install
+        && names.contains(&install.as_str())
+    {
+        reasons.push(
+            "it's the `cigen_install` job, whose `cigen-bin` artifact every skip step downloads"
+                .to_string(),
+        );
+    }
+
+    if provider == "circleci"
+        && used.attaches_workspace
+        && let Some(persister) = upstream_persister(config, provider, after_id)
+    {
+        let upstream = if persister == after_id {
+            String::new()
+        } else {
+            format!(" upstream of `{after_id}`")
+        };
+        reasons.push(format!(
+            "attaches the workspace, which `{persister}` persists to{upstream}"
+        ));
+    }
+    reasons
+}
+
+fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], after_id: &str) -> Option<String> {
+    let saved: Vec<&str> = saves
+        .iter()
+        .flat_map(|cache| cache.saves.iter().map(String::as_str))
+        .collect();
+    if saved.is_empty() {
+        return None;
+    }
+    for restore in restores {
+        if restore.depends_on_hit {
+            return Some(format!(
+                "a cache restore fails on a miss or reads `cache-hit`, and `{after_id}` saves caches"
+            ));
+        }
+        for save in &saved {
+            if let Some(key) = restore
+                .exact
+                .iter()
+                .find(|key| keys::could_match(key, save, restore.prefix_only))
+            {
+                return Some(format!(
+                    "restores cache key `{key}`, which could find `{after_id}`'s `{save}`"
+                ));
+            }
+            if let Some(key) = restore
+                .prefixes
+                .iter()
+                .find(|key| keys::could_match(key, save, true))
+            {
+                return Some(format!(
+                    "restores cache key prefix `{key}`, which could find `{after_id}`'s `{save}`"
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// The first job, `after_id` itself or one it needs (directly or not), that persists to the
+/// CircleCI workspace.
+fn upstream_persister(config: &CigenConfig, provider: &str, after_id: &str) -> Option<String> {
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![after_id.to_string()];
+    while let Some(id) = queue.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let Some(job) = config.jobs.get(&id) else {
+            continue;
+        };
+        if Uses::of(job, provider).persists_workspace {
+            return Some(id);
+        }
+        queue.extend(job.needs.iter().cloned());
+    }
+    None
+}
+
+/// The part of a job a provider generates from: everything but the other provider's block.
+fn job_value(job: &Job, provider: &str) -> Value {
+    let mut value = serde_yaml::to_value(job).unwrap_or(Value::Null);
+    if let Value::Mapping(map) = &mut value {
+        for other in ["github", "circleci"]
+            .into_iter()
+            .filter(|p| *p != provider)
+        {
+            map.remove(other);
+        }
+        // Its own `needs` and `after` name jobs; they aren't reads.
+        map.remove("needs");
+        map.remove("after");
+    }
+    value
+}
+
+#[cfg(test)]
+mod tests;

@@ -5,6 +5,7 @@
 //! (`triggers`), and jobs with a skip flow (`crate::skip_flow`). The skip model is in `model`.
 
 mod channels;
+mod closure;
 mod commit;
 mod configs;
 mod history;

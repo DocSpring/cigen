@@ -1,6 +1,7 @@
 //! Replaying one commit: which workflows run, which jobs could skip at all, and each job's
 //! outcome.
 
+use super::closure::{Pending, planner, planner_closure};
 use super::model::{Outcome, PassStore};
 use super::report::{CommitResult, HashError, JobTotals};
 use super::{runs, triggers};
@@ -63,6 +64,7 @@ pub(super) fn replay_commit(
     let version = runs::modeled_version();
     let source = runs::CigenSource::of(config, &version);
     let skip_flows = SkipFlows::new(config);
+    let mut pending = Vec::new();
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or("ci");
         state.seen_workflows.insert(workflow.to_string());
@@ -132,53 +134,86 @@ pub(super) fn replay_commit(
                     }
                 },
             };
-            if !entries.listed {
-                state.unlisted_matrix.insert(name.clone());
-            }
-            let totals = state.jobs.entry(name.clone()).or_default();
-            totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
-            let can_skip = outcome.is_ok();
-            match outcome {
-                Err(reason) => {
-                    totals.ran += entries.count;
-                    totals.always_ran += entries.count;
-                    totals.always_runs_because.insert(reason);
-                    result.ran.push(name);
-                }
-                Ok(Outcome::Ran) => {
-                    totals.ran += entries.count;
-                    result.ran.push(name);
-                }
-                Ok(Outcome::Skipped) => {
-                    // A run that can't run the install job's cigen build can't skip.
-                    let cant = entries.no_cigen + entries.unresolved;
-                    totals.ran += cant;
-                    totals.skipped += entries.count - cant;
-                    result.skipped.push(name);
-                }
-            }
-            // Every entry already counts as always running for its image tags.
-            if image_tags {
+            pending.push(Pending {
+                name,
+                outcome,
+                entries,
+                image_tags,
+                planner: planner(config, workflow),
+            });
+        }
+    }
+    let ran_for = planner_closure(config, &mut pending);
+    for job in pending {
+        let Pending {
+            name,
+            outcome,
+            entries,
+            image_tags,
+            ..
+        } = job;
+        if let Some(dependents) = ran_for.ran_for.get(&name) {
+            state
+                .jobs
+                .entry(name.clone())
+                .or_default()
+                .ran_for
+                .extend(dependents.iter().cloned());
+        }
+        if let Some(dependents) = ran_for.skipped_while.get(&name) {
+            state
+                .jobs
+                .entry(name.clone())
+                .or_default()
+                .skipped_while
+                .extend(dependents.iter().cloned());
+        }
+        if !entries.listed {
+            state.unlisted_matrix.insert(name.clone());
+        }
+        let totals = state.jobs.entry(name.clone()).or_default();
+        totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
+        let can_skip = outcome.is_ok();
+        match outcome {
+            Err(reason) => {
+                totals.ran += entries.count;
                 totals.always_ran += entries.count;
-                totals.always_runs_because.insert(IMAGE_TAGS.to_string());
-            } else if entries.unresolved > 0 && can_skip {
-                totals.always_ran += entries.unresolved;
-                totals.always_runs_because.insert(UNRESOLVED.to_string());
-            }
-            if !image_tags && entries.no_cigen > 0 && can_skip {
-                totals.always_ran += entries.no_cigen;
-                let reason = match source {
-                    runs::CigenSource::Job(_) => {
-                        state.no_cigen = true;
-                        NO_CIGEN.to_string()
-                    }
-                    runs::CigenSource::Release { .. } => {
-                        state.no_windows_release = Some(version.clone());
-                        format!("cigen {version} has no Windows release to install")
-                    }
-                };
                 totals.always_runs_because.insert(reason);
+                result.ran.push(name);
             }
+            Ok(Outcome::Ran) => {
+                totals.ran += entries.count;
+                result.ran.push(name);
+            }
+            Ok(Outcome::Skipped) => {
+                // A run that can't run the install job's cigen build can't skip.
+                let cant = entries.no_cigen + entries.unresolved;
+                totals.ran += cant;
+                totals.skipped += entries.count - cant;
+                result.skipped.push(name);
+            }
+        }
+        // Every entry already counts as always running for its image tags.
+        if image_tags {
+            totals.always_ran += entries.count;
+            totals.always_runs_because.insert(IMAGE_TAGS.to_string());
+        } else if entries.unresolved > 0 && can_skip {
+            totals.always_ran += entries.unresolved;
+            totals.always_runs_because.insert(UNRESOLVED.to_string());
+        }
+        if !image_tags && entries.no_cigen > 0 && can_skip {
+            totals.always_ran += entries.no_cigen;
+            let reason = match source {
+                runs::CigenSource::Job(_) => {
+                    state.no_cigen = true;
+                    NO_CIGEN.to_string()
+                }
+                runs::CigenSource::Release { .. } => {
+                    state.no_windows_release = Some(version.clone());
+                    format!("cigen {version} has no Windows release to install")
+                }
+            };
+            totals.always_runs_because.insert(reason);
         }
     }
     result
