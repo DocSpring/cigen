@@ -129,6 +129,33 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 - Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too. Modules will narrow this
   per toolchain.
 
+## Unclaimed files
+
+[`cigen unclaimed`](/docs/cli/#cigen-unclaimed) lists the tracked files no job's hash reads, so you can spot an input a
+job is missing before it skips on a stale pass. Some files are meant to be unclaimed: a README, docs no job builds, the
+generated CI config. List them under the top-level `unclaimed`, as globs matched like `inputs`, and the command leaves
+them out. A file a job reads stays claimed whatever `unclaimed` says, and `unclaimed` changes no hash.
+
+```yaml
+# cigen.yml
+provider: github
+
+unclaimed:
+  - README.md
+  - docs/
+  - .github/
+
+workflows:
+  ci:
+    jobs:
+      test:
+        inputs: ['src/**']
+        steps:
+          - run: make test
+```
+
+An entry must be a glob: an empty one, an input group (`@name`) or a Windows path (`docs\guide`) is an error.
+
 ## See a job's hash
 
 `cigen hash --job <id>` prints the hash CI computes for a job. See [CLI](/docs/cli/#cigen-hash).
