@@ -132,22 +132,26 @@ pub fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
             .collect();
     }
     combos.retain(|combo| !exclude.iter().any(|ex| compare::matches(ex, combo)));
+    // An include's keys that are the matrix's own dimensions (told ignoring case, as GitHub's
+    // lookups are) filter the entries it merges into; its other keys are what it adds. A match
+    // only adds those, never writing over a dimension's value.
     let original: BTreeSet<String> = dims
         .iter()
-        .filter_map(|(key, _)| key.as_str().map(str::to_string))
+        .filter_map(|(key, _)| key.as_str().map(str::to_ascii_lowercase))
         .collect();
     let base = combos.len();
     for entry in &include {
+        let (filter, extra): (Mapping, Mapping) = entry
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .partition(|(k, _)| {
+                k.as_str()
+                    .is_some_and(|k| original.contains(&k.to_ascii_lowercase()))
+            });
         let mut merged = false;
         for combo in combos.iter_mut().take(base) {
-            let filter: Mapping = entry
-                .iter()
-                .filter(|(k, _)| k.as_str().is_some_and(|k| original.contains(k)))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            let keeps_originals = compare::matches(&filter, combo);
-            if keeps_originals {
-                for (k, v) in entry {
+            if compare::matches(&filter, combo) {
+                for (k, v) in &extra {
                     combo.insert(k.clone(), v.clone());
                 }
                 merged = true;

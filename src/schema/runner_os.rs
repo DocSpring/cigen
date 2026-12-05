@@ -122,11 +122,16 @@ pub fn labels(runs_on: &Value) -> Vec<String> {
             .filter_map(Value::as_str)
             .map(str::to_string)
             .collect(),
-        Value::Mapping(map) => match (map.get("labels"), map.get("group")) {
-            (Some(labels_value), _) => labels(labels_value),
-            (None, Some(Value::String(group))) if group.contains("${{") => vec![group.clone()],
-            _ => Vec::new(),
-        },
+        Value::Mapping(map) => {
+            let listed = map.get("labels").map(labels).unwrap_or_default();
+            match map.get("group") {
+                // `labels: []` names no more than no `labels:` does.
+                Some(Value::String(group)) if listed.is_empty() && group.contains("${{") => {
+                    vec![group.clone()]
+                }
+                _ => listed,
+            }
+        }
         _ => Vec::new(),
     }
 }
@@ -171,8 +176,12 @@ mod tests {
         );
         // A group without labels names no OS.
         assert_eq!(oses(Some("{group: big}"), "", None), [Some(Linux)]);
-        // A group that is still an expression could be any runner.
+        // A group that is still an expression could be any runner, with or without `labels: []`.
         assert_eq!(oses(Some("{group: '${{ vars.GROUP }}'}"), "", None), [None]);
+        assert_eq!(
+            oses(Some("{group: '${{ vars.GROUP }}', labels: []}"), "", None),
+            [None]
+        );
         assert_eq!(
             oses(
                 Some("{group: '${{ vars.GROUP }}', labels: [macos-15]}"),

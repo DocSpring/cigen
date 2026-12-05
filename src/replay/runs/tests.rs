@@ -38,6 +38,29 @@ fn a_matrix_counts_its_entries_as_github_builds_them() {
     assert_eq!(count("{ include: [{ os: x }, { os: y }] }"), Some(2));
 }
 
+/// An include that matches an entry only adds its keys that aren't the matrix's own, never
+/// writing over a dimension's value, and its dimension keys are told ignoring case
+/// (GitHub's `MatrixBuilder`).
+#[test]
+fn an_include_only_adds_keys_and_tells_dimensions_ignoring_case() {
+    use crate::schema::matrix_entries;
+    let entries = |matrix: &str| matrix_entries(&serde_yaml::from_str(matrix).unwrap()).unwrap();
+    let partial = entries(
+        "{ runner: [[self-hosted, windows]], include: [{ runner: [self-hosted], extra: x }] }",
+    );
+    assert_eq!(partial.len(), 1);
+    assert_eq!(
+        partial[0].get("runner"),
+        Some(&serde_yaml::from_str("[self-hosted, windows]").unwrap())
+    );
+    assert_eq!(partial[0].get("extra").and_then(|v| v.as_str()), Some("x"));
+    // `OS` is the `os` dimension, so a value that doesn't match makes an entry of its own.
+    assert_eq!(
+        count("{ os: [ubuntu-latest], include: [{ OS: windows-latest }] }"),
+        Some(2)
+    );
+}
+
 /// GitHub compares an `exclude` or `include` entry leaf by leaf with `==`: a nested object
 /// matches partially, strings ignore case, and a number matches its text.
 #[test]

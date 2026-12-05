@@ -185,3 +185,18 @@ fn a_runner_group_from_an_expression_never_skips() {
     assert_eq!(counts(&built, "test"), (5, 0));
     assert_eq!(counts(&built, "labelled"), (1, 4));
 }
+
+/// An include that matches a Windows entry only partly (`runner: [self-hosted]`) adds its other
+/// keys and leaves the runner as it is, so the run stays on Windows: with an install job that
+/// builds on Linux it never skips (GitHub's `MatrixBuilder`).
+#[test]
+fn a_partly_matching_include_keeps_the_entrys_runner() {
+    let strategy = "        github:\n          runs-on: ${{ matrix.runner }}\n          strategy:\n            matrix:\n              runner: [[self-hosted, windows]]\n              include: [{ runner: [self-hosted], extra: x }]\n";
+    let jobs = job("build_cigen", "") + &job("test", strategy);
+    let built = report(
+        five_commits(&install_job_config(&jobs)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    assert_eq!(counts(&built, "test"), (5, 0));
+}

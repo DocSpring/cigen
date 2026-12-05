@@ -378,7 +378,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       `labels:` (`src/schema/runner_os.rs` `labels`) and any other expression stay unresolved
       (`src/schema/github_matrix.rs`). Matrix entries follow GitHub's `MatrixBuilder`: `exclude` and `include` match
       leaf by leaf with the expression `==`, so a nested object matches partially, strings ignore case and values of
-      different kinds compare as numbers (`src/schema/github_matrix/compare.rs`). A job on another platform, or on a runner cigen can't resolve,
+      different kinds compare as numbers (`src/schema/github_matrix/compare.rs`); an include's keys that are the
+      matrix's dimensions (told ignoring case) filter, and a match adds only its other keys, never writing over a
+      dimension's value. A job on another platform, or on a runner cigen can't resolve,
       neither needs the install job nor downloads `cigen-bin`, and with `inputs` it's a generate error naming its config
       id. When cigen can't tell the install job's own platform (an expression, or a matrix over several), only Linux
       jobs may have `inputs`.
