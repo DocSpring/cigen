@@ -31,6 +31,45 @@ what GitHub would do with it.
   with job-level `continue-on-error` that fails gives its dependents `needs.<job>.result == 'success'` (and `failure()`
   false), and the run concludes `success`, while its check run says `failure` (`JobReport::check_conclusion`). Observed
   in https://github.com/DocSpring/cigen/actions/runs/47341914933.
+- **Background steps and step groups** (`src/job/background.rs`): a step with `background: true` (or an expression
+  that is true when it starts), and `wait:`, `wait-all:`, `cancel:` and `parallel:`, as GitHub's workflow syntax
+  documents them. A background step's result reaches the job only at a `wait` or `wait-all` that includes it: its
+  outputs and `steps.<id>` context, its `GITHUB_ENV` and `GITHUB_PATH`, and its failure, which fails that wait step
+  (unless the background step has `continue-on-error`). An implicit `wait-all` runs before the post steps, so a
+  background failure nothing waited for still fails the job. `parallel:` runs its steps as background steps, then
+  waits for them; its own report is named `Run <n> steps in parallel`. mockci runs a background step's work at the
+  wait that includes it, not when it starts, with the scope, environment and `PATH` the job had when it started, on a
+  copy of the workspace and `HOME` as they were then (`src/job/snapshot.rs`): on GitHub it runs beside later steps, so
+  neither side can count on what the other does before the wait. In mockci a later step that reads its files, or a
+  server it starts, fails, and so does the background step if it reads what a later step or another background step
+  (`parallel:` included) wrote, where GitHub would race. At the wait, what it changed merges back into the job's files;
+  a path both it and the job changed fails it, naming the path, and none of what it changed merges back: the job's
+  files stay as they were (`continue-on-error` doesn't hide that). So does a directory one side removed, or replaced
+  with a file, while the other changed something in it. A background server the job's steps use can't be simulated.
+  `cancel:` runs a step not yet waited for and stops it where GitHub would: once it has run as long as it had been
+  running when the cancel came, its process group gets `SIGTERM`, then `SIGKILL` 3 seconds later. One that ended
+  before the cancel keeps its result (a failure fails the cancel step); one still running then counts as cancelled,
+  even if it exits within the grace period (a `trap` on `TERM` that cleans up runs), its files kept but not its
+  outputs or environment. A cancel of a step already waited for leaves it as it ended, failure included. A cancelled
+  run or timed-out job cancels its pending background steps without running their work, even a step that would have
+  finished before the timeout on GitHub. A background step's own `timeout-minutes` running out
+  (`Simulator::time_out_during` naming the background step) lets the steps after it run, and fails it at the wait that
+  includes it, with GitHub's timeout message; its work never runs. Processes a step leaves running (`cmd &`) live on
+  for the steps after it and are killed when the job ends, as GitHub's runner kills them: mockci records every run
+  step's process group and sends each `SIGKILL` then. Costs and gaps of this model: each background step copies the
+  whole workspace and `HOME` (a 200 MB workspace of 20,000 files took 13.6 s against 1.6 s without the copy); a race
+  where both sides only read isn't detected; a process the step starts with `setsid` leaves its process group, so it
+  outlives a cancel and the job's end; since every step runs in its own process group, Ctrl-C on the test run doesn't
+  reach a step's processes; GitHub's limit on background steps running at once isn't enforced; and a background step
+  that never ends hangs the run at its wait, as a foreground one does.
+  A `wait` or `cancel` naming a step that ran in the foreground or that its `if` skipped does nothing; one naming an
+  id no step has had is an error. `background` takes `true`, `false`, `'true'`, `'false'` or an expression.
+  `continue-on-error` is honoured on the background step (its failure doesn't fail the wait) and on the `wait` or
+  `wait-all` step itself (a failure it brings in doesn't fail the job). Assumptions the docs don't state, where
+  mockci errs strict: a step group refuses `if:` (`parallel:` included), any key but `name`, `id` and
+  `continue-on-error` (`timeout-minutes` and `env` included), and a `parallel:` inside another.
+  `tests/mockci_background_steps.rs`, `mockci_background_cancel.rs`, `mockci_background_files.rs` and
+  `mockci_step_processes.rs` cover each rule.
 - **Cancelling a run:** `Simulator::cancel_during(job, step)` cancels the run while that step runs, modelling what
   GitHub did with the same workflow in https://github.com/DocSpring/cigen/actions/runs/47341295798
   (`tests/mockci_cancel.rs` replays it). The running step ends `cancelled`; the job's later steps run only with
@@ -171,6 +210,10 @@ mockci fails instead of guessing, so a test can't pass because something was sil
   `Simulator::stub_failing_action` (which fails after exporting the variables given, as an action whose setup breaks
   halfway does; `tests/planner_scenarios.rs` stubs `actions/cache/restore` failing, as a cache service that's down
   fails every lookup). A stub logs each input it got, after `${{ }}`, as `with.<name>: <value>`;
+- a local action (`uses: ./path` from the workspace, `uses: $/path` from a clone of the repository at the run's
+  commit) other than a composite one whose steps are `run` steps with `shell:` (and `name`, `env`) or other local
+  actions: inputs, `if:` and expressions other than `${{ github.action_path }}` are refused
+  (`crates/mockci/src/local_action.rs`);
 - running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
   branch patterns and glob cache paths, which it doesn't model yet.
 
