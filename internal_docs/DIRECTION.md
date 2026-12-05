@@ -337,7 +337,11 @@ skip-when-a-need-failed rule.
   job with the gate green, and over quota records nothing; a failed job fails the gate and has no pass; a job without
   its `cigen_passed` or hash isn't recorded; a fork reads a public repository's trusted passes without a token, runs
   everything for a private one, and never asks for a token or records.
-- Still to come: a cancelled planner or job.
+- Built (`tests/planner_cancel_scenarios.rs`, with the Actions cache and with `pass_store`): a cancelled planner runs
+  no job and leaves no pass; a cancelled job, even one cancelled after its work at the step that marks it passed, has no
+  pass, and the job that needs it ends `cancelled`, never skipped; the gate fails on every cancel; and "re-run all jobs"
+  or the next run runs whatever didn't finish and skips what did. Concurrency groups (`cancel-in-progress`) aren't
+  modelled: mockci runs one run at a time, and what one does to the run it cancels is `cancel_during`.
 
 ## Config: one schema, two layouts
 

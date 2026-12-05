@@ -505,6 +505,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/cigen_store_plan.rs`: the same through the `cigen` binary with a job's environment: `main`'s recorded pass
   skips on `main` and pull requests, a pull request's never on `main`, untrusted events and tokenless runs record
   nothing, every failure mode plans the job to run within the deadline, and every failed record still exits 0.
+- `tests/planner_cancel_scenarios.rs`: a cancelled `skip: planner` run, with the Actions cache and with `pass_store`:
+  a cancelled planner runs no job and leaves no pass; a job cancelled while working, or at the step that marks it
+  passed, has no pass and its dependent ends `cancelled`, never skipped; the gate fails on every cancel; "re-run all
+  jobs" and the next run run what didn't finish and skip what did.
 - `tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs`: the generated `pass_store`
   workflow in mockci against the reference store: `main`'s passes skip `main` and pull requests until an input changes,
   a pull request's never skip `main`, every store failure (down, slow, garbage, wrong key, 500, OIDC down) runs every
