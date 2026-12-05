@@ -44,8 +44,8 @@ pub fn runner_oses(
 /// image is a container image, runs on Linux (on `ubuntu-latest`, x64, without a `runs-on`).
 /// Labels name the OS: `windows-*` or `windows`, `macos-*` or `macos`; any other labels
 /// (`ubuntu-latest`, `self-hosted`, a group without labels) count as Linux. `None` for a run
-/// whose labels still hold an expression (`${{ inputs.runner }}`, or `${{ matrix.os }}` with a
-/// matrix built from an expression).
+/// whose labels, or whose group without labels, still hold an expression (`${{ inputs.runner }}`,
+/// `${{ vars.GROUP }}`, or `${{ matrix.os }}` with a matrix built from an expression).
 pub fn runner_platforms(
     runs_on: Option<&Value>,
     image: &str,
@@ -112,7 +112,8 @@ fn labels_os(labels: &[String]) -> Option<RunnerOs> {
 }
 
 /// The labels of a `runs-on`: a label, a list of them (`[self-hosted, windows]`), or a mapping
-/// with `labels:` (and maybe `group:`).
+/// with `labels:` (and maybe `group:`). A group with no labels whose name is still an expression
+/// (`${{ vars.GROUP }}`) stands in for them, so it stays unresolved unless a matrix fills it in.
 pub fn labels(runs_on: &Value) -> Vec<String> {
     match runs_on {
         Value::String(label) => vec![label.clone()],
@@ -121,7 +122,16 @@ pub fn labels(runs_on: &Value) -> Vec<String> {
             .filter_map(Value::as_str)
             .map(str::to_string)
             .collect(),
-        Value::Mapping(map) => map.get("labels").map(labels).unwrap_or_default(),
+        Value::Mapping(map) => {
+            let listed = map.get("labels").map(labels).unwrap_or_default();
+            match map.get("group") {
+                // `labels: []` names no more than no `labels:` does.
+                Some(Value::String(group)) if listed.is_empty() && group.contains("${{") => {
+                    vec![group.clone()]
+                }
+                _ => listed,
+            }
+        }
         _ => Vec::new(),
     }
 }
@@ -166,6 +176,25 @@ mod tests {
         );
         // A group without labels names no OS.
         assert_eq!(oses(Some("{group: big}"), "", None), [Some(Linux)]);
+        // A group that is still an expression could be any runner, with or without `labels: []`.
+        assert_eq!(oses(Some("{group: '${{ vars.GROUP }}'}"), "", None), [None]);
+        assert_eq!(
+            oses(Some("{group: '${{ vars.GROUP }}', labels: []}"), "", None),
+            [None]
+        );
+        assert_eq!(
+            oses(
+                Some("{group: '${{ vars.GROUP }}', labels: [macos-15]}"),
+                "",
+                None
+            ),
+            [Some(MacOs)]
+        );
+        let groups = Some("matrix:\n  group: [big, small]");
+        assert_eq!(
+            oses(Some("{group: '${{ matrix.group }}'}"), "", groups),
+            [Some(Linux), Some(Linux)]
+        );
         assert_eq!(
             runner_oses(None, "windows-latest", true, None),
             [Some(Linux)],
@@ -180,6 +209,16 @@ mod tests {
         assert_eq!(oses(None, "${{ matrix.os }}", matrix), expected);
         assert_eq!(oses(Some("${{ matrix.os }}"), "", matrix), expected);
         assert_eq!(oses(Some("${{matrix.os}}"), "", matrix), expected);
+        // Contexts ignore case, and a key can be indexed.
+        assert_eq!(oses(Some("${{ matrix.OS }}"), "", matrix), expected);
+        assert_eq!(oses(Some("${{ matrix['os'] }}"), "", matrix), expected);
+        assert_eq!(oses(Some("${{ matrix[\"os\"] }}"), "", matrix), expected);
+        // A list of labels as a matrix value.
+        let lists = Some("matrix:\n  runner: [[self-hosted, windows], [self-hosted, linux]]");
+        assert_eq!(
+            oses(Some("${{ matrix.runner }}"), "", lists),
+            [Some(Windows), Some(Linux)]
+        );
         let include =
             Some("matrix:\n  include:\n    - os: windows-latest\n    - os: ubuntu-latest");
         assert_eq!(

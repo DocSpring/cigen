@@ -40,6 +40,13 @@ impl WorkflowOrchestrator {
 
         // 3. Detect which plugins are needed
         let providers = self.detect_providers(&config)?;
+        // Once, not per provider: the rule is the same on GitHub and CircleCI.
+        if let Some(provider) = providers
+            .iter()
+            .find(|provider| matches!(provider.as_str(), "github" | "circleci"))
+        {
+            crate::skip_flow::warn_no_inputs_needs(&config, provider);
+        }
 
         // 5. Spawn plugins
         let plugin_ids = self.spawn_plugins(&providers).await?;

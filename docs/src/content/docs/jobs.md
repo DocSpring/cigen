@@ -44,7 +44,7 @@ workflows:
 | `needs`     | Jobs that must finish first: one id or a list.                                                      |
 | `after`     | Jobs that must succeed first, from which the job takes nothing. See below.                          |
 | `inputs`    | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1 (unreleased).        |
+| `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                     |
 | `services`  | Names from the top-level `services`.                                                                |
 | `matrix`    | Run the job once per combination of values. See below.                                              |
 | `packages`  | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
@@ -233,7 +233,7 @@ workflows:
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
 
-From 0.2.1 (unreleased, on `main`), every name in a job's `services` must be defined under the top-level `services`,
+From 0.2.1, every name in a job's `services` must be defined under the top-level `services`,
 and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
 0.2.1, defines Postgres, Redis and MySQL services for you.
 

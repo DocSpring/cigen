@@ -11,19 +11,46 @@ Each release's section is its GitHub release notes.
   (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
   the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
   downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- A matrix runner written `${{ matrix.OS }}` or `${{ matrix['os'] }}`, or whose value is a list of labels, is resolved
+  per entry too, as GitHub resolves it. A runner group named by an expression with no `labels:`
+  (`group: ${{ vars.GROUP }}`) used to count as Linux: replay counted its runs as skipping and, with
+  `cigen_install: { job }`, the job took the Linux build. It now counts as a runner cigen can't resolve, so with
+  `inputs` under an install job it's a generate error. A matrix `exclude` or `include` now matches as GitHub's does,
+  leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out; an include that matches adds
+  only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
+- `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
+  how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
 - A job's `after:` lists jobs that must succeed first but give it nothing it uses: no outputs, artifacts, caches or
   workspace. They're generated and hashed like `needs`, but under the planner (`skip: planner`, and skipping CircleCI
   pipelines) a job that runs no longer makes a passed job in its `after` run too: a frontend build that needs its e2e
   tests and runs after the unit-test shards no longer reruns the shards when only the e2e tests changed. The commands
   `cigen generate` and `cigen validate`, and `cigen plan` for GitHub workflows, refuse an `after` job the dependent
-  can be seen to take something from (`after_consumed`: a `needs.<job>` read; an artifact download or a cache restore that could find what
-  it, or a job upstream of it, uploads or saves; the `cigen_install` job; or on CircleCI an attached workspace it
-  persists), and say to move it to `needs`. On CircleCI, `generate` and `validate` also refuse an approval upstream
-  of an `after` job that the dependent doesn't need itself (`after_approval`), which would be left out with it and
-  let the dependent run unapproved; an approval in `after` itself still holds the job back. The command
-  `cigen explain` lists `after` jobs apart from needs, the plan says why one skipped while its dependent ran, and
-  `cigen replay` now follows the planner's closure: under `skip: planner` a passed job counts as ran when a job that
-  needs it runs (`ran_for`), unless it's in that job's `after` (`skipped_while`).
+  can be seen to take something from (`after_consumed`: a `needs.<job>` read; an artifact download or a cache
+  restore that could find what it, or a job upstream of it, uploads or saves; the `cigen_install` job; or on CircleCI
+  an attached workspace it persists), and say to move it to `needs`. On CircleCI, `generate` and `validate` also
+  refuse an approval upstream of an `after` job that the dependent doesn't need itself (`after_approval`), which
+  would be left out with it and let the dependent run unapproved; an approval in `after` itself still holds the job
+  back. The command `cigen explain` lists `after` jobs apart from needs, the plan says why one skipped while its
+  dependent ran, and `cigen replay` now follows the planner's closure: under `skip: planner` a passed job counts as
+  ran when a job that needs it runs (`ran_for`), unless it's in that job's `after` (`skipped_while`).
+
+### Install
+
+- The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
+  README now say to commit `.github/cigen/`, the scripts the generated steps run, with the workflows.
+- Each script `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`, `record.sh`,
+  `act-node.sh`) starts with `#!/bin/sh` and passes `shellcheck`, so a repository's shellcheck hook accepts them;
+  exclude the generated files from formatters ([set up](https://cigen.dev/docs/setup/)).
+
+### Config
+
+- The `kache` module's `remote` shares compiles through an S3-compatible bucket (S3, R2, MinIO), with keys from the
+  `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. Only `save_branch` writes: on GitHub, the job names the
+  `kache-write` environment (`write_environment`), whose secrets hold the write keys, only on a push to `save_branch`,
+  so pull requests, schedules, `pull_request_target` and `workflow_run` get the repository's read-only keys. On
+  CircleCI, every other branch reads only, and the bucket's policy is the only boundary. A fork's pull request gets
+  no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
+  `refs/heads/` prefix is refused.
 
 ## 0.2.1
 

@@ -42,7 +42,7 @@ steps:
 | A command name, such as `- setup_db`         | The command's steps | The command                             |
 | A CircleCI step, such as `- store_artifacts` | An error            | Passed through unchanged                |
 
-From 0.2.1 (unreleased, on `main`), a step's `env` values, like a job's, may be text, numbers or booleans (`THREADS: 4`,
+From 0.2.1, a step's `env` values, like a job's, may be text, numbers or booleans (`THREADS: 4`,
 passed on as `'4'`), and a list, a mapping or an empty value is an error that names the key. In 0.2.0 every value must
 be text: quote it (`THREADS: '4'`).
 
@@ -198,6 +198,11 @@ steps:
 
 On GitHub these are errors: a parameter with no value and no default, a value for a parameter the command doesn't
 declare, a parameter of type `steps`, a command that uses itself, and `<< pipeline.x >>`.
+
+cigen has no templating language: a `{{ name }}` placeholder in a step or a command (not a GitHub `${{ ... }}`
+expression) passes through to the generated config as written. So does one in a job's `image:` (`ruby:{{ v }}`), and
+since that isn't an image reference cigen can read, the image's digest can't be looked up and the job runs every time
+(`cigen explain` says so).
 
 A command a job uses, and every command that command uses, is part of the job's [hash](/docs/inputs/#derived-inputs):
 changing a command reruns the jobs that use it, and no others.

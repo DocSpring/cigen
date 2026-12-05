@@ -28,12 +28,12 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
 4. **Record job completion** and **Save skip cache.** If every step passed, a marker is saved under that key
-   (`actions/cache/save`), so the next run with the same hash skips. From 0.2.1 (unreleased, on `main`), only runs that
+   (`actions/cache/save`), so the next run with the same hash skips. From 0.2.1, only runs that
    test their own branch's code record: `push`, `pull_request`, `merge_group`, `workflow_dispatch` and `schedule`.
    Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`, …) a job runs on input it doesn't
    control, and its ref is usually `main`, whose cache every pull request reads, so it may skip on a pass but never
    saves one. In 0.2.0, one `actions/cache` step restores and saves, and a passing job records under any trigger: if a
-   workflow runs on one of those other triggers, don't give its jobs `inputs` until 0.2.1.
+   workflow runs on one of those other triggers, generate it with 0.2.1 or later before giving its jobs `inputs`.
 
 Every run step cigen generates says `shell: bash`, and so do the run steps [modules](/docs/modules/) add: GitHub runs a
 step without one with PowerShell on a Windows runner (bash there is Git Bash), and with bash already on Linux and macOS.
@@ -149,11 +149,14 @@ The install job's build runs only on its own OS and architecture. A job on anoth
 runner, when the install job runs on Linux x64), or one whose runner is an expression cigen can't resolve (`runs-on:
 ${{ inputs.runner }}`), neither waits for the install job nor downloads its artifact, and it can't have `inputs`:
 `cigen generate` refuses them, since its hash step would run that build. A GitHub matrix whose entries pick the runner
-(`${{ matrix.os }}`) counts each entry. Run such a job on every commit, or leave out `cigen_install` so every job
-installs the release for its own runner.
+(`${{ matrix.os }}`) counts each entry, filled in from the entry's value: a nested key
+(`${{ matrix.platform.runs-on }}`), a key in any case (`matrix.OS`) or indexed (`matrix['os']`), and a list of labels
+as the value. A runner group whose name is an expression and that has no `labels:` (`group: ${{ vars.GROUP }}`) can't
+be resolved either, nor can a matrix value that is a map. Run such a job on every commit, or leave out `cigen_install`
+so every job installs the release for its own runner.
 
 cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted
-runner's labels); any other runner, a runner group without `labels:` included, counts as Linux. It reads the
+runner's labels); any other runner, a named runner group without `labels:` included, counts as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
 A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the install
@@ -162,7 +165,7 @@ job's own platform (its runner is an expression, or a matrix over several), only
 
 ## The planner
 
-From 0.2.1 (unreleased, on `main`), a workflow with `skip: planner` decides which jobs run before any of them starts,
+From 0.2.1, a workflow with `skip: planner` decides which jobs run before any of them starts,
 so a job that passed with the same hash never gets a runner:
 
 ```yaml
@@ -480,8 +483,15 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
 needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own
 `inputs` look. `cigen plan --local` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
-`inputs` to let both skip. A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it
-only builds the cigen the other jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
+`inputs` to let both skip. `cigen generate` warns once for each such job, with how many jobs it keeps from skipping
+(code `no_inputs_need` in `--format json`):
+
+```text
+warning: job `package` has no inputs, so it runs on every commit, and the 4 jobs that need it (directly or through other jobs) always run too; give it `inputs` to let them skip
+```
+
+A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it only builds the cigen the other
+jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
 hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## Limits today
@@ -499,8 +509,9 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
   (v0.2.0 is the first with the archives it expects), so a workflow generated by an unreleased build fails at that step
   until its version is released.
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
-  7 days unused, one lookup per job. Under a merge queue, a changed job runs on the pull request, in the queue and on
-  `main` (see [merge queues](#merge-queues)).
+  7 days unused or sooner once the repository's cache passes its size limit (10 GB by default, oldest first), one lookup
+  per job. Under a merge queue, a changed job runs on the pull request, in the queue and on `main` (see
+  [merge queues](#merge-queues)).
 - **Untrusted code can write to the cache.** Passes in the GitHub Actions cache are only as safe as every workflow in
   the repository, cigen's or not. A workflow that runs a pull request's code under `pull_request_target`,
   `issue_comment` or `workflow_run` runs it in the default branch's cache scope, and that code can save to the cache
@@ -523,8 +534,8 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## On CircleCI
 
-> **Unreleased.** Skipping on CircleCI works on `main` and comes in 0.2.1. In 0.2.0, the generated setup job can't run
-> end to end, so CircleCI jobs don't skip: generate CircleCI config without skipping, or use GitHub Actions.
+> From 0.2.1. In 0.2.0, the generated setup job can't run end to end, so CircleCI jobs don't skip: generate with 0.2.1
+> or later.
 
 CircleCI can't skip a job from inside it, so the decision is made before the jobs exist, in a setup workflow:
 

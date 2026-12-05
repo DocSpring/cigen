@@ -31,6 +31,8 @@ pub(super) struct State {
     pub(super) pending: Vec<super::background::Pending>,
     /// Every run step's process group, killed when the job ends.
     pub(super) groups: StepGroups,
+    /// The environment the job runs in, if its `environment` names one.
+    pub(super) environment: Option<String>,
 }
 
 /// The process groups of a job's run steps. When the job ends (or fails to run), each is sent
@@ -40,8 +42,11 @@ pub(super) struct State {
 pub(super) struct StepGroups(Vec<u32>);
 
 impl StepGroups {
+    /// Keeps `group` when a process the step left running is still in it. A group that emptied
+    /// can have its id given to an unrelated process group later, which the job mustn't kill.
     pub(super) fn add(&mut self, group: Option<u32>) {
-        self.0.extend(group);
+        self.0
+            .extend(group.filter(|group| crate::shell::signal_group(*group, "0")));
     }
 }
 
@@ -86,17 +91,7 @@ impl State {
                         ("arch", Value::string("X64")),
                     ]),
                 ),
-                (
-                    "secrets",
-                    Value::object(
-                        ctx.sim
-                            .secrets
-                            .iter()
-                            // A fork pull request's run gets no secrets.
-                            .filter(|_| !ctx.sim.is_fork_run(ctx.event))
-                            .map(|(k, v)| (k.clone(), Value::string(v.clone()))),
-                    ),
-                ),
+                ("secrets", Value::object(self.secrets(ctx))),
                 ("vars", Value::object::<&str>([])),
                 ("matrix", Value::object::<&str>([])),
                 ("inputs", Value::object::<&str>([])),
@@ -119,6 +114,26 @@ impl State {
             cancelled: self.cancelled,
             workspace: Some(ctx.workspace.clone()),
         }
+    }
+
+    /// The `secrets` context: the repository's, with the environment's in place of those of the
+    /// same name. A fork pull request's run gets none.
+    fn secrets(&self, ctx: &JobContext) -> Vec<(String, Value)> {
+        if ctx.sim.is_fork_run(ctx.event) {
+            return Vec::new();
+        }
+        let mut secrets = ctx.sim.secrets.clone();
+        if let Some(environment) = self
+            .environment
+            .as_ref()
+            .and_then(|name| ctx.sim.environment_secrets.get(name))
+        {
+            secrets.extend(environment.clone());
+        }
+        secrets
+            .into_iter()
+            .map(|(k, v)| (k, Value::string(v)))
+            .collect()
     }
 
     pub(super) fn record(
@@ -161,5 +176,46 @@ impl State {
                 ]),
             );
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::StepGroups;
+    use std::process::Command;
+
+    /// A group whose processes are all gone isn't kept: its id may be reused by the time the job
+    /// ends. One with a process left is, and dies with the job.
+    #[test]
+    fn only_a_group_with_a_process_left_is_kept() {
+        let spawn = |script: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            let mut child = command.spawn().unwrap();
+            child.wait().unwrap();
+            child.id()
+        };
+        let mut groups = StepGroups::default();
+        groups.add(Some(spawn("true")));
+        assert!(groups.0.is_empty());
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let left = spawn(&format!(
+            "sleep 300 >/dev/null 2>&1 & echo $! > '{}'",
+            pidfile.display()
+        ));
+        groups.add(Some(left));
+        assert_eq!(groups.0, [left]);
+        drop(groups);
+        // Not `kill -0` on the group: in a container whose PID 1 never reaps orphans, the killed
+        // `sleep` stays a zombie, which `kill -0` still reaches.
+        let pid = std::fs::read_to_string(&pidfile).unwrap();
+        let exited = || crate::shell::tests::exited(&pid);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !exited() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(exited(), "the group outlived the job");
     }
 }
