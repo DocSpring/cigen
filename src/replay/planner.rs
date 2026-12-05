@@ -5,8 +5,8 @@
 //! a job that needs it runs, or one the planner leaves out (which always runs, as far as the
 //! planner can tell). A job replay leaves out of its counts for its `if:` is planned all the same
 //! (the planner reads only the status functions in a job's `if:`), and since replay takes it as
-//! never running, it runs what it needs on every push. Under `skip: in_job` each job checks its own pass, so
-//! nothing changes.
+//! never running, it runs what it needs on every push. Under `skip: in_job` each job checks its
+//! own pass, so nothing changes.
 
 use super::commit::Pending;
 use super::model::Outcome;

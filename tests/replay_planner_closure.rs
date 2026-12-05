@@ -94,18 +94,22 @@ fn a_matrix_instance_whose_if_is_false_on_a_push_runs_what_it_needs_every_time()
     );
 }
 
-/// A `skip: planner` workflow replay can't read as the planner would (two jobs generated as
-/// `test`, which `cigen generate` refuses) counts every run at each commit as ran, and says so.
+/// A `skip: planner` workflow replay can't read as the planner would counts every run at each
+/// commit as ran, and says so. Here the jobs hash, but the planner refuses `a`'s `if: 42`
+/// (`cigen generate` refuses it too); without the rule, `a` would count (1,3) and `b` (3,1).
 #[test]
 fn a_planner_workflow_replay_cant_read_counts_every_run_as_ran() {
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", "provider: github\n")
         .write(".cigen/workflows/ci/config.yml", "skip: planner\n")
-        .write(".cigen/workflows/ci/jobs/a/test.yml", &job("src/**", ""))
-        .write(".cigen/workflows/ci/jobs/b/test.yml", &job("tests/**", ""));
+        .write(
+            ".cigen/workflows/ci/jobs/a.yml",
+            &job("src/**", "github: { if: 42 }\n"),
+        )
+        .write(".cigen/workflows/ci/jobs/b.yml", &job("tests/**", ""));
     let report = four_commits(&repo);
-    assert_eq!(counts(&report, "a/test"), (4, 0), "{report:#}");
-    assert_eq!(counts(&report, "b/test"), (4, 0), "{report:#}");
+    assert_eq!(counts(&report, "a"), (4, 0), "{report:#}");
+    assert_eq!(counts(&report, "b"), (4, 0), "{report:#}");
     assert!(
         support::replay::notes(&report).contains("couldn't read a `skip: planner` workflow"),
         "{report:#}"
