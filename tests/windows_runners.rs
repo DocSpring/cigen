@@ -83,24 +83,49 @@ fn the_install_jobs_steps_say_shell_bash() {
     assert_eq!(prepare["shell"].as_str(), Some("bash"), "{prepare:?}");
 }
 
-/// A planned job's own steps (its hash check, `Mark the job passed`) say `shell: bash` too:
-/// mockci refuses a Windows step that would get PowerShell, so the job couldn't run otherwise.
+/// In a `skip: planner` workflow a Windows job checks its own pass: the planner runs on Linux,
+/// where text files have LF, but the job checks out CRLF (`core.autocrlf`, which mockci models),
+/// so a hash from the planner would never match the job's and the job would never skip. The
+/// job's steps say `shell: bash` too: mockci refuses a Windows step that would get PowerShell.
 #[test]
-fn a_planned_windows_job_runs_and_then_skips() {
+fn a_windows_job_in_a_planner_workflow_checks_its_own_pass() {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
         "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      test:\n        \
          image: windows-latest\n        inputs: ['src/**']\n        steps:\n          - run:\n              \
-         name: Run tests\n              command: sh src/test.sh\n              shell: bash\n",
+         name: Run tests\n              command: sh src/test.sh\n              shell: bash\n      \
+         lint:\n        image: ubuntu-latest\n        inputs: ['src/**']\n        steps:\n          \
+         - run:\n              name: Lint\n              command: echo lint\n",
     )
     .write("src/test.sh", "echo testing\n")
     .generate();
+
+    // The planner plans `lint` and leaves `test` out: no hash from the plan reaches it.
+    let text = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    let workflow: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    let plan = serde_yaml::to_string(&workflow["jobs"]["cigen_plan"]).unwrap();
+    assert!(plan.contains("--github-job lint"), "{plan}");
+    assert!(!plan.contains("--github-job test"), "{plan}");
+    assert!(plan.contains("test=it runs on Windows"), "{plan}");
+    assert!(!text.contains("hash_test"), "{text}");
+    let test = serde_yaml::to_string(&workflow["jobs"]["test"]).unwrap();
+    assert!(!test.contains("CIGEN_EXPECT"), "{test}");
+
     let mut sim = simulator(&repo);
     let sha = repo.commit("initial");
     let first = sim.run(WORKFLOW, &push(&sha)).unwrap();
-    assert!(first.job("test").ran("Mark the job passed"), "{first}");
-    assert!(first.job("cigen_gate").ran("Record test"), "{first}");
+    assert!(first.job("test").ran("Run tests"), "{first}");
+    assert!(first.job("lint").ran("Lint"), "{first}");
+    assert!(
+        !first.to_string().contains("differs from the plan"),
+        "{first}"
+    );
     let again = sim.run(WORKFLOW, &push(&sha)).unwrap();
-    assert!(again.job("test").steps.is_empty(), "{again}");
+    assert!(!again.job("test").ran("Run tests"), "{again}");
+    assert!(again.job("lint").steps.is_empty(), "{again}");
+
+    repo.write("src/test.sh", "echo testing more\n");
+    let changed = sim.run(WORKFLOW, &push(&repo.commit("change"))).unwrap();
+    assert!(changed.job("test").ran("Run tests"), "{changed}");
 }

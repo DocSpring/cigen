@@ -267,4 +267,6 @@ fn with_shell(shell: Option<&str>, mut step: Mapping) -> Mapping {
 }
 
 #[cfg(test)]
+mod planner_tests;
+#[cfg(test)]
 mod tests;

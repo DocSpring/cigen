@@ -70,7 +70,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
-  options differ from its own, and the `cigen_install` job; the planner runs every job those need. It also leaves out
+  options differ from its own, jobs with a run on a Windows runner or on a runner cigen can't resolve
+  (`src/planning/os.rs`, which `cigen plan` shares: a Windows checkout has CRLF text where the planner's has LF, so its
+  hash would never match; they check their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows job needs
+  never skips. It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
   its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
@@ -432,7 +435,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff. It also checks that generation is
   deterministic and that split and inline configs generate the same files.
 - `tests/skip_scenarios.rs`: end-to-end skip tests. Each generates a GitHub workflow for a throwaway repository, runs
-  it in mockci (`crates/mockci`, a GitHub Actions and CircleCI simulator with cache models; see [MOCK_CI.md](MOCK_CI.md)), changes
+  it in mockci (`crates/mockci`, a GitHub Actions and CircleCI simulator with cache models, whose checkout on a
+  `windows-*` runner has CRLF text from `core.autocrlf=true`; see [MOCK_CI.md](MOCK_CI.md)), changes
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.

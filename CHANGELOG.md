@@ -27,6 +27,13 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
+  resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
+  Windows runners check text files out with CRLF, so the planner, hashing LF text on Linux, never matched the job's
+  hash: the job would never have skipped, and warned "cigen hash differs from the plan" on every run. As for any job
+  the planner leaves out, every job a Windows job needs now runs on every commit: a Linux build job that feeds a
+  Windows test job never skips under the planner (give it `skip: in_job` to let it check its own pass).
+
 - The generated install step installs cigen's Windows build under Git Bash, MSYS2's 64-bit shells (`UCRT64`,
   `CLANG64`, `CLANGARM64`) or Cygwin: Arm when `uname -s` ends in `-ARM64` (Git Bash runs as x64 there) or names
   `CLANGARM64`, x64 otherwise (#45). It reads the archive from stdin for `sha256sum` and extracts it from inside its
