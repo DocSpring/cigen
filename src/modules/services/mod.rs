@@ -1,5 +1,6 @@
 //! The `services` module: Postgres, Redis and MySQL as service containers with health checks,
 //! and the variables a job connects to them with.
+mod database_url;
 mod expand;
 mod kinds;
 #[cfg(test)]
@@ -10,6 +11,7 @@ use anyhow::{Context as _, Result, bail};
 use kinds::{KINDS, Kind};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 const SERVICE: &str = "a version (the official image's tag), or `{ version | image, name, env }`";
 
@@ -35,6 +37,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             default: "none",
             meaning: SERVICE,
         },
+        Parameter {
+            name: "database_url",
+            default: "DATABASE_URL",
+            meaning: "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker)",
+        },
     ],
     readme: include_str!("README.md"),
     skill: include_str!("SKILL.md"),
@@ -55,6 +62,8 @@ struct Services {
     services: Vec<Configured>,
     /// Whether the job runs in a container image, which CircleCI runs services beside.
     has_image: bool,
+    /// The variable the one database's URL goes in; `None` sets none.
+    database_url: Option<String>,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -95,8 +104,10 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     Ok(Box::new(Services {
-        services,
         has_image: !is_runner_label(context.image),
+        database_url: database_url::database_url(params.get("database_url"), &services)
+            .context("`database_url`")?,
+        services,
     }))
 }
 
@@ -251,6 +262,20 @@ impl Module for Services {
 
     fn inputs(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Each service's image, resolved to the digest its tag points to, so a job reruns when
+    /// `postgres:17` moves to a new image.
+    fn floating(
+        &self,
+        _root: &Path,
+        _providers: &[String],
+    ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        Ok(self
+            .services
+            .iter()
+            .map(|service| crate::hashing::floating::FloatingPin::image(service.image.clone()))
+            .collect())
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {

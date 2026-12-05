@@ -72,6 +72,29 @@ The `.sha256` comes from the same release as the archive, so this catches a corr
 release someone replaced.
 Set `CIGEN_RELEASE_URL` on the runner to download from a mirror with the same layout as the GitHub releases.
 
+The script lives in one file that `cigen generate` writes beside the workflows, `.github/cigen/install.sh`, and each job's
+install step runs it from the checkout (`sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" <version>`), so a workflow with
+many jobs stays under GitHub's limit on a workflow file. The step that records a job's pass runs
+`.github/cigen/record.sh` the same way, and so does the step that installs Node under `act`
+(`.github/cigen/act-node.sh`). Commit these files with the workflows; `cigen generate` rewrites them, so a hand edit
+doesn't survive, and writes only the ones a step runs, with a `.github/cigen/.gitattributes` that keeps their line
+endings LF in every checkout. The install step passes the version it was generated for, and the script fails it when it
+installs another, so a file left from another `cigen generate` stops the job rather than install the wrong cigen.
+
+A job whose checkout may not hold these files, or holds another commit's, has the scripts in its steps instead: a job on
+Windows (or a runner cigen can't resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or
+`filter`, and the planner's gate job, which checks nothing out. If the files are missing anyway (`.github/cigen/` deleted or not committed, or a later step that checks out a ref
+without them over the workspace), the step that runs one fails, and so does the job, which records no pass: it never
+skips on a missing script.
+
+GitHub refuses a workflow file over 512,000 bytes (500 KiB) as a "workflow file issue", and the workflow never runs.
+GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow padded with comment lines to exactly
+512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes
+against that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow.
+At 90% of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is
+caught before it breaks. A simple job with skipping takes about 2,400 bytes, so a workflow warns at about 190 such jobs
+and fails at about 210.
+
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds it:
 
 ```yaml
@@ -275,13 +298,24 @@ file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with
 - Each channel is fetched once per `cigen hash`, with a 5-second timeout.
 - If the fetch fails, the hash step prints a warning and uses a value no other run has, so the job runs: an unreachable
   dist server can only cost a rerun, never a false skip.
+- Under the [planner](#the-planner), only the plan fetches. It hands each job the manifest each channel resolved to
+  (`rust_channels_<job>` on GitHub, `CIGEN_RUST_CHANNELS` in the job's `environment` on CircleCI), and the job hashes
+  that, so a runner that can't reach the dist server still skips, and a release while the run waits doesn't change the
+  job's hash. A channel the plan didn't hand it, the job resolves itself, with a warning.
+- Before a job records its pass, `cigen check-toolchains` checks that the toolchain rustup installed is the one its hash
+  covered: rustup keeps the start of the sha256 of each channel manifest it installs from
+  (`$RUSTUP_HOME/update-hashes/<channel>-<host>`). If they differ (a mirror or CDN that lags, or a toolchain already on
+  a self-hosted runner that `rustup update` didn't move), or rustup kept none, or a step removed the record of what the
+  job hashed, the job records nothing, with a warning,
+  and runs again next time. Its own result doesn't change. On CircleCI, a job with `parallelism` records through a
+  separate job that doesn't install the toolchain, so its pass isn't checked.
 - `cigen explain` shows what each channel resolved to, under the inputs it hashed. It resolves the same way as
   `cigen hash`, so the two give the same hash.
 - [`cigen replay`](/docs/replay/) resolves each channel as of each commit's date instead.
 - `CIGEN_RUST_DIST_URL` points at a mirror with the same layout (tests use a `file://` directory).
 
-Only the module's toolchain is resolved: a toolchain a step installs itself still hashes as words. Moving image tags
-(`rust:latest`) aren't resolved either; see [known gaps](/docs/inputs/#known-gaps).
+Only the module's toolchain is resolved: a toolchain a step installs itself still hashes as words. Image tags are
+resolved too; see [moving image tags](#moving-image-tags).
 
 The [`node` module](/docs/modules/#the-node-module) resolves a loose Node version the same way on GitHub. A version
 from `.nvmrc`, `.node-version`, `engines.node` or `version:` that names more than one release (`22`, `22.11`, `lts/*`,
@@ -303,6 +337,46 @@ job.
 - `CIGEN_NODE_DIST_URL` points at a mirror with an `index.json` in the same format.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.
+
+## Moving image tags
+
+An image named by a tag (`rust:latest`, `postgres:17`, `cimg/base:current`) can move to a new image while the config
+stays the same. So when cigen hashes a job, it asks each of the job's images' registries which digest the tag points
+to now, and hashes the digest: a new image under the tag reruns the job. That covers the job's `image:`, a `github:`
+block's `container` and `services`, a `circleci:` block's `docker` images, and the images of the
+[`services` module](/docs/modules/).
+
+- The lookup is a manifest `HEAD` request with an anonymous token, as the OCI distribution spec describes. Docker Hub,
+  GitHub's container registry and other registries that follow the spec answer it for a public image, and Docker Hub
+  doesn't count it as a pull.
+- An image pinned by digest (`rust:latest@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
+  error, and the job runs every time.
+- `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
+  (`docker.io/rust` is `library/rust`).
+- Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved. On CircleCI, a job that
+  leaves `image` at its default (`ubuntu-latest`) runs in the `cimg/base` image cigen pins (`cimg/base:2026.11`); that
+  tag isn't resolved either, only cigen's version, which names it, is in the hash. Set `image:` to pin the image
+  yourself.
+- Each reference is looked up once per `cigen hash`, with a 5-second timeout, over IPv4 first: a runner whose IPv6
+  route drops traffic would otherwise spend the whole timeout on it. If IPv4 can't connect, the lookup tries again over
+  any address.
+- Only a `200` answer with a `Docker-Content-Digest` header gives a digest. If the lookup fails (no network, a
+  missing tag, a rate limit, or a private image, which needs credentials cigen doesn't send yet), the hash step warns
+  and the job runs every time, whatever digest a refusal names. Pin a private image by digest to let its job skip.
+- An image from `${{ matrix.<key> }}` is filled in from the job's own matrix entry, never a dependent's. Any other
+  expression (`${{ vars.IMAGE }}`, `${{ inputs.image }}`) names a value cigen can't see, so the job runs every time,
+  with a warning.
+- An image from a CircleCI pipeline value (`postgres:<< pipeline.parameters.pg >>`) is filled in from the value the
+  job uses, and the tag it names is resolved like any other, so a tag that moves under the same value reruns the job.
+  A value the hash step wasn't given, or another kind of `<< >>` value, runs the job every time.
+- The job pulls its image before its hash step asks the registry, so a tag that moves in the seconds between the two
+  records a pass under the new image's digest for a run on the old one. Under [the planner](#the-planner) a tag that
+  moves between the plan and the job gives the job a hash of its own: it runs, and records its pass under that hash.
+  Pin the image by digest to close the window.
+- `cigen explain` shows the digest each tag resolved to, under the inputs it hashed.
+- [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit.
+- `CIGEN_IMAGE_DIGESTS` points at a `file://` JSON object of reference to digest (`"*"` for any other reference) that
+  stands in for every registry. Tests use it.
 
 ## Scheduled runs
 
@@ -349,20 +423,20 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 
 A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
 needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own
-`inputs` look. `cigen plan --local` and `cigen replay` give the reason: a job it needs always runs. Give the needed job
+`inputs` look. `cigen plan --local` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
 `inputs` to let both skip. A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it
-only builds the cigen the other jobs run.
+only builds the cigen the other jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
+hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## Limits today
 
 - **A skipped job still starts, without the planner.** By default, skipping happens step by step inside a running job,
   so it still takes a runner and a checkout. [`skip: planner`](#the-planner) avoids that, at the cost of one small job
   on the critical path (checkout, install and hashing) before any job starts.
-- **A floating toolchain can move between the plan and the job.** The planner and each job resolve a
-  [floating channel](#floating-toolchains) when each hashes. If a release comes out between the two, the job's hash
-  differs from the plan: it prints the `--expect` warning, runs, and records under its own hash, so the next run plans
-  from the new release. The same happens when one of the two can't reach the dist server. A skip reflects the channel
-  as it was when the planner ran.
+- **A skip reflects a floating toolchain as it was when the planner ran.** A planned job hashes the Rust manifest and
+  the Node release its plan resolved, so a release while the run waits doesn't change its hash. If a Rust release
+  ships before the job installs its toolchain, the job tests the new one, records nothing (the toolchain check), and the
+  next plan, which sees the new release, runs it again.
 - **A matrix job always runs under the planner.** A job that runs GitHub's own matrix has one plan output, but each of
   its entries has its own hash, so the planner leaves it out and each entry checks its own pass in the job.
 - **The install step needs its version's release.** It downloads the release whose version generated the workflow
@@ -371,12 +445,25 @@ only builds the cigen the other jobs run.
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused, one lookup per job. Under a merge queue, a changed job runs on the pull request, in the queue and on
   `main` (see [merge queues](#merge-queues)).
+- **Untrusted code can write to the cache.** Passes in the GitHub Actions cache are only as safe as every workflow in
+  the repository, cigen's or not. A workflow that runs a pull request's code under `pull_request_target`,
+  `issue_comment` or `workflow_run` runs it in the default branch's cache scope, and that code can save to the cache
+  directly (publicly described as GitHub Actions cache poisoning), including a pass key `main` would skip on. cigen's
+  own steps never save under those triggers, but they can't stop other code. If any workflow does that, keep passes in
+  an [HTTP pass store](#an-http-pass-store) with `skip: planner`: its server refuses passes from those triggers. cigen
+  only sees its own workflows: `cigen generate` warns when one of them has such a trigger and a job checks out the pull
+  request's code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`,
+  `github.event.pull_request.merge_commit_sha`, `github.head_ref`, `github.event.workflow_run.head_sha` or
+  `head_branch`, or a `refs/pull/` or `pull/` ref) while any job keeps its passes in the cache. It doesn't see a `run:`
+  step that checks the code out itself (`gh pr checkout`, `git fetch origin pull/<n>/head`), or a workflow of cigen's
+  that another workflow calls (`workflow_call`) from one of those triggers.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.
 - **Floating channels need the network.** The hash step fetches a floating Rust channel's checksum from
   `static.rust-lang.org`, and Node's release index from `nodejs.org`. Without access to them, every job that uses one
-  runs.
+  runs. Under the planner only the plan job needs that access; without the planner, point `CIGEN_RUST_DIST_URL` at a
+  mirror the jobs can reach.
 
 ## On CircleCI
 

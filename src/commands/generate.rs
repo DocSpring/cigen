@@ -3,6 +3,10 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+/// The code of the warning about a workflow that runs untrusted code where it keeps passes
+/// (`cigen::untrusted_checkout`).
+const UNTRUSTED_CHECKOUT: &str = "untrusted_checkout";
+
 /// What `--format json` prints when generation succeeds.
 #[derive(Serialize)]
 struct Generated {
@@ -36,6 +40,13 @@ pub fn generate_command(
     let config = cigen::config::load(&config_path)?;
 
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
+    for warning in cigen::untrusted_checkout::warnings(&config) {
+        cigen::report::warn(
+            UNTRUSTED_CHECKOUT,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
 
     // Determine plugin directory (where provider binaries are)
     let plugin_dir = determine_plugin_dir();
@@ -59,6 +70,22 @@ pub fn generate_command(
     let output_dir = output
         .map(PathBuf::from)
         .unwrap_or_else(|| project_root(&config_path));
+
+    // A workflow GitHub would refuse is never written; one near the limit is a warning.
+    let size_warnings = cigen::workflow_size::check(
+        result
+            .files
+            .iter()
+            .map(|(path, content)| (path.as_str(), content.as_str())),
+        &config_path,
+    )?;
+    for warning in size_warnings {
+        cigen::report::warn(
+            cigen::workflow_size::CODE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
 
     say(format!("\nGenerated {} file(s):", result.files.len()));
     let mut written = Vec::new();

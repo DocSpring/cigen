@@ -42,7 +42,8 @@ pub(crate) fn recorder_job(job: &JobDefinition, context: &CircleciContext) -> Va
         install_step(&context.version),
         hash_step(job, context),
     ];
-    steps.extend(record_steps(job));
+    // The recorder doesn't install the job's toolchains, so it can't check them (STATUS).
+    steps.extend(record_steps(job, false));
     map.insert("steps".into(), Value::Sequence(steps));
     Value::Mapping(map)
 }

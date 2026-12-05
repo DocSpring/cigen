@@ -10,11 +10,12 @@
 //! `matrix` entry, or the same name for different jobs in two workflows. Before writing, it
 //! checks that every remaining `requires` names an entry still in its workflow.
 
+pub(crate) mod channels;
 mod entries;
 mod rewrite;
 
 use anyhow::{Context, Result, bail};
-use entries::{Entry, workflows};
+use entries::{check_names, workflows};
 use serde_yaml::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -85,7 +86,8 @@ pub fn continue_config(
     let original =
         std::fs::read_to_string(main).with_context(|| format!("reading {}", main.display()))?;
     let passed = passed_jobs(passed_dir, hash_dir);
-    let planned = match plan(&original, &passed) {
+    let channels = hash_dir.map(channels::read).unwrap_or_default();
+    let planned = match plan(&original, &passed, &channels) {
         Ok(planned) => {
             if planned.skipped.is_empty() {
                 println!("cigen plan: every job runs");
@@ -150,8 +152,13 @@ pub struct Planned {
     pub dropped_approvals: BTreeSet<String>,
 }
 
-/// Plans `text` with the `passed` jobs left out.
-pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
+/// Plans `text` with the `passed` jobs left out, and each job that runs given the Rust
+/// `channels` its plan resolved (job name → JSON).
+pub fn plan(
+    text: &str,
+    passed: &BTreeSet<String>,
+    channels: &BTreeMap<String, String>,
+) -> Result<Planned> {
     let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;
     root.apply_merge().context("applying `<<` merge keys")?;
 
@@ -210,21 +217,27 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
             leaving.remove(&job);
         }
     }
-    let (dropped_approvals, skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
+    let (mut dropped_approvals, skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
         .iter()
         .cloned()
         .partition(|name| approvals.contains(name));
     if skipped.is_empty() {
-        return Ok(Planned {
-            text: text.to_string(),
-            skipped,
-            dropped_approvals: BTreeSet::new(),
-        });
+        // An approval goes only with a job that skips.
+        leaving.clear();
+        dropped_approvals.clear();
     }
-
     // Rewriting writes every value as YAML 1.2 read it; a plain scalar CircleCI's YAML 1.1
     // reads differently (`default: no`, `RETRIES: 1_000`) would change meaning.
     let ambiguous = cigen::yaml11::plain_scalars_read_differently(text)?;
+    // With nothing to skip, the config is rewritten only to hand jobs their Rust channels, and
+    // left as it is when it can't be: each job then resolves its channels itself.
+    if skipped.is_empty() && (channels.is_empty() || !ambiguous.is_empty()) {
+        return Ok(Planned {
+            text: text.to_string(),
+            skipped,
+            dropped_approvals,
+        });
+    }
     if !ambiguous.is_empty() {
         let listed: Vec<String> = ambiguous
             .iter()
@@ -245,6 +258,7 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
     leaving.extend(idle);
     rewrite::without(&mut root, &leaving, &gates)?;
     rewrite::check_requires(&root)?;
+    channels::apply(&mut root, channels);
     // JSON is YAML, and quotes every string: re-serialised YAML would write `"yes"`, `"1:20"`
     // or `"1_000"` bare, and CircleCI reads YAML 1.1, where those are a boolean and numbers.
     let text = serde_json::to_string_pretty(&root).context("writing the planned config")?;
@@ -253,36 +267,4 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
         skipped,
         dropped_approvals,
     })
-}
-
-/// Refuses what the name model can't plan: a `matrix` entry (its instances and its `alias`
-/// have names cigen doesn't derive), or one name for different entries, since a pass is
-/// recorded by name.
-fn check_names(workflows: &[(String, Vec<Entry<'_>>)]) -> Result<()> {
-    let mut seen: BTreeMap<&str, (&str, &Entry<'_>)> = BTreeMap::new();
-    for (workflow, entries) in workflows {
-        let mut in_workflow = BTreeSet::new();
-        for entry in entries {
-            if entry.has("matrix") {
-                bail!(
-                    "workflow `{workflow}` runs `{}` with `matrix`, which cigen plan doesn't model",
-                    entry.job
-                );
-            }
-            if !in_workflow.insert(entry.name.as_str()) {
-                bail!("workflow `{workflow}` has two jobs named `{}`", entry.name);
-            }
-            if let Some((other, earlier)) = seen.get(entry.name.as_str()) {
-                if earlier.job != entry.job || earlier.settings != entry.settings {
-                    bail!(
-                        "workflows `{other}` and `{workflow}` both have a job named `{}`, running different jobs or settings",
-                        entry.name
-                    );
-                }
-            } else {
-                seen.insert(&entry.name, (workflow, entry));
-            }
-        }
-    }
-    Ok(())
 }

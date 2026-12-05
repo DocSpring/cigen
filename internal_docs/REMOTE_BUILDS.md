@@ -1,0 +1,83 @@
+# Builds on a remote box
+
+cigen's `target/` folders grow to tens of GB, and `cargo test --workspace` wants more CPU than a laptop or a small
+agents machine has to spare when several agents build at once. `scripts/on-dev` runs a build, test or lint on a remote
+build box instead, and the commit hook uses it when the checkout has a `.dev-host`.
+
+```sh
+scripts/on-dev task ci                     # clippy and test there; lint (typos, actionlint) here
+scripts/on-dev task test                   # also task clippy, task fmt-check
+scripts/on-dev cargo test --test golden_fixtures
+scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures
+scripts/on-dev sh -c 'cargo test --lib modules::ruby; cargo test --test module_ruby'   # several filtered runs
+scripts/on-dev fetch integration_tests     # copy paths back from the box after a refresh
+scripts/on-dev sync                        # only copy the checkout to every box
+scripts/on-dev clean                       # delete this checkout's copy and its target/ on every box
+scripts/on-dev clean --merged              # delete every finished or gone worktree's copy on every box
+```
+
+One cargo test filter applies to every test binary it runs: `cargo test --lib modules::ruby --test module_ruby` runs no
+integration test, since none matches `modules::ruby`. For several filtered runs, give them to one `sh -c`, as above,
+so they share one slot and one copy.
+
+## What it does
+
+1. Takes a build slot with `fleetlayer lease run`: from the pool `.dev-host` names, or whichever of its boxes' kinds is
+   free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light slot (`<kind>-light`), since they don't link.
+   The slot is released when the command ends, however it ends.
+2. Copies the checkout (the one the current directory is in, a worktree included) to
+   `/opt/code/cigen/checkouts/<machine>-<checkout>` on the box the slot is on, by content and without `.git`, leaving
+   out what `.gitignore` lists. The copy's `target/` stays there, so later runs build incrementally.
+3. Runs the command in the copy under `nice`, inside a `systemd-run --scope` with a memory limit and no swap, with
+   `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own. If the box has no `protoc`,
+   `scripts/on-dev-protoc` installs a pinned, checksummed release under `/opt/code/cigen/tools` first.
+
+`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their cargo
+commands, and `task ci` runs `lint` on this machine before taking the slot.
+
+## `.dev-host`
+
+`.dev-host` is at the checkout's root and gitignored, because box names and lease kinds are private to whoever runs
+the boxes. `$CIGEN_DEV_HOST` holds the same text and wins over the file. Each line names a box:
+
+```text
+# .dev-host
+pool <lease pool>
+<ssh host> <lease kind> [heavy memory] [light memory]
+<ssh host> <lease kind>
+```
+
+- `<ssh host>` is a name `ssh` and `rsync` reach without a prompt (a `Host` in `~/.ssh/config`), or `local` for this
+  machine. A local run copies the checkout to `~/.cache/cigen-on-dev/checkouts/<machine>-<checkout>`, so the
+  worktree's own `target/` isn't shared and the copy's stays warm, and runs in a `systemd-run --user --scope` (no
+  scope where there's no systemd, as on macOS). With no pool line, `local <kind>` beside the remote boxes' lines takes
+  whichever is free first, this machine included.
+- `<lease kind>` is the box's lease kind; its light kind is `<lease kind>-light`. A box with no light kind takes its
+  light runs on its heavy kind.
+- The memory limits default to `24G` for a heavy run and `8G` for a light one.
+- The `pool` line is optional. With it, the slot comes from that pool, which picks a free box; when the pool hands out a
+  box no line names, the script leaves that kind out and asks the pool again. Without it, the slot is any of the lines'
+  kinds. `fleetlayer lease run` takes at most five kinds, so with more than five lines a run asks for five:
+  `local` first, then the other lines from a place that moves with each run, so every box gets used. `sync` and
+  `clean` still reach every line.
+
+Without `.dev-host`, `scripts/on-dev` stops and says to write one or to run the command on this machine, and the commit
+hook runs cargo here as before.
+
+## Notes
+
+- A remote box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from
+  rustup, so the first run on a box can spend a minute installing it.
+- `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
+- Each checkout's copy keeps its own `target/`, which grows to 20-25 GB: run `scripts/on-dev clean` when a worktree
+  is merged. Each copy's `.on-dev-owner` names the machine and the worktree it came from, and
+  `scripts/on-dev clean --merged` deletes, on every box, this machine's copies of worktrees that are gone (no checkout
+  at that path any more) or done: no uncommitted changes, merged into their repository's `origin/main` but not at its
+  tip (a worktree just branched keeps its warm copy), and never a main checkout. A copy a lease names, or whose
+  worktree a run holds the lock of, stays. So does a copy with no owner (made before owners): it's listed with its
+  size, to delete by hand.
+- Stopping a run (Ctrl-C, or `kill` with INT or TERM) withdraws its lease if it's still waiting, or releases it.
+- Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
+  checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy
+  and test may wait on each other there.
+- A lease that answers "may not" means this session isn't allowed that pool or kind: ask whoever runs the boxes.

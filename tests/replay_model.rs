@@ -12,6 +12,11 @@ const START: i64 = 1_767_225_600; // 2026-01-01
 
 /// Three commits: c1 adds everything, c2 and c3 change only the README, so every job with
 /// `src/**` inputs could skip on c2 and c3.
+/// Each test job's image, pinned by digest: replay counts a job on an image tag as running
+/// on every commit.
+const IMAGE: &str =
+    "image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'";
+
 fn history(config: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write("cigen.yml", config)
@@ -27,7 +32,7 @@ fn history(config: &str) -> FixtureRepo {
 
 fn job(id: &str, extra: &str) -> String {
     format!(
-        "      {id}:\n        image: rust:latest\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
+        "      {id}:\n        {IMAGE}\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
     )
 }
 
@@ -184,7 +189,7 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
 #[test]
 fn a_github_matrix_counts_its_entries_and_windows_entries_skip_too() {
     let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
-    let jobs = job("test", strategy).replace("image: rust:latest", "image: '${{ matrix.os }}'");
+    let jobs = job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'");
     let report = report(
         five_commits(&config("github", "", &jobs)).path(),
         &["--last", "5"],
@@ -201,7 +206,7 @@ fn a_github_matrix_counts_its_entries_and_windows_entries_skip_too() {
 #[test]
 fn without_a_windows_release_windows_runs_always_run() {
     let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
-    let jobs = job("test", strategy).replace("image: rust:latest", "image: '${{ matrix.os }}'");
+    let jobs = job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'");
     let report = report(
         five_commits(&config("github", "", &jobs)).path(),
         &["--last", "5"],
@@ -222,8 +227,8 @@ fn a_run_that_cant_run_the_install_jobs_build_always_runs() {
     let unknown = job(
         "build_cigen",
         "        github:\n          runs-on: '${{ vars.BUILDER }}'\n",
-    ) + &job("lint", "").replace("image: rust:latest", "image: ubuntu-latest")
-        + &job("win", "").replace("image: rust:latest", "image: windows-latest");
+    ) + &job("lint", "").replace(IMAGE, "image: ubuntu-latest")
+        + &job("win", "").replace(IMAGE, "image: windows-latest");
     let unknown_report = report(
         five_commits(&install_job_config(&unknown)).path(),
         &["--last", "5"],
@@ -232,8 +237,7 @@ fn a_run_that_cant_run_the_install_jobs_build_always_runs() {
     assert_eq!(counts(&unknown_report, "lint"), (1, 4));
     assert_eq!(counts(&unknown_report, "win"), (5, 0));
 
-    let arm = job("build_cigen", "")
-        + &job("arm", "").replace("image: rust:latest", "image: ubuntu-24.04-arm");
+    let arm = job("build_cigen", "") + &job("arm", "").replace(IMAGE, "image: ubuntu-24.04-arm");
     let report = report(
         five_commits(&install_job_config(&arm)).path(),
         &["--last", "5"],
@@ -256,8 +260,8 @@ fn install_job_config(jobs: &str) -> String {
 fn with_an_install_job_a_run_on_another_os_always_runs() {
     let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, windows-latest]\n";
     let jobs = job("build_cigen", "")
-        + &job("test", strategy).replace("image: rust:latest", "image: '${{ matrix.os }}'")
-        + &job("mac", "").replace("image: rust:latest", "image: macos-15");
+        + &job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'")
+        + &job("mac", "").replace(IMAGE, "image: macos-15");
     let config = config("github", "", &jobs).replace(
         "workflows:",
         "cigen_install:\n  job: build_cigen\nworkflows:",
@@ -276,7 +280,7 @@ fn with_an_install_job_a_run_on_another_os_always_runs() {
 #[test]
 fn a_container_job_counts_every_entry_of_its_matrix() {
     let matrix = "        github:\n          strategy:\n            matrix:\n              rust: [stable, beta, nightly]\n";
-    let container = "        github:\n          container: rust:latest\n          strategy:\n            matrix:\n              rust: [stable, beta]\n";
+    let container = "        github:\n          container: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n          strategy:\n            matrix:\n              rust: [stable, beta]\n";
     let empty = "        github:\n          strategy:\n            matrix: {}\n";
     let jobs = job("image", matrix) + &job("container", container) + &job("empty", empty);
     let report = report(
@@ -284,7 +288,7 @@ fn a_container_job_counts_every_entry_of_its_matrix() {
         &["--last", "5"],
         &[],
     );
-    // A container image (`image: rust:latest`) or a `container:` runs every entry on Linux.
+    // A container image (`image: rust:latest@sha256:…`) or a `container:` runs every entry on Linux.
     assert_eq!(report["jobs"]["image"]["entries"], 3);
     assert_eq!(counts(&report, "image"), (3, 12));
     assert_eq!(report["jobs"]["container"]["entries"], 2);
@@ -350,5 +354,32 @@ fn a_job_whose_need_always_runs_always_runs() {
     assert_eq!(
         report["jobs"]["combine"]["always_runs_because"][0],
         "a job it needs always runs"
+    );
+}
+
+/// pydantic's shape: each entry's runner under `platform`. A nested key resolves per entry; a
+/// compound expression can't be told, so that entry never skips, even with a Windows release.
+#[test]
+fn a_nested_matrix_runner_resolves_and_a_compound_one_never_skips() {
+    let strategy = "        github:\n          runs-on: ${{ matrix.platform.runs-on || 'ubuntu-latest' }}\n          strategy:\n            matrix:\n              platform:\n                - { runs-on: ubuntu-latest }\n                - { runs-on: windows-latest }\n";
+    let nested = job("test", strategy).replace(" || 'ubuntu-latest'", "");
+    let resolved = report(
+        five_commits(&config("github", "", &nested)).path(),
+        &["--last", "5"],
+        &[("CIGEN_REPLAY_VERSION", "0.2.1")],
+    );
+    assert_eq!(counts(&resolved, "test"), (2, 8));
+
+    let compound = job("test", strategy);
+    let unresolved = report(
+        five_commits(&config("github", "", &compound)).path(),
+        &["--last", "5"],
+        &[("CIGEN_REPLAY_VERSION", "0.2.1")],
+    );
+    assert_eq!(counts(&unresolved, "test"), (10, 0));
+    let because = &unresolved["jobs"]["test"]["always_runs_because"];
+    assert!(
+        because.to_string().contains("can't resolve its runner"),
+        "{because}"
     );
 }

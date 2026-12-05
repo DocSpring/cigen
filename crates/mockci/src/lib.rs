@@ -16,6 +16,7 @@ mod db;
 mod event;
 pub mod expr;
 pub mod git;
+mod github_context;
 mod graph;
 mod interrupt;
 mod job;
@@ -33,6 +34,7 @@ mod state;
 pub mod workflow;
 mod yaml;
 
+pub use cache::CACHE_PATH_MISSING;
 pub use checks::{Check, Checks};
 pub use circleci::PipelineReport;
 pub use db::CacheEvent;

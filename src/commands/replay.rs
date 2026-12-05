@@ -46,6 +46,12 @@ pub struct ReplayArgs {
     #[arg(long)]
     pub no_resolve: bool,
 
+    /// Treat image tags (`rust:latest`, `postgres:17`) as never changing, for an upper bound. By
+    /// default a job that runs in or beside an image by tag counts as running on every commit: no
+    /// registry keeps a tag's past digests, so replay can't know when it moved. Overstates skips
+    #[arg(long)]
+    pub assume_fixed_images: bool,
+
     /// List every commit with the jobs it ran and skipped (text output)
     #[arg(long)]
     pub commits: bool,
@@ -75,6 +81,7 @@ pub fn replay_command(args: ReplayArgs) -> Result<()> {
         workflows: args.workflows,
         durations,
         resolve_channels: !args.no_resolve,
+        assume_fixed_images: args.assume_fixed_images,
     };
     eprintln!("Replaying history (an estimate; see `cigen replay --help`)...");
     let report = replay(&options)?;

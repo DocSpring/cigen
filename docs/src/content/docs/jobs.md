@@ -55,6 +55,38 @@ workflows:
 
 Any other key is an error that says what to write instead.
 
+## Calling a reusable workflow
+
+A job whose `github:` block has `uses:` calls a [reusable workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations).
+GitHub runs no steps in such a job and refuses `runs-on`, so cigen generates only its `github:` keys and `needs`:
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      build:
+        image: rust:latest
+        steps:
+          - run: cargo build
+      fuzzing:
+        needs: [build]
+        github:
+          uses: ./.github/workflows/fuzzing.yml
+          if: github.event_name == 'pull_request'
+          with: { rounds: 3 }
+          secrets: inherit
+```
+
+Its `github:` block may have only the keys GitHub allows on a calling job: `name`, `uses`, `with`, `secrets`,
+`strategy`, `needs`, `if`, `concurrency`, `permissions` and `cache-mode`. It can't have `steps`, `inputs`, `image`,
+`services`, `env`, `checkout`, `modules`, `artifacts` or `skip`: the config check refuses them (`reusable_caller`).
+
+A caller always runs, and under `skip: planner` so does every job it needs. cigen doesn't hash the reusable workflow's
+file or its jobs, so what the caller does can change on any commit: every job that needs a caller, directly or through
+other jobs, always runs too, and the planner never plans it.
+
 ## `image`
 
 - **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15` or `windows-latest` becomes `runs-on`. Anything
@@ -65,7 +97,29 @@ Any other key is an error that says what to write instead.
   to choose the tag yourself. To use a machine or macOS executor instead, leave `image` unset and set `machine`, `macos` or
   `executor` in the job's `circleci:` block.
 
-To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block.
+To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
+`image`, on that runner.
+
+For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
+its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be
+the same one, or the config check says to keep one. The options are part of the job's hash. The `credentials` don't
+reach the lookup of the image's digest, which is anonymous: a private image runs its job every time unless it's pinned
+by digest (see [moving image tags](/docs/skipping/#moving-image-tags)).
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        image: golang:1.24
+        github:
+          container:
+            options: --security-opt seccomp=unconfined
+        steps:
+          - run: go test ./...
+```
 
 ## `needs`
 
@@ -73,7 +127,8 @@ To choose a GitHub runner for a container job, set `runs-on` in the job's `githu
 keep the dependencies. A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
 would (see [inputs](/docs/inputs/)). A job that a matrix runs in several stages (`- { stage: us }`, `- { stage: eu }`,
 with `stage_prefix` on) is needed stage by stage: a job in the `us` stage needs `us_build`, and a job in a stage `build`
-has no instance in (an approval in `review`) needs every instance.
+has no instance in (an approval in `review`) needs every instance. A job in a workflow stage that `needs` another
+stage needs every job in that stage, as generated, and hashes them like the jobs it names itself.
 
 ## Services
 
@@ -145,6 +200,16 @@ keeps its YAML type: `experimental: [true, false]` gives `if: ${{ !matrix.experi
 string such as `'true'` stays a string. A number with a fraction is an error, since YAML reads `3.10` as 3.1: quote it.
 So is any other plain value YAML reads as something else (`0x10` and `+5` as numbers, `True` as `true`, `~` or an
 empty value as nothing), and a value with `${{` or `}}` in it.
+
+Where GitHub's workflow schema reads a boolean or a number, a whole `${{ matrix.<key> }}` goes in with its YAML type:
+the `github:` block's `continue-on-error`, `timeout-minutes`, `strategy: { fail-fast, max-parallel }`,
+`concurrency: { cancel-in-progress }` and `environment: { deployment }`, and a step's `continue-on-error`,
+`timeout-minutes`, `background` and `wait-all`. With `xfail: [false, true]`,
+`github: { continue-on-error: ${{ matrix.xfail }} }` generates `continue-on-error: false` in one instance and `true` in
+the other. Before, it was the text `'false'`, and GitHub refused the whole workflow file ("Unexpected value 'false'").
+A value with other text around it, a string value, and anything elsewhere (the job's `env`, `name`, `runs-on`,
+`concurrency: { group }`, an action's `with:` inputs, `run:`) go in as text, as GitHub reads them. A number with a
+fraction must be quoted in `matrix:` (YAML reads `3.10` as 3.1), so it is always text.
 
 A condition is a step's `if:` or the job's `github: { if: }`. In one, write the whole condition without `${{ }}`
 (`if: matrix.os == 'linux'`), or put all of it inside one (`if: ${{ matrix.os == 'linux' }}`). A

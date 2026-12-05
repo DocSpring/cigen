@@ -73,11 +73,12 @@ pub(super) fn summary(steps: &[Step]) -> Vec<String> {
                 save_cache.key.as_deref().unwrap(),
                 save_cache.paths.join(",")
             ),
-            Step::Custom(_) => "custom".to_string(),
+            Step::Custom(_) | Step::Modules { .. } => "custom".to_string(),
         })
         .collect()
 }
 
 mod circleci;
 mod github;
+mod groups;
 mod version;

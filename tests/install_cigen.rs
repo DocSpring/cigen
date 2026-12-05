@@ -33,6 +33,7 @@ fn workflows_install_the_release_that_generated_them() {
 
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.runner_env("CIGEN_RELEASE_URL", &release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     let first = repo.commit("initial");
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
@@ -44,6 +45,7 @@ fn a_release_that_fails_its_checksum_fails_the_job() {
     repo.generate();
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.runner_env("CIGEN_RELEASE_URL", &tampered_release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
     let job = run.job("test");
     assert_eq!(job.result, Outcome::Failure, "{run}");
@@ -68,6 +70,7 @@ fn an_install_job_builds_cigen_for_the_jobs_after_it() {
     // No release to download: the build job is the only source of cigen.
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.provide_file("prebuilt/cigen", env!("CARGO_BIN_EXE_cigen"));
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     let first = repo.commit("initial");
     let run = sim.run(WORKFLOW, &push(&first)).unwrap();
     assert_eq!(run.job("build").result, Outcome::Success, "{run}");
@@ -187,6 +190,7 @@ fn an_install_job_in_a_subdirectory_builds_cigen() {
 
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.provide_file("prebuilt/cigen", env!("CARGO_BIN_EXE_cigen"));
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     let first = repo.commit("initial");
     let run = sim.run(WORKFLOW, &push(&first)).unwrap();
     assert_eq!(run.job("build").result, Outcome::Success, "{run}");

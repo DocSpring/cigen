@@ -4,6 +4,7 @@
 use super::{Planning, marker_path, pass_key, shell_quote};
 use crate::context::{Context, Install};
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
+use crate::scripts::StepScripts;
 use crate::setup::build_checkout_step;
 use anyhow::{Result, bail};
 use cigen::plugin::protocol::JobDefinition;
@@ -13,7 +14,7 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     let mut steps = vec![Value::Mapping(build_checkout_step(
         &JobDefinition::default(),
     ))];
-    steps.extend(install_steps(planning, context)?);
+    steps.extend(install_steps(planning, context, StepScripts::Shared)?);
     steps.push(Value::Mapping(hashes_step(planning, context)));
     if context.pass_store.is_none() {
         for name in planning.planned.keys() {
@@ -33,14 +34,20 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
             Value::String(format!("${{{{ steps.hashes.outputs.hash_{name} }}}}")),
         );
     }
-    // The Node releases each planned job with modules hashed, which it installs.
+    // The Node releases each planned job with modules hashed, which it installs, and the
+    // manifests its Rust channels resolved to, which it hashes without fetching.
     for (name, job) in &planning.planned {
+        let mut names = Vec::new();
         if !job.modules_digest.is_empty() {
+            names.push(format!("node_releases_{name}"));
+        }
+        if planning.hashes_modules(job) {
+            names.push(format!("rust_channels_{name}"));
+        }
+        for output in names {
             outputs.insert(
-                Value::String(format!("node_releases_{name}")),
-                Value::String(format!(
-                    "${{{{ steps.hashes.outputs.node_releases_{name} }}}}"
-                )),
+                Value::String(output.clone()),
+                Value::String(format!("${{{{ steps.hashes.outputs.{output} }}}}")),
             );
         }
     }
@@ -58,15 +65,21 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     Ok(job)
 }
 
-/// The steps that put cigen on the runner: the `cigen_install` job's artifact, or the release.
-pub(super) fn install_steps(planning: &Planning, context: &Context) -> Result<Vec<Value>> {
+/// The steps that put cigen on the runner: the `cigen_install` job's artifact, or the release,
+/// from `from` (the planner checks out the default way, on Linux, so it has the shared script;
+/// the gate checks nothing out).
+pub(super) fn install_steps(
+    planning: &Planning,
+    context: &Context,
+    from: StepScripts,
+) -> Result<Vec<Value>> {
     Ok(match (&context.install, planning.install_job) {
         (_, Some(_)) => vec![
             Value::Mapping(download_cigen_step()),
             Value::Mapping(prepare_cigen_step()),
         ],
         (Install::Release { version }, None) => {
-            vec![Value::Mapping(install_release_step(version))]
+            vec![Value::Mapping(install_release_step(version, from))]
         }
         (Install::Job(id), None) => {
             bail!(
@@ -175,6 +188,12 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
         }
     }
     for (name, reason) in &planning.always {
+        let job = planning
+            .jobs
+            .iter()
+            .find(|job| job.id == *name)
+            .expect("a workflow job");
+        let reason = cigen::planning::reason_text(reason, job, planning.jobs, planning.install_job);
         args.push(format!(
             "--always {}",
             shell_quote(&format!("{name}={reason}"))

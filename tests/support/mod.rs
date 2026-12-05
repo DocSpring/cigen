@@ -9,13 +9,16 @@
 pub mod circleci;
 pub mod doc_examples;
 pub mod fixture_repo;
+pub mod node_floating;
 pub mod pass_store;
 pub mod planner;
 pub mod planner_steps;
 pub mod playwright;
+pub mod registry;
 pub mod release;
 pub mod replay;
 pub mod ruby;
+pub mod rust_planned;
 pub mod skip;
 
 use assert_cmd::Command;
@@ -34,12 +37,63 @@ pub fn plugin_dir() -> &'static Path {
     DIR.get_or_init(build_providers)
 }
 
+/// Puts `FAKE_RUSTUP` on the runner, with a `RUSTUP_HOME` of the simulator's own. mockci gives
+/// each step the host's `RUSTUP_HOME`, so the fake would write into the host's real
+/// `update-hashes`, which tests running at once would share.
+pub trait FakeRustup {
+    fn fake_rustup(&mut self) -> &mut Self;
+}
+
+impl FakeRustup for cigen_mockci::Simulator {
+    fn fake_rustup(&mut self) -> &mut Self {
+        let home = self
+            .scratch_dir("rustup")
+            .expect("make the fake rustup's home");
+        self.provide_command("rustup", FAKE_RUSTUP)
+            .expect("provide the fake rustup")
+            .runner_env("RUSTUP_HOME", &home.to_string_lossy())
+    }
+}
+
 /// The local stand-in for the Rust dist server (`tests/fixtures/rust-dist`), so a floating
 /// toolchain resolves without the network and the same way every run.
+/// A fake `rustup` for mockci jobs that keeps what the real one keeps for `cigen
+/// check-toolchains`: for each channel on the dist server it installs from, the first 20 hex
+/// digits of the manifest's checksum, in `$RUSTUP_HOME/update-hashes/<channel>-<host>`. It
+/// installs from `$FAKE_RUSTUP_DIST`, else from the dist `cigen hash` resolves channels from
+/// (`$CIGEN_RUST_DIST_URL`), so a test can give it an older manifest than the hash saw.
+pub const FAKE_RUSTUP: &str = r#"dist="${FAKE_RUSTUP_DIST:-${CIGEN_RUST_DIST_URL:-}}"
+dist="${dist#file://}"
+home="${RUSTUP_HOME:-$HOME/.rustup}"
+mkdir -p "$home/update-hashes"
+for file in "$dist"/dist/channel-rust-*.toml.sha256; do
+  [ -f "$file" ] || continue
+  channel="${file##*/channel-rust-}"
+  channel="${channel%.toml.sha256}"
+  head -c 20 "$file" > "$home/update-hashes/$channel-x86_64-unknown-linux-gnu"
+done
+case "$*" in
+  "show active-toolchain") echo "stable-x86_64-unknown-linux-gnu (default)" ;;
+  show) echo "Default host: x86_64-unknown-linux-gnu" ;;
+  *) echo "rustup $*" ;;
+esac
+"#;
+
 pub fn rust_dist_url() -> String {
     format!(
         "file://{}",
         repo_root().join("tests/fixtures/rust-dist").display()
+    )
+}
+
+/// The stand-in for every container registry, as a `file://` URL: one fixed digest for every
+/// image, so a test's images never move unless it writes its own digests.
+pub fn image_digests_url() -> String {
+    format!(
+        "file://{}",
+        repo_root()
+            .join("tests/fixtures/image-digests.json")
+            .display()
     )
 }
 
@@ -52,13 +106,14 @@ pub fn node_dist_url() -> String {
 }
 
 /// A `cigen` command that finds freshly built provider binaries, and resolves floating
-/// toolchains from `rust_dist_url()` and `node_dist_url()` (a test can set
-/// `CIGEN_RUST_DIST_URL` or `CIGEN_NODE_DIST_URL` again to override).
+/// toolchains and images from `rust_dist_url()`, `node_dist_url()` and `image_digests_url()` (a
+/// test can set `CIGEN_RUST_DIST_URL`, `CIGEN_NODE_DIST_URL` or `CIGEN_IMAGE_DIGESTS` again).
 pub fn cigen() -> Command {
     let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
     cmd.env("CIGEN_PLUGIN_DIR", plugin_dir())
         .env("CIGEN_RUST_DIST_URL", rust_dist_url())
-        .env("CIGEN_NODE_DIST_URL", node_dist_url());
+        .env("CIGEN_NODE_DIST_URL", node_dist_url())
+        .env("CIGEN_IMAGE_DIGESTS", image_digests_url());
     // `cigen hash` runs git. Inside a git hook, inherited GIT_DIR and GIT_INDEX_FILE would
     // point it at this repository instead of the test's.
     for (name, _) in std::env::vars_os() {

@@ -53,7 +53,16 @@ pub fn print_error(error: &anyhow::Error, format: OutputFormat) {
     }
     let count = errors.len();
     let noun = if count == 1 { "problem" } else { "problems" };
+    // `cigen validate` doesn't generate, so it never sees what only generating finds.
+    let command = if errors
+        .iter()
+        .any(|error| error.code == ErrorCode::WorkflowTooLarge)
+    {
+        "generate"
+    } else {
+        "validate"
+    };
     eprintln!(
-        "\nThe config has {count} {noun}. `cigen validate --format json` lists them as data."
+        "\nThe config has {count} {noun}. `cigen {command} --format json` lists them as data."
     );
 }

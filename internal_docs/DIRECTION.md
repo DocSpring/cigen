@@ -237,13 +237,17 @@ pull request's to use. Scoping has to be enforced by the store:
 - **Only triggers that run their own ref's code record:** `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Every other trigger (`pull_request_target`, `workflow_run`, `issue_comment`, `check_run`,
   `deployment_status`, `repository_dispatch`, …) runs a workflow from a trusted branch on input it doesn't control,
-  such as a pull request a `/test` comment checks out. Its ref is usually the default branch (the base branch for
-  `pull_request_target`), so if it could record, its passes would land in a scope trusted runs read. Every store needs
+  such as a pull request a `/test` comment checks out. Its ref is usually the default branch (always, for
+  `pull_request_target`, since GitHub's change of 8 December 2025), so if it could record, its passes would land in a scope trusted runs read. Every store needs
   this, not only the HTTP one: under the GitHub Actions cache, an `issue_comment` run on `main` saves into the default
   branch's scope, which every pull request and push reads. So the generated save or record step runs only when
   `github.event_name` is one of the five; under any other trigger a job may skip but never records. The HTTP store also
   refuses such records itself (403), whatever the client does. Today's in-job flow checks it (STATUS known problem 27,
-  resolved).
+  resolved). Under the GitHub Actions cache that guard covers only cigen's own steps: if any workflow runs a pull
+  request's code under one of those triggers, that code runs in the default branch's cache scope and can save a pass
+  key there itself (cache poisoning), so the cache store can't be trusted in that repository; only the HTTP store,
+  whose server checks the event, holds (STATUS known problem 37). `cigen generate` warns about the shape it can see in
+  its own workflows.
 - **Forced reruns.** "Re-run all jobs" reruns the planner with `github.run_attempt > 1`, and the planner then plans
   every job to run. "Re-run failed jobs" doesn't rerun the planner, which succeeded, so its outputs carry over, and only
   the failed jobs (which have no pass) run again. A `workflow_dispatch` input `cigen_force` plans every job to run.
@@ -325,9 +329,11 @@ skip-when-a-need-failed rule.
 - Built: the reference store (`crates/passstore`) with down, slow, garbage, wrong-key, error and quota modes, and OIDC
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
 - Built: fork pull requests (no secrets, no OIDC token; `Simulator::fork_pull_requests`) and the store's tokenless
-  read of a public repository's trusted passes. Still to come: a fork's read-only `GITHUB_TOKEN`, the fork-specific
-  behaviour of `pull_request_target` (the base branch's workflow, with secrets, checking out the fork's head), and
-  environments with deployment-branch rules.
+  read of a public repository's trusted passes. Built: `pull_request_target` for a fork's pull request
+  (`Event::PullRequestTarget`: the default branch's workflow, with secrets and an OIDC token, and `actions/checkout`
+  building the fork's head when a step asks for it), and `tests/pass_store_pull_request_target.rs`: the fork's code
+  mints a token with the job's request and records `main`'s key, and the store refuses it (403), so `main`'s next push
+  still runs. Still to come: a fork's read-only `GITHUB_TOKEN`, and environments with deployment-branch rules.
 - Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
   fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
@@ -572,12 +578,199 @@ and why (the default, a module, a command word and where it is, something opaque
 Floating Rust channels are resolved at hash time, and scheduled runs never skip: built in PR #83 and described in
 STATUS.md and the skipping docs. What's left:
 
-- **Outside the hash, and documented:** the runner image (`ubuntu-latest`), floating container tags (`rust:latest`),
-  and tools a step installs without a version (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe.
+- **Outside the hash, and documented:** the runner image (`ubuntu-latest`) and tools a step installs without a version
+  (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe. Floating container tags are next (below).
 
 A time bucket in the hash was rejected: a release inside the bucket false-skips until it ends. Refusing to skip any job
 with a floating pin can't false-skip either, but the rust module's default is `stable`, so most Rust jobs would never
 skip.
+
+#### Resolving a Rust channel once per pipeline (known problem 31)
+
+Built as designed below, with the toolchain check; STATUS.md (known problem 31) says what it does and its limits,
+including a CircleCI `parallelism` job, whose recorder can't check the toolchain. The design is kept as the record.
+
+Every `cigen hash` that meets a floating Rust channel fetches `dist/channel-rust-<channel>.toml.sha256` from
+`static.rust-lang.org` (5 seconds, once per process). Under the planner that's the plan job and then each job's own
+hash step, so:
+
+- **A runner that can't reach the dist server runs every Rust job, every time.** A self-hosted runner without that
+  egress, or a short outage, gives each job a hash used once, with a warning. The plan job usually runs on a
+  GitHub-hosted runner that can reach it; the jobs often don't.
+- **A release between the plan and the job gives the job a different hash from its plan.** The job records under
+  its own hash, so it's not a false skip, but `cigen hash --expect` calls the difference "a cigen bug": it excuses
+  moved image tags only.
+- **One fetch per job** where one per pipeline would do.
+
+The `node` module already has the fix: the plan passes each job the releases it resolved (`node_releases_<name>`,
+`cigen hash --node-releases`), and the job hashes those. Rust channels take the same path.
+
+**Proposal.**
+
+- **GitHub with `skip: planner`:** the plan writes `rust_channels_<name>` beside `node_releases_<name>` for each
+  planned job that has a floating channel: a JSON object of channel → the sha256 it hashed
+  (`{"stable":"3f…"}`). The job's hash step passes it as `CIGEN_RUST_CHANNELS`, and `cigen hash` hashes those
+  checksums without fetching. A channel the plan didn't pass, or a value that isn't 64 hex digits, is resolved by the
+  job itself, with a warning, as a bad Node release is today.
+- **CircleCI:** the setup job's `cigen plan` writes `CIGEN_RUST_CHANNELS` into each planned job's `environment` in
+  `planned.yml`. The generated hash command doesn't change. An unplanned pipeline (`skip_cache`, or a schedule once
+  that lands) has no such variable, so its jobs resolve their own, as now.
+- **The in-job flow (`skip: in_job`)** has no plan, so it keeps fetching. skipping.md names its two ways out: the
+  planner, or a mirror of the dist server in `CIGEN_RUST_DIST_URL`, which already exists.
+- **`--expect`:** a channel the job resolved itself (none was passed, or the value was bad) is a reason a hash can
+  differ from its plan, like a moved image tag, so the warning names it instead of calling it a bug.
+
+**Why this can't false-skip.** The job hashes the manifest its plan saw, then installs the toolchain itself
+(`rustup toolchain install`, then `rustup update` on the channel). If a release ships in between, the job tests the
+new toolchain and records the pass under the old manifest's hash. The next plan resolves the new manifest, finds no
+pass under it, and runs the job: a later plan resolves the manifest the job installed or a newer one, never the older
+one, so the only cost is that rerun. A planner value is trusted as it is for Node: it comes from the
+same workflow run, and a job that disagrees with it can only rerun, never skip.
+
+**The other direction: the job tests an older toolchain than it hashed.** This one is open today too. The job's
+rustup can read a stale manifest (a CDN or a mirror that lags, or a toolchain already on a self-hosted runner that
+`rustup update` fails to move, which it reports only as a warning), test the old toolchain, and record the pass under
+the new manifest's hash. Every later plan would then skip on a toolchain nobody tested. So before recording, the job
+checks that the toolchain it used is the one it hashed:
+
+- rustup keeps, for each toolchain it installs or updates, the sha256 of the channel manifest it downloaded:
+  `$RUSTUP_HOME/update-hashes/<channel>-<host>` (`~/.rustup` by default) holds its first 20 hex digits. Checked on
+  5 December 2026 with rustup 1.29.3: `update-hashes/stable-x86_64-unknown-linux-gnu` held `5b7037aed7436905b9c8`, and
+  `dist/2026-11-27/channel-rust-stable.toml.sha256` was `5b7037aed7436905b9c8ebc5…`. The manifest rustup stores in the
+  toolchain (`lib/rustlib/multirust-channel-manifest.toml`) is written back out by rustup, not kept as
+  downloaded, so its sha256 matches nothing on the server and can't be used.
+- The hash step writes the checksum it hashed for each channel as an output. The job's record step compares each with
+  its `update-hashes` file (the host from `rustup show`'s "Default host"). On a mismatch, or no file, it records
+  nothing and warns, naming the channel and both checksums, so the next run reruns the job. The job's own result
+  doesn't change.
+- The same check runs in the in-job flow and on CircleCI: it's in the record step, not the plan.
+
+**Rejected.**
+
+- Falling back to the last checksum that resolved (kept in the pass store) when the fetch fails: if a release shipped
+  while the dist server was unreachable, every job would skip on the old toolchain's passes.
+- Hashing `rustc --version` after installing: the skip check runs before any of the job's steps, and installing first
+  costs the time the skip saves.
+- Refusing to skip a job with a floating channel: the rust module defaults to `stable`, so most Rust jobs would never
+  skip (as "Floating toolchains" above says).
+
+**Tests first.**
+
+- mockci, GitHub, `skip: planner`: the plan resolves `stable` from a `file://` dist (`CIGEN_RUST_DIST_URL`), and the
+  job's environment points at a missing one. The job hashes the plan's checksum, matches the plan's hash, passes,
+  and the next push skips it. Publishing a new `stable` manifest reruns it. Making the job fetch again fails the test.
+- The same on CircleCI through `planned.yml`'s `environment`.
+- A malformed planned checksum: the job resolves the channel itself and warns. With its dist unreachable too, it
+  runs.
+- A release between the plan and the job: the job records under the plan's hash, and `--expect` doesn't warn.
+- The in-job flow is unchanged: an unreachable dist runs the job and warns.
+- A stale toolchain: the dist serves manifest B to the hash and A to the job's rustup (a fake rustup's `update-hashes`
+  holding A's checksum). The job passes, nothing is recorded, a warning names both checksums, and the next push runs
+  it. Then rustup gets B, the job passes and records, and the push after skips. On GitHub with the planner, in the
+  in-job flow, and on CircleCI. Removing the check fails the test.
+- The rendered outputs and env lines are exact, with GitHub's expression braces checked.
+
+**Docs.** skipping.md's floating section (the planner passes Rust channels too; runners without access use the planner
+or a mirror; a job whose rustup installed a different manifest from the one it hashed records no pass), STATUS
+known problem 31 (what's left: the in-job flow, toolchains a step installs, replay's release
+list; no renumbering), cli.md for `CIGEN_RUST_CHANNELS`, and the CHANGELOG.
+
+#### Moving image tags (known problem 1)
+
+A job's `image` is hashed as the text of its definition, so when `rust:latest` or `postgres:17` moves to a new image,
+a job that passed on the old one skips on the new one: a false skip. The fix is the floating toolchains' design: resolve
+the tag to the digest the registry gives now, when hashing, and fail open.
+
+**Status.** Built in two PRs. The first resolves and hashes the digests, fails open, fills in GitHub matrix values,
+models replay and documents the window between the pull and the hash step; under the planner a tag that moves after the
+plan gives the job its own hash, so it runs. Next: running the image the hash names (the planner's outputs and
+CircleCI's `planned.yml` below), which closes that window.
+
+**What's resolved.** Every image reference a job runs in or beside, on either provider: a GitHub job's container (its
+`image` when it isn't a runner label, or `github: { container: }`), its services (the `services` module's and its own
+`github: { services: }`), and a CircleCI job's docker images (primary and services). Each becomes a
+`FloatingPin::image(reference)`, outside the modules digest like the other pins. Left as text:
+
+- a reference with a digest (`postgres:17@sha256:…`), which is exact already;
+- a runner label (`ubuntu-latest`): no registry has it. The runner's `ImageOS` and `ImageVersion` variables could be
+  hashed by the hash step; that's a separate item;
+- nothing else. A cigen `matrix:` substitutes its values before hashing, so its images are resolved. In a job that runs
+  GitHub's own matrix, `${{ matrix.<key> }}` in an image is filled in from the entry the hash step passes
+  (`--matrix`), and the result is resolved too. Any other expression in an image (`${{ vars.IMAGE }}`,
+  `${{ inputs.image }}`, `${{ env.IMAGE }}`) names a value cigen can't see, so the job always runs, with a warning.
+
+**The lookup** (OCI distribution spec 1.1, checked against Docker Hub and GHCR on 4 December 2026):
+
+1. Parse the reference the way Docker does. A first component with a `.` or `:`, or `localhost`, is the registry;
+   otherwise it's Docker Hub, at `registry-1.docker.io`, and a one-part name gets `library/`. No tag means `latest`.
+2. `HEAD https://<registry>/v2/<name>/manifests/<tag>`, with `Accept` listing the OCI image index, Docker's manifest
+   list, the OCI image manifest and Docker's v2 manifest. The digest is the `Docker-Content-Digest` header. For a
+   multi-platform image it's the index's digest, which changes when any platform's image does: a rerun can be
+   unneeded, never missed.
+3. A `401` carries `WWW-Authenticate: Bearer realm="…",service="…",scope="repository:<name>:pull"`. cigen gets an
+   anonymous token from `<realm>?service=<service>&scope=<scope>` (the JSON's `token`, or `access_token`) and repeats
+   the HEAD. Docker Hub's realm is `https://auth.docker.io/token` and GHCR's is `https://ghcr.io/token`; both gave
+   public images a token without credentials.
+4. `localhost` and `127.0.0.1` registries are reached over `http`, as Docker does, which is also how the tests run one.
+
+Docker Hub doesn't count a HEAD against its pull limit ("Using GET emulates a real pull and counts towards the limit.
+Using HEAD won't.", from [its usage page](https://docs.docker.com/docker-hub/usage/pulls/); the `ratelimit-remaining`
+header stayed at 100 after one). Each distinct reference is looked up once per process, with the short live timeout
+Node's index uses (5 seconds), so a job with services, or a plan of many jobs, makes one lookup per image.
+
+**Fail open.** A lookup that fails (no network, a timeout, a `404`, or a private image anonymous access can't read)
+hashes a value used once, so the job runs, with a warning that names the image and why. A private image can't skip
+until it's pinned by digest, and the warning says so. Later: credentials, such as `GITHUB_TOKEN` for GHCR images.
+
+**Running the image the hash names.** The hash only helps if the job runs that image:
+
+- **GitHub with `skip: planner`:** the plan resolves each planned job's images and writes them as outputs
+  (`image_<job>`, with one per service), and the job's `container.image` and service images read
+  `${{ needs.cigen_plan.outputs.image_<job> || '<reference>' }}`, so it runs the digest its plan hashed even if the
+  tag moves before the job starts. GitHub allows `needs` in `jobs.<id>.container` and `services` (its contexts
+  reference).
+- **GitHub with `skip: in_job`:** the runner pulls the container before any step, so the hash step resolves the tag
+  moments after the pull. If the tag moves in those seconds, the job runs on the old image and records a pass for the
+  new digest, and the next run on the new image can skip. skipping.md says so plainly. The first PR leaves this window
+  open under the planner too (pinning by digest closes it); the planner's outputs above, in the second PR, close it
+  there, and `skip: planner` becomes the fix skipping.md names.
+- **CircleCI:** the setup job's `cigen plan` resolves each planned job's images and writes each into `planned.yml` as
+  `<name>@sha256:<digest>`, which CircleCI accepts ("You can specify image versions using tags or digest", from its
+  configuration reference). The job then runs exactly the image it was hashed with. The `node` and `ruby` modules keep
+  refusing a moving tag on CircleCI: they check that the tag names an exact Node or Ruby version, which a digest
+  doesn't tell, and a digest-pinned image only has to match, as today.
+
+**Replay.** No registry keeps a tag's history: the OCI spec has none, and Docker Hub's tag API gives the current
+`digest`, `last_updated` and `tag_last_pushed`. So replay can't resolve a tag as of a commit's date, and its figures
+are published, so it doesn't guess in the direction that flatters cigen: by default a job whose image or service uses
+a moving tag counts as running on every commit, and a note names those jobs. `--assume-fixed-images` counts the tags as
+never changing instead, for an upper bound, and the note says that overstates skips. For a Docker Hub image whose
+`tag_last_pushed` falls inside the replayed range, the note says the tag moved at least once then.
+
+**Hashes change once.** Every job with a container image or service that isn't digest-pinned gets a new hash once on
+upgrading, and again each time its tag moves. CHANGELOG says so.
+
+**Tests first.**
+
+- Unit: reference parsing (Docker Hub short names, `library/`, a registry with a port, a digest, no tag), parsing the
+  `WWW-Authenticate` challenge, and the token's two JSON forms.
+- A fake registry on `127.0.0.1` (a `TcpListener`, as `tests/store_http.rs` uses) answers the challenge, the token and
+  the HEAD, and its digest can be changed. The mockci test, whose job runs in `127.0.0.1:<port>/app:latest`: the job
+  passes, then skips; the tag's digest moves and the next run runs; moving it back skips. With the registry stopped,
+  the job runs and warns. Hashing the reference as text again fails the test.
+- Planner: the planned job's container reads the digest its plan hashed, even after the tag moves between the plan and
+  the job.
+- CircleCI: `planned.yml` names the image by digest, and a moved tag reruns the job.
+- Replay: by default a job with an image tag runs on every commit and the note names it; with `--assume-fixed-images`
+  it skips, and the note says the estimate is high.
+- In a job that runs GitHub's own matrix, an image from `${{ matrix.image }}` resolves the entry's tag, and moving it
+  reruns that entry. An image from `${{ vars.IMAGE }}` always runs the job, with a warning.
+- Planner: the rendered container line is exactly `${{ needs.cigen_plan.outputs.image_<job> || '<reference>' }}`, two
+  braces a side.
+
+Docs: skipping.md's floating section (with the in-job window and `skip: planner` as its fix), STATUS known problem 1
+(the moving-tag sentence replaced by what's left: the in-job window, private images, and runner images such as
+`ubuntu-latest`, still unhashed; no renumbering), replay's caveats and `--assume-fixed-images`, and the CHANGELOG.
 
 #### Scheduled pipelines on CircleCI (known problem 31)
 
@@ -1039,6 +1232,52 @@ check (sc-8527).
 - An unset value variable makes the job run, in the job's own hash step and in the setup job's plan.
 - A job using `pipeline.git.branch` that passed on `main` runs on a feature branch, which looks up `main`'s pass.
 - `pipeline.number` keeps the job always running.
+
+## Hardening the generated workflows (after 0.2.1)
+
+zizmor, run on cigen's own generated workflows, finds what every user's generated workflows have too: actions named
+by a moving tag (`actions/checkout@v4`), checkouts that leave the job's token in `.git/config`, jobs with no
+`permissions:`, and images named by a moving tag. Modules already pin their actions to commits (`src/modules/steps.rs`
+and each module's constants); the provider's own steps don't. Each change below rewrites every golden file, so each is
+its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that shrinks as each one lands.
+
+### Actions pinned to commits
+
+- One table in the GitHub provider names every action cigen writes itself (checkout, the skip cache's restore and
+  save, the artifact steps the install job uses): the full commit SHA, with the release tag beside it
+  (`actions/checkout@<sha> # <tag>` in the generated output, written as a YAML comment). Modules keep their own pins
+  and move into the same table, so one place lists every action cigen emits.
+- Renovate (or Dependabot) keeps the table current, from the tag in the comment, with a 7-day cooldown
+  (`minimumReleaseAge`, or Dependabot's `cooldown`), so a release that's withdrawn within a week never lands.
+- A test generates every fixture and fails on any `uses:` cigen wrote that isn't a full commit SHA. A user's own
+  `uses:` stays as written: cigen doesn't rewrite them, and zizmor on the user's side reports them.
+- Users update pins by upgrading cigen: a cigen release carries the table it was tested with.
+
+### Checkouts that don't keep the token
+
+- The checkouts cigen writes set `persist-credentials: false`, so later steps (and anything they run) can't push with
+  the job's token from `.git/config`.
+- A job that pushes turns it back on through its existing checkout options (`checkout: { persist-credentials: true }`),
+  which cigen passes through. This depends on how providers' PR #179 classifies checkout options: a
+  `persist-credentials` the user sets is the user's, and the default cigen adds is cigen's.
+
+### Least privilege, for cigen's own jobs only
+
+- cigen's own jobs (the planner, the gate, the install job, the steps the skip cache needs) get exactly the
+  permissions they use: `contents: read`, `actions: read` with an install job, `actions: write` where the GitHub cache
+  saves a pass, `id-token: write` for a pass store that checks the run's OIDC token. `store_permissions` already does
+  this for the planner and the gate.
+- A user's job is never changed silently. A job with no `permissions:` inherits the repository's default, and adding a
+  block takes away every permission it doesn't list, which would break deploys, release uploads and pull request
+  comments. cigen passes the user's `permissions:` through as written. Least privilege for users' jobs comes only as an
+  opt-in setting (or a warning on a job with no block), never as a default.
+
+### Images pinned by digest where cigen picks them
+
+- An image cigen chooses itself (CircleCI's setup job runs `cimg/base:<tag>`) is pinned by digest, in the same table,
+  kept current the same way.
+- A user's own images stay as written. Their digests are already hashed into the job's key (PR #163), so a moved tag
+  reruns the job; pinning them is the user's choice, which zizmor on their side reports.
 
 ## Order of work
 

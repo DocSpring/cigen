@@ -22,22 +22,85 @@ pub fn pass_key(id: &str, hash: &str) -> String {
 /// The reason given for a job that runs GitHub's own matrix (`strategy`).
 pub const GITHUB_MATRIX: &str = "it runs GitHub's own matrix, so each entry checks its own pass";
 
+/// The reason given for a job that calls a reusable workflow (`github: { uses }`).
+pub const REUSABLE_CALLER: &str =
+    "it calls a reusable workflow, whose own jobs check nothing cigen hashes";
+
 /// The reason given for a job whose own `if` calls `failure()`, `always()` or `cancelled()`.
 pub const SELF_DECIDED: &str =
     "its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs";
 
-/// The reason given for a job with `inputs` that a job it needs makes always run.
-pub const NEED_ALWAYS_RUNS: &str =
-    "a job it needs always runs (it has no inputs), so what this job uses can change on any commit";
+/// The reason [`unplanned_reason`] gives for a job with `inputs` that a job it needs makes always
+/// run; [`reason_text`] names that job.
+pub const NEED_ALWAYS_RUNS: &str = "a job it needs always runs";
 
 /// Why a job without a skip flow (`JobDefinition.skip_flow`) always runs: it has no inputs, or a
-/// job it needs always runs (`cigen::skip_flow`).
+/// job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
 pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
     if job.source_files.is_empty() {
         "it has no inputs to check"
     } else {
         NEED_ALWAYS_RUNS
     }
+}
+
+/// `reason` (from [`unplanned_reason`] or [`no_skip_flow_reason`]) as said of `job` among the
+/// workflow's `jobs`: [`NEED_ALWAYS_RUNS`] names the job without inputs that it needs, and the
+/// need it reaches it through.
+pub fn reason_text(
+    reason: &str,
+    job: &JobDefinition,
+    jobs: &[JobDefinition],
+    install_job: Option<&str>,
+) -> String {
+    if reason != NEED_ALWAYS_RUNS {
+        return reason.to_string();
+    }
+    let Some((floating, via)) = no_inputs_need(job, jobs, install_job) else {
+        return reason.to_string();
+    };
+    let how = match via {
+        Some(via) => format!("which it needs through `{via}`"),
+        None => "which it needs".to_string(),
+    };
+    let calls = jobs
+        .iter()
+        .any(|candidate| candidate.id == floating && candidate.extra.contains_key("uses"));
+    let why = if calls {
+        "calls a reusable workflow, which cigen doesn't hash"
+    } else {
+        "has no inputs"
+    };
+    format!(
+        "`{floating}`, {how}, {why}, so it runs on every commit, and what this job uses can change on any commit"
+    )
+}
+
+/// The first job without inputs that `job` needs, breadth first, and the direct need it's
+/// reached through (`None` when it's a direct need). The install job doesn't count.
+fn no_inputs_need<'a>(
+    job: &'a JobDefinition,
+    jobs: &'a [JobDefinition],
+    install_job: Option<&str>,
+) -> Option<(&'a str, Option<&'a str>)> {
+    let find = |id: &str| jobs.iter().find(|candidate| candidate.id == id);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut queue: std::collections::VecDeque<(&str, Option<&str>)> =
+        job.needs.iter().map(|need| (need.as_str(), None)).collect();
+    while let Some((id, via)) = queue.pop_front() {
+        if install_job == Some(id) || !seen.insert(id) {
+            continue;
+        }
+        let Some(need) = find(id) else {
+            continue;
+        };
+        if need.source_files.is_empty() || need.extra.contains_key("uses") {
+            return Some((id, via));
+        }
+        let via = via.or(Some(id));
+        queue.extend(need.needs.iter().map(|next| (next.as_str(), via)));
+    }
+    None
 }
 
 /// Why the planner leaves a job out, or `None` if it plans it.
@@ -49,9 +112,12 @@ pub fn unplanned_reason(
     Ok(if install_job == Some(job.id.as_str()) {
         Some("it builds the cigen the planner runs")
     } else if own.as_deref().is_some_and(condition::decides_itself) {
-        // Before the other reasons: such a job mustn't run its needs for them, as a job the
-        // planner always runs would (a notify job with `if: failure()` would run every job).
+        // Before the other reasons, a reusable workflow caller's included: such a job mustn't
+        // run its needs for them, as a job the planner always runs would (a notify job with
+        // `if: failure()` would run every job), and its `if` must stay as written.
         Some(SELF_DECIDED)
+    } else if job.extra.contains_key("uses") {
+        Some(REUSABLE_CALLER)
     } else if job.skip_mode != "planner" {
         Some("`skip: in_job`")
     } else if !job.skip_flow {

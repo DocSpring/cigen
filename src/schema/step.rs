@@ -22,6 +22,12 @@ pub enum Step {
     /// CircleCI save_cache step
     SaveCache { save_cache: SaveCacheDefinition },
 
+    /// Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. Only in
+    /// a job's own `steps:`; generation replaces it with the modules' steps.
+    Modules {
+        modules: super::placement::ModulePlacement,
+    },
+
     /// Any other step type (a command, or a provider-specific step) - preserved as raw YAML value
     Custom(#[schemars(with = "serde_json::Value")] Value),
 }
