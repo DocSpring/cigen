@@ -371,7 +371,10 @@ These behaviours are covered by end-to-end tests that run generated workflows in
   an [HTTP pass store](#an-http-pass-store) with `skip: planner`: its server refuses passes from those triggers. cigen
   only sees its own workflows: `cigen generate` warns when one of them has such a trigger and a job checks out the pull
   request's code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`,
-  `github.head_ref` or `refs/pull/`) while any job keeps its passes in the cache.
+  `github.event.pull_request.merge_commit_sha`, `github.head_ref`, `github.event.workflow_run.head_sha` or
+  `head_branch`, or a `refs/pull/` or `pull/` ref) while any job keeps its passes in the cache. It doesn't see a `run:`
+  step that checks the code out itself (`gh pr checkout`, `git fetch origin pull/<n>/head`), or a workflow of cigen's
+  that another workflow calls (`workflow_call`) from one of those triggers.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.

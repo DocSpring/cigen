@@ -200,3 +200,29 @@ fn checkout_refuses_an_input_it_doesnt_know() {
         "{error:#}"
     );
 }
+
+#[test]
+fn a_second_checkout_leaves_nothing_of_the_first() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        WORKFLOW,
+        "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      \
+         - uses: actions/checkout@v4\n      \
+         - run: echo stray > untracked.txt\n      \
+         - uses: actions/checkout@v4\n      \
+         - name: Look\n        run: test ! -e untracked.txt && echo clean\n",
+    );
+    let sha = repo.commit("initial");
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let run = sim
+        .run(
+            WORKFLOW,
+            &Event::Push {
+                branch: "main".into(),
+                sha,
+            },
+        )
+        .unwrap();
+    assert_eq!(run.conclusion, Outcome::Success, "{run}");
+    assert!(run.job("build").step("Look").log.contains("clean"), "{run}");
+}

@@ -847,9 +847,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     problem 27), but they can't stop other code. The HTTP store's server checks the run's event and refuses such
     records (`tests/pass_store_pull_request_target.rs`), but it keeps only `skip: planner` workflows' passes.
     `cigen generate` warns when one of cigen's own workflows has such a trigger and a job checks out the pull request's
-    code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`, `github.head_ref` or
-    `refs/pull/`) while any job's passes are in the cache (`tests/untrusted_checkout_warning.rs`); it can't see other
-    workflows, or a `run:` step that checks the code out itself.
+    code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`, `merge_commit_sha`,
+    `github.head_ref`, `github.event.workflow_run.head_*`, `refs/pull/` or `pull/`) while any job's passes are in the
+    cache (`tests/untrusted_checkout_warning.rs`); it can't see other workflows, a `run:` step that checks the code out
+    itself, or a cigen workflow called (`workflow_call`) from one of those triggers.
 
 ## Next
 

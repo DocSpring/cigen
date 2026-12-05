@@ -73,6 +73,25 @@ fn it_warns_when_an_untrusted_trigger_checks_out_the_pull_requests_code() {
         settings.contains("`issue_comment`, `workflow_run`"),
         "{settings}"
     );
+
+    // A job that checks out `main` first and the pull request after.
+    let two = warnings(
+        "",
+        "pull_request_target",
+        &checkout_step("main").replace(
+            "  - run: sh build.sh\n",
+            &format!("  - uses: actions/checkout@v6\n    with:\n      ref: \"{HEAD}\"\n  - run: sh build.sh\n"),
+        ),
+    );
+    assert!(two.contains(HEAD), "{two}");
+
+    // `workflow_run`'s usual form.
+    let run = warnings(
+        "",
+        "{ workflow_run: { workflows: [CI], types: [completed] } }",
+        &checkout_step("${{ github.event.workflow_run.head_sha }}"),
+    );
+    assert!(run.contains("`workflow_run`"), "{run}");
 }
 
 #[test]

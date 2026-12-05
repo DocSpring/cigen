@@ -99,15 +99,17 @@ fn pull_request_checkout(job: &Job) -> Option<String> {
         .as_ref()
         .and_then(|settings| settings.get("ref"))
         .and_then(text);
-    let from_steps = job.steps.iter().find_map(|step| match step {
+    // Every checkout step's `ref`, not only the first: a job can check out `main`, then the
+    // pull request.
+    let from_steps = job.steps.iter().filter_map(|step| match step {
         Step::Uses(step) if step.uses.split('@').next() == Some("actions/checkout") => {
             step.with.get("ref").and_then(text)
         }
         _ => None,
     });
-    [from_settings, from_steps]
+    from_settings
         .into_iter()
-        .flatten()
+        .chain(from_steps)
         .find(|reference| names_pull_request(reference))
 }
 
@@ -115,13 +117,22 @@ fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::to_string)
 }
 
-/// Whether a checkout `ref` names a pull request's code: its head (`github.event.pull_request.head.*`,
-/// `github.head_ref`) or one of its refs (`refs/pull/…`).
+/// What in a checkout `ref` names a pull request's code: its head
+/// (`github.event.pull_request.head.*`, `github.head_ref`), its merge commit
+/// (`github.event.pull_request.merge_commit_sha`), the head a `workflow_run` was for
+/// (`github.event.workflow_run.head_sha`, `head_branch`), or one of its refs (`refs/pull/…`,
+/// `pull/…`).
+const PULL_REQUEST_REFS: &[&str] = &[
+    "github.event.pull_request.head.",
+    "github.head_ref",
+    "github.event.pull_request.merge_commit_sha",
+    "github.event.workflow_run.head_",
+    "pull/",
+];
+
 fn names_pull_request(reference: &str) -> bool {
     let compact: String = reference.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.contains("github.event.pull_request.head.")
-        || compact.contains("github.head_ref")
-        || compact.contains("refs/pull/")
+    PULL_REQUEST_REFS.iter().any(|form| compact.contains(form))
 }
 
 #[cfg(test)]
@@ -135,6 +146,10 @@ mod tests {
             "${{github.event.pull_request.head.ref}}",
             "${{ github.head_ref }}",
             "refs/pull/${{ github.event.issue.number }}/head",
+            "pull/${{ github.event.issue.number }}/merge",
+            "${{ github.event.pull_request.merge_commit_sha }}",
+            "${{ github.event.workflow_run.head_sha }}",
+            "${{ github.event.workflow_run.head_branch }}",
         ] {
             assert!(names_pull_request(reference), "{reference}");
         }
