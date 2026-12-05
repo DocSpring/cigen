@@ -58,6 +58,8 @@ jobs:
       run: pnpm --dir docs build
     - name: Check titles, canonical URLs, social cards, JSON-LD and the sitemap
       run: pnpm --dir docs check:seo
+    - name: Check the site's links
+      run: sh scripts/tool lychee --offline --include-fragments --root-dir "$PWD/docs/dist" --index-files index.html --no-progress docs/dist
     - name: Configure Pages
       uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
     - name: Upload artifact
