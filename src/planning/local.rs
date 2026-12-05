@@ -7,7 +7,7 @@
 //! (`expand_instances`, the modules, `config_to_proto`, [`super::unplanned_reason`]), and the
 //! hashes from `cigen hash --job`'s, so the local plan names the keys CI looks up.
 
-use super::{SELF_DECIDED, install_job, pass_key, unplanned_reason};
+use super::{SELF_DECIDED, install_job, pass_key, workflow_planning};
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
 use serde::Serialize;
@@ -106,10 +106,7 @@ pub fn plan_workflow(
             (job.id.as_str(), needs)
         })
         .collect();
-    let mut reasons: BTreeMap<&str, Option<&'static str>> = BTreeMap::new();
-    for job in jobs {
-        reasons.insert(job.id.as_str(), unplanned_reason(job, install_job)?);
-    }
+    let reasons = workflow_planning(jobs, install_job)?.reasons;
     let planned: BTreeSet<&str> = reasons
         .iter()
         .filter(|(_, reason)| reason.is_none())

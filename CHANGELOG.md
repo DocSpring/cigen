@@ -27,6 +27,11 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- Under `skip: planner`, a job's `checkout:` options keep it out of the plan only when they change the checked-out
+  files. `fetch-depth`, `persist-credentials` and the other options that don't no longer make it run on every commit.
+  Options that do (`ref`, `lfs`, `submodules`, `sparse-checkout`, `filter`) are shared by the planner's own checkout
+  when every planned job sets the same ones. When the planner can plan none of a workflow's jobs, `cigen generate` and
+  `cigen validate` warn and give each job's reason.
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
   Windows runners check text files out with CRLF, so the planner, hashing LF text on Linux, never matched the job's

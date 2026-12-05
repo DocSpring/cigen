@@ -42,7 +42,9 @@ The config has 2 problems. `cigen validate --format json` lists them as data.
 ```
 
 With `--format json`, it prints one object on stdout, for agents and scripts. `line` is set for YAML syntax errors, and
-`suggestion` is `null` when there's nothing to suggest:
+`suggestion` is `null` when there's nothing to suggest. `warnings` lists problems that don't stop the config generating,
+such as a `skip: planner` workflow whose planner can plan none of its jobs; the text form prints them on stderr as
+`warning: …`, and so does `cigen generate`:
 
 ```json
 {
@@ -56,7 +58,8 @@ With `--format json`, it prints one object on stdout, for agents and scripts. `l
       "message": "unknown key `requires`",
       "suggestion": "`requires` is now `needs`."
     }
-  ]
+  ],
+  "warnings": []
 }
 ```
 

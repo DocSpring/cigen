@@ -28,8 +28,9 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
         .file_name()
         .and_then(|name| name.to_str())
         .with_context(|| format!("Config path has no file name: {}", config_path.display()))?;
-    let result =
-        runtime.block_on(orchestrator.execute(config, config_file, &project_root(&config_path)))?;
+    let root = project_root(&config_path);
+    let result = runtime.block_on(orchestrator.execute(config.clone(), config_file, &root))?;
+    let warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
 
     // Write output files
     // Without --output, files go in the project the config belongs to, wherever cigen runs.
@@ -70,13 +71,16 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
         println!("  ✓ {}", path);
     }
 
+    for warning in &warnings {
+        eprintln!("warning: {warning}");
+    }
     println!("\n✨ Done!");
 
     Ok(())
 }
 
 /// The project a config belongs to: the directory holding `cigen.yml` or `.cigen/`.
-fn project_root(config_path: &Path) -> PathBuf {
+pub(super) fn project_root(config_path: &Path) -> PathBuf {
     match config_path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),

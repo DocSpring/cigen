@@ -1,0 +1,232 @@
+//! A job's `checkout:` options and the GitHub planner (`skip: planner`). The planner hashes the
+//! files its own checkout gives, so it can plan a job only when the job's checkout gives the same
+//! files: options that leave the files alone never stop it, options that change them need every
+//! planned job to agree (and then the planner checks out with them too), and when nothing can be
+//! planned, `cigen generate` and `cigen validate` say why.
+
+mod support;
+
+use serde_json::Value as Json;
+use serde_yaml::Value;
+use support::fixture_repo::FixtureRepo;
+use support::planner::{PLANNED, change, fixture_with, green, ran, run};
+use support::skip::{push, simulator};
+
+/// `cigen plan --format json`'s reason for each job of workflow `ci`.
+fn reasons(repo: &FixtureRepo) -> Vec<(String, String, String)> {
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["plan", "--format", "json", "--workflow", "ci"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let plan: Json = serde_json::from_slice(&output.stdout).unwrap();
+    plan["workflows"][0]["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| {
+            let text = |key: &str| job[key].as_str().unwrap_or_default().to_string();
+            (text("id"), text("verdict"), text("reason"))
+        })
+        .collect()
+}
+
+fn reason_of(repo: &FixtureRepo, id: &str) -> (String, String) {
+    reasons(repo)
+        .into_iter()
+        .find(|(job, _, _)| job == id)
+        .map(|(_, verdict, reason)| (verdict, reason))
+        .unwrap_or_else(|| panic!("no job `{id}` in the plan"))
+}
+
+/// The `with:` of the planner job's checkout step, or `None` if it has none.
+fn planner_checkout(repo: &FixtureRepo) -> Option<Value> {
+    let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    let workflow: Value = serde_yaml::from_str(&text).unwrap();
+    let steps = workflow["jobs"]["cigen_plan"]["steps"]
+        .as_sequence()
+        .unwrap();
+    let checkout = steps
+        .iter()
+        .find(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with("actions/checkout@"))
+        })
+        .expect("the planner checks out the repository");
+    checkout.get("with").cloned()
+}
+
+#[test]
+fn options_that_leave_the_files_alone_keep_a_job_planned() {
+    let repo = fixture_with(
+        "        checkout:\n          fetch-depth: 0\n          persist-credentials: false\n",
+        "",
+    );
+    assert_eq!(
+        reason_of(&repo, "test").0,
+        "looks_up",
+        "{:?}",
+        reasons(&repo)
+    );
+    assert_eq!(planner_checkout(&repo), None);
+
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    let first = run(&mut sim, &push(&sha));
+    green(&first);
+    assert_eq!(ran(&first), PLANNED, "{first}");
+    let second = run(&mut sim, &push(&sha));
+    green(&second);
+    assert!(ran(&second).is_empty(), "{second}");
+
+    // Planned, it still runs when its inputs change.
+    let sha = change(&repo, "tests/test.sh", "echo testing again\n");
+    let changed = run(&mut sim, &push(&sha));
+    green(&changed);
+    assert_eq!(ran(&changed), ["build", "test"], "{changed}");
+}
+
+#[test]
+fn a_job_whose_options_change_the_files_is_left_out_when_the_others_check_out_differently() {
+    let repo = fixture_with("        checkout:\n          lfs: true\n", "");
+    let (verdict, reason) = reason_of(&repo, "test");
+    assert_eq!(verdict, "runs");
+    assert!(
+        reason.contains("other planned jobs check out differently"),
+        "{reason}"
+    );
+    // `build` is planned, but runs whenever `test` does, which needs it.
+    let (verdict, reason) = reason_of(&repo, "build");
+    assert!(!reason.contains("checkout"), "{verdict}: {reason}");
+    assert_eq!(reason_of(&repo, "docs").0, "looks_up");
+    assert_eq!(
+        planner_checkout(&repo),
+        None,
+        "the planner checks out as `build` and `docs` do"
+    );
+}
+
+#[test]
+fn when_every_planned_job_agrees_the_planner_checks_out_with_their_options() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+         build:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+         checkout:\n          lfs: true\n          fetch-depth: 0\n        \
+         steps:\n          - run: { name: Build, command: sh src/build.sh }\n      \
+         docs:\n        image: rust:latest\n        inputs: ['docs/**']\n        \
+         checkout:\n          lfs: true\n        \
+         steps:\n          - run: { name: Build docs, command: sh docs/build.sh }\n",
+    )
+    .write("src/build.sh", "echo building\n")
+    .write("docs/build.sh", "echo docs\n")
+    .generate();
+    assert_eq!(
+        reason_of(&repo, "build").0,
+        "looks_up",
+        "{:?}",
+        reasons(&repo)
+    );
+    assert_eq!(reason_of(&repo, "docs").0, "looks_up");
+    // `lfs` changes the files, so the planner shares it; `fetch-depth` doesn't, so it doesn't.
+    let with = planner_checkout(&repo).expect("the planner checks out with `lfs`");
+    assert_eq!(serde_yaml::to_string(&with).unwrap(), "lfs: true\n");
+}
+
+#[test]
+fn a_checkout_elsewhere_or_with_an_unknown_option_is_never_planned() {
+    let repo = fixture_with("        checkout:\n          path: app\n", "");
+    let (verdict, reason) = reason_of(&repo, "test");
+    assert_eq!(verdict, "runs");
+    assert!(reason.contains("sets `path` or `repository`"), "{reason}");
+
+    let repo = fixture_with("        checkout:\n          new-option: x\n", "");
+    let (verdict, reason) = reason_of(&repo, "test");
+    assert_eq!(verdict, "runs");
+    assert!(reason.contains("an option cigen doesn't know"), "{reason}");
+}
+
+/// Every job checks out elsewhere, so the planner plans none of them.
+fn nothing_planned() -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+         build:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+         checkout:\n          path: app\n        \
+         steps:\n          - run: { name: Build, command: sh app/src/build.sh }\n",
+    )
+    .write("src/build.sh", "echo building\n");
+    repo
+}
+
+const WARNING: &str = "warning: workflow `ci` has `skip: planner`, but the planner can plan none of its jobs, so it gets no planner and every job runs every time:\n  - `build`: its checkout sets `path` or `repository`";
+
+#[test]
+fn generate_and_validate_say_why_nothing_is_planned() {
+    let repo = nothing_planned();
+    let stderr = |args: &[&str]| {
+        let output = support::cigen()
+            .current_dir(repo.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let generated = stderr(&["generate", "--config", ".cigen"]);
+    assert!(generated.contains(WARNING), "{generated}");
+    let validated = stderr(&["validate", "--config", ".cigen"]);
+    assert!(validated.contains(WARNING), "{validated}");
+
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--config", ".cigen", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: Json = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["valid"], true);
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{report}");
+    assert!(
+        warnings[0]
+            .as_str()
+            .unwrap()
+            .contains("`build`: its checkout sets `path`"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_planned_workflow_or_one_without_the_planner_gets_no_warning() {
+    let repo = fixture_with("", "");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--config", ".cigen"])
+        .output()
+        .unwrap();
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("warning"),
+        "{output:?}"
+    );
+
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: rust:latest\n        \
+         inputs: ['src/**']\n        checkout:\n          path: app\n        steps:\n          - run: make\n",
+    );
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate", "--config", ".cigen"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("warning"),
+        "{output:?}"
+    );
+}

@@ -242,8 +242,9 @@ still judges the jobs alone. There's no hosted store yet: VisualCI's is planned,
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
 they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that run GitHub's own matrix
-(`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), jobs on a Windows runner
-(their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the `cigen_install` job.
+(`github: { strategy }`), jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a
+Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the
+`cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
 that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
 [`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip. That doesn't help a Windows job: whatever
@@ -258,6 +259,21 @@ failed, `cigen_plan` included, so such a job also fires when the planner crashes
 pass; `if: contains(needs.*.result, 'failure')` reacts only to the jobs it needs. `success()` only repeats GitHub's
 own check, which a job the plan skipped would fail, so cigen replaces it with the planner's checks on the jobs it
 needs, and plans the job like any other.
+
+#### Checkout options
+
+The planner hashes the files its own checkout gives, so it plans a job only when the job's checkout gives the same files:
+
+- Options that don't change the files (`fetch-depth`, `fetch-tags`, `persist-credentials`, `clean`, `show-progress`,
+  `set-safe-directory`, `token` and the `ssh-*` options, `github-server-url`) never keep a job out.
+- Options that change them (`ref`, `lfs`, `submodules`, `sparse-checkout`, `sparse-checkout-cone-mode`, `filter`) are
+  fine when every job the planner plans sets the same ones: the planner then checks out with them too. When planned
+  jobs disagree, the planner checks out the default way and leaves out every job that sets any.
+- A job whose checkout sets `path` or `repository`, or an option cigen doesn't know, is always left out.
+
+When the planner can plan none of a workflow's jobs, the workflow gets no planner and every job runs on every commit.
+`cigen generate` and `cigen validate` warn about it and give each job's reason (`cigen validate --format json` lists the
+warnings under `warnings`).
 
 ## Floating toolchains
 

@@ -10,9 +10,12 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
-    let mut steps = vec![Value::Mapping(build_checkout_step(
-        &JobDefinition::default(),
-    ))];
+    // The checkout options every planned job sets that change its files, so the planner hashes
+    // the files the jobs will.
+    let mut steps = vec![Value::Mapping(build_checkout_step(&JobDefinition {
+        checkout: planning.checkout.clone(),
+        ..JobDefinition::default()
+    }))];
     steps.extend(install_steps(planning, context)?);
     steps.push(Value::Mapping(hashes_step(planning, context)));
     if context.pass_store.is_none() {

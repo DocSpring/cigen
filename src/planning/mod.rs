@@ -2,16 +2,19 @@
 //! the others. The GitHub provider generates the planner from this, and `cigen plan` run
 //! locally reads the same answer, so the two never disagree.
 
+pub mod checkout;
 pub mod condition;
 mod install;
 pub mod local;
 mod os;
+pub mod warnings;
 
 pub use install::{cigen_from, install_job, runner_platforms};
 pub use os::WINDOWS_REASON;
 
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
+use std::collections::BTreeMap;
 
 /// Job `id`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where the planner looks
 /// its pass up and records it. The hash covers the job's runner, so the key needs no OS part.
@@ -46,9 +49,39 @@ pub fn unplanned_reason(
         Some(GITHUB_MATRIX)
     } else if let Some(reason) = os::os_reason(job) {
         Some(reason)
-    } else if !job.checkout.is_empty() {
-        Some("its checkout options differ from the planner's")
+    } else if let Some(reason) = checkout::own_reason(job) {
+        Some(reason)
     } else {
         None
     })
+}
+
+/// What the planner does with a workflow's jobs.
+pub struct WorkflowPlanning<'a> {
+    /// Each job's reason for being left out, or `None` if the planner plans it.
+    pub reasons: BTreeMap<&'a str, Option<&'static str>>,
+    /// The `actions/checkout` options the planner checks out with: those every planned job sets
+    /// that change the checked-out files ([`checkout`]).
+    pub checkout: BTreeMap<String, String>,
+}
+
+/// [`unplanned_reason`] for every job of a workflow, then the checkout options planned jobs
+/// must agree on: when they don't, those that set any are left out too.
+pub fn workflow_planning<'a>(
+    jobs: &'a [JobDefinition],
+    install_job: Option<&str>,
+) -> Result<WorkflowPlanning<'a>> {
+    let mut reasons = BTreeMap::new();
+    for job in jobs {
+        reasons.insert(job.id.as_str(), unplanned_reason(job, install_job)?);
+    }
+    let candidates: Vec<&JobDefinition> = jobs
+        .iter()
+        .filter(|job| reasons[job.id.as_str()].is_none())
+        .collect();
+    let (checkout, disagreeing) = checkout::shared(&candidates);
+    for id in disagreeing {
+        reasons.insert(id, Some(checkout::DISAGREES));
+    }
+    Ok(WorkflowPlanning { reasons, checkout })
 }

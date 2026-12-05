@@ -70,10 +70,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
-  options differ from its own, jobs with a run on a Windows runner or on a runner cigen can't resolve
+  gives other files than its own (`src/planning/checkout.rs`: options that don't change the files, such as
+  `fetch-depth`, never count; options that do, such as `lfs` or `ref`, are shared by the planner's checkout when every
+  planned job sets the same ones, and leave out the jobs that set any when they don't; `path`, `repository` or an
+  unknown option always leave a job out), jobs with a run on a Windows runner or on a runner cigen can't resolve
   (`src/planning/os.rs`, which `cigen plan` shares: a Windows checkout has CRLF text where the planner's has LF, so its
   hash would never match; they check their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows job needs
-  never skips. It also leaves out
+  never skips. When it can plan none of a workflow's jobs, the workflow gets no planner, and `cigen generate` and
+  `cigen validate` warn with each job's reason (`src/planning/warnings.rs`). It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
   its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
