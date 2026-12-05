@@ -1,3 +1,4 @@
+mod adopt;
 mod expand;
 mod explain;
 mod generate;
@@ -14,6 +15,7 @@ pub mod report;
 mod store_env;
 mod validate;
 
+pub use adopt::{AdoptArgs, adopt_command};
 pub use expand::{ExpandArgs, expand_command};
 pub use explain::{ExplainArgs, explain_command};
 pub use generate::generate_command;

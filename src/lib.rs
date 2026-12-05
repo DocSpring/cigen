@@ -1,3 +1,4 @@
+pub mod adopt;
 pub mod config;
 pub mod git;
 pub mod github_events;

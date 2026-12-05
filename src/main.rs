@@ -32,6 +32,11 @@ enum Commands {
         #[arg(short, long)]
         output: Option<String>,
     },
+    /// Propose a .cigen/ config from the repository's GitHub Actions workflows, and check it
+    Adopt {
+        #[command(flatten)]
+        args: commands::AdoptArgs,
+    },
     /// Compute hashes for file patterns or jobs
     Hash {
         #[command(flatten)]
@@ -93,6 +98,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Generate { config, output }) => {
             commands::generate_command(config, output)?;
         }
+        Some(Commands::Adopt { args }) => return commands::adopt_command(args),
         Some(Commands::Hash { args }) => {
             commands::hash_command(args)?;
         }

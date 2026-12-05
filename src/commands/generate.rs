@@ -86,7 +86,7 @@ fn project_root(config_path: &Path) -> PathBuf {
 /// Where the provider plugins are: `CIGEN_PLUGIN_DIR`, else beside the running `cigen` (where
 /// install.sh and the release archives put them, and where cargo builds them), else the system
 /// plugin directory. Nothing depends on where cigen was compiled.
-fn determine_plugin_dir() -> PathBuf {
+pub(super) fn determine_plugin_dir() -> PathBuf {
     plugin_dir(
         std::env::var_os("CIGEN_PLUGIN_DIR"),
         std::env::current_exe().ok(),
