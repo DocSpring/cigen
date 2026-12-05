@@ -21,7 +21,9 @@ what GitHub would do with it.
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
   values or an array's items, then a property of each item that has it).
 - **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, `continue-on-error` on steps and jobs,
-  `defaults.run.shell`. A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
+  `defaults.run.shell` and `defaults.run.working-directory`, each the job's, else the workflow's. A `run` step runs in
+  its own `working-directory`, else that default, relative to `GITHUB_WORKSPACE` (`tests/mockci_working_directory.rs`).
+  `defaults.run` refuses other keys, and expressions, as GitHub does. A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
   say ("a failure or skip applies to all jobs in the dependency chain from the point of failure or skip onwards";
   "`failure()` returns true if any ancestor job fails"): a job with no status function is skipped when any ancestor,
   not only a job it needs directly, failed or was skipped, even if the jobs between succeeded under `always()`. A job
