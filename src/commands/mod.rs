@@ -1,3 +1,4 @@
+mod check_toolchains;
 mod expand;
 mod explain;
 mod generate;
@@ -14,6 +15,7 @@ pub mod report;
 mod store_env;
 mod validate;
 
+pub use check_toolchains::{CheckToolchainsArgs, check_toolchains_command};
 pub use expand::{DocumentFormat, ExpandArgs, expand_command};
 pub use explain::{ExplainArgs, explain_command};
 pub use generate::generate_command;

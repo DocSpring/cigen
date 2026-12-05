@@ -56,6 +56,10 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
 fn render(job: &JobHash) -> String {
     let mut out = format!("Job `{}` in workflow `{}`\n", job.job, job.workflow);
 
+    if let Some(reason) = &job.always_runs {
+        out.push_str(&format!("\nIt never skips: {reason}.\n"));
+    }
+
     out.push_str("\nDeclared inputs:\n");
     if job.inputs.is_empty() {
         out.push_str("  (none: the job has no `inputs`, so it never skips)\n");

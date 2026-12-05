@@ -33,6 +33,9 @@ pub(super) struct JobHasher<'a, 'f> {
     github_entry: Option<serde_json::Map<String, serde_json::Value>>,
     /// The image tags (not digests) of every job hashed so far, the needed jobs' included.
     image_tags: std::collections::BTreeSet<String>,
+    /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
+    /// worked out on first use.
+    generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -47,6 +50,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             pipeline: &super::pipeline::NONE,
             github_entry: None,
             image_tags: Default::default(),
+            generated_needs: None,
         }
     }
 
@@ -121,6 +125,19 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         needs::check_chain(&self.chain, job_id)?;
         self.chain.push(job_id.to_string());
         Ok(())
+    }
+
+    /// The jobs `job_id` needs as generated: its own `needs`, resolved, and the jobs its stage
+    /// brings in.
+    fn needs_of(&mut self, job_id: &str) -> Result<Vec<String>> {
+        if self.generated_needs.is_none() {
+            self.generated_needs = Some(crate::orchestrator::generated_needs(self.config)?);
+        }
+        let generated = self.generated_needs.as_ref().expect("just worked out");
+        Ok(generated
+            .get(job_id)
+            .map(|needs| needs.iter().cloned().collect())
+            .unwrap_or_default())
     }
 
     fn compute(
@@ -209,8 +226,13 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // What each floating pin resolves to now: a new release changes the hash.
         let mut node_releases = std::collections::BTreeMap::new();
         let mut release_outputs = std::collections::BTreeMap::new();
+        let mut own_rust_channels = std::collections::BTreeMap::new();
         for pin in &derived.floating {
             let resolution = super::floating::resolve(pin);
+            if pin.toolchain == "rust" && super::floating::is_checksum(&resolution.value) {
+                // By the toolchain rustup installs: `update-hashes` names its file so.
+                own_rust_channels.insert(pin.rust_toolchain(), resolution.value.clone());
+            }
             if let Some(release) = &resolution.release {
                 node_releases.insert(pin.channel.clone(), release.clone());
                 if let Some(output) = &pin.output {
@@ -233,9 +255,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
         let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
 
-        // The jobs it needs, each by its whole hash (see `needs`).
+        // The jobs it needs as generated, its stage's included, each by its whole hash.
+        let job_needs = self.needs_of(job_id)?;
         let mut needs = Vec::new();
-        needs::hash_needs(job_id, &job.needs, &mut hasher, &mut |need| {
+        needs::hash_needs(job_id, &job_needs, &mut hasher, &mut |need| {
             let digest = self.digest(need)?;
             needs.push(NeededJob {
                 job: need.to_string(),
@@ -265,9 +288,12 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             matrix_entry: None,
             pipeline_values,
             hash: hex::encode(&digest),
+            always_runs: None,
             node_releases,
             release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
+            rust_channels: std::collections::BTreeMap::new(),
+            own_rust_channels,
         };
         Ok((digest, explained))
     }

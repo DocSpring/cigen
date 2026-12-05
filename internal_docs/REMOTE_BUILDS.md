@@ -5,7 +5,7 @@ agents machine has to spare when several agents build at once. `scripts/on-dev` 
 build box instead, and the commit hook uses it when the checkout has a `.dev-host`.
 
 ```sh
-scripts/on-dev task ci                     # fmt-check, clippy and test there; prettier-check here
+scripts/on-dev task ci                     # clippy and test there; lint (typos, actionlint) here
 scripts/on-dev task test                   # also task clippy, task fmt-check
 scripts/on-dev cargo test --test golden_fixtures
 scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures
@@ -13,6 +13,7 @@ scripts/on-dev sh -c 'cargo test --lib modules::ruby; cargo test --test module_r
 scripts/on-dev fetch integration_tests     # copy paths back from the box after a refresh
 scripts/on-dev sync                        # only copy the checkout to every box
 scripts/on-dev clean                       # delete this checkout's copy and its target/ on every box
+scripts/on-dev clean --merged              # delete every finished or gone worktree's copy on every box
 ```
 
 One cargo test filter applies to every test binary it runs: `cargo test --lib modules::ruby --test module_ruby` runs no
@@ -31,8 +32,8 @@ so they share one slot and one copy.
    `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own. If the box has no `protoc`,
    `scripts/on-dev-protoc` installs a pinned, checksummed release under `/opt/code/cigen/tools` first.
 
-`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their
-cargo commands, and `task ci` runs `prettier-check` on this machine before taking the slot.
+`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their cargo
+commands, and `task ci` runs `lint` on this machine before taking the slot.
 
 ## `.dev-host`
 
@@ -56,7 +57,9 @@ pool <lease pool>
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
 - The `pool` line is optional. With it, the slot comes from that pool, which picks a free box; when the pool hands out a
   box no line names, the script leaves that kind out and asks the pool again. Without it, the slot is any of the lines'
-  kinds.
+  kinds. `fleetlayer lease run` takes at most five kinds, so with more than five lines a run asks for five:
+  `local` first, then the other lines from a place that moves with each run, so every box gets used. `sync` and
+  `clean` still reach every line.
 
 Without `.dev-host`, `scripts/on-dev` stops and says to write one or to run the command on this machine, and the commit
 hook runs cargo here as before.
@@ -66,7 +69,13 @@ hook runs cargo here as before.
 - A remote box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from
   rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
-- Each checkout's copy keeps its own `target/`: run `scripts/on-dev clean` when a worktree is merged.
+- Each checkout's copy keeps its own `target/`, which grows to 20-25 GB: run `scripts/on-dev clean` when a worktree
+  is merged. Each copy's `.on-dev-owner` names the machine and the worktree it came from, and
+  `scripts/on-dev clean --merged` deletes, on every box, this machine's copies of worktrees that are gone (no checkout
+  at that path any more) or done: no uncommitted changes, merged into their repository's `origin/main` but not at its
+  tip (a worktree just branched keeps its warm copy), and never a main checkout. A copy a lease names, or whose
+  worktree a run holds the lock of, stays. So does a copy with no owner (made before owners): it's listed with its
+  size, to delete by hand.
 - Stopping a run (Ctrl-C, or `kill` with INT or TERM) withdraws its lease if it's still waiting, or releases it.
 - Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
   checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy

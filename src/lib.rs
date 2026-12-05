@@ -1,3 +1,4 @@
+pub mod checkout_options;
 pub mod config;
 pub mod git;
 pub mod github_events;
@@ -14,4 +15,5 @@ pub mod schema;
 pub mod skip_flow;
 pub mod store;
 pub mod untrusted_checkout;
+pub mod workflow_size;
 pub mod yaml11;

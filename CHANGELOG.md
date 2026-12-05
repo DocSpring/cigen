@@ -6,6 +6,11 @@ Each release's section is its GitHub release notes.
 
 ### Upgrading
 
+- Under the planner (`skip: planner`, and every skipping CircleCI pipeline), a job hashes the Rust manifest its plan
+  resolved for each floating channel instead of fetching it: a runner that can't reach `static.rust-lang.org` now skips,
+  and a release while the run waits no longer makes the job's hash differ from its plan. Before recording a pass, a
+  module job now runs `cigen check-toolchains`, and records nothing if rustup installed a different manifest from the one
+  its hash covered. Regenerate the CI config to get both: the hash and record steps change, the hashes don't.
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
   (`file:/opt/lib`, `link:~/lib`, `C:/lib`): cigen can't hash it. Move it into the project. A bare spec is a path when
   it starts with `.`, `/`, `~/` or a drive, as npm reads it: a tilde range (`~1.2.3`) stays a registry range, and
@@ -30,6 +35,11 @@ Each release's section is its GitHub release notes.
   the tag points to, so its hash changes once on upgrading and again each time the tag moves to a new image. Its hash
   step needs to reach the image's registry: a private image, or a runner with no network, runs the job every time,
   with a warning. Pin such an image by digest to let its job skip.
+- A job in a workflow stage that needs another stage now hashes that stage's jobs, as the generated CI already made it
+  need them: before, its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left
+  it skipping on a stale result, in CI and in `cigen replay`. Such a job, and every job that needs it, directly or
+  further down, gets a new hash once. A job whose stage-needed jobs include one without `inputs` now loses its skip
+  flow and runs on every commit, as a job that names such a need itself already did.
 
 ### Skipping
 
@@ -40,6 +50,18 @@ Each release's section is its GitHub release notes.
   does a CircleCI approval job, which the rule looks through to the jobs before it.
   Give the needed job `inputs` to let both skip again.
 
+- A job whose `checkout:` (or an `actions/checkout` step in its steps, its name in any case) sets `ref`, `path`, `repository`,
+  `github-server-url`, `sparse-checkout`, `submodules` or an option cigen doesn't know, or sets an option that may change
+  its files from an expression, now always runs, and so does every job that needs it. Its hash read the ref's files, or
+  not all of this commit's files, so a commit that changed the job, or only moved a submodule's pin, could skip on an
+  old pass, under `skip: in_job` as well as the planner. `cigen explain` says such a job never skips.
+- Under `skip: planner`, a job's `checkout:` options keep it out of the plan only when the planner can't stand in for
+  its checkout. `persist-credentials`, `token`, the `ssh-*` options and the defaults written out (a positive
+  `fetch-depth`, `fetch-tags: false`, `clean: true`) no longer make it run on every commit. `lfs` and
+  `filter` are shared by the planner's own checkout when every planned job sets the same literal values. `ref`,
+  `sparse-checkout`, `fetch-depth: 0`, `fetch-tags: true`, `clean: false`, `github-server-url` and a shared option set
+  from an expression still leave a job out, with a reason for each. When the planner can plan none of a workflow's
+  jobs, `cigen generate` and `cigen validate` warn (`nothing_planned`) and give each job's reason.
 - A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
   `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
   registry which digest a tag points to now (an anonymous manifest `HEAD`, which Docker Hub doesn't count as a pull),
@@ -49,6 +71,10 @@ Each release's section is its GitHub release notes.
   time. `cigen replay` counts a job with an image tag as running on every commit, since no registry keeps a tag's
   past digests; `--assume-fixed-images` gives the upper bound. See
   [Skipping: moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
+- A runner named by a nested matrix key (`runs-on: ${{ matrix.platform.runs-on }}`) is resolved per entry, in
+  `cigen generate` and `cigen replay`, as `${{ matrix.os }}` already was. In `cigen replay` a run whose runner cigen
+  can't resolve (any other expression) now always runs, under the release install too; it used to count as able to
+  skip.
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
@@ -176,6 +202,14 @@ Each release's section is its GitHub release notes.
 
 ### Install
 
+- On GitHub, the steps that install cigen, record a job's pass and install Node under `act` run scripts from files
+  `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`), instead of
+  each step holding the whole script: a workflow with many jobs had passed GitHub's 512,000-byte limit on a workflow
+  file, and GitHub didn't run it. Commit the files with the workflows (and the `.github/cigen/.gitattributes` beside
+  them, which keeps their line endings LF). A job on Windows, or whose `checkout:` may not hold the files, keeps the
+  scripts inline. The install step passes its version to `install.sh`, which fails when it installs another.
+- `cigen generate` refuses a GitHub workflow over 512,000 bytes (`workflow_too_large`), which GitHub would never run, and warns
+  (`workflow_size`) at 90% of that. The error points at the workflow's config (`.cigen/workflows/<name>`).
 - Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
   and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,
   `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from
@@ -190,9 +224,31 @@ Each release's section is its GitHub release notes.
   `code` (`unknown_key`, `unknown_need`, `config_not_found`…), its file and key path, the message and the fix.
   `cigen generate` takes `--format json` too, and prints the files it wrote and its warnings, each with a code. Text
   output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
+- `cigen check-toolchains <file>` checks that the Rust toolchains a job installed are the manifests its hash covered,
+  from the file `cigen hash --toolchains` writes; `cigen hash --rust-channels` (or `CIGEN_RUST_CHANNELS`) takes the
+  manifests a planner resolved. See [`cigen check-toolchains`](https://cigen.dev/docs/cli/#cigen-check-toolchains).
 
 ### Config
 
+- A `- modules:` step in a job's `steps:` puts its modules' steps there (`- modules: [ruby]`, or `- modules: all`), so a
+  job can run a step of its own first, such as installing a native library before `bundle install`. Modules no marker
+  names keep their place before the job's steps, and a job without one generates as before. `cigen validate` refuses a
+  marker that names a module the job doesn't list, places one twice, or would run a module before one it needs
+  (`module_placement`).
+- A job whose `github:` block has `uses:` calls a reusable workflow: cigen generates only its `github:` keys and `needs`
+  (no `runs-on`, checkout or steps, which GitHub refuses), and it always runs, also under the planner, since cigen
+  doesn't hash the workflow it calls. So does every job that needs it, directly or through other jobs, and the
+  planner's reason names the caller. Steps, inputs,
+  `image` and the other keys only a job with steps can have, and `github:` keys GitHub doesn't allow on a calling job,
+  are config errors (`reusable_caller`).
+- A container job's `github: { container }` options (`options`, `env`, `ports`, `volumes`, `credentials`) are kept: they
+  used to be dropped when the job's `image:` was a container image. A different `image` there is a config error. A job
+  with a container `image:` and a `runs-on` of its own now runs in that image on that runner; the image used to be
+  dropped.
+- GitHub's step groups pass through: `parallel:`, `wait:`, `wait-all:`, `cancel:`, and `background: true` on a step.
+  `parallel:` failed generation before. The steps of a `parallel:` group are written as top-level steps are, so cigen's
+  `run: { name, command }` form works there. A job that runs a step in the background, or whose `background:` is an
+  expression, waits for it before recording its pass.
 - A cigen `matrix:` value that is a whole value where GitHub's workflow schema reads a boolean or a number (the job's
   `continue-on-error`, `timeout-minutes`, `strategy.fail-fast`, `strategy.max-parallel`,
   `concurrency.cancel-in-progress` and `environment.deployment`, and a step's `continue-on-error`, `timeout-minutes`,

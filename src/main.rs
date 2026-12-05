@@ -72,6 +72,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::ReplayArgs,
     },
+    /// Check a job installed the Rust toolchains its hash covered, before it records its pass
+    CheckToolchains {
+        #[command(flatten)]
+        args: commands::CheckToolchainsArgs,
+    },
     /// Check the config and list every problem in it
     Validate {
         #[command(flatten)]
@@ -92,9 +97,10 @@ impl Commands {
             Commands::Expand { args } if args.format == commands::DocumentFormat::Json => {
                 OutputFormat::Json
             }
-            Commands::Expand { .. } | Commands::Hash { .. } | Commands::Record { .. } => {
-                OutputFormat::Text
-            }
+            Commands::Expand { .. }
+            | Commands::Hash { .. }
+            | Commands::Record { .. }
+            | Commands::CheckToolchains { .. } => OutputFormat::Text,
         }
     }
 }
@@ -136,6 +142,9 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Record { args }) => commands::record_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
+        Some(Commands::CheckToolchains { args }) => {
+            return commands::check_toolchains_command(args);
+        }
         None => {
             // Default to generate command
             commands::generate_command(None, None, OutputFormat::Text)?;

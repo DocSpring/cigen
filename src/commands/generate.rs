@@ -62,14 +62,31 @@ pub fn generate_command(
         .file_name()
         .and_then(|name| name.to_str())
         .with_context(|| format!("Config path has no file name: {}", config_path.display()))?;
-    let result =
-        runtime.block_on(orchestrator.execute(config, config_file, &project_root(&config_path)))?;
+    let root = project_root(&config_path);
+    let result = runtime.block_on(orchestrator.execute(config.clone(), config_file, &root))?;
+    let warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
 
     // Write output files
     // Without --output, files go in the project the config belongs to, wherever cigen runs.
     let output_dir = output
         .map(PathBuf::from)
         .unwrap_or_else(|| project_root(&config_path));
+
+    // A workflow GitHub would refuse is never written; one near the limit is a warning.
+    let size_warnings = cigen::workflow_size::check(
+        result
+            .files
+            .iter()
+            .map(|(path, content)| (path.as_str(), content.as_str())),
+        &config_path,
+    )?;
+    for warning in size_warnings {
+        cigen::report::warn(
+            cigen::workflow_size::CODE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
 
     say(format!("\nGenerated {} file(s):", result.files.len()));
     let mut written = Vec::new();
@@ -106,6 +123,13 @@ pub fn generate_command(
         written.push(full_path);
     }
 
+    for warning in &warnings {
+        cigen::report::warn(
+            cigen::planning::warnings::CODE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
     say("\n✨ Done!".to_string());
     if json {
         print_json(&Generated {
@@ -117,7 +141,7 @@ pub fn generate_command(
 }
 
 /// The project a config belongs to: the directory holding `cigen.yml` or `.cigen/`.
-fn project_root(config_path: &Path) -> PathBuf {
+pub(super) fn project_root(config_path: &Path) -> PathBuf {
     match config_path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),

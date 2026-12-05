@@ -7,9 +7,14 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use warnings::{expect_warning, planned_node_releases, planned_release_warnings};
+use warnings::{
+    Moved, expect_warning, planned_node_releases, planned_release_warnings, planned_rust_channels,
+};
 
+mod batch;
 mod warnings;
+
+pub use batch::{ToHash, job_hashes};
 
 /// Arguments for the `cigen hash` subcommand.
 #[derive(Debug, Args)]
@@ -51,8 +56,9 @@ pub struct HashArgs {
 
     #[command(flatten)]
     pub pipeline: PipelineValueArgs,
-    /// The hash the planner computed for this job. A different hash is a cigen bug: it prints a
-    /// warning annotation and carries on with the hash it computed. Empty means no plan.
+    /// The hash the planner computed for this job. If this job's hash differs, it prints a
+    /// warning annotation (naming the reason when it knows one, such as a moved image tag) and
+    /// carries on with the hash it computed. Empty means no plan.
     #[arg(long = "expect", requires = "job")]
     pub expect: Option<String>,
 
@@ -61,13 +67,30 @@ pub struct HashArgs {
     /// since. Empty means no plan.
     #[arg(long = "node-releases", requires = "job")]
     pub node_releases: Option<String>,
+
+    /// The checksums the planner resolved this job's Rust channels to, as JSON
+    /// (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so
+    /// only the plan needs to reach the dist server. Empty means no plan. Without it, `--job`
+    /// reads `CIGEN_RUST_CHANNELS`.
+    #[arg(long = "rust-channels", requires = "job")]
+    pub rust_channels: Option<String>,
+
+    /// Write the checksum each of the job's own Rust channels resolved to here, as JSON, for
+    /// `cigen check-toolchains` to compare with the toolchains the job installs
+    #[arg(long = "toolchains", value_name = "FILE", requires = "job")]
+    pub toolchains: Option<PathBuf>,
 }
+
+/// Where a planned job finds its Rust channels when `--rust-channels` isn't given.
+const RUST_CHANNELS_VAR: &str = "CIGEN_RUST_CHANNELS";
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
         let pipeline = args.pipeline.parse()?;
         let planned = planned_node_releases(args.node_releases.as_deref());
-        let job_hash =
+        let from_env = std::env::var(RUST_CHANNELS_VAR).ok();
+        let channels = planned_rust_channels(args.rust_channels.as_deref().or(from_env.as_deref()));
+        let job_hash = cigen::hashing::floating::with_planned_rust_channels(channels, || {
             cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
                 job_hash(
                     &args.base_dir,
@@ -78,7 +101,11 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
                     args.matrix.as_deref(),
                     &pipeline,
                 )
-            })?;
+            })
+        })?;
+        if let Some(path) = &args.toolchains {
+            write_toolchains(path, &job_hash.own_rust_channels)?;
+        }
         for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
             println!("{warning}");
         }
@@ -88,8 +115,11 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             .expect
             .as_deref()
             .filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
-        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &job_hash.image_tags)
-        {
+        let moved = Moved {
+            image_tags: &job_hash.image_tags,
+            rust_channel: cigen::hashing::floating::resolved_a_rust_channel_itself(),
+        };
+        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &moved) {
             println!("{warning}");
         }
         // Before the hash, which a step reads last: the release the job's `setup-node` installs.
@@ -107,6 +137,22 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         }
         hash_patterns(&args)
     }
+}
+
+/// Writes the job's own Rust channels and their checksums to `path` as JSON (`{}` for none),
+/// replacing what an earlier run left there.
+fn write_toolchains(
+    path: &Path,
+    channels: &std::collections::BTreeMap<String, String>,
+) -> Result<()> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+    }
+    let json = serde_json::to_string(channels).expect("a map of strings serializes");
+    fs::write(path, json).with_context(|| format!("writing {}", path.display()))
 }
 
 fn hash_patterns(args: &HashArgs) -> Result<()> {
@@ -152,7 +198,7 @@ pub fn job_hash(
     // The modules run in the project, wherever the config file is.
     let config = cigen::config::load_for(&config_path, &root)?;
     let mut file_hasher = file_hasher(&root, cache)?;
-    let job_hash = hash_job(
+    let mut job_hash = hash_job(
         &config,
         job_id,
         &root,
@@ -162,6 +208,12 @@ pub fn job_hash(
         pipeline,
     )?;
     file_hasher.save()?;
+    if let Some(provider) = config.providers.first() {
+        job_hash.always_runs = cigen::skip_flow::skip_flow(&config, job_id, provider)
+            .err()
+            .filter(|reason| *reason != cigen::skip_flow::AlwaysRuns::NoInputs)
+            .map(|reason| reason.to_string());
+    }
     Ok(job_hash)
 }
 
@@ -213,46 +265,4 @@ fn write_github_output(name: &str, value: &str) -> Result<()> {
         println!("{name}={value}");
     }
     Ok(())
-}
-
-/// A job for `job_hashes`: its config id, the modules digest its generated hash step passes,
-/// and, for one instance of a cigen `matrix:` job, its entry as JSON (`--matrix`).
-pub struct ToHash {
-    pub config_id: String,
-    pub modules_digest: Option<String>,
-    pub matrix_entry: Option<String>,
-}
-
-/// Hashes several jobs with one config load and one file cache, for `cigen plan` (`--hash-dir`
-/// and `--github-hashes`). Each job gets the hash `cigen hash --job` gives it with the same
-/// arguments, in order; a job it can't hash gets its error, so the others still get theirs.
-/// Instances of a cigen `matrix:` job share a config id and differ by their entry.
-pub fn job_hashes(
-    base_dir: &Path,
-    config: Option<&Path>,
-    jobs: &[ToHash],
-    pipeline: &PipelineValues,
-) -> Result<Vec<Result<JobHash>>> {
-    let root = canonicalize_path(base_dir)?;
-    let config_path = match config {
-        Some(path) => resolve_path(&root, path),
-        None => cigen::config::find(base_dir)?,
-    };
-    // As `job_hash` loads it, so a planner's hash is the one `cigen hash --job` gives.
-    let config = cigen::config::load_for(&config_path, &root)?;
-    let mut file_hasher = FileHasher::new(None);
-    Ok(jobs
-        .iter()
-        .map(|job| {
-            hash_job(
-                &config,
-                &job.config_id,
-                &root,
-                &mut file_hasher,
-                job.modules_digest.as_deref(),
-                job.matrix_entry.as_deref(),
-                pipeline,
-            )
-        })
-        .collect())
 }

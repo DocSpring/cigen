@@ -2,7 +2,9 @@
 //! fails the run unless the test stubs it.
 
 use crate::artifacts;
-use crate::cache::{self, Cache, copy_tree};
+
+mod checkout;
+use crate::cache::{self, Cache};
 use crate::job::JobContext;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -66,7 +68,6 @@ const UPLOAD_INPUTS: &[&str] = &[
     "include-hidden-files",
 ];
 /// `fetch-depth` is accepted and ignored: mockci always clones the whole history.
-const CHECKOUT_INPUTS: &[&str] = &["ref", "fetch-depth"];
 const DOWNLOAD_INPUTS: &[&str] = &[
     "name",
     "path",
@@ -94,8 +95,8 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     }
     match name {
         "actions/checkout" => {
-            check_inputs(name, with, CHECKOUT_INPUTS)?;
-            checkout(with, ctx)
+            check_inputs(name, with, checkout::INPUTS)?;
+            checkout::checkout(with, ctx)
         }
         "actions/cache" | "actions/cache/restore" => {
             check_inputs(name, with, CACHE_INPUTS)?;
@@ -104,9 +105,10 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         "actions/cache/save" => {
             check_inputs(name, with, CACHE_INPUTS)?;
             let paths = cache::parse_paths(required(with, "path")?)?;
-            ctx.cache()
+            let said = ctx
+                .cache()
                 .save(required(with, "key")?, &paths, &ctx.save_scope())?;
-            Ok(ActionResult::ok("cache saved"))
+            Ok(ActionResult::ok(said))
         }
         "actions/upload-artifact" => {
             check_inputs(name, with, UPLOAD_INPUTS)?;
@@ -133,7 +135,7 @@ fn check_inputs(name: &str, with: &BTreeMap<String, String>, allowed: &[&str]) -
 }
 
 /// A boolean input, as the actions toolkit reads it: `true` or `false` (any case), default false.
-fn boolean_input(with: &BTreeMap<String, String>, key: &str) -> Result<bool> {
+pub(super) fn boolean_input(with: &BTreeMap<String, String>, key: &str) -> Result<bool> {
     match with.get(key).map(|value| value.trim().to_ascii_lowercase()) {
         None => Ok(false),
         Some(value) if value == "true" => Ok(true),
@@ -146,65 +148,6 @@ pub(crate) fn required<'a>(with: &'a BTreeMap<String, String>, key: &str) -> Res
     with.get(key)
         .map(String::as_str)
         .with_context(|| format!("missing required input `{key}`"))
-}
-
-/// Checks out the run's commit, or `ref` (a commit or a branch) when the step names one, as a
-/// `pull_request_target` workflow does to build the pull request's head.
-fn checkout(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionResult> {
-    let repo = ctx.sim.repo.to_string_lossy().into_owned();
-    let workspace = ctx.workspace.to_string_lossy().into_owned();
-    if ctx.workspace.join(".git").exists() {
-        // A second checkout in the job, as `actions/checkout` does one: fetch, then a forced
-        // checkout and a clean (`clean: true`), so nothing of the first commit is left.
-        crate::git::run(&["fetch", "--quiet", "origin"], &ctx.workspace)?;
-    } else {
-        // GitHub's Windows images set `core.autocrlf=true` system-wide (Git for Windows' default),
-        // so text files check out with CRLF there unless `.gitattributes` says otherwise.
-        let mut clone = vec!["clone", "--quiet"];
-        if ctx.runner_os == "Windows" {
-            clone.extend(["--config", "core.autocrlf=true"]);
-        }
-        clone.extend([repo.as_str(), workspace.as_str()]);
-        crate::git::run(&clone, &ctx.sim.repo)?;
-    }
-    let commit = match with.get("ref").map(|r| r.trim()).filter(|r| !r.is_empty()) {
-        None => ctx.event.sha().to_string(),
-        Some(name) => {
-            let found = [name.to_string(), format!("origin/{name}")]
-                .iter()
-                .find_map(|candidate| {
-                    crate::git::run(
-                        &[
-                            "rev-parse",
-                            "--verify",
-                            "--quiet",
-                            &format!("{candidate}^{{commit}}"),
-                        ],
-                        &ctx.workspace,
-                    )
-                    .ok()
-                });
-            match found {
-                Some(sha) => sha.trim().to_string(),
-                None => {
-                    return Ok(ActionResult::failed(format!(
-                        "no commit or branch `{name}` to check out"
-                    )));
-                }
-            }
-        }
-    };
-    crate::git::run(
-        &["checkout", "--quiet", "--force", "--detach", &commit],
-        &ctx.workspace,
-    )?;
-    crate::git::run(&["clean", "--quiet", "-ffdx"], &ctx.workspace)?;
-    for (destination, source) in &ctx.sim.files {
-        let target = ctx.workspace.join(destination);
-        copy_tree(source, &target, &ctx.workspace)?;
-        make_executable(&target)?;
-    }
-    Ok(ActionResult::ok(format!("checked out {commit}")))
 }
 
 fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionResult> {
@@ -255,7 +198,7 @@ fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     Ok(result)
 }
 
-fn make_executable(path: &Path) -> Result<()> {
+pub(super) fn make_executable(path: &Path) -> Result<()> {
     if path.is_file() {
         crate::make_executable(path)?;
     }

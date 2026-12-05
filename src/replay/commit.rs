@@ -6,7 +6,7 @@ use super::report::{CommitResult, HashError, JobTotals};
 use super::{runs, triggers};
 use crate::hashing::{FileHasher, hash_job};
 use crate::schema::CigenConfig;
-use crate::skip_flow::{AlwaysRuns, skip_flow};
+use crate::skip_flow::{AlwaysRuns, SkipFlows};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -37,6 +37,8 @@ pub(super) struct State {
     pub no_windows_release: Option<String>,
 }
 
+const UNRESOLVED: &str =
+    "cigen can't resolve its runner (an expression), so replay can't tell whether it could skip";
 const NO_CIGEN: &str = "its runner can't run the cigen the `cigen_install` job builds";
 const IMAGE_TAGS: &str = "it runs in an image by tag, whose digest at a past commit replay \
                           can't know (`--assume-fixed-images` for the upper bound)";
@@ -60,6 +62,7 @@ pub(super) fn replay_commit(
     let left_out_jobs = runs::left_out_jobs(config);
     let version = runs::modeled_version();
     let source = runs::CigenSource::of(config, &version);
+    let skip_flows = SkipFlows::new(config);
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or("ci");
         state.seen_workflows.insert(workflow.to_string());
@@ -78,7 +81,7 @@ pub(super) fn replay_commit(
                 .or_insert_with(|| reason.clone());
             continue;
         }
-        let eligible = skip_flow(config, id, "github");
+        let eligible = skip_flows.of(id, "github");
         // A cigen `matrix:` job is one job per instance, each hashed with its entry, as CI does.
         let instances = runs::instances(config, id).unwrap_or_else(|error| {
             result.hash_errors.push(HashError {
@@ -148,8 +151,9 @@ pub(super) fn replay_commit(
                 }
                 Ok(Outcome::Skipped) => {
                     // A run that can't run the install job's cigen build can't skip.
-                    totals.ran += entries.no_cigen;
-                    totals.skipped += entries.count - entries.no_cigen;
+                    let cant = entries.no_cigen + entries.unresolved;
+                    totals.ran += cant;
+                    totals.skipped += entries.count - cant;
                     result.skipped.push(name);
                 }
             }
@@ -157,7 +161,11 @@ pub(super) fn replay_commit(
             if image_tags {
                 totals.always_ran += entries.count;
                 totals.always_runs_because.insert(IMAGE_TAGS.to_string());
-            } else if entries.no_cigen > 0 && can_skip {
+            } else if entries.unresolved > 0 && can_skip {
+                totals.always_ran += entries.unresolved;
+                totals.always_runs_because.insert(UNRESOLVED.to_string());
+            }
+            if !image_tags && entries.no_cigen > 0 && can_skip {
                 totals.always_ran += entries.no_cigen;
                 let reason = match source {
                     runs::CigenSource::Job(_) => {

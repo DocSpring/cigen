@@ -2,16 +2,19 @@
 //! the others. The GitHub provider generates the planner from this, and `cigen plan` run
 //! locally reads the same answer, so the two never disagree.
 
+pub mod checkout;
 pub mod condition;
 mod install;
 pub mod local;
 mod os;
+pub mod warnings;
 
 pub use install::{cigen_from, install_job, runner_platforms};
 pub use os::WINDOWS_REASON;
 
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
+use std::collections::BTreeMap;
 
 /// Job `id`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where the planner looks
 /// its pass up and records it. The hash covers the job's runner, so the key needs no OS part.
@@ -22,6 +25,10 @@ pub fn pass_key(id: &str, hash: &str) -> String {
 /// The reason given for a job that runs GitHub's own matrix (`strategy`).
 pub const GITHUB_MATRIX: &str = "it runs GitHub's own matrix, so each entry checks its own pass";
 
+/// The reason given for a job that calls a reusable workflow (`github: { uses }`).
+pub const REUSABLE_CALLER: &str =
+    "it calls a reusable workflow, whose own jobs check nothing cigen hashes";
+
 /// The reason given for a job whose own `if` calls `failure()`, `always()` or `cancelled()`.
 pub const SELF_DECIDED: &str =
     "its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs";
@@ -30,11 +37,13 @@ pub const SELF_DECIDED: &str =
 /// run; [`reason_text`] names that job.
 pub const NEED_ALWAYS_RUNS: &str = "a job it needs always runs";
 
-/// Why a job without a skip flow (`JobDefinition.skip_flow`) always runs: it has no inputs, or a
-/// job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
+/// Why a job without a skip flow (`JobDefinition.skip_flow`) always runs: it has no inputs, its
+/// checkout keeps its hash from reading this commit's files, or a job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
 pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
     if job.source_files.is_empty() {
         "it has no inputs to check"
+    } else if let Some(reason) = checkout::tree_reason(job) {
+        reason
     } else {
         NEED_ALWAYS_RUNS
     }
@@ -59,8 +68,16 @@ pub fn reason_text(
         Some(via) => format!("which it needs through `{via}`"),
         None => "which it needs".to_string(),
     };
+    let calls = jobs
+        .iter()
+        .any(|candidate| candidate.id == floating && candidate.extra.contains_key("uses"));
+    let why = if calls {
+        "calls a reusable workflow, which cigen doesn't hash"
+    } else {
+        "has no inputs"
+    };
     format!(
-        "`{floating}`, {how}, has no inputs, so it runs on every commit, and what this job uses can change on any commit"
+        "`{floating}`, {how}, {why}, so it runs on every commit, and what this job uses can change on any commit"
     )
 }
 
@@ -82,7 +99,7 @@ fn no_inputs_need<'a>(
         let Some(need) = find(id) else {
             continue;
         };
-        if need.source_files.is_empty() {
+        if need.source_files.is_empty() || need.extra.contains_key("uses") {
             return Some((id, via));
         }
         let via = via.or(Some(id));
@@ -100,20 +117,56 @@ pub fn unplanned_reason(
     Ok(if install_job == Some(job.id.as_str()) {
         Some("it builds the cigen the planner runs")
     } else if own.as_deref().is_some_and(condition::decides_itself) {
-        // Before the other reasons: such a job mustn't run its needs for them, as a job the
-        // planner always runs would (a notify job with `if: failure()` would run every job).
+        // Before the other reasons, a reusable workflow caller's included: such a job mustn't
+        // run its needs for them, as a job the planner always runs would (a notify job with
+        // `if: failure()` would run every job), and its `if` must stay as written.
         Some(SELF_DECIDED)
+    } else if job.extra.contains_key("uses") {
+        Some(REUSABLE_CALLER)
     } else if job.skip_mode != "planner" {
         Some("`skip: in_job`")
+    } else if let Some(reason) = checkout::tree_reason(job) {
+        // Before `skip_flow`, which the same checkout options turn off.
+        Some(reason)
     } else if !job.skip_flow {
         Some(no_skip_flow_reason(job))
     } else if job.extra.contains_key("strategy") {
         Some(GITHUB_MATRIX)
     } else if let Some(reason) = os::os_reason(job) {
         Some(reason)
-    } else if !job.checkout.is_empty() {
-        Some("its checkout options differ from the planner's")
+    } else if let Some(reason) = checkout::own_reason(job) {
+        Some(reason)
     } else {
         None
     })
+}
+
+/// What the planner does with a workflow's jobs.
+pub struct WorkflowPlanning<'a> {
+    /// Each job's reason for being left out, or `None` if the planner plans it.
+    pub reasons: BTreeMap<&'a str, Option<&'static str>>,
+    /// The `actions/checkout` options the planner checks out with: those every planned job sets
+    /// that change the checked-out files ([`checkout`]).
+    pub checkout: BTreeMap<String, String>,
+}
+
+/// [`unplanned_reason`] for every job of a workflow, then the checkout options planned jobs
+/// must agree on: when they don't, those that set any are left out too.
+pub fn workflow_planning<'a>(
+    jobs: &'a [JobDefinition],
+    install_job: Option<&str>,
+) -> Result<WorkflowPlanning<'a>> {
+    let mut reasons = BTreeMap::new();
+    for job in jobs {
+        reasons.insert(job.id.as_str(), unplanned_reason(job, install_job)?);
+    }
+    let candidates: Vec<&JobDefinition> = jobs
+        .iter()
+        .filter(|job| reasons[job.id.as_str()].is_none())
+        .collect();
+    let (checkout, disagreeing) = checkout::shared(&candidates);
+    for id in disagreeing {
+        reasons.insert(id, Some(checkout::DISAGREES));
+    }
+    Ok(WorkflowPlanning { reasons, checkout })
 }

@@ -4,7 +4,9 @@
 //! - `--github-hashes` writes each planned job's hash as `hash_<name>`, the hash
 //!   `cigen hash --job` gives the job itself, and the Node releases its loose Node versions
 //!   resolved to as `node_releases_<name>`, which the job's hash step takes
-//!   (`cigen hash --node-releases`), so it installs the release the plan hashed;
+//!   (`cigen hash --node-releases`), so it installs the release the plan hashed, and the
+//!   manifests its Rust channels resolved to as `rust_channels_<name>`, which it hashes
+//!   without fetching them (`CIGEN_RUST_CHANNELS`);
 //! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `plan_<name>=run|skip`
 //!   for every planned job at once, with the reasons in the step summary.
 //!
@@ -12,15 +14,15 @@
 //! whose output is missing runs.
 
 mod decide;
+mod outputs;
 mod store;
 
 use super::hash::{ToHash, job_hashes};
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use decide::{Decision, Lookups, decide};
+use decide::{Lookups, decide};
+use outputs::{summarize, write_outputs};
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
-use std::io::Write as _;
 use std::path::Path;
 
 #[derive(Debug, Args)]
@@ -191,6 +193,15 @@ fn hashes(
                         serde_json::to_string(&tags).expect("a map of strings serializes"),
                     ));
                 }
+                // The manifests its Rust channels resolved to, which the job hashes without
+                // fetching them (`CIGEN_RUST_CHANNELS`).
+                if !job_hash.rust_channels.is_empty() {
+                    outputs.push((
+                        format!("rust_channels_{name}"),
+                        serde_json::to_string(&job_hash.rust_channels)
+                            .expect("a map of strings serializes"),
+                    ));
+                }
                 job_hash.hash
             }
             Some(Err(error)) => {
@@ -247,45 +258,4 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         lookups.needs.entry(job).or_default().insert(need);
     }
     Ok(lookups)
-}
-
-/// The plan as a table in the step summary, and on stdout.
-fn summarize(plan: &BTreeMap<String, Decision>) {
-    let mut table = String::from("| Job | Plan | Why |\n| --- | --- | --- |\n");
-    for (job, decision) in plan {
-        let verdict = if decision.skip { "skip" } else { "run" };
-        let _ = writeln!(table, "| `{job}` | {verdict} | {} |", decision.reason);
-    }
-    print!("{table}");
-    if let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") {
-        let written = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .and_then(|mut file| file.write_all(format!("### cigen plan\n\n{table}").as_bytes()));
-        if let Err(error) = written {
-            println!("::warning title=cigen plan::can't write the step summary: {error}");
-        }
-    }
-}
-
-/// Writes every output in one write, so a planner that dies part-way leaves none (and every job
-/// runs) rather than some.
-fn write_outputs(outputs: &[(String, String)]) -> Result<()> {
-    let text: String = outputs
-        .iter()
-        .map(|(name, value)| format!("{name}={value}\n"))
-        .collect();
-    match std::env::var("GITHUB_OUTPUT") {
-        Ok(path) => std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .and_then(|mut file| file.write_all(text.as_bytes()))
-            .with_context(|| format!("writing $GITHUB_OUTPUT ({path})")),
-        Err(_) => {
-            print!("{text}");
-            Ok(())
-        }
-    }
 }
