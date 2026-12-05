@@ -229,9 +229,8 @@ fn replay_without_the_release_list_fails_with_the_fix() {
         &["--last", "3"],
         &[("CIGEN_RUST_DIST_URL", env.as_str())],
     );
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("--no-resolve"), "{stderr}");
+    let message = support::replay::error_message(&output);
+    assert!(message.contains("--no-resolve"), "{message}");
 }
 
 /// End to end in mockci: the job passes and then skips, until a new stable is published.
