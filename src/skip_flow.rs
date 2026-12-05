@@ -26,9 +26,12 @@ pub enum AlwaysRuns {
     /// A step uses a directory cigen can't place (a variable, an expression, a glob or a path
     /// outside the project), so it can't tell which files the step uses.
     UnplacedDirectory,
-    /// A job it needs, directly or further up, always runs (it has no `inputs`), and what that
-    /// job makes can change on any commit.
+    /// A job it needs, directly or further up, always runs (it has no `inputs`, or calls a
+    /// reusable workflow), and what that job makes can change on any commit.
     NeedAlwaysRuns,
+    /// A GitHub job that calls a reusable workflow runs no steps of its own, and cigen doesn't
+    /// hash the workflow it calls.
+    ReusableCaller,
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -41,6 +44,7 @@ impl fmt::Display for AlwaysRuns {
                 "a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow)"
             }
             Self::NeedAlwaysRuns => "a job it needs always runs",
+            Self::ReusableCaller => "it calls a reusable workflow, which cigen doesn't hash",
         })
     }
 }
@@ -107,6 +111,9 @@ impl<'a> SkipFlows<'a> {
         let Some(job) = job else {
             return Err(AlwaysRuns::NoInputs);
         };
+        if provider == "github" && crate::schema::is_reusable_caller(job) {
+            return Err(AlwaysRuns::ReusableCaller);
+        }
         if job.inputs.is_empty() {
             return Err(AlwaysRuns::NoInputs);
         }

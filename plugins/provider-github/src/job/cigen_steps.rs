@@ -1,7 +1,19 @@
-//! Steps every rendered job may get: the planner's passed marker, and `shell:` on run steps.
+//! Steps cigen adds to a job of its own: the wait before recording a pass, a planned job's
+//! passed marker, and the `shell:` every run step it writes carries.
 
 use crate::planner::PASSED;
 use serde_yaml::{Mapping, Value};
+
+/// `wait-all`, before a job records its pass: it fails if any background step failed.
+pub(super) fn wait_for_background_steps() -> Mapping {
+    let mut step = Mapping::new();
+    step.insert(
+        "name".into(),
+        "Wait for background steps before recording the pass".into(),
+    );
+    step.insert("wait-all".into(), Value::Null);
+    step
+}
 
 /// A planned job's last step: sets `cigen_passed=true` only when every step before it succeeded.
 pub(super) fn passed_step() -> Mapping {

@@ -5,19 +5,24 @@ use crate::hash_step::compute_hash_step;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::planner::{PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
+use crate::scripts::step_scripts;
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
 use crate::skip::{Matrix, build_skip_flow};
-use crate::steps::apply_condition;
-use crate::user_steps::render_steps;
+use crate::steps::{apply_condition, apply_step_condition};
+use crate::user_steps::{flat_steps, render_steps};
 use crate::yaml::{map_from_string_map, parse_yaml_value};
 use anyhow::Context as _;
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
-mod steps;
-use steps::{passed_step, with_shell};
+mod caller;
+mod cigen_steps;
+mod container;
 mod install;
+use caller::reusable_caller;
+use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
+use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
 
 /// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
@@ -73,6 +78,9 @@ pub(crate) fn render_job(
     cigen_from: Option<&str>,
     planning: Option<&Planning>,
 ) -> anyhow::Result<Mapping> {
+    if job.extra.contains_key("uses") {
+        return reusable_caller(job, planning);
+    }
     let mut job_map = Mapping::new();
     // A planned job is looked up by the planner and recorded by the gate: it only hashes.
     let planned = planning.is_some_and(|planning| planning.is_planned(&job.id));
@@ -81,15 +89,18 @@ pub(crate) fn render_job(
         job_map.insert(Value::String(key.clone()), parse_yaml_value(value_yaml));
     }
 
+    // A `runs-on` of the job's own (a self-hosted runner) replaces only the runner: a container
+    // `image:` still runs as the job's container, as its hash covers that image.
     let runs_on_key = Value::String("runs-on".into());
-    if !job_map.contains_key(&runs_on_key) {
-        let (runs_on, container) = determine_runner(&job.image);
-        if let Some(runs_on_value) = runs_on {
-            job_map.insert(runs_on_key.clone(), runs_on_value);
-        }
-        if let Some(container_value) = container {
-            job_map.insert(Value::String("container".into()), container_value);
-        }
+    let (runs_on, container) = determine_runner(&job.image);
+    if !job_map.contains_key(&runs_on_key)
+        && let Some(runs_on_value) = runs_on
+    {
+        job_map.insert(runs_on_key.clone(), runs_on_value);
+    }
+    if let Some(container_value) = container {
+        let merged = merge_container(job, container_value, job_map.get("container"))?;
+        job_map.insert(Value::String("container".into()), merged);
     }
 
     // A container job runs a step with no `shell:` with `sh` in the container, and `shell: bash`
@@ -146,11 +157,14 @@ pub(crate) fn render_job(
     } else {
         Matrix::None
     };
+    // Where its steps find cigen's scripts: the shared files, or inline.
+    let scripts = step_scripts(job);
     let skip_flow = if !job.skip_flow || planned {
         None
     } else {
         Some(build_skip_flow(
             &job.id,
+            scripts,
             &job.config_id,
             &context.config_flag,
             &job.modules_digest,
@@ -162,8 +176,9 @@ pub(crate) fn render_job(
     let has_download_step = cigen_from.is_some();
     let user_steps = render_steps(&job.steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
+    let running: Vec<Mapping> = flat_steps(&user_steps).cloned().collect();
     let needs_node_runtime =
-        job_needs_node_runtime(&user_steps, skip_flow.is_some(), has_download_step);
+        job_needs_node_runtime(&running, skip_flow.is_some(), has_download_step);
 
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 
@@ -188,7 +203,7 @@ pub(crate) fn render_job(
     {
         steps.push(Value::Mapping(with_shell(
             shell,
-            install_release_step(version),
+            install_release_step(version, scripts),
         )));
     }
 
@@ -223,22 +238,34 @@ pub(crate) fn render_job(
     // PHASE 3: Dependencies (only if not skipped)
     // Node runtime for actions (only when needed and not skipped)
     if needs_node_runtime {
-        let mut node_step = install_node_runtime_step();
+        let mut node_step = install_node_runtime_step(scripts);
         if let Some(condition) = skip_condition {
             apply_condition(&mut node_step, condition);
         }
         steps.push(Value::Mapping(with_shell(shell, node_step)));
     }
 
+    // A background step that fails fails the job only at the next `wait`, or at GitHub's own
+    // `wait-all` after the last step, so a pass recorded before then could hide its failure.
+    // Anything but a literal `false` (an expression) may run in the background.
+    let background = running.iter().any(|step| {
+        step.get("background")
+            .is_some_and(|value| *value != Value::Bool(false))
+    });
+
     // PHASE 4: User-defined steps (only if not skipped)
     user_range.start = steps.len();
     for mut rendered in user_steps {
         if let Some(condition) = skip_condition {
-            apply_condition(&mut rendered, condition);
+            apply_step_condition(&mut rendered, condition);
         }
         steps.push(Value::Mapping(rendered));
     }
     user_range.end = steps.len();
+
+    if background && (skip_flow.is_some() || planned) {
+        steps.push(Value::Mapping(wait_for_background_steps()));
+    }
 
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {

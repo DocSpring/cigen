@@ -9,7 +9,8 @@ use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
 
 mod steps;
-use steps::{mapping_to_string_map, serialize_value, step_to_proto};
+pub use steps::step_to_proto;
+use steps::{mapping_to_string_map, serialize_value};
 
 /// Converts a config into what one provider receives. Each provider gets the shared config
 /// plus its own `github:` or `circleci:` blocks, merged in as if their keys were written beside
