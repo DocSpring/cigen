@@ -11,7 +11,7 @@ draft: true
 ---
 
 <!--
-Checked on 6 December 2026 with the released cigen 0.2.1: the replay figures are unchanged, and the pinned Node
+Checked on 5 December 2026 (UTC) with the released cigen 0.2.1: the replay figures are unchanged, and the pinned Node
 versions are still the latest of each line. Stays a draft until publishing is approved.
 -->
 
