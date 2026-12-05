@@ -12,12 +12,14 @@
 //!   with `--no-resolve` (`Source::Fixed`).
 
 mod channel;
+mod context;
 mod image;
 mod index;
 mod node;
 mod rust;
 
 pub use channel::{floating as floating_rust_channel, from_file as rust_channel_from_file};
+pub use context::{ImageContext, image_context, with_image_context};
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
@@ -200,25 +202,6 @@ pub enum Source {
 thread_local! {
     static SOURCE: RefCell<Source> = const { RefCell::new(Source::Live) };
     static PLANNED: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
-    static MATRIX_ENTRY: RefCell<Option<serde_json::Map<String, serde_json::Value>>> =
-        const { RefCell::new(None) };
-}
-
-/// Runs `f` with the GitHub matrix entry the job is hashed for (`cigen hash --matrix`), so an
-/// image from `${{ matrix.<key> }}` resolves the entry's tag.
-pub fn with_github_matrix_entry<T>(
-    entry: Option<serde_json::Map<String, serde_json::Value>>,
-    f: impl FnOnce() -> T,
-) -> T {
-    let previous = MATRIX_ENTRY.with(|current| current.replace(entry));
-    let result = f();
-    MATRIX_ENTRY.with(|current| current.replace(previous));
-    result
-}
-
-/// The GitHub matrix entry the job on this thread is hashed for, if any.
-pub fn github_matrix_entry() -> Option<serde_json::Map<String, serde_json::Value>> {
-    MATRIX_ENTRY.with(|current| current.borrow().clone())
 }
 
 /// Runs `f` with the Node releases a planner resolved (loose version → release tag), so a

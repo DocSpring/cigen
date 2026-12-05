@@ -6,13 +6,13 @@
 //! An image given by a GitHub expression is filled in where cigen knows the value: the job's
 //! matrix entry (`${{ matrix.image }}`, from `cigen hash --matrix`). Any other expression
 //! (`${{ vars.IMAGE }}`) names a value cigen can't see, so the job runs every time. A CircleCI
-//! pipeline value (`<< pipeline.parameters.image >>`) is hashed with the job's pipeline values,
-//! and the reference is left as written.
+//! pipeline value (`<< pipeline.parameters.pg >>`) is filled in from the values the job uses
+//! (`--pipeline-value`); one the hash wasn't given runs the job every time.
 
-use crate::hashing::floating::{FloatingPin, github_matrix_entry};
+use crate::hashing::floating::{FloatingPin, image_context};
 use crate::schema::{CigenConfig, Job, is_container_image};
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The pins for `job`'s images: one per reference, sorted.
 pub fn pins(config: &CigenConfig, job_id: &str, job: &Job) -> Vec<FloatingPin> {
@@ -50,7 +50,7 @@ pub fn pins(config: &CigenConfig, job_id: &str, job: &Job) -> Vec<FloatingPin> {
     }
     references
         .into_iter()
-        .filter_map(|reference| pin(job_id, &reference))
+        .map(|reference| pin(job_id, &reference))
         .collect()
 }
 
@@ -62,27 +62,56 @@ fn image_of(mapping: &Mapping) -> Option<String> {
         .filter(|image| !image.is_empty())
 }
 
-/// The pin for one reference: resolved as written, with `${{ matrix.<key> }}` filled in from
-/// the job's GitHub matrix entry, or a value used once when an expression names something cigen
-/// can't see. `None` for a CircleCI pipeline value, which the job's pipeline values cover.
-fn pin(job_id: &str, reference: &str) -> Option<FloatingPin> {
-    if reference.contains("<<") {
-        return None;
-    }
-    if !reference.contains("${{") {
-        return Some(FloatingPin::image(reference.to_string()));
-    }
-    match fill_in_matrix(reference) {
-        Ok(filled) => Some(FloatingPin::image(filled)),
-        Err(why) => Some(FloatingPin::unhashable(format!(
+/// The pin for one reference: resolved as written, with `<< pipeline.<name> >>` filled in from
+/// the job's pipeline values and `${{ matrix.<key> }}` from its GitHub matrix entry, or a value
+/// used once when it names something cigen can't see.
+fn pin(job_id: &str, reference: &str) -> FloatingPin {
+    let context = image_context();
+    let filled = fill_in_pipeline(reference, &context.pipeline)
+        .and_then(|filled| fill_in_matrix(&filled, context.github_entry.as_ref()));
+    match filled {
+        Ok(filled) => FloatingPin::image(filled),
+        Err(why) => FloatingPin::unhashable(format!(
             "job `{job_id}`'s image `{reference}` {why}, so cigen can't see which image it runs"
-        ))),
+        )),
     }
 }
 
+/// `reference` with each `<< pipeline.<name> >>` replaced by the value the job uses, or why it
+/// can't be: a value the hash wasn't given, or another kind of `<< >>` value.
+fn fill_in_pipeline(reference: &str, values: &BTreeMap<String, String>) -> Result<String, String> {
+    let mut filled = String::new();
+    let mut rest = reference;
+    while let Some(start) = rest.find("<<") {
+        filled.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find(">>") else {
+            return Err("has an unclosed `<<`".to_string());
+        };
+        let name = after[..end].trim();
+        if !name.starts_with("pipeline.") {
+            return Err(format!(
+                "comes from `<< {name} >>`, a value outside the config"
+            ));
+        }
+        let Some(value) = values.get(name) else {
+            return Err(format!(
+                "comes from `<< {name} >>`, and this hash wasn't given its value \
+                 (`--pipeline-value`, `--uses-pipeline-value`)"
+            ));
+        };
+        filled.push_str(value);
+        rest = &after[end + 2..];
+    }
+    filled.push_str(rest);
+    Ok(filled)
+}
+
 /// `reference` with each `${{ matrix.<key> }}` replaced by the entry's value, or why it can't be.
-fn fill_in_matrix(reference: &str) -> Result<String, String> {
-    let entry = github_matrix_entry();
+fn fill_in_matrix(
+    reference: &str,
+    entry: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Result<String, String> {
     let mut filled = String::new();
     let mut rest = reference;
     while let Some(start) = rest.find("${{") {
@@ -100,7 +129,7 @@ fn fill_in_matrix(reference: &str) -> Result<String, String> {
                 "comes from `${{{{ {expression} }}}}`, a value outside the config"
             ));
         };
-        let Some(entry) = &entry else {
+        let Some(entry) = entry else {
             return Err(format!(
                 "comes from `${{{{ matrix.{key} }}}}`, and this hash has no matrix entry (`--matrix`)"
             ));

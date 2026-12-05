@@ -25,6 +25,9 @@ pub(super) struct JobHasher<'a, 'f> {
     chain: Vec<String>,
     /// The pipeline values each job uses, mixed into its own digest.
     pipeline: &'a PipelineValues,
+    /// The GitHub matrix entry of the job being explained (`--matrix`), for its images only:
+    /// a job it needs runs no entry of it.
+    github_entry: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -37,7 +40,17 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             done: BTreeMap::new(),
             chain: Vec::new(),
             pipeline: &super::pipeline::NONE,
+            github_entry: None,
         }
+    }
+
+    /// Fills `${{ matrix.<key> }}` in the explained job's images from `entry`.
+    pub fn with_github_matrix_entry(
+        mut self,
+        entry: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> Self {
+        self.github_entry = entry;
+        self
     }
 
     /// Mixes the pipeline values each job uses into its digest.
@@ -55,7 +68,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         generated_modules: Option<&str>,
     ) -> Result<(Vec<u8>, JobHash)> {
         self.enter(job_id)?;
-        let explained = self.compute(job_id, generated_modules)?;
+        let entry = self.github_entry.clone();
+        let explained = self.compute(job_id, generated_modules, entry)?;
         self.chain.pop();
         Ok(explained)
     }
@@ -74,7 +88,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         let digest = if matrix {
             self.instances_digest(job_id)?
         } else {
-            self.compute(job_id, None)?.0
+            self.compute(job_id, None, None)?.0
         };
         self.chain.pop();
         self.done.insert(job_id.to_string(), digest.clone());
@@ -88,7 +102,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         super::matrix::instances_digest(self.config, job_id, |config| {
             let mut hasher = JobHasher::new(config, base_dir, files).with_pipeline_values(pipeline);
             hasher.chain = chain.clone();
-            Ok(hasher.compute(job_id, None)?.0)
+            Ok(hasher.compute(job_id, None, None)?.0)
         })
     }
 
@@ -98,7 +112,12 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         Ok(())
     }
 
-    fn compute(&mut self, job_id: &str, generated: Option<&str>) -> Result<(Vec<u8>, JobHash)> {
+    fn compute(
+        &mut self,
+        job_id: &str,
+        generated: Option<&str>,
+        github_entry: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> Result<(Vec<u8>, JobHash)> {
         let config = self.config;
         let base_dir = self.base_dir;
         let job = config
@@ -127,7 +146,15 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         hasher.update(b"\0workflow\0");
         hasher.update(workflow_settings.as_bytes());
 
-        let derived = inputs::derive(config, job_id, base_dir)?;
+        // The job's images are filled in with its own matrix entry and pipeline values.
+        let pipeline_values = self.pipeline.used_by(job_id)?;
+        let context = super::floating::ImageContext {
+            github_entry,
+            pipeline: pipeline_values.clone(),
+        };
+        let derived = super::floating::with_image_context(context, || {
+            inputs::derive(config, job_id, base_dir)
+        })?;
         super::derived_config::update(&mut hasher, &derived.config);
         for rel in &derived.files {
             let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;
@@ -205,7 +232,6 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             Ok(digest)
         })?;
 
-        let pipeline_values = self.pipeline.used_by(job_id)?;
         super::pipeline::mix(&mut hasher, &pipeline_values);
 
         let digest = hasher.finalize().to_vec();

@@ -1,5 +1,5 @@
 use super::*;
-use crate::hashing::floating::with_github_matrix_entry;
+use crate::hashing::floating::{ImageContext, with_image_context};
 
 fn job(yaml: &str) -> Job {
     serde_yaml::from_str(yaml).unwrap()
@@ -57,7 +57,11 @@ fn a_matrix_expression_is_filled_in_from_the_entry() {
     let entry = serde_json::json!({ "image": "rust:1.90" })
         .as_object()
         .cloned();
-    let filled = with_github_matrix_entry(entry, || pins(&config("{}"), "t", &job));
+    let context = ImageContext {
+        github_entry: entry,
+        ..Default::default()
+    };
+    let filled = with_image_context(context, || pins(&config("{}"), "t", &job));
     assert_eq!(channels(&filled), [image("rust:1.90")]);
 
     // Without the entry, the job can't know which image it runs.
@@ -92,7 +96,37 @@ fn any_other_expression_makes_the_job_run_every_time() {
 }
 
 #[test]
-fn a_circleci_pipeline_value_is_left_to_the_pipeline_values() {
-    let job = job("image: '<< pipeline.parameters.image >>'");
-    assert!(pins(&config("{}"), "t", &job).is_empty());
+fn a_circleci_pipeline_value_is_filled_in_from_the_values_the_job_uses() {
+    let job = job(
+        "image: 'cimg/ruby:<< pipeline.parameters.ruby >>'\ncircleci:\n  docker:\n    - image: 'postgres:<<pipeline.parameters.pg>>'\n",
+    );
+    let context = ImageContext {
+        pipeline: [
+            ("pipeline.parameters.pg".to_string(), "16".to_string()),
+            ("pipeline.parameters.ruby".to_string(), "3.4.1".to_string()),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let filled = with_image_context(context, || pins(&config("{}"), "t", &job));
+    assert_eq!(
+        channels(&filled),
+        [image("cimg/ruby:3.4.1"), image("postgres:16")]
+    );
+}
+
+#[test]
+fn a_pipeline_value_the_hash_wasnt_given_makes_the_job_run_every_time() {
+    for reference in [
+        "postgres:<< pipeline.parameters.pg >>",
+        "postgres:<< parameters.pg >>",
+        "postgres:<< pipeline.parameters.pg",
+    ] {
+        let job = job(&format!(
+            "image: ubuntu-latest\ncircleci:\n  docker:\n    - image: '{reference}'\n"
+        ));
+        let pins = pins(&config("{}"), "t", &job);
+        assert_eq!(pins.len(), 1, "{reference}");
+        assert_eq!(pins[0].toolchain, "unhashable", "{reference}");
+    }
 }

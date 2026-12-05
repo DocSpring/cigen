@@ -162,11 +162,10 @@ pub fn hash_job(
             .and_then(|value| value.as_object().cloned()),
         _ => None,
     };
-    let (digest, mut explained) = super::floating::with_github_matrix_entry(github_entry, || {
-        JobHasher::new(config, base_dir, files)
-            .with_pipeline_values(pipeline)
-            .explain(job_id, modules_digest)
-    })?;
+    let (digest, mut explained) = JobHasher::new(config, base_dir, files)
+        .with_pipeline_values(pipeline)
+        .with_github_matrix_entry(github_entry)
+        .explain(job_id, modules_digest)?;
     explained.runs_matrix |= cigen_matrix;
     if let Some(entry) = matrix_entry {
         explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);
