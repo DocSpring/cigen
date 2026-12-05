@@ -10,8 +10,9 @@ right. This page lists what's planned, in order. What's released is on the other
 
 1. **More modules.** Packaged setups that each add the inputs they know about. `rust`, `node` and `playwright` are in
    0.2.0, and [`services`](/docs/modules/#the-services-module) (Postgres, Redis, MySQL),
-   [`ruby`](/docs/modules/#the-ruby-module) and [`kache`](/docs/modules/#the-kache-module) are in 0.2.1. Next: Docker
-   builds, release matrices, an S3-compatible store and a shared compile cache.
+   [`ruby`](/docs/modules/#the-ruby-module) and [`kache`](/docs/modules/#the-kache-module) are in 0.2.1. From 0.2.2
+   (unreleased), kache can also share compiles through an S3-compatible remote. Next: Docker builds, release matrices
+   and an S3-compatible pass store.
 2. **The planner for GitHub Actions.** [`skip: planner`](/docs/skipping/#the-planner) is in 0.2.1: one job
    hashes every job and looks each up before any starts, jobs that already passed never start a runner, and
    `cigen_gate` is the one required check. Next: planning each entry of a GitHub matrix job, and, under a merge queue,
