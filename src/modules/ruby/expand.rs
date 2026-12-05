@@ -63,6 +63,10 @@ impl Ruby {
         if self.cache {
             configure.push(format!("echo \"ruby=$({RUBY_ID})\" >> \"$GITHUB_OUTPUT\""));
             configure.push(format!("echo \"os=$({OS_ID})\" >> \"$GITHUB_OUTPUT\""));
+            configure.push(format!(
+                "echo \"groups=$({} | cksum | cut -d ' ' -f 1)\" >> \"$GITHUB_OUTPUT\"",
+                self.groups()
+            ));
         }
         if !configure.is_empty() {
             configure.push(String::new());
@@ -76,8 +80,7 @@ impl Ruby {
         }
         let bundle = in_path(&self.path, "vendor/bundle");
         let prefix = format!(
-            "ruby-v1-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ steps.{id}.outputs.os }}}}-${{{{ steps.{id}.outputs.ruby }}}}-{}-",
-            self.groups()
+            "ruby-v2-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ steps.{id}.outputs.os }}}}-${{{{ steps.{id}.outputs.ruby }}}}-${{{{ steps.{id}.outputs.groups }}}}-"
         );
         let key = format!("{prefix}${{{{ hashFiles('{}') }}}}", self.lockfile);
         let restore = step_id("ruby_gems", &self.path);
@@ -116,7 +119,10 @@ impl Ruby {
         if self.cache {
             // In the working directory, where both this step and the key's `checksum` find it.
             configure.push(format!("mkdir -p {}", in_path(&self.path, "vendor")));
-            configure.push(format!("{{ {RUBY_ID}; echo; {OS_ID}; }} > {ruby_file}"));
+            configure.push(format!(
+                "{{ {RUBY_ID}; echo; {OS_ID}; {}; }} > {ruby_file}",
+                self.groups()
+            ));
         }
         let mut before = Vec::new();
         if !configure.is_empty() {
@@ -125,10 +131,7 @@ impl Ruby {
         }
         if self.install {
             // `~` can't be in a branch name, so no other branch's key starts with another's.
-            let prefix = format!(
-                "ruby-v1-{{{{ arch }}}}-{{{{ checksum \"{ruby_file}\" }}}}-{}-",
-                self.groups()
-            );
+            let prefix = format!("ruby-v2-{{{{ arch }}}}-{{{{ checksum \"{ruby_file}\" }}}}-");
             let lock = format!("{{{{ checksum \"{}\" }}}}", self.lockfile);
             let save_branch = &self.save_branch;
             if self.cache {
@@ -174,22 +177,48 @@ impl Ruby {
             ));
             lines.push(format!("echo '{export}BUNDLE_FROZEN=true' >> \"{file}\""));
         }
-        if !self.without.is_empty() {
-            lines.push(format!(
-                "echo '{export}BUNDLE_WITHOUT={}' >> \"{file}\"",
-                self.without.join(":")
-            ));
+        for (variable, groups) in self.group_settings() {
+            if !groups.is_empty() {
+                lines.push(format!(
+                    "echo '{export}{variable}={}' >> \"{file}\"",
+                    groups.join(":")
+                ));
+            }
         }
         lines
     }
 
-    /// The groups left out, as the cache key names them.
-    fn groups(&self) -> String {
-        if self.without.is_empty() {
-            "all".to_string()
-        } else {
-            format!("without:{}", self.without.join(":"))
-        }
+    fn group_settings(&self) -> [(&'static str, &[String]); 3] {
+        [
+            ("BUNDLE_WITHOUT", &self.without),
+            ("BUNDLE_WITH", &self.with),
+            ("BUNDLE_ONLY", &self.only),
+        ]
+    }
+
+    /// A shell command that prints the Bundler groups the install will use, for the cache key:
+    /// each setting the module makes, else the job's own (its `env:` or the workflow's), and
+    /// Bundler's local config (`.bundle/config` in `path`, or `$BUNDLE_APP_CONFIG`), whose group
+    /// settings come before the environment's. So a cache built for one set of groups never
+    /// restores into another.
+    pub(super) fn groups(&self) -> String {
+        let parts: Vec<String> = self
+            .group_settings()
+            .iter()
+            .map(|(variable, groups)| {
+                if groups.is_empty() {
+                    format!("{variable}=${{{variable}:-}}")
+                } else {
+                    format!("{variable}={}", groups.join(":"))
+                }
+            })
+            .collect();
+        // Bundler finds a relative `BUNDLE_APP_CONFIG` from the app's root, which is `path`.
+        format!(
+            "{{ printf '%s\\n' \"{}\"; (cd {} && cat \"${{BUNDLE_APP_CONFIG:-.bundle}}/config\") 2>/dev/null || true; }}",
+            parts.join(" "),
+            self.path
+        )
     }
 
     fn install_command(&self) -> String {
