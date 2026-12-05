@@ -844,6 +844,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     newest release in nodejs.org's index, but `actions/setup-node` installed the newest one in its own manifest, which
     lags nodejs.org by hours, so a job could pass on an older Node than its hash named. setup-node now installs the
     release the hash step resolved, and a planned job the release its plan hashed.
+37. Reserved for PR #168 (the GitHub Actions cache store and untrusted code); its text replaces this line.
+38. Resolved (PR #TBD): a cigen `matrix:` value that was a whole value in the job's `github:` block or a step's
+    `continue-on-error` or `timeout-minutes` went in as text (`continue-on-error: 'false'`), and GitHub refused the
+    whole workflow file as invalid ("Unexpected value 'false'",
+    [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
+    keeps its YAML type there (`tests/matrix_typed_values.rs`).
 
 ## Next
 

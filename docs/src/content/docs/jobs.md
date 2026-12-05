@@ -146,6 +146,13 @@ string such as `'true'` stays a string. A number with a fraction is an error, si
 So is any other plain value YAML reads as something else (`0x10` and `+5` as numbers, `True` as `true`, `~` or an
 empty value as nothing), and a value with `${{` or `}}` in it.
 
+Where GitHub reads a typed value, a whole `${{ matrix.<key> }}` goes in with its YAML type: anywhere in the job's
+`github:` block, and a step's `continue-on-error` and `timeout-minutes`. With `xfail: [false, true]`,
+`github: { continue-on-error: ${{ matrix.xfail }} }` generates `continue-on-error: false` in one instance and `true` in
+the other. Before, it was the text `'false'`, and GitHub refused the whole workflow file ("Unexpected value 'false'").
+A value with other text around it, a string value, and anything elsewhere (the job's `env`, an action's `with:` inputs,
+`run:`) go in as text, as GitHub reads them.
+
 A condition is a step's `if:` or the job's `github: { if: }`. In one, write the whole condition without `${{ }}`
 (`if: matrix.os == 'linux'`), or put all of it inside one (`if: ${{ matrix.os == 'linux' }}`). A
 `${{ matrix.<key> }}` with other text around it (`if: ${{ matrix.os }} == 'linux'`) is an error: spliced in, the value

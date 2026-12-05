@@ -3,7 +3,7 @@
 //! `services` and provider blocks), an instance has the entry's value instead. A module then
 //! validates and expands each instance's literal value, and each instance hashes what it runs.
 pub use super::matrix_expr::Entry;
-use super::matrix_expr::substitute_text;
+use super::matrix_expr::{substitute_text, whole_typed_value};
 use crate::schema::{Job, MatrixScalar};
 use anyhow::{Result, bail};
 use serde_yaml::Value;
@@ -79,6 +79,9 @@ pub(super) enum Place {
     StepRun,
     Github,
     Condition,
+    /// A value GitHub reads with a type (`continue-on-error`, `timeout-minutes`, anything in the
+    /// job's `github:` block): a whole matrix value goes in as a boolean or number, not text.
+    Typed,
     Other,
 }
 
@@ -91,23 +94,30 @@ impl Place {
             (Place::Job, Some("github")) => Place::Github,
             (Place::Step, Some("run")) => Place::StepRun,
             (Place::Step | Place::StepRun | Place::Github, Some("if")) => Place::Condition,
+            (Place::Github | Place::Typed, _) => Place::Typed,
+            (Place::Step | Place::StepRun, Some("continue-on-error" | "timeout-minutes")) => {
+                Place::Typed
+            }
             _ => Place::Other,
         }
     }
 
     /// The place of an item in a sequence at this place.
     pub(super) fn item(self) -> Place {
-        if self == Place::Steps {
-            Place::Step
-        } else {
-            Place::Other
+        match self {
+            Place::Steps => Place::Step,
+            Place::Typed => Place::Typed,
+            _ => Place::Other,
         }
     }
 }
 
 fn substitute_in(value: &mut Value, entry: &Entry, place: Place) -> Result<()> {
     match value {
-        Value::String(text) => *text = substitute_text(text, entry, place == Place::Condition)?,
+        Value::String(text) => match whole_typed_value(text, entry) {
+            Some(typed) if place == Place::Typed => *value = typed,
+            _ => *text = substitute_text(text, entry, place == Place::Condition)?,
+        },
         Value::Sequence(items) => {
             for item in items {
                 substitute_in(item, entry, place.item())?;
@@ -219,5 +229,50 @@ mod tests {
         assert!(steps.contains(r#""when":"matrix.os""#), "{steps}");
         let github = serde_json::to_string(&instance.github).unwrap();
         assert!(github.contains("'linux' == 'linux'"), "{github}");
+    }
+
+    /// An entry with typed values, as a `matrix:` row of booleans, numbers and text.
+    fn typed(row: &[(&str, MatrixScalar)]) -> Entry {
+        let row: BTreeMap<String, MatrixScalar> = row
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.clone()))
+            .collect();
+        Entry::new(texts(&row).unwrap(), literals(&row))
+    }
+
+    #[test]
+    fn a_whole_value_keeps_its_type_where_github_reads_one() {
+        let job = job(concat!(
+            "matrix: { xfail: [false], minutes: [30], python: ['3.12'] }\n",
+            "github:\n",
+            "  continue-on-error: ${{ matrix.xfail }}\n",
+            "  timeout-minutes: '${{ matrix.minutes }}'\n",
+            "  env: { PY: '${{ matrix.python }}', LABEL: 'py${{ matrix.minutes }}' }\n",
+            "steps:\n",
+            "  - run: pytest\n    continue-on-error: ${{ matrix.xfail }}\n    timeout-minutes: ${{ matrix.minutes }}\n",
+            "  - run: { command: make, continue-on-error: '${{ matrix.xfail }}' }\n",
+            "  - uses: some/action@v1\n    continue-on-error: ${{ matrix.xfail }}\n    with: { flag: '${{ matrix.xfail }}' }\n",
+        ));
+        let entry = typed(&[
+            ("xfail", MatrixScalar::Bool(false)),
+            ("minutes", MatrixScalar::Int(30)),
+            ("python", MatrixScalar::Text("3.12".into())),
+        ]);
+        let instance = substitute(&job, &entry).unwrap();
+        let github = serde_yaml::to_string(&instance.github).unwrap();
+        assert!(github.contains("continue-on-error: false\n"), "{github}");
+        assert!(github.contains("timeout-minutes: 30\n"), "{github}");
+        // Text stays text, and a value inside other text is text.
+        assert!(github.contains("PY: '3.12'"), "{github}");
+        assert!(github.contains("LABEL: py30"), "{github}");
+        let steps = serde_yaml::to_string(&instance.steps).unwrap();
+        assert_eq!(
+            steps.matches("continue-on-error: false\n").count(),
+            3,
+            "{steps}"
+        );
+        assert!(steps.contains("timeout-minutes: 30\n"), "{steps}");
+        // An action's input is text on GitHub whatever its YAML type.
+        assert!(steps.contains("flag: 'false'"), "{steps}");
     }
 }
