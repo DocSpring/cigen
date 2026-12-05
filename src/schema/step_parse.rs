@@ -2,6 +2,7 @@
 //! step whose `run:` is a command or a mapping is always a run step: if it doesn't parse (an `env` value that's a
 //! list, say), that's an error naming what's wrong, never a step passed through unchecked.
 
+use super::placement::ModulePlacement;
 use super::step::{RestoreCacheDefinition, RunStep, SaveCacheDefinition, Step, UsesStep};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
@@ -23,6 +24,23 @@ impl<'de> Deserialize<'de> for Step {
         let Value::Mapping(mapping) = &value else {
             return Ok(Step::Custom(value));
         };
+        // `- modules: [ruby]` places the job's modules. Its only key is `modules`, so a CircleCI
+        // command named `modules` with parameters can't pass for it, or through as a command.
+        if let Some(placement) = mapping.get("modules") {
+            if mapping.len() != 1 {
+                return Err(D::Error::custom(
+                    "a `- modules:` step has no other keys: `- modules: [ruby]` or `- modules: all`",
+                ));
+            }
+            return serde_yaml::from_value::<ModulePlacement>(placement.clone())
+                .map(|modules| Step::Modules { modules })
+                .map_err(|_| {
+                    D::Error::custom(
+                        "`- modules:` takes `all` or a list of the job's modules (`- modules: [ruby]`); \
+                         a CircleCI command named `modules` needs another name",
+                    )
+                });
+        }
         if let Ok(uses) = serde_yaml::from_value::<UsesStep>(value.clone()) {
             return Ok(Step::Uses(uses));
         }

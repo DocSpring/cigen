@@ -180,6 +180,11 @@ Each release's section is its GitHub release notes.
 
 ### Config
 
+- A `- modules:` step in a job's `steps:` puts its modules' steps there (`- modules: [ruby]`, or `- modules: all`), so a
+  job can run a step of its own first, such as installing a native library before `bundle install`. Modules no marker
+  names keep their place before the job's steps, and a job without one generates as before. `cigen validate` refuses a
+  marker that names a module the job doesn't list, places one twice, or would run a module before one it needs
+  (`module_placement`).
 - A job whose `github:` block has `uses:` calls a reusable workflow: cigen generates only its `github:` keys and `needs`
   (no `runs-on`, checkout or steps, which GitHub refuses), and it always runs, also under the planner, since cigen
   doesn't hash the workflow it calls. So does every job that needs it, directly or through other jobs, and the
