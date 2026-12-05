@@ -196,10 +196,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -318,10 +318,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -439,10 +439,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in

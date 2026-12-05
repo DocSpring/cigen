@@ -31,9 +31,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -146,9 +144,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -200,9 +196,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -254,9 +248,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -292,9 +284,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Compute source hash
       id: compute_hash
       run: |
