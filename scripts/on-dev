@@ -17,7 +17,8 @@
 # there under nice, inside a memory scope.
 #
 # The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per
-# box, `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), and optionally a line
+# box, `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
+# machine (a copy under ~/.cache/cigen-on-dev, so the worktree's own target/ isn't shared), and optionally a line
 # `pool <name>` to take the slot from that lease pool, which picks a free box; a box the pool gives with no line here
 # is left out and the pool asked again. Without a pool line, the slot is any of the lines' kinds, whichever is free
 # first. fmt, check and clippy take the light kinds (`<kind>-light`, `<pool>-light`). Without .dev-host this script
@@ -42,8 +43,21 @@ case "$1 ${2:-}" in
   "cargo fmt" | "cargo check" | "cargo clippy" | "task fmt-check" | "task clippy") class=light ;;
 esac
 
-remote_root=/opt/code/cigen
-remote=$remote_root/checkouts/$name
+# Where a box keeps the copies, the tools and the temporary directories: /opt/code/cigen there, or a cache folder for
+# `local`. Sets root, copy and the prefix rsync puts before a path (`<host>:`, or nothing).
+place() {
+  if [ "$host" = local ]; then
+    root=$HOME/.cache/cigen-on-dev at=
+  else
+    root=/opt/code/cigen at=$host:
+  fi
+  copy=$root/checkouts/$name
+}
+
+# Runs the shell text $1 on the box.
+on() {
+  if [ "$host" = local ]; then sh -c "$1"; else ssh -o BatchMode=yes "$host" "$1"; fi
+}
 
 # `'arg' 'arg' …`, each quoted for the remote shell.
 quote() {
@@ -58,22 +72,29 @@ box_for() {
 }
 
 sync() {
-  ssh -o BatchMode=yes "$host" "mkdir -p '$remote'"
+  place
+  on "mkdir -p '$copy'"
   # By content, with fresh times on what changed: a copied timestamp can be older than the last build, and cargo
   # would then skip recompiling the file. Never .git (a worktree's .git is a file that points at this machine).
   rsync -rlpD --checksum --delete-after --filter=':- .gitignore' --exclude=.git --exclude=node_modules \
-    "$dir/" "$host:$remote/"
+    "$dir/" "$at$copy/"
 }
 
-# Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own.
+# Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own, in a
+# memory scope where systemd has one (the user's own manager on this machine; none on macOS).
 remote_run() {
-  ssh -o BatchMode=yes "$host" "set -e
-    export PATH=\$HOME/.cargo/bin:$remote_root/tools/bin:\$PATH CARGO_BUILD_JOBS=8
-    if ! command -v protoc > /dev/null; then sh '$remote/scripts/on-dev-protoc' '$remote_root/tools'; fi
-    export TMPDIR='$remote_root/tmp/$name'
+  place
+  scope="systemd-run --scope"
+  [ "$host" = local ] && scope="systemd-run --user --scope"
+  on "set -e
+    export PATH=\$HOME/.cargo/bin:$root/tools/bin:\$PATH CARGO_BUILD_JOBS=8
+    if ! command -v protoc > /dev/null; then sh '$copy/scripts/on-dev-protoc' '$root/tools'; fi
+    export TMPDIR='$root/tmp/$name'
     mkdir -p \"\$TMPDIR\"
-    cd '$remote'
-    systemd-run --scope -q -p MemoryMax=$mem -p MemorySwapMax=0 nice -n 10 sh -c $(quote "$1")"
+    cd '$copy'
+    set --
+    if command -v systemd-run > /dev/null; then set -- $scope -q -p MemoryMax=$mem -p MemorySwapMax=0; fi
+    \"\$@\" nice -n 10 sh -c $(quote "$1")"
 }
 
 # Inside the slot: pick the box, copy the checkout, run.
@@ -90,7 +111,34 @@ inside() {
   mem=${3:-24G}
   [ "$class" = light ] && mem=${4:-8G}
   printf '%s\n' "$host" > "$dir/.dev-host-last"
+  lock
   sync
+}
+
+# Runs from one checkout share its copy on a box: one at a time there, from the copy to the end of the command, or one
+# run's rsync rewrites the files another is building. All of a checkout's runs start on this machine, so the lock is
+# here, in the checkout's own git directory: a directory holding the owner's process ID, taken over when that process
+# is gone.
+lock() {
+  locks=$(git -C "$dir" rev-parse --absolute-git-dir)/on-dev-locks
+  held=$locks/$host
+  mkdir -p "$locks"
+  waited=
+  until mkdir "$held" 2> /dev/null; do
+    owner=$(cat "$held/pid" 2> /dev/null || true)
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2> /dev/null; then
+      rm -rf "$held"
+      continue
+    fi
+    if [ -z "$waited" ]; then
+      echo "scripts/on-dev: waiting for another run from this checkout on $host to finish (process ${owner:-starting})" >&2
+      waited=1
+    fi
+    sleep 2
+  done
+  echo $$ > "$held/pid"
+  trap 'rm -rf "$held"' EXIT
+  trap 'exit 130' INT TERM
 }
 
 if [ -n "${CIGEN_ON_DEV_INSIDE:-}" ]; then
@@ -110,15 +158,16 @@ case $1 in
     for host in $(printf '%s\n' "$boxes" | awk '{print $1}'); do sync; done
     exit ;;
   clean)
-    for host in $(printf '%s\n' "$boxes" | awk '{print $1}'); do ssh -o BatchMode=yes "$host" "rm -rf '$remote'"; done
+    for host in $(printf '%s\n' "$boxes" | awk '{print $1}'); do place; on "rm -rf '$copy'"; done
     exit ;;
   fetch)
     shift
     [ $# -gt 0 ] || die "fetch needs the paths to copy back"
     # From the box that holds the newest copy: the one the last run used.
     host=$(cat "$dir/.dev-host-last" 2> /dev/null || first_box)
+    place
     for path in "$@"; do
-      rsync -rlpt --exclude=.git "$host:$remote/$path" "$dir/$(dirname "$path")/"
+      rsync -rlpt --exclude=.git "$at$copy/$path" "$dir/$(dirname "$path")/"
     done
     exit ;;
 esac
@@ -146,9 +195,15 @@ suffix=
 if [ -n "$pool" ]; then
   set -- "$pool$suffix"
 else
+  # A box without a light kind (`<kind>-light`) takes its light runs on its heavy kind.
+  known=
+  if [ -n "$suffix" ]; then
+    known=$(fleetlayer lease list --json 2> /dev/null | grep -o '"name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
+  fi
   set --
   for kind in $(printf '%s\n' "$boxes" | awk '{print $2}'); do
-    if [ $# -eq 0 ]; then set -- "$kind$suffix"; else set -- "$@" --or "$kind$suffix"; fi
+    if [ -n "$suffix" ] && printf '%s\n' "$known" | grep -qx "$kind$suffix"; then kind=$kind$suffix; fi
+    if [ $# -eq 0 ]; then set -- "$kind"; else set -- "$@" --or "$kind"; fi
   done
 fi
 missing=$(mktemp)
@@ -160,7 +215,7 @@ status=0
 for _ in 1 2 3 4; do
   status=0
   # shellcheck disable=SC2086
-  fleetlayer lease run "$@" $excludes --reason "cigen on-dev: $(printf '%s' "$command" | cut -c1-60) ($name)" \
+  fleetlayer lease run "$@" $excludes --reason "cigen on-dev: $(printf '%s' "$command" | tr -s '\n\t' '  ' | cut -c1-60) ($name)" \
     -- "$0" on-dev-inside || status=$?
   [ "$status" -eq 75 ] && [ -s "$missing" ] || break
   excludes=$(sort -u "$missing" | sed 's/^/--exclude /' | tr '\n' ' ')
