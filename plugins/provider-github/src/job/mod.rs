@@ -20,55 +20,12 @@ mod caller;
 mod cigen_steps;
 mod container;
 mod install;
+mod mapping;
 use caller::reusable_caller;
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
-
-/// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
-/// named `gate`).
-pub(crate) fn build_jobs_mapping(
-    jobs: &[JobDefinition],
-    context: &Context,
-    gate: String,
-) -> anyhow::Result<Mapping> {
-    let install_job = install_job(jobs, context)?;
-    let planning = Planning::new(jobs, install_job, gate)?;
-    let mut mapping = Mapping::new();
-    if let Some(planning) = &planning {
-        let mut plan = planning.plan_job(context)?;
-        pin_steps(&mut plan, context);
-        mapping.insert(PLAN_JOB.into(), Value::Mapping(plan));
-    }
-    for job in jobs {
-        let rendered = render_job(
-            job,
-            context,
-            cigen_from(job, jobs, install_job),
-            planning.as_ref(),
-        )?;
-        mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
-    }
-    if let Some(planning) = &planning {
-        let mut gate = planning.gate_job(context)?;
-        pin_steps(&mut gate, context);
-        mapping.insert(planning.gate_name().into(), Value::Mapping(gate));
-    }
-    Ok(mapping)
-}
-
-/// Starts every `run:` step of the planner or the gate (all of them cigen's) in the workspace
-/// root, when the workflow sets a default working directory.
-fn pin_steps(job: &mut Mapping, context: &Context) {
-    if !context.workflow_working_directory {
-        return;
-    }
-    if let Some(Value::Sequence(steps)) = job.get_mut("steps") {
-        for step in steps.iter_mut().filter_map(Value::as_mapping_mut) {
-            crate::working_directory::pin_to_workspace(step);
-        }
-    }
-}
+pub(crate) use mapping::build_jobs_mapping;
 
 /// Renders `job`. `cigen_from` is the install job it takes cigen from and waits for
 /// (`cigen_from()`), if any.

@@ -1,11 +1,21 @@
 //! One command for the strict grammar: an `if`, a subshell, or a simple command.
 
 use super::checks::{REFUSED, check_set, check_words};
+use super::env_files;
 use super::lex::Word;
 use super::{
     CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, Stage, changes_directory_otherwise,
     directory_move, sets_errexit,
 };
+use crate::inputs::paths::ROOT;
+use once_cell::sync::Lazy;
+use regex::Regex;
+
+/// Inside a command substitution, an expansion beside a `/`: its commands may open the path.
+static BUILT_INSIDE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?s)^(?:\$\(|`).*(?:/[$`]|(?:\$[A-Za-z_]\w*|\$\{[^}]*\}|\$[0-9?#@*!$-]|\)|`)/)")
+        .expect("a valid regex")
+});
 
 /// Where a command is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,17 +106,40 @@ impl Parser<'_> {
     /// Redirections after a compound command, checked as a simple command's are.
     pub(super) fn redirections(&mut self) -> Result<(), Refusal> {
         let at = self.at();
-        let mut targets = Vec::new();
+        let mut redirects = Vec::new();
         while let Some(kind) = self.peek() {
             match kind {
-                Kind::Redirect(target) => targets.push(target.clone()),
-                // Every command inside would read it, a shell among them.
-                Kind::HereDoc => return Err(("a here-doc fed to a compound command", at)),
+                Kind::Redirect(redirect) => redirects.push(redirect.clone()),
                 _ => break,
             }
             self.index += 1;
         }
-        check_words(&[], &targets, at)
+        let targets: Vec<String> = redirects.iter().map(|r| r.target.text.clone()).collect();
+        check_words(&[], &targets, at)?;
+        if redirects
+            .iter()
+            .any(|r| self.builds_a_path(&r.target, r.reads))
+        {
+            return Err(("a path built from a variable", at));
+        }
+        Ok(())
+    }
+
+    /// Whether `word` reads a path built from a variable: when it `opens` a file, an expansion
+    /// beside a `/` other than the workspace root (`$HOME/project` on CircleCI is only the
+    /// root); anywhere, a command substitution holding one, which runs its commands.
+    fn builds_a_path(&self, word: &Word, opens: bool) -> bool {
+        let beside_a_slash = word.expansions.iter().any(|range| {
+            let (before, after) = (&word.text[..range.start], &word.text[range.end..]);
+            (before.ends_with('/') || after.starts_with('/'))
+                && !self
+                    .rules
+                    .rooted(&word.text[range.start..])
+                    .starts_with(ROOT)
+        });
+        let in_a_substitution = (word.expansions.iter())
+            .any(|range| BUILT_INSIDE.is_match(&self.rules.rooted(&word.text[range.clone()])));
+        in_a_substitution || opens && beside_a_slash
     }
 
     /// Assignments, a command word and its arguments, and redirections, in any order after the
@@ -116,12 +149,10 @@ impl Parser<'_> {
         let at = self.at();
         let start = self.index;
         let mut words: Vec<Word> = Vec::new();
-        let mut targets: Vec<String> = Vec::new();
-        let mut here_doc = false;
+        let mut redirects = Vec::new();
         while let Some(kind) = self.peek() {
             match kind {
-                Kind::Redirect(target) => targets.push(target.clone()),
-                Kind::HereDoc => here_doc = true,
+                Kind::Redirect(redirect) => redirects.push(redirect.clone()),
                 Kind::Word(word) => words.push(word.clone()),
                 _ => break,
             }
@@ -130,6 +161,7 @@ impl Parser<'_> {
         if self.index == start {
             return Err(("a command cigen can't read", at));
         }
+        let targets: Vec<String> = redirects.iter().map(|r| r.target.text.clone()).collect();
         if self.peek() == Some(&Kind::Op("(")) {
             if restricted || words.len() != 1 || !targets.is_empty() {
                 return Err(("a function cigen can't read", at));
@@ -137,8 +169,23 @@ impl Parser<'_> {
             return self.function(&words[0], at);
         }
         check_words(&words, &targets, at)?;
-        if here_doc && words.iter().any(runs_its_input) {
-            return Err(("a here-doc fed to a shell", at));
+        // A path built from a variable (`sh ./$D/build.sh`, `< "$D/f"`) names a file cigen can't
+        // tell. An assignment only stores it, `echo` and `printf` only print it, and an output
+        // target only writes it. A write to `$GITHUB_ENV` or `$BASH_ENV` has its own check
+        // (`env_files`).
+        let env_write = (words.iter().map(|word| &word.text))
+            .chain(&targets)
+            .any(|text| env_files::mentions(text));
+        let prints = matches!(words.first(),
+            Some(word) if word.literal && matches!(word.text.as_str(), "echo" | "printf"));
+        let built = words
+            .iter()
+            .any(|w| self.builds_a_path(w, !w.assignment && !prints))
+            || redirects
+                .iter()
+                .any(|r| self.builds_a_path(&r.target, r.reads));
+        if !env_write && built {
+            return Err(("a path built from a variable", at));
         }
         // A move in any other word (a quoted script, a substitution, an alias) changes where
         // that word's own commands find their files.
@@ -238,28 +285,4 @@ impl Parser<'_> {
         self.moves.push(step);
         Ok(())
     }
-}
-
-/// Whether `word`, anywhere in a command, may make it run its standard input as a script: a
-/// shell, `env` (which may start one), `source`, `.` or `eval`, or `-s` or `-` given as the
-/// script.
-fn runs_its_input(word: &Word) -> bool {
-    let name = word.text.rsplit('/').next().unwrap_or_default();
-    matches!(
-        name,
-        "sh" | "bash"
-            | "zsh"
-            | "dash"
-            | "ksh"
-            | "mksh"
-            | "ash"
-            | "busybox"
-            | "fish"
-            | "env"
-            | "source"
-            | "."
-            | "eval"
-            | "-s"
-            | "-"
-    )
 }

@@ -79,15 +79,44 @@ fn an_expansion_in_an_argument_is_read_but_not_placed() {
         [Cd("a".into()), And, Command, End]
     );
     assert_eq!(moves("cd \"$D\""), [Cd("$D".into()), End]);
+    // Writing to a path built from a variable reads no file; printing one opens nothing; an
+    // assignment only stores it.
+    for text in [
+        "cd a; echo x > \"$D/out\"",
+        "cd a; echo \"$D/x\"",
+        "cd a; P=$D/x",
+    ] {
+        assert_eq!(refused(text), None, "{text}");
+    }
 }
 
 #[test]
 fn refuses_what_it_doesnt_read() {
     for (text, why) in [
         ("cd a; for x in 1; do cd b; done", "inside a loop"),
+        ("cd a; cat <<EOF\nx\nEOF", "a here-doc"),
+        ("cd a; cat <<-'EOF'\n\tx\n\tEOF", "a here-doc"),
+        ("cd a; echo x\r", "a carriage return"),
+        ("cd a; echo $[1+2]", "an arithmetic `$[ ]`"),
+        ("cd a;\u{a0}cd b", "whitespace other than"),
+        ("cd a; echo x\u{b}cd b", "whitespace other than"),
         (
-            "cd a; cat <<EOF\ncd b\nEOF",
-            "a here-doc holding a change of directory",
+            "cd a; D=tools; sh ./$D/build.sh",
+            "a path built from a variable",
+        ),
+        ("cd a; sh \"$D\"/build.sh", "a path built from a variable"),
+        ("cd a; cat x/$(echo y)", "a path built from a variable"),
+        ("cd a; X=$(cat ./$D/f)", "a path built from a variable"),
+        ("cd a; echo \"$(cat $D/f)\"", "a path built from a variable"),
+        ("cd a; cat `cat ${D}/f`", "a path built from a variable"),
+        ("cd a; cat < \"$D/f\"", "a path built from a variable"),
+        (
+            "cd a; while read -r x; do :; done < $D/f",
+            "a path built from a variable",
+        ),
+        (
+            "cd a; echo x > \"$(cat $D/f)\"",
+            "a path built from a variable",
         ),
         ("cd a; cat <<< x", "a here-string"),
         ("cd a; diff <(ls) b", "a process substitution"),
@@ -269,5 +298,4 @@ fn powershell_and_cmd_scripts_are_read_only_as_one_plain_command() {
     }
 }
 
-mod heredoc;
 mod review8;

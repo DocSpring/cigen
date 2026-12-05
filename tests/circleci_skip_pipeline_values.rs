@@ -161,7 +161,7 @@ fn integers_and_text_with_quotes_and_newlines_skip_per_value() {
         .write("src/run.sh", "echo ok\n");
     job(
         &repo,
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: |\n      cat \\<<'END'\n      << pipeline.parameters.suite >> << pipeline.parameters.count >>\n      END\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo '<< pipeline.parameters.suite >> << pipeline.parameters.count >>'\n",
     );
     repo.generate();
     let sha = repo.commit("initial");
@@ -189,11 +189,11 @@ fn a_job_that_needs_a_pipeline_value_job_reruns_when_only_that_value_changes() {
     )
     .write(
         ".cigen/workflows/ci/jobs/produce.yml",
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: mkdir -p \"${TMPDIR:-/tmp}/ws\" && echo '<< pipeline.parameters.target >>' > \"${TMPDIR:-/tmp}/ws/target\"\n  - persist_to_workspace:\n      root: /tmp/ws\n      paths: [target]\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: mkdir -p ~/ws && echo '<< pipeline.parameters.target >>' > ~/ws/target\n  - persist_to_workspace:\n      root: ~/ws\n      paths: [target]\n",
     )
     .write(
         ".cigen/workflows/ci/jobs/consume.yml",
-        "image: cimg/base:current\nneeds: produce\ninputs: [\"src/**/*\"]\nsteps:\n  - attach_workspace:\n      at: /tmp/ws\n  - run: test \"$(cat \"${TMPDIR:-/tmp}/ws/target\")\" = good\n",
+        "image: cimg/base:current\nneeds: produce\ninputs: [\"src/**/*\"]\nsteps:\n  - attach_workspace:\n      at: ~/ws\n  - run: test \"$(cat ~/ws/target)\" = good\n",
     )
     .write("src/app.sh", "echo app\n")
     .generate();

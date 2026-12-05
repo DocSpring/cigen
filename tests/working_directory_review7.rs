@@ -54,18 +54,6 @@ fn an_arithmetic_shift_doesnt_hide_a_move() {
 }
 
 #[test]
-fn a_here_doc_with_a_spaced_delimiter_always_runs() {
-    let command = "cat <<\"true x\"\nhi\ntrue x\nX=c\n${X}d tools\ntrue\nsh check.sh";
-    // The body ends at the line `true x`, so the `${X}d` after it is read, and refused.
-    runs(
-        "",
-        &block_step(command),
-        &[],
-        "a command word cigen can't read",
-    );
-}
-
-#[test]
 fn bash_env_in_a_jobs_env_always_runs() {
     runs(
         "        env:\n          BASH_ENV: tools/env.sh\n",

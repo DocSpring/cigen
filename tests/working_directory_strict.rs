@@ -17,22 +17,21 @@ fn quoted_step(command: &str) -> String {
 
 /// A here-doc appending to a file (`>>` after `<<EOF`) is a here-doc, not a CircleCI
 /// parameter, and its apostrophe doesn't hide the `env -C` after it.
+/// A here-doc is refused whatever follows it, even one that only appends text to a file.
 #[test]
-fn a_here_doc_appending_to_a_file_doesnt_hide_a_move() {
-    let command = "cat <<EOF >> \"$GITHUB_ENV\"\nNOTE=don't\nEOF\nenv -C tools sh check.sh";
-    let warning = always_runs_warning(&fixture("", "", &block_step(command))).expect(command);
-    assert!(
-        warning.contains("`$GITHUB_ENV`") || warning.contains("directory option"),
-        "{warning}"
-    );
-    // The `cd` after the body is followed: editing the script it reaches reruns the job.
-    let command = "cat <<EOF >> notes.txt\ndon't\nEOF\ncd tools && sh check.sh";
-    editing_the_script_reruns(&fixture("", "", &block_step(command)));
+fn a_here_doc_appending_to_a_file_always_runs() {
+    for command in [
+        "cat <<EOF >> \"$GITHUB_ENV\"\nNOTE=don't\nEOF\nenv -C tools sh check.sh",
+        "cat <<EOF >> notes.txt\ndon't\nEOF\ncd tools && sh check.sh",
+    ] {
+        let warning = always_runs_warning(&fixture("", "", &block_step(command))).expect(command);
+        assert!(warning.contains("a here-doc"), "{warning}");
+    }
 }
 
-/// On CircleCI a here-doc is written `\<<EOF`; its body is still data, never script.
+/// On CircleCI a here-doc is written `\<<EOF`, and is refused too.
 #[test]
-fn a_circleci_here_doc_doesnt_hide_a_move() {
+fn a_circleci_here_doc_always_runs() {
     let repo = FixtureRepo::new();
     repo.write(
         "cigen.yml",
@@ -51,7 +50,7 @@ fn a_circleci_here_doc_doesnt_hide_a_move() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("job `test` always runs") && stderr.contains("directory option"),
+        stderr.contains("job `test` always runs: its steps use a here-doc"),
         "{stderr}"
     );
 }

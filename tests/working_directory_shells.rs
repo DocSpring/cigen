@@ -71,16 +71,17 @@ fn the_workspace_followed_by_what_cigen_cant_place_always_runs() {
     for (command, word) in [
         (
             r#"cd "$GITHUB_WORKSPACE/$D" && sh check.sh"#,
-            "<workspace>/$D",
+            // The grammar refuses it before the walker places the `cd`.
+            "a path built from a variable",
         ),
         (
             r#"cd "$GITHUB_WORKSPACE"/too* && sh check.sh"#,
-            "<workspace>/too*",
+            "`<workspace>/too*`",
         ),
     ] {
         let repo = fixture("", "", &quoted_step(command));
         let warning = always_runs_warning(&repo).expect("a warning");
-        assert!(warning.contains(&format!("`{word}`")), "{warning}");
+        assert!(warning.contains(word), "{warning}");
     }
     // An expression may expand to anything, so the strict grammar reads only the workspace.
     always_runs_because(
@@ -124,7 +125,7 @@ fn a_circleci_checkout_path_followed_by_a_variable_always_runs() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("its steps use `<workspace>/$D`"),
+        stderr.contains("its steps use a path built from a variable"),
         "{stderr}"
     );
 }
@@ -176,14 +177,14 @@ fn paths_outside_the_project_on_github_always_run() {
     for (command, word) in [
         (
             "cd $RUNNER_TEMP/../workspace/a && sh check.sh",
-            "$RUNNER_TEMP/../workspace/a",
+            "a path built from a variable",
         ),
-        ("cd /tmp && sh check.sh", "/tmp"),
-        ("cd ~ && sh check.sh", "~"),
+        ("cd /tmp && sh check.sh", "`/tmp`"),
+        ("cd ~ && sh check.sh", "`~`"),
     ] {
         let repo = fixture("", "", &quoted_step(command));
         let warning = always_runs_warning(&repo).expect(command);
-        assert!(warning.contains(&format!("`{word}`")), "{warning}");
+        assert!(warning.contains(word), "{warning}");
     }
 }
 

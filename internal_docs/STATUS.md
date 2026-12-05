@@ -736,22 +736,24 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/working_directory_errexit.rs`: with errexit (the default, `bash`, `sh`, `bash -e {0}`) a failed `cd` stops
   the script; without it (`bash {0}`, `sh {0}`, `set +e`, `set +o errexit`) the script carries on where it was; a
   backslash in a `cd` or a `working-directory` on a runner from an expression makes the job always run.
-  `tests/working_directory_unreadable.rs`: `eval`, `trap`, `$'cd tools'`, a quote that never closes, a here-doc whose
-  body moves or that feeds a shell (one that doesn't keeps the job skipping, and the move after it is followed), a
+  `tests/working_directory_unreadable.rs`: `eval`, `trap`, `$'cd tools'`, a quote that never closes, a
   function that moves, has a body other than `{ }`, is written with `function` or is named
   `cd`, and more than 16 places make the job always run; a function that doesn't move keeps it skipping, beside a
   `cd` too; a long line is cut short. `tests/working_directory_strict.rs`: the
   sixth review's false skips each run: a here-doc appending to a file (`cat <<EOF >> "$GITHUB_ENV"`) and CircleCI's
-  `\<<EOF` beside a move, a script from `/dev/stdin`, a command word built at run time (`${CD:-cd}`, `$'\x63d'`,
+  `\<<EOF`, both refused now, a script from `/dev/stdin`, a command word built at run time (`${CD:-cd}`, `$'\x63d'`,
   `c''d`, `{c,}d`, `$C$D`, a substitution, after `command` or `time`), sourcing after `!` or in `{ }`, a piped
   command word under `lastpipe` or zsh, `CDPATH` or `HOME` set however, and a `cd` to an expansion; a continued line
   (`cd\` then `tools`) is read joined and followed, and a piped command word under bash keeps the job skipping. `tests/working_directory_review7.rs`: the seventh review's
   false skips each run: an alias behind `shopt -s expand_aliases`, a `DEBUG` trap, `lastpipe` however spelled, a
-  `mapfile` callback, an arithmetic `<<` read as a here-doc, a here-doc with a spaced delimiter (read now, and the move
-  after it refused), `BASH_ENV` in a job's
+  `mapfile` callback, an arithmetic `<<` read as a here-doc, `BASH_ENV` in a job's
   `env:` or written to `$GITHUB_ENV`, a `shell:` that starts elsewhere (`env -C tools bash -e {0}`, on a step or in
   `defaults.run`), and a PowerShell call operator; no PowerShell or cmd script cigen can't read gives a hash that
-  survives an edit. `tests/module_steps_strict.rs`: the ruby module's own `$GITHUB_ENV` write keeps the job skipping,
+  survives an edit. `tests/working_directory_refused.rs`: the ninth review's refusals each run: a here-doc (one with a
+  spaced delimiter too), a carriage return, `$[ ]`, a no-break space or vertical tab (refused promptly, within a time
+  limit), and a path built from a variable (`./$D/check.sh`, `"$D"/check.sh`, `tools/$(…)`); a command parameter's
+  default is read, so editing the script it names reruns the job.
+  `tests/module_steps_strict.rs`: the ruby module's own `$GITHUB_ENV` write keeps the job skipping,
   the same write with a value cigen can't read in the job's own step makes it always run, and a module parameter
   holding shell syntax (`without`, `path`, `save_branch`) fails generate. Unit tests: `src/modules/plain_parameters.rs`
   (no module puts a parameter into a step unchecked), `strict/tests/review8.rs` (what the eighth review lets the
@@ -858,10 +860,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`src/inputs/steps/matrix.rs`), lists, pipes, `if`, subshells, output redirections, `set` with errexit and its
    kin, `exit`, `cd`, `pushd` and `popd`, and `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't
    change how a later script starts or moves and the value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are read in full and accepted only when
-   nothing inside moves or sets an option (`strict/compound.rs`). It reads a here-doc's body as data
-   (`strict/lex/heredoc.rs`: to the first line that is exactly the delimiter; refused when the body names a move, holds
-   a substitution or assignment under an unquoted delimiter or never ends, or when the here-doc feeds a shell or a
-   compound command) and refuses a here-string, arithmetic, a
+   nothing inside moves or sets an option (`strict/compound.rs`). It refuses a carriage return, whitespace other than
+   spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`), any here-doc
+   (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on), a path built from
+   a variable (an argument other than an assignment, outside `echo`, `printf` and env-file writes, or an input
+   redirection, with an expansion beside a `/` other than the workspace root, or a command substitution holding one
+   anywhere: `strict/command.rs`), a here-string, arithmetic, a
    move in a pipeline, a command word that expands, an expression other than the workspace, a backslash escape,
    commands that change how later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`,
    `shopt`, `mapfile`, `exec`, `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a

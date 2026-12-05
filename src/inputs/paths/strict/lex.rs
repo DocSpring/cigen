@@ -17,11 +17,16 @@ pub(super) enum Kind {
     /// a group
     Op(&'static str),
     Newline,
-    /// A redirection, with its target's text (`> out` gives `out`; `2>&1` gives nothing), which
-    /// doesn't change where the script is
-    Redirect(String),
-    /// A here-doc, its body already read as data (`heredoc.rs`)
-    HereDoc,
+    /// A redirection, which doesn't change where the script is
+    Redirect(Redirect),
+}
+
+/// A redirection's target (`> out` gives `out`; `2>&1` gives nothing), and whether it opens
+/// the target to read (`<`, `<>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Redirect {
+    pub target: Word,
+    pub reads: bool,
 }
 
 /// A word, quotes removed.
@@ -34,6 +39,9 @@ pub(super) struct Word {
     pub expands: bool,
     /// It's `NAME=…` with the name and `=` unquoted, so it assigns rather than names a command.
     pub assignment: bool,
+    /// Where in `text` each expansion stands, as written (`$D`, `${D}`, `$(…)`); a `$` quoted
+    /// or escaped to be literal isn't one.
+    pub expansions: Vec<std::ops::Range<usize>>,
 }
 
 /// Characters a literal word may hold unquoted.
@@ -49,6 +57,19 @@ pub(super) fn tokens(
     windows: bool,
     plain_matrix: &BTreeSet<String>,
 ) -> Result<Vec<Token>, (&'static str, usize)> {
+    // A carriage return, a vertical tab, a no-break space or other Unicode whitespace splits
+    // words where bash doesn't, and `$[` is arithmetic: none is read.
+    for (at, c) in text.char_indices() {
+        if c == '\r' {
+            return Err(("a carriage return", at));
+        }
+        if c.is_whitespace() && !matches!(c, ' ' | '\t' | '\n') {
+            return Err(("whitespace other than spaces, tabs and newlines", at));
+        }
+    }
+    if let Some(at) = text.find("$[") {
+        return Err(("an arithmetic `$[ ]`", at));
+    }
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut lexer = Lexer {
         text,
@@ -56,14 +77,10 @@ pub(super) fn tokens(
         index: 0,
         windows,
         plain_matrix,
-        pending: Vec::new(),
     };
     let mut out = Vec::new();
     while let Some(token) = lexer.next(out.last().map(|token: &Token| &token.kind))? {
         out.push(token);
-    }
-    if let Some(doc) = lexer.pending.first() {
-        return Err(("a here-doc that never ends", doc.at));
     }
     Ok(out)
 }
@@ -74,8 +91,6 @@ struct Lexer<'a> {
     index: usize,
     windows: bool,
     plain_matrix: &'a BTreeSet<String>,
-    /// Here-docs whose bodies start after the next newline
-    pending: Vec<heredoc::Pending>,
 }
 
 impl Lexer<'_> {
@@ -96,7 +111,7 @@ impl Lexer<'_> {
     /// The next token; `previous` decides whether a `}` closes a group (only after a separator,
     /// as bash reads it).
     fn next(&mut self, previous: Option<&Kind>) -> Result<Option<Token>, (&'static str, usize)> {
-        while matches!(self.peek(0), Some(' ' | '\t' | '\r')) {
+        while matches!(self.peek(0), Some(' ' | '\t')) {
             self.index += 1;
         }
         let at = self.at();
@@ -114,7 +129,6 @@ impl Lexer<'_> {
             }
             ('\n', _) => {
                 self.index += 1;
-                self.bodies()?;
                 return Ok(Some(Token {
                     kind: Kind::Newline,
                     at,
@@ -157,55 +171,11 @@ impl Lexer<'_> {
         Ok(Some(Token { kind, at }))
     }
 
-    /// A redirection: its operator, then its target word unless the operator names a
-    /// descriptor (`>&2`). Here-strings and process substitutions are refused; a here-doc is
-    /// read by `heredoc.rs`.
-    fn redirect(&mut self, at: usize) -> Result<Option<Token>, (&'static str, usize)> {
-        let rest = self.rest();
-        if rest.starts_with("<<<") {
-            return Err(("a here-string", at));
-        }
-        if rest.starts_with("<<") {
-            return self.here_doc(at).map(Some);
-        }
-        if rest.starts_with("<(") || rest.starts_with(">(") {
-            return Err(("a process substitution", at));
-        }
-        let operator = ["&>>", "&>", ">>", ">&", "<&", ">|", "<>", ">", "<"]
-            .into_iter()
-            .find(|operator| rest.starts_with(operator))
-            .expect("a redirection operator");
-        self.index += operator.chars().count();
-        let descriptor = self.peek(0).is_some_and(|c| c.is_ascii_digit() || c == '-')
-            && self
-                .peek(1)
-                .is_none_or(|c| c.is_whitespace() || ";&|()".contains(c));
-        let mut target = String::new();
-        if operator.ends_with('&') && descriptor {
-            self.index += 1;
-        } else {
-            while matches!(self.peek(0), Some(' ' | '\t')) {
-                self.index += 1;
-            }
-            match self.peek(0) {
-                Some(c) if !c.is_whitespace() && !";&|()<>".contains(c) => {
-                    if let Kind::Word(word) = self.word(self.at())?.kind {
-                        target = word.text;
-                    }
-                }
-                _ => return Err(("a redirection with no target", at)),
-            }
-        }
-        Ok(Some(Token {
-            kind: Kind::Redirect(target),
-            at,
-        }))
-    }
-
     fn word(&mut self, at: usize) -> Result<Token, (&'static str, usize)> {
         let mut text = String::new();
         let mut literal = true;
         let mut expands = false;
+        let mut expansions = Vec::new();
         // The length of the start of the word that's plain, unquoted characters
         let mut plain = None;
         while let Some(c) = self.peek(0) {
@@ -262,7 +232,13 @@ impl Lexer<'_> {
                                 _ => return Err(("a backslash in double quotes", here)),
                             },
                             Some('\\') => return Err(("a backslash in double quotes", here)),
-                            Some('$' | '`') => expands |= self.expansion(&mut text)?,
+                            Some('$' | '`') => {
+                                let start = text.len();
+                                if self.expansion(&mut text)? {
+                                    expands = true;
+                                    expansions.push(start..text.len());
+                                }
+                            }
                             Some(c) => {
                                 text.push(c);
                                 self.index += 1;
@@ -273,7 +249,11 @@ impl Lexer<'_> {
                 }
                 '$' | '`' => {
                     literal = false;
-                    expands |= self.expansion(&mut text)?;
+                    let start = text.len();
+                    if self.expansion(&mut text)? {
+                        expands = true;
+                        expansions.push(start..text.len());
+                    }
                 }
                 c if c.is_whitespace() || ";&|()<>".contains(c) => break,
                 '{' | '}' => return Err(("a brace expansion", here)),
@@ -292,6 +272,7 @@ impl Lexer<'_> {
                 text,
                 expands,
                 assignment,
+                expansions,
             }),
             at,
         })
@@ -299,4 +280,4 @@ impl Lexer<'_> {
 }
 
 mod expansion;
-mod heredoc;
+mod redirect;

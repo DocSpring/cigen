@@ -29,28 +29,6 @@ fn eval_trap_and_a_cd_in_the_command_word_always_run() {
     }
 }
 
-/// A here-doc's body is data: the lines after it are read, so a move there is followed, and
-/// editing the script it reaches reruns the job. A body that moves always runs.
-#[test]
-fn a_here_doc_is_data_and_never_hides_a_move() {
-    for command in [
-        "cat <<'EOF' > notes.txt\ndon't skip this\nEOF\nsh tools/check.sh",
-        "cat <<'EOF' > notes.txt\ndon't skip this\nEOF\ncd tools; sh check.sh",
-    ] {
-        let repo = fixture("", "", &block_step(command));
-        assert_eq!(always_runs_warning(&repo), None, "{command}");
-        editing_the_script_reruns(&repo);
-    }
-    always_runs_because(
-        &fixture(
-            "",
-            "",
-            &block_step("bash <<EOF\ncd tools\nEOF\nsh check.sh"),
-        ),
-        "a here-doc holding a change of directory",
-    );
-}
-
 #[test]
 fn a_quote_that_never_closes_always_runs() {
     for command in [

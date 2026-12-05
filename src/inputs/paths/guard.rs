@@ -85,12 +85,6 @@ static DIRECTORY_VARIABLE: Lazy<Regex> = Lazy::new(|| {
         .expect("a valid regex")
 });
 
-/// Whether `text` holds a word that changes directory or runs text as a script (`cd`, `eval`,
-/// `source`, …), as a here-doc's body is checked.
-pub(in crate::inputs) fn names_a_move(text: &str) -> bool {
-    MOVE_WORD.is_match(text)
-}
-
 /// Why the raw text may change directory, or None when it can't. With `subshell_pipes` (bash
 /// and sh, without `lastpipe`), a command after a `|` runs in a subshell and isn't checked.
 pub(in crate::inputs) fn may_change_directory(
