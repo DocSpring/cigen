@@ -42,6 +42,12 @@ impl FileHasher {
         if let Some(bytes) = self.cache.get(relative) {
             return Ok(bytes.clone());
         }
+        // `git ls-files` lists a submodule as one entry, its gitlink, whether it's checked out,
+        // left empty or gone: the submodule is hashed by the commit it's pinned to.
+        if let Some(digest) = submodule_digest(&base_of(absolute, relative), relative, absolute)? {
+            self.cache.insert(relative.to_path_buf(), digest.clone());
+            return Ok(digest);
+        }
         let link = fs::symlink_metadata(absolute)
             .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?
             .file_type()
@@ -54,13 +60,6 @@ impl FileHasher {
 
         let metadata = fs::metadata(absolute)
             .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?;
-        if metadata.is_dir() {
-            // `git ls-files` lists a submodule as one entry, its gitlink, whether or not it's
-            // checked out: the submodule is hashed by the commit it's pinned to.
-            let digest = gitlink_digest(&base_of(absolute, relative), relative)?;
-            self.cache.insert(relative.to_path_buf(), digest.clone());
-            return Ok(digest);
-        }
 
         if let Some(cache) = &self.persistent
             && let Some(bytes) = cache.lookup(relative, &metadata)?
@@ -97,32 +96,51 @@ pub(super) fn content_digest(absolute: &Path) -> Result<Vec<u8>> {
     Ok(hasher.finalize().to_vec())
 }
 
-/// The digest of the submodule at `relative`: the commit the index pins it to (`git ls-files
-/// -s`, mode 160000), so changing the pin reruns the job, and nothing inside it counts. A
-/// directory that isn't a submodule fails, saying so.
-fn gitlink_digest(base: &Path, relative: &Path) -> Result<Vec<u8>> {
+/// The digest of the submodule at `relative` (under `base`, at `absolute`), when it's a
+/// directory or missing: the commit the index pins it to (`git ls-files -s`, mode 160000), so
+/// changing the pin reruns the job and nothing inside it counts. `None` for a file, or for a
+/// missing path git doesn't pin (reading it fails as for any file); a directory that isn't a
+/// submodule fails, saying so.
+pub(super) fn submodule_digest(
+    base: &Path,
+    relative: &Path,
+    absolute: &Path,
+) -> Result<Option<Vec<u8>>> {
+    // A link (to a directory or not) isn't a gitlink: it hashes as a link.
+    let is_dir = match fs::symlink_metadata(absolute) {
+        Ok(metadata) if metadata.is_dir() => true,
+        Ok(_) => return Ok(None),
+        Err(_) => false,
+    };
     let path = crate::pathspec::slash(relative);
+    let Some(sha) = gitlink_pin(base, &path)? else {
+        if is_dir {
+            bail!(
+                "`{path}` is a directory, not a file or a submodule git knows: an input can name only files"
+            );
+        }
+        return Ok(None);
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(b"gitlink\0");
+    hasher.update(sha.as_bytes());
+    Ok(Some(hasher.finalize().to_vec()))
+}
+
+/// The commit the index pins the submodule at `path` (relative to `base`) to, if it's one.
+fn gitlink_pin(base: &Path, path: &str) -> Result<Option<String>> {
     let output = crate::git::command(base)
         .args(["ls-files", "-s", "-z", "--"])
         .arg(format!(":(literal){path}"))
         .output()
         .with_context(|| format!("running git ls-files -s for `{path}`"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let pinned = stdout.split('\0').find_map(|entry| {
+    Ok(stdout.split('\0').find_map(|entry| {
         let (fields, name) = entry.split_once('\t')?;
         let mut fields = fields.split(' ');
         let (mode, sha) = (fields.next()?, fields.next()?);
         (name == path && mode == "160000").then(|| sha.to_string())
-    });
-    let Some(sha) = pinned else {
-        bail!(
-            "`{path}` is a directory, not a file or a submodule git knows: an input can name only files"
-        );
-    };
-    let mut hasher = Sha256::new();
-    hasher.update(b"gitlink\0");
-    hasher.update(sha.as_bytes());
-    Ok(hasher.finalize().to_vec())
+    }))
 }
 
 /// The project directory: `absolute` with `relative`'s components taken off its end.

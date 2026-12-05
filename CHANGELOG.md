@@ -160,9 +160,10 @@ Each release's section is its GitHub release notes.
   directory), so changing its target reruns the job even when the target is outside the job's inputs. A link to a
   directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
   (#97).
-
 - A git submodule under a job's input glob hashes by the commit it's pinned to, so pinning another commit reruns the
-  job. It used to fail `cigen hash` with "Is a directory", checked out or not.
+  job. It used to fail `cigen hash` with "Is a directory", checked out or not, and so did a link to a directory holding
+  one. A glob that reaches inside a submodule (`vendor/lib/**/*.c`, `**/*.c`) now counts its pin too: before, it
+  matched nothing there, and the job skipped whatever the pin.
 
 ### Install
 

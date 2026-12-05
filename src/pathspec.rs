@@ -15,15 +15,32 @@
 //! Outside one, the same rules are applied to the files on disk. Matching too little is a false
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
+mod gitlinks;
+
 use anyhow::{Context, Result, bail};
 use globset::{GlobBuilder, GlobSetBuilder};
 use std::path::{Path, PathBuf};
 
 /// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
 pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
+    list(base_dir, pattern, false)
+}
+
+/// What hashing `pattern` reads: [`list_files`], and every submodule the pattern could match a
+/// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]).
+pub fn list_inputs(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
+    list(base_dir, pattern, true)
+}
+
+fn list(base_dir: &Path, pattern: &str, with_gitlinks: bool) -> Result<Vec<PathBuf>> {
     let globs = globs(pattern)?;
     let mut files = match tracked_files(base_dir, pattern, &globs)? {
-        Some(files) => files,
+        Some(mut files) => {
+            if with_gitlinks {
+                files.extend(gitlinks::reached(base_dir, &globs)?);
+            }
+            files
+        }
         None => files_on_disk(base_dir, pattern, &globs)?,
     };
     files.sort();

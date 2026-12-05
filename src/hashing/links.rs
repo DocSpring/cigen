@@ -15,7 +15,7 @@
 //!
 //! Every digest depends only on the files, never on what was hashed before it, and each file
 //! and directory is read once per process, so hashing stays linear in the files links reach.
-use super::files::{FileHasher, content_digest};
+use super::files::{FileHasher, content_digest, submodule_digest};
 use crate::pathspec::slash;
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
@@ -137,6 +137,9 @@ impl FileHasher {
                         pending.push(target);
                     }
                     self.link_digest(&root, &absolute)?.finalize().to_vec()
+                } else if let Some(digest) = submodule_digest(&root, &file, &absolute)? {
+                    // A submodule under the directory counts by its pin, as a listed one does.
+                    digest
                 } else {
                     self.content(&absolute)?
                 };
