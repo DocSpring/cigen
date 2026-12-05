@@ -178,7 +178,7 @@ pub fn plan_workflow(
                     "{reason}: each entry of its GitHub matrix starts, then skips its steps if a pass is recorded under its own key"
                 )
             } else if in_job && !job.skip_flow {
-                "it has no inputs to check".to_string()
+                super::no_skip_flow_reason(job).to_string()
             } else {
                 reason.clone()
             };

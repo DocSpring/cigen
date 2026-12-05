@@ -253,3 +253,21 @@ fn a_job_with_an_if_and_the_jobs_that_need_it_are_left_out() {
         "{left_out}"
     );
 }
+
+/// A job whose need has no `inputs` always runs: that need runs on every commit, and what it
+/// makes can change each time.
+#[test]
+fn a_job_whose_need_always_runs_always_runs() {
+    let floating = "      floating:\n        image: rust:latest\n        steps:\n          - run: make install\n";
+    let jobs = floating.to_string() + &job("combine", "        needs: [floating]\n");
+    let report = report(
+        history(&config("github", "", &jobs)).path(),
+        &["--last", "3"],
+        &[],
+    );
+    assert_eq!(counts(&report, "combine"), (3, 0));
+    assert_eq!(
+        report["jobs"]["combine"]["always_runs_because"][0],
+        "a job it needs always runs"
+    );
+}

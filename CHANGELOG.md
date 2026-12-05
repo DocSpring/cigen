@@ -27,6 +27,12 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
+  `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
+  stays the same, and the dependent used to skip on a stale result. Under `skip: in_job` it gets no skip flow, and
+  the planner runs it with the reason "a job it needs always runs". A need on the `cigen_install` job doesn't count.
+  Give the needed job `inputs` to let both skip again.
+
 - The generated install step installs cigen's Windows build under Git Bash, MSYS2's 64-bit shells (`UCRT64`,
   `CLANG64`, `CLANGARM64`) or Cygwin: Arm when `uname -s` ends in `-ARM64` (Git Bash runs as x64 there) or names
   `CLANGARM64`, x64 otherwise (#45). It reads the archive from stdin for `sha256sum` and extracts it from inside its

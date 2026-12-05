@@ -24,6 +24,20 @@ pub const GITHUB_MATRIX: &str = "it runs GitHub's own matrix, so each entry chec
 pub const SELF_DECIDED: &str =
     "its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs";
 
+/// The reason given for a job with `inputs` that a job it needs makes always run.
+pub const NEED_ALWAYS_RUNS: &str =
+    "a job it needs always runs (it has no inputs), so what this job uses can change on any commit";
+
+/// Why a job without a skip flow (`JobDefinition.skip_flow`) always runs: it has no inputs, or a
+/// job it needs always runs (`cigen::skip_flow`).
+pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
+    if job.source_files.is_empty() {
+        "it has no inputs to check"
+    } else {
+        NEED_ALWAYS_RUNS
+    }
+}
+
 /// Why the planner leaves a job out, or `None` if it plans it.
 pub fn unplanned_reason(
     job: &JobDefinition,
@@ -39,7 +53,7 @@ pub fn unplanned_reason(
     } else if job.skip_mode != "planner" {
         Some("`skip: in_job`")
     } else if !job.skip_flow {
-        Some("it has no inputs to check")
+        Some(no_skip_flow_reason(job))
     } else if job.extra.contains_key("strategy") {
         Some(GITHUB_MATRIX)
     } else if !job.checkout.is_empty() {

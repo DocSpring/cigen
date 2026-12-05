@@ -4,6 +4,7 @@
 //! skip only where generated CI could make one.
 
 use crate::schema::CigenConfig;
+use std::collections::BTreeSet;
 use std::fmt;
 
 /// On CircleCI, a job with `parallelism` records its pass through a recorder job named with this
@@ -22,6 +23,9 @@ pub enum AlwaysRuns {
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
     NoInputs,
+    /// A job it needs, directly or further up, always runs (it has no `inputs`), and what that
+    /// job makes can change on any commit.
+    NeedAlwaysRuns,
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -30,6 +34,7 @@ impl fmt::Display for AlwaysRuns {
             Self::UnsupportedProvider => "only GitHub and CircleCI skip jobs",
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
+            Self::NeedAlwaysRuns => "a job it needs always runs",
         })
     }
 }
@@ -38,6 +43,17 @@ impl fmt::Display for AlwaysRuns {
 /// `config`, either as written (a `matrix:` job) or as the core expands it for a provider (one
 /// job per matrix instance, whose hash step passes its entry to `cigen hash --matrix`).
 pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
+    own_skip_flow(config, job_id, provider, &mut BTreeSet::new())
+}
+
+/// `skip_flow`, with `seen` the jobs already checked on the way here (the loader rejects cycles
+/// in `needs`; this keeps a bug there from recursing forever).
+fn own_skip_flow(
+    config: &CigenConfig,
+    job_id: &str,
+    provider: &str,
+    seen: &mut BTreeSet<String>,
+) -> Result<(), AlwaysRuns> {
     if provider != "github" && provider != "circleci" {
         return Err(AlwaysRuns::UnsupportedProvider);
     }
@@ -54,7 +70,37 @@ pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(
     if job.inputs.is_empty() {
         return Err(AlwaysRuns::NoInputs);
     }
+    // A job uses what the jobs it needs made, so it can skip only if each of them can. The
+    // `cigen_install` job always runs, but every job in job mode needs it for cigen itself.
+    if !seen.insert(job_id.to_string()) {
+        return Ok(());
+    }
+    for need in &job.needs {
+        if config.cigen_install.job() == Some(need.as_str()) {
+            continue;
+        }
+        for id in need_ids(config, need) {
+            match own_skip_flow(config, &id, provider, seen) {
+                Ok(()) | Err(AlwaysRuns::InstallBuilder) => {}
+                Err(_) => return Err(AlwaysRuns::NeedAlwaysRuns),
+            }
+        }
+    }
     Ok(())
+}
+
+/// The jobs in `config` that `need` names: the job by that id, or, in a config the core expanded
+/// for a provider, every job generated from it (a matrix job's instances, by `config_id`).
+fn need_ids(config: &CigenConfig, need: &str) -> Vec<String> {
+    if config.jobs.contains_key(need) {
+        return vec![need.to_string()];
+    }
+    config
+        .jobs
+        .iter()
+        .filter(|(_, job)| job.config_id.as_deref() == Some(need))
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 #[cfg(test)]
@@ -125,5 +171,58 @@ mod tests {
         for id in ["test", "test-stable"] {
             assert_eq!(skip_flow(&config, id, "github"), Ok(()));
         }
+    }
+
+    fn needing(inputs: &[&str], needs: &[&str]) -> Job {
+        let mut job = job(inputs);
+        job.needs = needs.iter().map(|need| need.to_string()).collect();
+        job
+    }
+
+    /// A job that needs a job with no `inputs` always runs: that job runs on every commit, and
+    /// what it makes can change each time.
+    #[test]
+    fn a_job_whose_need_always_runs_always_runs() {
+        let config = config(vec![
+            ("floating", job(&[])),
+            ("combine", needing(&["src/**"], &["floating"])),
+            ("report", needing(&["docs/**"], &["combine"])),
+            ("lint", needing(&["src/**"], &[])),
+        ]);
+        for id in ["combine", "report"] {
+            assert_eq!(
+                skip_flow(&config, id, "github"),
+                Err(AlwaysRuns::NeedAlwaysRuns),
+                "{id}"
+            );
+        }
+        assert_eq!(skip_flow(&config, "lint", "github"), Ok(()));
+    }
+
+    /// Every job takes cigen from the `cigen_install` job in job mode, so needing it doesn't
+    /// stop a job skipping.
+    #[test]
+    fn needing_the_install_job_doesnt_stop_a_skip() {
+        let mut config = config(vec![
+            ("build_cigen", job(&[])),
+            ("test", needing(&["src/**"], &["build_cigen"])),
+        ]);
+        config.cigen_install = CigenInstall::Job("build_cigen".into());
+        assert_eq!(skip_flow(&config, "test", "github"), Ok(()));
+    }
+
+    /// A need on a cigen `matrix:` job, as expanded (instances whose `config_id` is the need).
+    #[test]
+    fn a_need_is_found_through_its_instances() {
+        let mut instance = job(&[]);
+        instance.config_id = Some("build".into());
+        let config = config(vec![
+            ("build-stable", instance),
+            ("test", needing(&["src/**"], &["build"])),
+        ]);
+        assert_eq!(
+            skip_flow(&config, "test", "github"),
+            Err(AlwaysRuns::NeedAlwaysRuns)
+        );
     }
 }
