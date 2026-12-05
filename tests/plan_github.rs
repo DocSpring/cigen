@@ -160,3 +160,68 @@ fn decide_writes_every_plan_and_says_why() {
     );
     assert_eq!(outputs["plan_build"], "run", "re-run all");
 }
+
+/// The generated decide step passes one `--needs` per edge, so a job with two needs is named
+/// twice. 0.2.1's argument check refused that, and every planner with such a job failed.
+#[test]
+fn decide_takes_a_job_with_two_needs() {
+    let repo = fixture();
+    let decide = |hits: [&str; 3]| {
+        let mut args = vec!["plan", "--github-decide"];
+        for job in ["a", "b", "c"] {
+            args.extend(["--github-job", job]);
+        }
+        for hit in &hits {
+            args.extend(["--hit", hit]);
+        }
+        args.extend(["--needs", "c=a", "--needs", "c=b", "--needs", "c=b"]);
+        run(&repo, &args).0
+    };
+
+    let outputs = decide(["a=true", "b=true", "c=true"]);
+    for job in ["a", "b", "c"] {
+        assert_eq!(
+            outputs[&format!("plan_{job}")],
+            "skip",
+            "{job}: {outputs:?}"
+        );
+    }
+
+    // `c` runs (changed itself, or a need changed: its hash covers theirs, so its lookup misses),
+    // so both its needs run too, though they passed. That a changed need reruns its dependent is
+    // the hash's work: `planner_scenarios::a_job_with_two_needs_is_planned_and_reruns_when_either_changes`.
+    for hits in [
+        ["a=true", "b=true", "c=false"],
+        ["a=true", "b=false", "c=false"],
+    ] {
+        let outputs = decide(hits);
+        for job in ["a", "b", "c"] {
+            assert_eq!(outputs[&format!("plan_{job}")], "run", "{job}: {outputs:?}");
+        }
+    }
+}
+
+#[test]
+fn decide_refuses_a_malformed_needs_edge() {
+    for edge in ["c", "=a", "c="] {
+        let output = support::cigen()
+            .args([
+                "plan",
+                "--github-decide",
+                "--github-job",
+                "c",
+                "--needs",
+                edge,
+            ])
+            .env("GITHUB_OUTPUT", "/dev/null")
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{edge}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(&format!(
+                "`--needs {edge}` should be `<job>=<a job it needs>`"
+            )),
+            "{edge}: {output:?}"
+        );
+    }
+}

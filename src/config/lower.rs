@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod checks;
 
-use checks::{check_cigen_install, check_input_groups, check_pass_store};
+use checks::{check_cigen_install, check_input_groups, check_pass_store, check_unclaimed};
 
 const PROVIDERS: &[&str] = &["github", "circleci"];
 
@@ -30,6 +30,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Vec::new()
         }),
         input_groups: top.input_groups,
+        unclaimed: top.unclaimed,
         services: top.services,
         cigen_install: top.cigen_install,
         pass_store: top.pass_store,
@@ -139,6 +140,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
 
     resolve_sibling_needs(&mut config.jobs, &broken);
     errors.extend(check_input_groups(&config));
+    errors.extend(check_unclaimed(&config));
     errors.extend(super::skip_mode::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));

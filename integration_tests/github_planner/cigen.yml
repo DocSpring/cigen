@@ -53,6 +53,13 @@ workflows:
               cache: false
         steps:
           - run: node --version
+      package:
+        image: rust:latest
+        # Two needs: the decide step gets one `--needs` per edge.
+        needs: [build, test]
+        inputs: ["src/**"]
+        steps:
+          - run: cargo package
       notify:
         image: ubuntu-latest
         needs: [test]

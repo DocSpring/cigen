@@ -253,7 +253,7 @@ pub(super) fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
 fn collect_files(base_dir: &Path, patterns: &[String]) -> Result<Vec<PathBuf>> {
     let mut unique = BTreeSet::new();
     for pattern in patterns {
-        unique.extend(cigen::pathspec::list_files(base_dir, pattern)?);
+        unique.extend(cigen::pathspec::list_inputs(base_dir, pattern)?);
     }
     Ok(unique.into_iter().collect())
 }

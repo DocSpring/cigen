@@ -96,3 +96,16 @@ fn defaults_run_refuses_unknown_keys_and_the_expressions_mockci_cant_evaluate() 
     let error = parse("    shel: bash\n").unwrap_err();
     assert!(format!("{error:#}").contains("shel"), "{error:#}");
 }
+
+/// A background step runs where a foreground one would: in the job's default.
+#[test]
+fn a_background_step_runs_in_the_default_too() {
+    let report = run(&format!(
+        "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: b\n    steps:\n      - uses: actions/checkout@v4\n      - name: Where\n        id: where\n        background: true\n        {WHERE}\n      - name: Read\n        background: true\n        run: cat marker\n      - wait-all:\n"
+    ));
+    assert_eq!(ran_in(&report, "Where"), "/b", "{report}");
+    assert!(
+        report.job("test").step("Read").log.contains('b'),
+        "{report}"
+    );
+}
