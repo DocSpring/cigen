@@ -11,9 +11,10 @@
 //! later step that reads its files, or a server it starts, fails, and so does the step if it
 //! reads what a later step (or another background step) wrote, where GitHub would race. At the
 //! wait, what it changed merges back; a path both it and the job changed fails it, naming the
-//! path. `cancel:` runs a step that hasn't been waited for with a short grace period
-//! ([`CANCEL_GRACE`]): one that ends within it keeps its result, as one that finished before
-//! the cancel would, and one still running is killed and counts as cancelled. A cancel of a
+//! path. `cancel:` runs a step that hasn't been waited for for as long as it has been running
+//! since it started, plus a short grace period ([`CANCEL_GRACE`]): one that ends within that
+//! keeps its result, as one that finished before the cancel would, and one still running is
+//! killed and counts as cancelled. A cancel of a
 //! step already waited for leaves it as it ended. A wait or cancel that names a step that ran in
 //! the foreground, or that its `if` skipped, has nothing to do.
 
@@ -26,7 +27,7 @@ use crate::report::{Outcome, StepReport};
 use crate::workflow::{Job, Step, StepGroup};
 use anyhow::{Result, bail};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long a cancelled background step's work may run before it's killed: GitHub sends
 /// `SIGTERM`, then `SIGKILL` after "a short grace period".
@@ -42,6 +43,8 @@ pub(super) struct Pending {
     path: Vec<String>,
     /// The workspace and `HOME` as they were when it started, which its work runs on.
     snapshot: Snapshot,
+    /// When it started: on GitHub its work has been running since then.
+    started: Instant,
     /// Its entry in the job's step reports, filled in when it's waited for or cancelled.
     report: usize,
 }
@@ -75,6 +78,7 @@ pub(super) fn start(
         env,
         path: state.path.clone(),
         snapshot,
+        started: Instant::now(),
         report,
     });
     Ok(())
@@ -111,6 +115,7 @@ fn settle(
         env,
         path,
         snapshot,
+        started: _,
         report,
     } = pending;
     let posts = &mut state.posts;
@@ -228,7 +233,10 @@ pub(super) fn run_group(
         StepGroup::Cancel(id) => match pending_position(state, id, "cancel")? {
             Some(position) => {
                 let pending = state.pending.remove(position);
-                settle(ctx, job, pending, state, Some(CANCEL_GRACE))?
+                // On GitHub its work has run beside the steps since it started: it gets that
+                // long, then the grace period.
+                let limit = pending.started.elapsed() + CANCEL_GRACE;
+                settle(ctx, job, pending, state, Some(limit))?
             }
             None => false,
         },

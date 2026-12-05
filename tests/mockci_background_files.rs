@@ -99,3 +99,66 @@ fn a_path_both_a_background_step_and_the_job_changed_fails_the_wait() {
         "{run}"
     );
 }
+
+/// A directory one side removed while the other wrote a file in it is a conflict, both ways:
+/// the job's version stays and the background step fails.
+#[test]
+fn a_directory_one_side_removed_while_the_other_wrote_in_it_fails_the_wait() {
+    let cases = [
+        // The background step removes it; the job writes in it.
+        ("rm -rf d", "echo new > d/new", "test -f d/new"),
+        // The job removes it; the background step writes in it.
+        ("echo new > d/new", "rm -rf d", "test ! -e d"),
+    ];
+    for (background, foreground, kept) in cases {
+        let run = run(&format!(
+            "      - run: mkdir -p d && echo a > d/a
+      - name: writer
+        id: writer
+        run: {background}
+        background: true
+      - run: {foreground}
+      - name: waiting
+        wait: writer
+      - name: kept
+        if: always()
+        run: {kept}
+"
+        ));
+        let job = run.job("job");
+        assert_eq!(
+            job.step("waiting").conclusion,
+            Outcome::Failure,
+            "{background}\n{run}"
+        );
+        assert!(
+            job.step("writer").log.contains("`workspace/d"),
+            "{background}\n{run}"
+        );
+        assert_eq!(
+            job.step("kept").conclusion,
+            Outcome::Success,
+            "{background}\n{run}"
+        );
+    }
+}
+
+/// `continue-on-error` doesn't hide a conflict: on GitHub it's a race, not the step's failure.
+#[test]
+fn a_conflict_fails_the_wait_whatever_continue_on_error_says() {
+    let run = run("      - name: writer
+        id: writer
+        run: echo background > shared.txt
+        background: true
+        continue-on-error: true
+      - run: echo foreground > shared.txt
+      - name: waiting
+        wait: writer
+");
+    assert_eq!(run.job("job").result, Outcome::Failure, "{run}");
+    assert_eq!(
+        run.job("job").step("waiting").conclusion,
+        Outcome::Failure,
+        "{run}"
+    );
+}

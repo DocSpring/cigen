@@ -105,3 +105,29 @@ fn a_cancelled_run_cancels_its_background_steps() {
         "{run}"
     );
 }
+
+/// A step that failed while the steps after it ran, before its cancel, fails: its work gets the
+/// time it has been running since it started, then the grace period.
+#[test]
+fn a_background_step_that_failed_while_later_steps_ran_fails_at_its_cancel() {
+    let run = run("      - name: lint
+        id: lint
+        run: sleep 5; echo lint failed; exit 1
+        background: true
+      - name: long
+        run: sleep 8
+      - name: stop
+        cancel: lint
+");
+    assert_eq!(run.job("job").result, Outcome::Failure, "{run}");
+    assert_eq!(
+        run.job("job").step("lint").conclusion,
+        Outcome::Failure,
+        "{run}"
+    );
+    assert_eq!(
+        run.job("job").step("stop").conclusion,
+        Outcome::Failure,
+        "{run}"
+    );
+}

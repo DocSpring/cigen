@@ -218,6 +218,33 @@ mod tests {
         assert!(result.killed && !result.success);
         assert!(started.elapsed() < Duration::from_secs(30));
 
+        // A process the script started in the background dies with it.
+        let pidfile = temp.path().join("grandchild.pid");
+        let result = run(
+            &format!("sleep 60 &\necho $! > '{}'\nwait\n", pidfile.display()),
+            None,
+            temp.path(),
+            &BTreeMap::new(),
+            &[],
+            temp.path(),
+            Some(Duration::from_millis(500)),
+        )
+        .unwrap();
+        assert!(result.killed);
+        let pid = std::fs::read_to_string(&pidfile).unwrap();
+        let alive = || {
+            Command::new("kill")
+                .args(["-0", pid.trim()])
+                .status()
+                .unwrap()
+                .success()
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while alive() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!alive(), "the grandchild {pid} outlived the step");
+
         let result = run(
             "echo done\n",
             None,

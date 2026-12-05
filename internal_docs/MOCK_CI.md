@@ -41,14 +41,19 @@ what GitHub would do with it.
   server it starts, fails, and so does the background step if it reads what a later step or another background step
   (`parallel:` included) wrote, where GitHub would race. At the wait, what it changed merges back into the job's files;
   a path both it and the job changed fails it, naming the path, and the job's version stays (`continue-on-error`
-  doesn't hide that). A background server the job's steps use can't be simulated. `cancel:` runs a step not yet
-  waited for with a 3-second grace period, standing in for GitHub's `SIGTERM` then `SIGKILL`: one that ends within it
+  doesn't hide that). So does a directory one side removed, or replaced with a file, while the other changed something
+  in it. A background server the job's steps use can't be simulated. `cancel:` runs a step not yet
+  waited for for as long as it has been running since it started, plus a 3-second grace period, standing in for GitHub's `SIGTERM` then `SIGKILL`: one that ends within it
   keeps its result, as one that finished before the cancel would (a failure fails the cancel step), and one still
   running is killed and counts as cancelled, its files kept but not its outputs or environment. A cancel of a step
   already waited for leaves it as it ended, failure included. A cancelled run or timed-out job cancels its pending
   background steps without running their work, even a step that would have finished before the timeout on GitHub.
   A background step's own `timeout-minutes` is evaluated where the step starts (`Simulator::time_out_during` names
-  the background step), not while its work runs at the wait.
+  the background step), not while its work runs at the wait. Costs and gaps of this model: each background step copies
+  the whole workspace and `HOME` (a 200 MB workspace of 20,000 files took 13.6 s against 1.6 s without the copy); a race
+  where both sides only read isn't detected; a process the step starts with `setsid` leaves its process group and
+  outlives a cancel; and since every step runs in its own process group, so that a cancel kills what it started,
+  Ctrl-C on the test run doesn't reach a step's processes.
   A `wait` or `cancel` naming a step that ran in the foreground or that its `if` skipped does nothing; one naming an
   id no step has had is an error. `background` takes `true`, `false`, `'true'`, `'false'` or an expression.
   `continue-on-error` is honoured on the background step (its failure doesn't fail the wait) and on the `wait` or

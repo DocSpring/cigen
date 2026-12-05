@@ -71,10 +71,19 @@ impl Snapshot {
             let theirs = changes(&before, &after);
             let ours = changes(&before, &now);
             for (path, entry) in &theirs {
-                match ours.get(path) {
-                    Some(other) if other != entry => conflicts.push(format!("{name}/{path}")),
-                    Some(_) => {}
-                    None => apply(root, &current, path, entry.is_some())?,
+                let clash = match ours.get(path) {
+                    Some(other) => other != entry,
+                    // A directory one side removed (or replaced with a file) while the other
+                    // changed something in it.
+                    None => {
+                        removes_above(&ours, path)
+                            || (!matches!(entry, Some(Entry::Dir)) && changed_below(&ours, path))
+                    }
+                };
+                if clash {
+                    conflicts.push(format!("{name}/{path}"));
+                } else if !ours.contains_key(path) {
+                    apply(root, &current, path, entry.is_some())?;
                 }
             }
             std::fs::remove_dir_all(root)?;
@@ -146,6 +155,25 @@ fn changes<'a>(
         }
     }
     changed
+}
+
+/// Whether `changes` removes, or replaces with something other than a directory, a directory
+/// above `path`.
+fn removes_above(changes: &BTreeMap<String, Option<&Entry>>, path: &str) -> bool {
+    path.match_indices('/').any(|(end, _)| {
+        changes
+            .get(&path[..end])
+            .is_some_and(|entry| !matches!(entry, Some(Entry::Dir)))
+    })
+}
+
+/// Whether `changes` changes anything below `path`.
+fn changed_below(changes: &BTreeMap<String, Option<&Entry>>, path: &str) -> bool {
+    let prefix = format!("{path}/");
+    changes
+        .range(prefix.clone()..)
+        .next()
+        .is_some_and(|(key, _)| key.starts_with(&prefix))
 }
 
 /// Makes `path` under `into` what it is under `from`: copied when it's there, removed when it

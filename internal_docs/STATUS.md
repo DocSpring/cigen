@@ -398,8 +398,8 @@ What the code does today, checked against the code in December 2026. Where cigen
       commands); a group inside a group is an error. A `background:` from an expression counts as a background step.
       A skip condition goes on each step of a `parallel:` group and on no wait or cancel step (GitHub refuses `if:`
       there). A job with a background step gets a `wait-all:` step before it records its pass, since a background
-      step's failure fails the job only at a wait. mockci simulates step groups and background steps (MOCK_CI.md), but no
-      end-to-end test runs a generated job with them yet.
+      step's failure fails the job only at a wait. mockci simulates step groups and background steps (MOCK_CI.md), and
+      `tests/github_background_steps.rs` runs a generated job with them end to end.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
@@ -935,9 +935,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
 39. Reserved for PR #169; its text replaces this line.
-40. Background steps and parallel step groups aren't run end to end: mockci simulates them, but no test runs a
-    generated job with them yet, so the `wait-all:` before the record step is checked only in generated YAML
-    (`tests/github_step_groups.rs`).
+40. Resolved (PR #190): background steps and parallel step groups weren't run end to end, so the `wait-all:` before
+    the record step was checked only in generated YAML. mockci now simulates them, and
+    `tests/github_background_steps.rs` runs a generated job with a background step and a named wait in both skip modes:
+    the wait brings in its files, a rerun skips, and a background failure fails the job at the wait and records no
+    pass.
 41. Reserved for PR #169; its text replaces this line.
 42. Reserved for PR #179; its text replaces this line.
 43. Resolved (PR #192): a job in a workflow stage that needs another stage needed that stage's jobs in the generated
