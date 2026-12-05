@@ -266,13 +266,15 @@ workflows:
           - run: psql "$DATABASE_URL" -c 'select 1' && redis-cli -u "$REDIS_URL" ping
 ```
 
-| Parameter  | Default | Meaning                                                                    |
-| ---------- | ------- | -------------------------------------------------------------------------- |
-| `postgres` | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `redis`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `mysql`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+| Parameter      | Default        | Meaning                                                                    |
+| -------------- | -------------- | -------------------------------------------------------------------------- |
+| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none               |
 
-The job gets `DATABASE_URL` (when there's one database), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
+The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests,
+and `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
 for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
 the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions
 each service gets a health check that GitHub waits for, and the host and port are chosen when the job runs: a service's

@@ -192,7 +192,9 @@ Each release's section is its GitHub release notes.
   `continue-on-error: false`, where it used to generate `'false'`, which GitHub refuses as an invalid workflow file.
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
   connections, and sets the variables a job connects with (`PGHOST`, `REDIS_URL`, `DATABASE_URL` and the rest; MySQL
-  gets `~/.my.cnf`). A version or image change reruns the job.
+  gets `~/.my.cnf`). `database_url` names the variable the database URL goes in, or `false` for none (Rails' parallel
+  tests give each worker its own database, which a `DATABASE_URL` would override). A version or image change reruns the
+  job.
 - A job's `services:` must name a service defined under the top-level `services`. `cigen validate` reports one that
   isn't, and says to use the `services` module when another job's module adds that name.
 - `cigen validate` expands each job's modules for every provider, as `generate` does, so it reports what used to fail
