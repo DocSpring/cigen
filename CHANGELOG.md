@@ -48,7 +48,8 @@ Each release's section is its GitHub release notes.
   stays the same, and the dependent used to skip on a stale result. Under `skip: in_job` it gets no skip flow, and
   the planner runs it with a reason that names the job without inputs. A need on the `cigen_install` job doesn't count, nor
   does a CircleCI approval job, which the rule looks through to the jobs before it.
-  Give the needed job `inputs` to let both skip again.
+  Give the needed job `inputs` to let both skip again. `cigen generate` warns once for each such job without `inputs`
+  (`no_inputs_need`), saying how many jobs it keeps from skipping.
 
 - A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
   `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
