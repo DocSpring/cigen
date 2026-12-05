@@ -99,6 +99,7 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
             services.push((name, added));
         }
         let own = std::mem::take(&mut job.steps);
+        job.module_steps = (before.len(), after.len());
         job.steps = before.into_iter().chain(own).chain(after).collect();
         job.modules_digest = Some(digest);
         for (name, added) in services {

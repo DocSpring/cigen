@@ -11,6 +11,8 @@ mod expand;
 pub mod kache;
 pub mod node;
 mod paths;
+#[cfg(test)]
+mod plain_parameters;
 pub mod playwright;
 mod problem;
 pub mod ruby;

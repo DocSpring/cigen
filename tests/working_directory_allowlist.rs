@@ -9,6 +9,9 @@ use support::working_directory::{
     editing_the_script_reruns, fixture, fixture_in, job_hash, step,
 };
 
+/// Why a loop, `case`, group or function with a move inside is refused.
+const INSIDE: &str = "a change of directory or `set` inside a loop, `case`, group or function";
+
 /// `step` with `command` in single quotes, so YAML keeps it as written.
 fn quoted_step(command: &str) -> String {
     step(&format!("'{}'", command.replace('\'', "''")))
@@ -38,50 +41,41 @@ fn a_cd_that_may_not_run_is_followed_from_both_places() {
     );
 }
 
-/// A `cd` beside a loop, a function, a `case`, a group or a list sent to the background: the
-/// strict grammar doesn't read them, so the job always runs.
+/// A `cd` inside a loop, a function, a `case`, a group or a list sent to the background: the
+/// strict grammar reads those only when nothing in them moves, so the job always runs.
 #[test]
 fn a_cd_beside_a_loop_or_a_function_always_runs() {
     for (command, why) in [
         (
             "cd tools/sub; for i in 1 2; do cd ..; done; sh check.sh",
-            "a loop",
+            INSIDE,
         ),
         (
             "cd tools/sub; while false; do cd ..; done; sh check.sh",
-            "a loop",
+            INSIDE,
         ),
         (
             "cd tools/sub; until true; do cd ..; done; sh check.sh",
-            "a loop",
+            INSIDE,
         ),
-        (
-            "cd tools/sub; f() { cd ..; }; f; sh check.sh",
-            "a `{ }` group",
-        ),
+        ("cd tools/sub; f() { cd ..; }; f; sh check.sh", INSIDE),
         // Never called, but cigen doesn't track calls.
-        ("f() { cd tools; }; sh tools/check.sh", "a `{ }` group"),
+        ("f() { cd tools; }; sh tools/check.sh", INSIDE),
         (
             "function f { cd tools; }; sh tools/check.sh",
-            "a `{ }` group",
+            "a function written with `function`",
         ),
-        (
-            "case $X in a) cd tools ;; esac; sh check.sh",
-            "a `case` branch",
-        ),
-        ("{ cd tools; }; sh check.sh", "a `{ }` group"),
+        ("case $X in a) cd tools ;; esac; sh check.sh", INSIDE),
+        ("{ cd tools; }; sh check.sh", INSIDE),
         // A list sent to the background runs in a subshell, the `cd` with it.
         (
             "mkdir -p out; cd out && echo bg & sh ../tools/check.sh",
-            "a list sent to the background",
+            "a move or `exit` sent to the background",
         ),
     ] {
         let repo = fixture("", "", &quoted_step(command));
         let warning = always_runs_warning(&repo).expect(command);
-        assert!(
-            warning.contains(&format!("{why} beside a change of directory")),
-            "{command}: {warning}"
-        );
+        assert!(warning.contains(why), "{command}: {warning}");
     }
     always_runs_because(
         &fixture(
@@ -89,7 +83,7 @@ fn a_cd_beside_a_loop_or_a_function_always_runs() {
             "",
             &quoted_step("cd tools/sub; for i in 1 2; do cd ..; done; sh check.sh"),
         ),
-        "a loop",
+        INSIDE,
     );
 }
 

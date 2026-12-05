@@ -1,6 +1,8 @@
 //! The strict grammar's words and operators. Anything outside the small set it reads is an
 //! error naming what it met, so a script is read exactly or not at all.
 
+use std::collections::BTreeSet;
+
 /// A word or operator, with where it starts in the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Token {
@@ -11,11 +13,15 @@ pub(super) struct Token {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Kind {
     Word(Word),
-    /// `;`, `&&`, `||`, `|`, `(`, `)` or `!`
+    /// `;`, `;;`, `&`, `&&`, `||`, `|`, `(`, `)`, `!`, or `{` and `}` where they open and close
+    /// a group
     Op(&'static str),
     Newline,
-    /// A redirection with its target (`> out`, `2>&1`), which doesn't change where the script is
-    Redirect,
+    /// A redirection, with its target's text (`> out` gives `out`; `2>&1` gives nothing), which
+    /// doesn't change where the script is
+    Redirect(String),
+    /// A here-doc, its body already read as data (`heredoc.rs`)
+    HereDoc,
 }
 
 /// A word, quotes removed.
@@ -35,18 +41,29 @@ fn literal_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "_-./:=@+,~^%".contains(c)
 }
 
-/// The tokens of `text`, or what the grammar doesn't read and where.
-pub(super) fn tokens(text: &str, windows: bool) -> Result<Vec<Token>, (&'static str, usize)> {
+/// The tokens of `text`, or what the grammar doesn't read and where. `plain_matrix` names the
+/// matrix keys whose every value is a plain word (`${{ matrix.<key> }}` may stand in an
+/// argument).
+pub(super) fn tokens(
+    text: &str,
+    windows: bool,
+    plain_matrix: &BTreeSet<String>,
+) -> Result<Vec<Token>, (&'static str, usize)> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut lexer = Lexer {
         text,
         chars,
         index: 0,
         windows,
+        plain_matrix,
+        pending: Vec::new(),
     };
     let mut out = Vec::new();
-    while let Some(token) = lexer.next()? {
+    while let Some(token) = lexer.next(out.last().map(|token: &Token| &token.kind))? {
         out.push(token);
+    }
+    if let Some(doc) = lexer.pending.first() {
+        return Err(("a here-doc that never ends", doc.at));
     }
     Ok(out)
 }
@@ -56,6 +73,9 @@ struct Lexer<'a> {
     chars: Vec<(usize, char)>,
     index: usize,
     windows: bool,
+    plain_matrix: &'a BTreeSet<String>,
+    /// Here-docs whose bodies start after the next newline
+    pending: Vec<heredoc::Pending>,
 }
 
 impl Lexer<'_> {
@@ -73,7 +93,9 @@ impl Lexer<'_> {
         &self.text[self.at()..]
     }
 
-    fn next(&mut self) -> Result<Option<Token>, (&'static str, usize)> {
+    /// The next token; `previous` decides whether a `}` closes a group (only after a separator,
+    /// as bash reads it).
+    fn next(&mut self, previous: Option<&Kind>) -> Result<Option<Token>, (&'static str, usize)> {
         while matches!(self.peek(0), Some(' ' | '\t' | '\r')) {
             self.index += 1;
         }
@@ -88,17 +110,29 @@ impl Lexer<'_> {
                 while self.peek(0).is_some_and(|c| c != '\n') {
                     self.index += 1;
                 }
-                return self.next();
+                return self.next(previous);
             }
-            ('\n', _) => (Kind::Newline, 1),
-            (';', Some(';')) => return Err(("a `case` branch", at)),
+            ('\n', _) => {
+                self.index += 1;
+                self.bodies()?;
+                return Ok(Some(Token {
+                    kind: Kind::Newline,
+                    at,
+                }));
+            }
+            (';', Some(';')) if self.peek(2) == Some('&') => {
+                return Err(("a `case` branch that falls through", at));
+            }
+            (';', Some(';')) => (op(";;"), 2),
+            (';', Some('&')) => return Err(("a `case` branch that falls through", at)),
             (';', _) => (op(";"), 1),
             ('&', Some('&')) => (op("&&"), 2),
             ('&', Some('>')) => return self.redirect(at),
-            ('&', _) => return Err(("a list sent to the background", at)),
+            ('&', _) => (op("&"), 1),
             ('|', Some('|')) => (op("||"), 2),
             ('|', Some('&')) => return Err(("`|&`", at)),
             ('|', _) => (op("|"), 1),
+            ('(', Some('(')) => return Err(("an arithmetic command", at)),
             ('(', _) => (op("("), 1),
             (')', _) => (op(")"), 1),
             ('!', Some(' ' | '\t')) => (op("!"), 1),
@@ -107,9 +141,16 @@ impl Lexer<'_> {
                 self.index += 1;
                 return self.redirect(at);
             }
-            ('{' | '}', next) if next.is_none_or(char::is_whitespace) || c == '}' => {
-                return Err(("a `{ }` group", at));
+            ('{', next) if next.is_none_or(char::is_whitespace) => (op("{"), 1),
+            ('}', next)
+                if next.is_none_or(|c| c.is_whitespace() || ";)|&".contains(c))
+                    && matches!(previous, Some(Kind::Op(";" | "&")) | Some(Kind::Newline)) =>
+            {
+                (op("}"), 1)
             }
+            // `{` that doesn't open a group starts a word: a brace expansion (`{c,}d`).
+            ('{', _) => return Err(("a brace expansion", at)),
+            ('}', _) => return Err(("a `{ }` group cigen can't read", at)),
             _ => return self.word(at).map(Some),
         };
         self.index += length;
@@ -117,14 +158,15 @@ impl Lexer<'_> {
     }
 
     /// A redirection: its operator, then its target word unless the operator names a
-    /// descriptor (`>&2`). Here-docs, here-strings and process substitutions are refused.
+    /// descriptor (`>&2`). Here-strings and process substitutions are refused; a here-doc is
+    /// read by `heredoc.rs`.
     fn redirect(&mut self, at: usize) -> Result<Option<Token>, (&'static str, usize)> {
         let rest = self.rest();
         if rest.starts_with("<<<") {
             return Err(("a here-string", at));
         }
         if rest.starts_with("<<") {
-            return Err(("a here-doc", at));
+            return self.here_doc(at).map(Some);
         }
         if rest.starts_with("<(") || rest.starts_with(">(") {
             return Err(("a process substitution", at));
@@ -138,6 +180,7 @@ impl Lexer<'_> {
             && self
                 .peek(1)
                 .is_none_or(|c| c.is_whitespace() || ";&|()".contains(c));
+        let mut target = String::new();
         if operator.ends_with('&') && descriptor {
             self.index += 1;
         } else {
@@ -146,13 +189,15 @@ impl Lexer<'_> {
             }
             match self.peek(0) {
                 Some(c) if !c.is_whitespace() && !";&|()<>".contains(c) => {
-                    self.word(self.at())?;
+                    if let Kind::Word(word) = self.word(self.at())?.kind {
+                        target = word.text;
+                    }
                 }
                 _ => return Err(("a redirection with no target", at)),
             }
         }
         Ok(Some(Token {
-            kind: Kind::Redirect,
+            kind: Kind::Redirect(target),
             at,
         }))
     }
@@ -190,7 +235,8 @@ impl Lexer<'_> {
                         match self.peek(0) {
                             None => return Err(("a quote that never closes", here)),
                             Some('\'') => break,
-                            Some('$' | '\\' | '`') => {
+                            // Literal under bash and sh; still refused under PowerShell and cmd.
+                            Some('$' | '\\' | '`') if self.windows => {
                                 return Err(("a `$`, `\\` or backtick in single quotes", here));
                             }
                             Some(c) => text.push(c),
@@ -206,6 +252,15 @@ impl Lexer<'_> {
                         match self.peek(0) {
                             None => return Err(("a quote that never closes", here)),
                             Some('"') => break,
+                            // Only the escapes POSIX gives a meaning in double quotes, which
+                            // stand for the character after them.
+                            Some('\\') if !self.windows => match self.peek(1) {
+                                Some(c @ ('"' | '\\' | '$' | '`')) => {
+                                    text.push(c);
+                                    self.index += 2;
+                                }
+                                _ => return Err(("a backslash in double quotes", here)),
+                            },
                             Some('\\') => return Err(("a backslash in double quotes", here)),
                             Some('$' | '`') => expands |= self.expansion(&mut text)?,
                             Some(c) => {
@@ -233,7 +288,7 @@ impl Lexer<'_> {
         });
         Ok(Token {
             kind: Kind::Word(Word {
-                literal: literal || text == "[",
+                literal: literal || text == "[" || text == "[[",
                 text,
                 expands,
                 assignment,
@@ -244,3 +299,4 @@ impl Lexer<'_> {
 }
 
 mod expansion;
+mod heredoc;

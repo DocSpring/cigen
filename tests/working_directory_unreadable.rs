@@ -1,7 +1,8 @@
 //! Scripts that may change directory but that the strict grammar doesn't read fully make the
 //! job always run: `eval`, `trap`, a `cd` in the command word, a quote that never closes, a
-//! here-doc or a function beside a move, and more places than cigen follows. A script with no
-//! move keeps the job skipping, whatever else it holds.
+//! here-doc anywhere, a function that moves, and more places than cigen follows. Every script
+//! goes through the strict grammar, so one with no move is refused too when it holds what the
+//! grammar doesn't read.
 
 mod support;
 
@@ -28,20 +29,26 @@ fn eval_trap_and_a_cd_in_the_command_word_always_run() {
     }
 }
 
-/// A here-doc with no move beside it is data: an apostrophe in it doesn't hide the script after
-/// it. Beside a move, the strict grammar doesn't read here-docs, so the job always runs.
+/// A here-doc's body is data: the lines after it are read, so a move there is followed, and
+/// editing the script it reaches reruns the job. A body that moves always runs.
 #[test]
-fn a_here_doc_is_read_only_without_a_move() {
-    let command = "cat <<'EOF' > notes.txt\ndon't skip this\nEOF\nsh tools/check.sh";
-    let repo = fixture("", "", &block_step(command));
-    assert_eq!(always_runs_warning(&repo), None);
-    editing_the_script_reruns(&repo);
+fn a_here_doc_is_data_and_never_hides_a_move() {
     for command in [
+        "cat <<'EOF' > notes.txt\ndon't skip this\nEOF\nsh tools/check.sh",
         "cat <<'EOF' > notes.txt\ndon't skip this\nEOF\ncd tools; sh check.sh",
-        "bash <<EOF\ncd tools\nEOF\nsh check.sh",
     ] {
-        always_runs_because(&fixture("", "", &block_step(command)), "a here-doc");
+        let repo = fixture("", "", &block_step(command));
+        assert_eq!(always_runs_warning(&repo), None, "{command}");
+        editing_the_script_reruns(&repo);
     }
+    always_runs_because(
+        &fixture(
+            "",
+            "",
+            &block_step("bash <<EOF\ncd tools\nEOF\nsh check.sh"),
+        ),
+        "a here-doc holding a change of directory",
+    );
 }
 
 #[test]
@@ -57,36 +64,42 @@ fn a_quote_that_never_closes_always_runs() {
     }
 }
 
-/// A function's body may be any compound command, run any number of times: beside a move, the
-/// job always runs. A function in a script with no move keeps it skipping.
+/// A function is read where it's defined, and only with a `{ }` body in which nothing moves:
+/// anything else always runs. One that doesn't move keeps the job skipping, beside a `cd` too.
 #[test]
 fn a_function_beside_a_move_always_runs() {
     for (command, why) in [
         (
             "cd tools/sub; f() if true; then cd ..; fi; f; f; sh check.sh",
-            "a function",
+            "a function whose body isn't a `{ }` group",
         ),
-        ("cd tools/sub; f() ( cd .. ); f; sh check.sh", "a function"),
-        // A `{ }` body is refused as the group it is.
+        (
+            "cd tools/sub; f() ( cd .. ); f; sh check.sh",
+            "a function whose body isn't a `{ }` group",
+        ),
         (
             "cd tools/sub; f() { cd ..; }; f; sh check.sh",
-            "a `{ }` group",
+            "a change of directory or `set` inside",
         ),
-        ("function f { cd tools; }; f; sh check.sh", "a `{ }` group"),
         (
-            "cd tools; install() { echo installing; }; install; sh check.sh",
-            "a `{ }` group",
+            "function f { cd tools; }; f; sh check.sh",
+            "a function written with `function`",
+        ),
+        (
+            "cd() { :; }; cd tools; sh check.sh",
+            "a function cigen can't read",
         ),
     ] {
         always_runs_because(&fixture("", "", &quoted_step(command)), why);
     }
-    let repo = fixture(
-        "",
-        "",
-        &quoted_step("install() { echo installing; }; install; sh tools/check.sh"),
-    );
-    assert_eq!(always_runs_warning(&repo), None);
-    editing_the_script_reruns(&repo);
+    for command in [
+        "install() { echo installing; }; install; sh tools/check.sh",
+        "cd tools; install() { echo installing; }; install; sh check.sh",
+    ] {
+        let repo = fixture("", "", &quoted_step(command));
+        assert_eq!(always_runs_warning(&repo), None, "{command}");
+        editing_the_script_reruns(&repo);
+    }
 }
 
 /// Each `cd` that may not run doubles the places the script may be in: past 16, cigen stops.

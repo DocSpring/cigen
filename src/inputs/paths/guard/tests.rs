@@ -12,6 +12,24 @@ fn continued_lines_are_joined_outside_single_quotes() {
     assert_eq!(normalize("echo \\\\\ncd", false), "echo \\\\\ncd");
     assert_eq!(normalize("cat \\<<EOF", true), "cat <<EOF");
     assert_eq!(normalize("cat \\<<EOF", false), "cat \\<<EOF");
+    // A CircleCI template is a value, not a here-doc; an escaped one is the shell's `<<`.
+    assert_eq!(
+        normalize("echo << pipeline.parameters.e >> x", true),
+        "echo ${CIGEN_TEMPLATE} x"
+    );
+    assert_eq!(
+        normalize("<<parameters.cmd>> a", true),
+        "${CIGEN_TEMPLATE} a"
+    );
+    // cigen's own command parameters are templates on GitHub too.
+    assert_eq!(
+        normalize("echo << parameters.dir >>", false),
+        "echo ${CIGEN_TEMPLATE}"
+    );
+    assert_eq!(
+        normalize("cat \\<< parameters.x >>", true),
+        "cat << parameters.x >>"
+    );
 }
 
 #[test]

@@ -36,8 +36,9 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 
 mod actions;
 mod follow;
+mod matrix;
 mod shells;
-use shells::{quoted, runner_shell, shell_named};
+use shells::{quoted, runner_shell};
 
 pub(super) struct Walk<'a> {
     /// The project, where named files are looked up; None to look only for `unplaced`.
@@ -94,23 +95,30 @@ impl<'a> Walk<'a> {
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
         }
+        self.rules.plain_matrix = matrix::plain_keys(job.github.as_ref());
         let blocks = [
             job.github.as_ref(),
             workflow.and_then(|workflow| workflow.github.as_ref()),
             config.github.as_ref(),
         ];
+        self.env_keys(job.env.keys().map(String::as_str));
+        for block in blocks.iter().flatten() {
+            if let Some(env) = block.get("env").and_then(|env| env.as_mapping()) {
+                self.env_keys(env.keys().filter_map(|key| key.as_str()));
+            }
+        }
         // The most specific `defaults.run.shell` decides, else the runner.
-        let shell = blocks
-            .iter()
-            .find_map(|block| {
-                (*block)?
-                    .get("defaults")?
-                    .get("run")?
-                    .get("shell")?
-                    .as_str()
-                    .map(shell_named)
-            })
-            .or_else(|| runner_shell(job));
+        let written = blocks.iter().find_map(|block| {
+            (*block)?
+                .get("defaults")?
+                .get("run")?
+                .get("shell")?
+                .as_str()
+        });
+        let shell = match written {
+            Some(text) => self.shell(text),
+            None => runner_shell(job),
+        };
         let mut starts = Starts {
             start: String::new(),
             dirs: BTreeSet::from([String::new()]),
@@ -142,7 +150,14 @@ impl<'a> Walk<'a> {
         if let Some(Place::Inside(dir)) = most_specific {
             starts.start = dir;
         }
-        self.value(&serde_json::to_value(&job.steps)?, &starts)?;
+        // Steps a module added are left out: their text is cigen's own, each module checks the
+        // parameters it puts into them as plain values (`crate::modules::plain_parameters`),
+        // and the module's entry and inputs hash them. Each step runs in a shell of its own,
+        // so where they move doesn't carry over.
+        let (before, after) = job.module_steps;
+        let end = job.steps.len().saturating_sub(after).max(before);
+        let own = job.steps.get(before..end).unwrap_or_default();
+        self.value(&serde_json::to_value(own)?, &starts)?;
         for name in commands {
             self.value(
                 &serde_json::to_value(&config.commands[name].steps)?,
@@ -166,8 +181,11 @@ impl<'a> Walk<'a> {
                 // A step's own working directory is relative to the workspace (on CircleCI, to
                 // the job's working directory), so it starts from the root.
                 let mut starts = starts.clone();
+                if let Some(Value::Object(env)) = map.get("env") {
+                    self.env_keys(env.keys().map(String::as_str));
+                }
                 if let Some(Value::String(shell)) = map.get("shell") {
-                    starts.shell = Some(shell_named(shell));
+                    starts.shell = self.shell(shell);
                 }
                 for key in ["working-directory", "working_directory"] {
                     let Some(Value::String(own)) = map.get(key) else {
@@ -204,20 +222,29 @@ impl<'a> Walk<'a> {
     }
 
     /// The files `text` names, from where the script may be when it names them. A `script`
-    /// (a step's `run` or `command`) whose raw text may change directory is placed only if the
-    /// strict grammar reads all of it; any other text keeps the walker's reading.
+    /// (a step's `run` or `command`) is placed only if the strict grammar reads all of it; the
+    /// raw-text check can only refuse it more (a script the grammar reads as not moving, whose
+    /// text may move, is refused too). Any other text is data the walker reads for paths.
     fn text(&mut self, text: &str, starts: &Starts, script: bool) {
         let normalized = normalize(text, self.rules.circleci());
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
-            let may_move = script && may_change_directory(&normalized, subshell_pipes).is_some();
             let tokens: Vec<String> = shell_tokens(text, shell.windows)
                 .iter()
                 .map(|token| self.rules.rooted(token))
                 .collect();
-            let moves = if may_move {
-                strict_moves(&normalized, shell.windows, subshell_pipes, &self.rules)
+            let moves = if script {
+                let moves = strict_moves(&normalized, shell.windows, subshell_pipes, &self.rules);
+                let reads_a_move = moves
+                    .iter()
+                    .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));
+                match may_change_directory(&normalized, subshell_pipes) {
+                    Some(why) if !reads_a_move => vec![Move::Unreadable(format!(
+                        "{why}, which the grammar reads as no change of directory"
+                    ))],
+                    _ => moves,
+                }
             } else {
                 cd_moves(&tokens, shell.windows)
             };

@@ -1,9 +1,10 @@
 //! One command for the strict grammar: an `if`, a subshell, or a simple command.
 
+use super::checks::{REFUSED, check_set, check_words};
 use super::lex::Word;
 use super::{
-    CHANGES_DIRECTORY, DIRECTORY_VARIABLES, Frame, Kind, Move, Parser, REFUSED, Refusal, Stage,
-    changes_directory_otherwise, directory_move, sets_errexit,
+    CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, Stage, changes_directory_otherwise,
+    directory_move, sets_errexit,
 };
 
 /// Where a command is.
@@ -47,6 +48,14 @@ impl Parser<'_> {
             }
             return self.if_command();
         }
+        let compound = matches!(self.keyword(), Some("while" | "until" | "for" | "case"))
+            || self.peek() == Some(&Kind::Op("{"));
+        if compound {
+            if restricted {
+                return Err(("a loop, `case` or group in a pipeline or after `!`", at));
+            }
+            return self.compound();
+        }
         self.simple(context)
     }
 
@@ -84,12 +93,20 @@ impl Parser<'_> {
         }
     }
 
-    /// Redirections after a compound command.
-    fn redirections(&mut self) -> Result<(), Refusal> {
-        while self.peek() == Some(&Kind::Redirect) {
+    /// Redirections after a compound command, checked as a simple command's are.
+    pub(super) fn redirections(&mut self) -> Result<(), Refusal> {
+        let at = self.at();
+        let mut targets = Vec::new();
+        while let Some(kind) = self.peek() {
+            match kind {
+                Kind::Redirect(target) => targets.push(target.clone()),
+                // Every command inside would read it, a shell among them.
+                Kind::HereDoc => return Err(("a here-doc fed to a compound command", at)),
+                _ => break,
+            }
             self.index += 1;
         }
-        Ok(())
+        check_words(&[], &targets, at)
     }
 
     /// Assignments, a command word and its arguments, and redirections, in any order after the
@@ -99,9 +116,12 @@ impl Parser<'_> {
         let at = self.at();
         let start = self.index;
         let mut words: Vec<Word> = Vec::new();
+        let mut targets: Vec<String> = Vec::new();
+        let mut here_doc = false;
         while let Some(kind) = self.peek() {
             match kind {
-                Kind::Redirect => {}
+                Kind::Redirect(target) => targets.push(target.clone()),
+                Kind::HereDoc => here_doc = true,
                 Kind::Word(word) => words.push(word.clone()),
                 _ => break,
             }
@@ -111,18 +131,14 @@ impl Parser<'_> {
             return Err(("a command cigen can't read", at));
         }
         if self.peek() == Some(&Kind::Op("(")) {
-            return Err(("a function", at));
-        }
-        for Word { text, .. } in &words {
-            let (name, value) = text.split_once('=').unwrap_or((text.as_str(), ""));
-            let sets_directory_variable = DIRECTORY_VARIABLES.contains(&name)
-                || DIRECTORY_VARIABLES.contains(&value)
-                || ["CDPATH", "OLDPWD", "DIRSTACK"]
-                    .iter()
-                    .any(|variable| text.contains(variable));
-            if sets_directory_variable {
-                return Err(("a variable `cd` reads", at));
+            if restricted || words.len() != 1 || !targets.is_empty() {
+                return Err(("a function cigen can't read", at));
             }
+            return self.function(&words[0], at);
+        }
+        check_words(&words, &targets, at)?;
+        if here_doc && words.iter().any(runs_its_input) {
+            return Err(("a here-doc fed to a shell", at));
         }
         // A move in any other word (a quoted script, a substitution, an alias) changes where
         // that word's own commands find their files.
@@ -205,9 +221,7 @@ impl Parser<'_> {
         let step = if matches!(name.as_str(), "exit" | "return") {
             Move::Exit
         } else if name == "set" {
-            if expanding_arg {
-                return Err(("`set` with an expansion", at));
-            }
+            check_set(&words[first + 1..], at)?;
             sets_errexit(&name, &args).map_or(Move::Command, Move::Errexit)
         } else if changes_directory_otherwise(&name, &args)
             || (expanding_arg && DIRECTORY_PROGRAMS.contains(&name.as_str()))
@@ -224,4 +238,28 @@ impl Parser<'_> {
         self.moves.push(step);
         Ok(())
     }
+}
+
+/// Whether `word`, anywhere in a command, may make it run its standard input as a script: a
+/// shell, `env` (which may start one), `source`, `.` or `eval`, or `-s` or `-` given as the
+/// script.
+fn runs_its_input(word: &Word) -> bool {
+    let name = word.text.rsplit('/').next().unwrap_or_default();
+    matches!(
+        name,
+        "sh" | "bash"
+            | "zsh"
+            | "dash"
+            | "ksh"
+            | "mksh"
+            | "ash"
+            | "busybox"
+            | "fish"
+            | "env"
+            | "source"
+            | "."
+            | "eval"
+            | "-s"
+            | "-"
+    )
 }

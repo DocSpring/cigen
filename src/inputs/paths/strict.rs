@@ -1,10 +1,13 @@
-//! The third layer: a step whose raw text may change directory (see [`super::guard`]) is
-//! placed only if this small grammar reads all of it. It reads plain commands and words, simple
-//! quotes, `;`, `&&`, `||`, newlines, comments, pipes of commands that don't move, `if … fi`,
-//! subshells, redirections of output, `set -e` and `exit`, and `cd`, `pushd` and `popd` with
-//! literal arguments. Anything else is an error, so whatever the grammar can't read costs a
-//! run, never a skip.
+//! Every step's script is placed only if this small grammar reads all of it. It reads plain
+//! commands and words, simple quotes, `;`, `&`, `&&`, `||`, newlines, comments, pipes of
+//! commands that don't move, `if … fi`, subshells, redirections, `set -e` and `exit`, and `cd`,
+//! `pushd` and `popd` with literal arguments; and loops, `case`, `{ }` groups and functions that
+//! don't move (see `compound`). Anything else is an error, so whatever the grammar can't read
+//! costs a run, never a skip.
 
+mod checks;
+mod compound;
+mod env_files;
 mod lex;
 
 use super::Rules;
@@ -12,36 +15,6 @@ use super::moves::{
     CHANGES_DIRECTORY, Move, changes_directory_otherwise, directory_move, sets_errexit,
 };
 use lex::{Kind, Token};
-
-/// Words that start a construct the grammar doesn't read.
-const REFUSED: &[(&str, &str)] = &[
-    ("for", "a loop"),
-    ("while", "a loop"),
-    ("until", "a loop"),
-    ("select", "a loop"),
-    ("do", "a loop"),
-    ("done", "a loop"),
-    ("case", "a `case`"),
-    ("esac", "a `case`"),
-    ("function", "a function"),
-    ("coproc", "a coprocess"),
-    ("[[", "a `[[ ]]` test"),
-    ("eval", "`eval`"),
-    ("source", "a sourced script"),
-    (".", "a sourced script"),
-    ("trap", "a `trap`"),
-    ("alias", "an alias"),
-    ("iex", "`Invoke-Expression`"),
-    ("invoke-expression", "`Invoke-Expression`"),
-    ("call", "a `call`"),
-    ("command", "a command run through `command`"),
-    ("builtin", "a command run through `builtin`"),
-    ("exec", "`exec`"),
-];
-
-/// Variables that decide where a `cd`, `cd -`, `popd` or `~` goes: a word that sets or names
-/// one (`CDPATH=…`, `export HOME`, `read CDPATH`, `declare -n ref=CDPATH`) is refused.
-const DIRECTORY_VARIABLES: &[&str] = &["CDPATH", "OLDPWD", "DIRSTACK", "HOME", "PWD"];
 
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
@@ -61,7 +34,7 @@ pub(in crate::inputs) fn strict_moves(
             moves
         }
         Err((what, at)) => vec![Move::Unreadable(format!(
-            "{what} beside a change of directory (`{}`)",
+            "{what} (`{}`)",
             line_at(text, at)
         ))],
     }
@@ -106,7 +79,10 @@ fn read(
     subshell_pipes: bool,
     rules: &Rules,
 ) -> Result<Vec<Move>, Refusal> {
-    let tokens = lex::tokens(text, windows)?;
+    let tokens = lex::tokens(text, windows, &rules.plain_matrix)?;
+    if windows {
+        single_plain_command(&tokens)?;
+    }
     let mut parser = Parser {
         tokens,
         index: 0,
@@ -121,6 +97,34 @@ fn read(
         return Err(("a keyword or `)` out of place", parser.at()));
     }
     Ok(parser.moves)
+}
+
+/// PowerShell and cmd have call and dot-source operators (`& (…)`, `. ./x.ps1`), script blocks
+/// and methods that change directory (`$ExecutionContext.SessionState.Path.SetLocation`) this
+/// grammar can't read, so their scripts are placed only when they're one plain command: literal
+/// words on one line, with no operators, redirections or expansions.
+fn single_plain_command(tokens: &[Token]) -> Result<(), Refusal> {
+    let mut lines = 0;
+    let mut in_line = false;
+    for token in tokens {
+        match &token.kind {
+            Kind::Newline => in_line = false,
+            Kind::Word(word) if word.literal && !word.expands => {
+                if !in_line {
+                    lines += 1;
+                    in_line = true;
+                }
+                if lines > 1 {
+                    return Err((
+                        "a PowerShell or cmd script of more than one command",
+                        token.at,
+                    ));
+                }
+            }
+            _ => return Err(("a PowerShell or cmd script cigen can't read", token.at)),
+        }
+    }
+    Ok(())
 }
 
 struct Parser<'a> {
@@ -163,14 +167,11 @@ impl Parser<'_> {
     fn list(&mut self) -> Result<(), Refusal> {
         loop {
             self.skip_newlines();
-            match self.peek() {
-                None => return Ok(()),
-                Some(Kind::Op(")")) => return Ok(()),
-                _ => {}
-            }
-            if matches!(self.keyword(), Some("then" | "elif" | "else" | "fi")) {
+            if self.at_close() {
                 return Ok(());
             }
+            let start = self.moves.len();
+            let at = self.at();
             self.and_or()?;
             match self.peek() {
                 None => return Ok(()),
@@ -178,10 +179,31 @@ impl Parser<'_> {
                     self.index += 1;
                     self.moves.push(Move::End);
                 }
-                Some(Kind::Op(")")) => return Ok(()),
+                // Sent to the background, it runs in a subshell: it may not move or exit.
+                Some(Kind::Op("&")) => {
+                    if self.moves[start..]
+                        .iter()
+                        .any(|step| !matches!(step, Move::Command | Move::And | Move::Or))
+                    {
+                        return Err(("a move or `exit` sent to the background", at));
+                    }
+                    self.index += 1;
+                    self.moves.push(Move::End);
+                }
+                _ if self.at_close() => return Ok(()),
                 _ => return Err(("a command cigen can't read", self.at())),
             }
         }
+    }
+
+    /// The end of the text, or what closes the construct around a list: `)`, `}`, `;;`, or a
+    /// keyword (`then`, `fi`, `do`, `done`, `esac`, …).
+    fn at_close(&self) -> bool {
+        matches!(self.peek(), None | Some(Kind::Op(")" | "}" | ";;")))
+            || matches!(
+                self.keyword(),
+                Some("then" | "elif" | "else" | "fi" | "do" | "done" | "esac")
+            )
     }
 
     /// Pipelines joined by `&&` and `||`.

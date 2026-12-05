@@ -8,6 +8,7 @@ mod strict;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
+use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 pub(super) use guard::{may_change_directory, normalize};
@@ -45,6 +46,9 @@ pub(super) struct Rules {
     /// out (`~/project`, `$HOME/project`, `/home/circleci/project`), longest first. Any other
     /// home or absolute path is unknown there, as it may lead back into the checkout.
     circleci: Option<Vec<String>>,
+    /// The job's matrix keys whose every value is a plain word, so `${{ matrix.<key> }}` in an
+    /// argument stands for a word and can't add shell syntax.
+    pub(super) plain_matrix: BTreeSet<String>,
 }
 
 impl Rules {
@@ -67,7 +71,10 @@ impl Rules {
             spellings.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
             spellings
         });
-        Self { circleci }
+        Self {
+            circleci,
+            plain_matrix: BTreeSet::new(),
+        }
     }
 
     /// Whether the job runs on CircleCI.

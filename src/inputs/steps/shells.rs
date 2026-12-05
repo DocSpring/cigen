@@ -5,7 +5,32 @@ use super::{BACKSLASH, Walk};
 use crate::inputs::paths::{Place, ROOT, Shell, unquote};
 use crate::schema::Job;
 
+/// Variables that change what a step's shell runs before its script (`BASH_ENV`, `ENV`) or where
+/// `cd` goes: set in an `env:`, they make the job unplaced.
+const SHELL_VARIABLES: &[&str] = &[
+    "BASH_ENV", "ENV", "CDPATH", "OLDPWD", "DIRSTACK", "HOME", "PWD",
+];
+
 impl Walk<'_> {
+    /// Notes the job as unplaced for each of `keys` (an `env:` block's) that its shell reads.
+    pub(super) fn env_keys<'k>(&mut self, keys: impl IntoIterator<Item = &'k str>) {
+        for key in keys {
+            if SHELL_VARIABLES.contains(&key) {
+                self.unplaced.insert(format!("`{key}` set in an `env:`"));
+            }
+        }
+    }
+
+    /// The shell a `shell:` value names, noting the job as unplaced when cigen doesn't read it.
+    pub(super) fn shell(&mut self, text: &str) -> Option<Shell> {
+        let shell = shell_named(text);
+        if shell.is_none() {
+            self.unplaced
+                .insert(format!("a `shell:` cigen doesn't read ({})", quoted(text)));
+        }
+        shell
+    }
+
     /// A working directory as written in a step or `defaults.run`, placed from the root. On a
     /// runner whose OS cigen can't tell, one that reads differently with backslashes as escapes
     /// and as separators can't be placed.
@@ -29,10 +54,13 @@ impl Walk<'_> {
     }
 }
 
-/// The shell a `shell:` value names. GitHub runs `bash` as `bash -eo pipefail` and `sh` as
-/// `sh -e`; PowerShell and cmd don't stop at a failing command. A custom command stops only with
-/// `-e` (or `-o errexit`) among its options.
-pub(super) fn shell_named(shell: &str) -> Shell {
+/// The shell a `shell:` value names, or None for one cigen doesn't read. GitHub runs `bash` as
+/// `bash -eo pipefail` and `sh` as `sh -e`; PowerShell and cmd don't stop at a failing command.
+/// A custom `bash` or `sh` command is read only with options that don't change where its script
+/// starts or what it runs first (`-e`, `-o pipefail`, `--noprofile`, `--norc`, `{0}`): a wrapper
+/// such as `env -C tools bash -e {0}`, `--login` (which reads a profile) or another program
+/// isn't. PowerShell and cmd are read only by name.
+pub(super) fn shell_named(shell: &str) -> Option<Shell> {
     let lower = shell.to_ascii_lowercase();
     let words: Vec<&str> = lower.split_whitespace().collect();
     let program = words
@@ -41,22 +69,53 @@ pub(super) fn shell_named(shell: &str) -> Shell {
         .unwrap_or_default();
     let program = program.trim_end_matches(".exe");
     let windows = matches!(program, "pwsh" | "powershell" | "cmd" | "%comspec%");
-    let errexit = match (program, words.len()) {
-        ("bash" | "sh", 1) => true,
-        (_, 1) => false,
-        _ => {
-            !windows
-                && words.iter().enumerate().any(|(index, word)| {
-                    (word.starts_with('-') && !word.starts_with("--") && word.contains('e'))
-                        || (*word == "-o" && words.get(index + 1) == Some(&"errexit"))
-                })
-        }
-    };
-    Shell {
-        windows,
-        errexit,
-        subshell_pipes: matches!(program, "bash" | "sh"),
+    if windows {
+        return (words.len() == 1).then_some(Shell {
+            windows: true,
+            errexit: false,
+            subshell_pipes: false,
+        });
     }
+    if !matches!(program, "bash" | "sh") {
+        return None;
+    }
+    const OPTIONS: &[&str] = &["errexit", "nounset", "xtrace", "pipefail", "verbose"];
+    let mut errexit = words.len() == 1;
+    let mut rest = words[1..].iter();
+    while let Some(word) = rest.next() {
+        match *word {
+            "{0}" | "--noprofile" | "--norc" => {}
+            "-o" => match rest.next() {
+                Some(option) if OPTIONS.contains(option) => errexit |= *option == "errexit",
+                _ => return None,
+            },
+            flags if flags.starts_with('-') && flags.len() > 1 => {
+                let flags = &flags[1..];
+                let (letters, names_option) = match flags.strip_suffix('o') {
+                    Some(letters) => (letters, true),
+                    None => (flags, false),
+                };
+                if !letters.chars().all(|flag| "euxv".contains(flag)) {
+                    return None;
+                }
+                errexit |= letters.contains('e');
+                if names_option {
+                    match rest.next() {
+                        Some(option) if OPTIONS.contains(option) => {
+                            errexit |= *option == "errexit";
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(Shell {
+        windows: false,
+        errexit,
+        subshell_pipes: true,
+    })
 }
 
 /// The shell a job's steps run in with no `shell:` set, from its runner: PowerShell on Windows,

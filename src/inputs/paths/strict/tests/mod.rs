@@ -84,19 +84,21 @@ fn an_expansion_in_an_argument_is_read_but_not_placed() {
 #[test]
 fn refuses_what_it_doesnt_read() {
     for (text, why) in [
-        ("cd a; for x in 1; do :; done", "a loop"),
-        ("cd a; cat <<EOF\nx\nEOF", "a here-doc"),
+        ("cd a; for x in 1; do cd b; done", "inside a loop"),
+        (
+            "cd a; cat <<EOF\ncd b\nEOF",
+            "a here-doc holding a change of directory",
+        ),
         ("cd a; cat <<< x", "a here-string"),
         ("cd a; diff <(ls) b", "a process substitution"),
-        ("cd a & wait", "a list sent to the background"),
+        ("cd a & wait", "a move or `exit` sent to the background"),
         ("cd a | cat", "a pipe beside a move"),
         ("echo x | cd a", "a move, `set` or `exit` in a pipeline"),
         ("! cd a", "after `!`"),
         ("! (cd a)", "a subshell in a pipeline or after `!`"),
-        ("cd a; echo \"x\\\"y\"", "a backslash in double quotes"),
-        ("cd a; echo 'a$b'", "in single quotes"),
+        ("cd a; echo \"x\\ny\"", "a backslash in double quotes"),
         ("cd a; echo 'never", "a quote that never closes"),
-        ("cd a; echo ${X:-y}", "an operator"),
+        ("cd a; echo ${X:=y}", "an operator"),
         ("cd a; echo $((1 + 2))", "an arithmetic expansion"),
         (
             "cd a; echo $(case x in y) z;; esac)",
@@ -146,7 +148,126 @@ fn windows_reads_backslashes_as_separators() {
 
 #[test]
 fn the_line_in_a_refusal_is_cut_short() {
-    let long = format!("cd a; for x in {}; do :; done", "y ".repeat(40));
+    let long = format!("for x in {}; do cd a; done", "y ".repeat(40));
     let why = refused(&long).expect("refused");
     assert!(why.ends_with("…`)"), "{why}");
 }
+
+#[test]
+fn reads_loops_case_groups_and_functions_that_dont_move() {
+    for (text, read) in [
+        (
+            "for f in a \"$B\"; do echo $f; done; cd x",
+            vec![Command, End, Cd("x".into()), End],
+        ),
+        (
+            "while read -r line; do echo $line; done < list\ncd x",
+            vec![Command, End, Cd("x".into()), End],
+        ),
+        ("until false; do sleep 1; done", vec![Command, End]),
+        (
+            "case \"$1\" in a|b) echo ab ;; (*) exit 1 ;; esac; cd x",
+            vec![Command, End, Cd("x".into()), End],
+        ),
+        (
+            "{ echo a; echo b; } > log; cd x",
+            vec![Command, End, Cd("x".into()), End],
+        ),
+        (
+            "f() {\n  echo hi\n}\nf; cd x",
+            vec![Command, End, Command, End, Cd("x".into()), End],
+        ),
+        (
+            "sleep 1 & wait; cd x",
+            vec![Command, End, Command, End, Cd("x".into()), End],
+        ),
+        (
+            "[[ -n $X ]] && cd x",
+            vec![Command, And, Cd("x".into()), End],
+        ),
+        (
+            "set -euo pipefail; set +x",
+            vec![Errexit(true), End, Command, End],
+        ),
+    ] {
+        assert_eq!(moves(text), read, "{text}");
+    }
+}
+
+#[test]
+fn refuses_commands_that_change_how_later_commands_run() {
+    for (text, why) in [
+        ("shopt -s expand_aliases\nalias go=cd\ngo tools", "`shopt`"),
+        ("alias go=cd", "an alias"),
+        ("trap 'cd tools' DEBUG", "a `trap`"),
+        ("mapfile -C 'cd tools; :' arr < list", "`mapfile`"),
+        ("readarray -C f arr < list", "`readarray`"),
+        ("fc -s", "`fc`"),
+        ("history -s cd", "`history`"),
+        ("enable -n cd", "`enable`"),
+        ("kill -USR1 $$", "`kill`"),
+        ("let x=1", "`let`"),
+        ("((x = 1 << 2))", "an arithmetic command"),
+        ("echo $((1<<2))", "an arithmetic expansion"),
+        ("exec bash", "`exec`"),
+        ("command cd tools", "`command`"),
+        ("builtin cd tools", "`builtin`"),
+        ("source env.sh", "a sourced script"),
+        (". env.sh", "a sourced script"),
+        ("eval \"$CMD\"", "`eval`"),
+        ("set -T", "a `set` option"),
+        ("set -o functrace", "a `set -o` option"),
+        ("set -eo vi", "a `set -o` option"),
+        ("BASH_ENV=env.sh bash x.sh", "a startup file variable"),
+        (
+            "echo BASH_ENV=env.sh >> \"$GITHUB_ENV\"",
+            "a startup file variable",
+        ),
+        ("echo ENV=env.sh >> $GITHUB_ENV", "a startup file variable"),
+        (
+            "echo \"X=$Y\" >> \"$GITHUB_ENV\"",
+            "a write to `$GITHUB_ENV`",
+        ),
+        (
+            "echo CDPATH=tools >> \"$GITHUB_ENV\"",
+            "a variable `cd` reads",
+        ),
+        ("case x in a) echo ;& esac", "falls through"),
+        ("select x in a b; do :; done", "a `select` loop"),
+        ("for ((i=0; i<2; i++)); do :; done", "an arithmetic command"),
+    ] {
+        let got = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
+        assert!(got.contains(why), "{text}: {got}");
+    }
+}
+
+/// A quoted `fi` is a command name, not the keyword that closes the `if`.
+#[test]
+fn a_quoted_keyword_isnt_a_keyword() {
+    let got = refused("if true; then \"fi\"; fi").expect("refused");
+    assert!(got.contains("a command word cigen can't read"), "{got}");
+    let got = refused("if true; then cd a; 'fi'; fi").expect("refused");
+    assert!(got.contains("a command word cigen can't read"), "{got}");
+}
+
+#[test]
+fn powershell_and_cmd_scripts_are_read_only_as_one_plain_command() {
+    let windows = |text: &str| strict_moves(text, true, false, &Rules::default());
+    assert_eq!(windows("npm test\n"), [Command, End]);
+    for text in [
+        "& ('Set-Loc'+'ation') tools; bash check.sh",
+        ". ./tools/enter.ps1",
+        "$ExecutionContext.SessionState.Path.SetLocation('tools')",
+        "npm ci\nnpm test",
+        "for %%d in (tools) do %%~nd\\..\\check.cmd",
+    ] {
+        assert!(
+            matches!(windows(text).as_slice(), [Unreadable(_)]),
+            "{text}: {:?}",
+            windows(text)
+        );
+    }
+}
+
+mod heredoc;
+mod review8;

@@ -19,18 +19,15 @@ fn quoted_step(command: &str) -> String {
 /// parameter, and its apostrophe doesn't hide the `env -C` after it.
 #[test]
 fn a_here_doc_appending_to_a_file_doesnt_hide_a_move() {
-    for command in [
-        "cat <<EOF >> \"$GITHUB_ENV\"\nNOTE=don't\nEOF\nenv -C tools sh check.sh",
-        "cat <<EOF >> notes.txt\ndon't\nEOF\ncd tools && sh check.sh",
-    ] {
-        let repo = fixture("", "", &block_step(command));
-        let warning = always_runs_warning(&repo).expect(command);
-        assert!(
-            warning.contains("a here-doc") || warning.contains("directory option"),
-            "{warning}"
-        );
-        always_runs_because(&repo, "beside a change of directory");
-    }
+    let command = "cat <<EOF >> \"$GITHUB_ENV\"\nNOTE=don't\nEOF\nenv -C tools sh check.sh";
+    let warning = always_runs_warning(&fixture("", "", &block_step(command))).expect(command);
+    assert!(
+        warning.contains("`$GITHUB_ENV`") || warning.contains("directory option"),
+        "{warning}"
+    );
+    // The `cd` after the body is followed: editing the script it reaches reruns the job.
+    let command = "cat <<EOF >> notes.txt\ndon't\nEOF\ncd tools && sh check.sh";
+    editing_the_script_reruns(&fixture("", "", &block_step(command)));
 }
 
 /// On CircleCI a here-doc is written `\<<EOF`; its body is still data, never script.
@@ -54,7 +51,7 @@ fn a_circleci_here_doc_doesnt_hide_a_move() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("job `test` always runs") && stderr.contains("a here-doc"),
+        stderr.contains("job `test` always runs") && stderr.contains("directory option"),
         "{stderr}"
     );
 }
@@ -80,7 +77,7 @@ fn a_move_built_at_run_time_always_runs() {
         (". /dev/stdin <<<'cd tools'; sh check.sh", "a here-string"),
         (
             "${CD:-cd} tools; sh check.sh",
-            "a parameter expansion with an operator",
+            "a command word cigen can't read",
         ),
         ("$'\\x63d' tools; sh check.sh", "a `$'…'` or `$\"…\"` quote"),
         ("c''d tools; sh check.sh", "a command word cigen can't read"),
@@ -97,14 +94,14 @@ fn a_move_built_at_run_time_always_runs() {
             "a command word cigen can't read",
         ),
         ("! . ./tools/enter.sh; sh check.sh", "a sourced script"),
-        ("{ . ./tools/enter.sh; }; sh check.sh", "a `{ }` group"),
+        ("{ . ./tools/enter.sh; }; sh check.sh", "a sourced script"),
     ] {
         always_runs_because(&fixture("", "", &quoted_step(command)), why);
     }
 }
 
-/// Under bash a piped command runs in a subshell, so its command word may expand. Under
-/// `lastpipe` or another shell, the last one runs in this shell, so the job always runs.
+/// Under bash a piped command runs in a subshell, so its command word may expand. `shopt` (for
+/// `lastpipe`) and a shell cigen doesn't read make the job always run.
 #[test]
 fn a_piped_command_word_expands_only_in_a_subshell() {
     let piped = "cd tools/sub; echo x | $GO cat; sh ../check.sh";
@@ -113,15 +110,15 @@ fn a_piped_command_word_expands_only_in_a_subshell() {
     editing_the_script_reruns(&repo);
     always_runs_because(
         &fixture("", "", &quoted_step(&format!("shopt -s lastpipe; {piped}"))),
-        "a command word cigen can't read",
+        "`shopt`",
     );
-    // zsh runs the last command of a pipeline in this shell (and isn't on the test machine, so
-    // only the warning is checked).
+    // zsh runs the last command of a pipeline in this shell; cigen doesn't read zsh at all (it
+    // isn't on the test machine, so only the warning is checked).
     let zsh =
         "        github:\n          defaults:\n            run:\n              shell: zsh {0}\n";
     let warning = always_runs_warning(&fixture("", zsh, &quoted_step(piped))).expect("a warning");
     assert!(
-        warning.contains("a command word cigen can't read"),
+        warning.contains("a `shell:` cigen doesn't read"),
         "{warning}"
     );
 }

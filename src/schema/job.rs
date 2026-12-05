@@ -87,6 +87,12 @@ pub struct Job {
     #[serde(skip)]
     pub modules_digest: Option<String>,
 
+    /// How many of `steps`, at the start and at the end, its modules added (set when modules
+    /// are expanded for generation). Their text is cigen's own, with parameters checked as
+    /// plain values, so the strict shell grammar doesn't read them (`crate::inputs::steps`).
+    #[serde(skip)]
+    pub module_steps: (usize, usize),
+
     /// The entry of a cigen `matrix:` instance (empty otherwise), which its generated hash step
     /// passes to `cigen hash --matrix`
     #[serde(skip)]

@@ -195,7 +195,7 @@ fn windows_shells_keep_backslashes() {
             "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        \
              image: {image}\n        inputs: ['src/**']\n{extra}        steps:\n          \
              - run:\n              name: Run tests\n{step_shell}              \
-             command: 'cd tools\\sub; sh ..\\check.sh'\n"
+             command: 'sh tools\\check.sh'\n"
         );
         let hash = |script: &str| {
             job_hash(&[

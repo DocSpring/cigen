@@ -10,9 +10,11 @@ const ROOT_ATOMS: &[&str] = &[
 
 impl Lexer<'_> {
     /// An expansion at a `$` or backtick, copied into `text` as written: a plain parameter
-    /// (`$NAME`, `${NAME}`, `$?`), a command substitution whose end reads cleanly (its commands
-    /// run in a subshell), `${{ github.workspace }}`, or a lone `$`. Returns whether it expands;
-    /// anything else is refused.
+    /// (`$NAME`, `${NAME}`, `$?`), a default (`${NAME:-word}`, `${NAME-word}`, with a literal
+    /// word), a command substitution whose end reads cleanly (its commands run in a subshell),
+    /// `${{ github.workspace }}`, `${{ matrix.<key> }}` for a key whose values are all plain
+    /// words, or a lone `$`. Returns whether it expands; anything else is refused. A word that
+    /// expands is never literal, so it can't name a command or a directory cigen places.
     pub(super) fn expansion(&mut self, text: &mut String) -> Result<bool, (&'static str, usize)> {
         let here = self.at();
         let rest = self.rest();
@@ -25,7 +27,11 @@ impl Lexer<'_> {
             let Some(end) = inner.find("}}") else {
                 return Err(("an expression that never closes", here));
             };
-            if !inner[..end].trim().eq_ignore_ascii_case("github.workspace") {
+            let expression = inner[..end].trim();
+            let plain_matrix = expression
+                .strip_prefix("matrix.")
+                .is_some_and(|key| self.plain_matrix.contains(key));
+            if !expression.eq_ignore_ascii_case("github.workspace") && !plain_matrix {
                 return Err(("an expression other than `github.workspace`", here));
             }
             let length = "${{".len() + end + "}}".len();
@@ -50,10 +56,26 @@ impl Lexer<'_> {
             return Err(("an arithmetic expansion", here));
         } else if let Some(inner) = after.strip_prefix('{') {
             let length = name(inner);
-            if length == 0 || !inner[length..].starts_with('}') {
+            if length == 0 {
                 return Err(("a parameter expansion with an operator", here));
             }
-            length + 3
+            // `${NAME}`, or a default that only reads: `:-` and `-` with a literal word. `:=`
+            // assigns, `?` exits, `+` and the rest transform.
+            let after_name = &inner[length..];
+            let default = after_name
+                .strip_prefix(":-")
+                .or_else(|| after_name.strip_prefix('-'))
+                .unwrap_or(after_name);
+            let word = default.find('}').map(|close| &default[..close]);
+            match word {
+                Some(word)
+                    if (default.len() < after_name.len() || word.is_empty())
+                        && word.chars().all(|c| super::literal_char(c) && c != '=') =>
+                {
+                    length + (after_name.len() - default.len()) + word.len() + 3
+                }
+                _ => return Err(("a parameter expansion with an operator", here)),
+            }
         } else if after.starts_with(['\'', '"']) {
             return Err(("a `$'…'` or `$\"…\"` quote", here));
         } else if after.starts_with(|c: char| c.is_ascii_digit() || "?#@*!$-".contains(c)) {

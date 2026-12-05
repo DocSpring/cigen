@@ -6,13 +6,22 @@
 use once_cell::sync::Lazy;
 use regex::Regex;
 
-/// `text` as the shell reads it: continued lines joined (outside single quotes), and, on
-/// CircleCI, the `\<<` it requires for a here-doc read as the shell's `<<`.
+/// A template (`<< pipeline.parameters.x >>`, or `<< parameters.x >>` in a cigen command on any
+/// provider), replaced with a value before the shell runs, unless escaped as `\<<`.
+static TEMPLATE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(^|[^\\])<<\s*(?:pipeline|parameters|matrix)\.[A-Za-z0-9_.-]+\s*>>")
+        .expect("a valid regex")
+});
+
+/// `text` as the shell reads it: continued lines joined (outside single quotes), a template read
+/// as a variable (its value is text cigen doesn't see), and, on CircleCI, the `\<<` it requires
+/// for a here-doc read as the shell's `<<`.
 pub(in crate::inputs) fn normalize(text: &str, circleci: bool) -> String {
+    let text = TEMPLATE.replace_all(text, "${1}$${CIGEN_TEMPLATE}");
     let text = if circleci {
         text.replace("\\<<", "<<")
     } else {
-        text.to_string()
+        text.into_owned()
     };
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -75,6 +84,12 @@ static DIRECTORY_VARIABLE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"CDPATH|OLDPWD|DIRSTACK|(?:^|[^$\w{])(?:HOME|PWD)(?:$|[^\w}])")
         .expect("a valid regex")
 });
+
+/// Whether `text` holds a word that changes directory or runs text as a script (`cd`, `eval`,
+/// `source`, …), as a here-doc's body is checked.
+pub(in crate::inputs) fn names_a_move(text: &str) -> bool {
+    MOVE_WORD.is_match(text)
+}
 
 /// Why the raw text may change directory, or None when it can't. With `subshell_pipes` (bash
 /// and sh, without `lastpipe`), a command after a `|` runs in a subshell and isn't checked.
