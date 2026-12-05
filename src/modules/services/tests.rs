@@ -132,6 +132,41 @@ fn a_pinned_digest_name_and_env_are_used_as_given() {
 }
 
 #[test]
+fn database_url_false_sets_no_url_and_keeps_the_rest() {
+    for provider in ["github", "circleci"] {
+        let module = services(
+            "{postgres: \"17\", database_url: false}",
+            "cimg/base:current",
+        )
+        .unwrap();
+        let connect = script(&module.expand(provider).unwrap().before[0]).to_string();
+        assert!(!connect.contains("DATABASE_URL"), "{provider}\n{connect}");
+        assert!(connect.contains("PGHOST="), "{provider}\n{connect}");
+        assert!(connect.contains("PGDATABASE="), "{provider}\n{connect}");
+    }
+}
+
+#[test]
+fn database_url_names_the_variable_the_url_goes_in() {
+    let module = services("{mysql: \"8.4\", database_url: TEST_DATABASE_URL}", "").unwrap();
+    let connect = script(&module.expand("github").unwrap().before[0]).to_string();
+    assert!(
+        connect.contains("TEST_DATABASE_URL=mysql://root:mysql@$host:$port/test"),
+        "{connect}"
+    );
+    assert!(!connect.contains("\"DATABASE_URL="), "{connect}");
+}
+
+#[test]
+fn database_url_must_be_a_variable_name_or_false() {
+    for bad in ["true", "''", "'1URL'", "'MY-URL'", "[a]"] {
+        let message = error(&format!("{{postgres: \"17\", database_url: {bad}}}"));
+        assert!(message.contains("`database_url`"), "{bad}: {message}");
+        assert!(message.contains("or `false` for none"), "{bad}: {message}");
+    }
+}
+
+#[test]
 fn two_databases_set_no_database_url() {
     let module = services("{postgres: \"17\", mysql: \"8.4\"}", "").unwrap();
     let connect = script(&module.expand("github").unwrap().before[0]).to_string();

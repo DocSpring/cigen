@@ -266,7 +266,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `services`: Postgres, Redis and MySQL as service containers (an `Expansion` can add services, which
     `src/modules/service.rs` defines in the config and names in the job). A version (the official image's tag, never a
     default) or an image is required; the tag is hashed as written, not resolved. GitHub gets TCP health checks, a
-    free host port, and a step that sets `DATABASE_URL`, `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
+    free host port, and a step that sets `DATABASE_URL` (or the variable `database_url` names; `false` for none),
+    `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
     service's name in a container job, `127.0.0.1` and the published port on the runner). CircleCI gets secondary
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
     each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A

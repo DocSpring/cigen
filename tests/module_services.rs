@@ -1,6 +1,6 @@
 //! The `services` module end to end in mockci: the job finds its services through the variables
 //! the module sets, on the runner and in a container, and reruns when anything about a service
-//! changes. mockci starts no containers; it gives steps the `job` context GitHub would.
+//! (or the variable its database URL goes in) changes. mockci starts no containers; it gives steps the `job` context GitHub would.
 
 mod support;
 
@@ -61,6 +61,16 @@ fn the_job_connects_on_the_runner_and_in_a_container() {
 }
 
 #[test]
+fn database_url_false_leaves_it_unset_for_the_job() {
+    let repo = services_fixture("{ postgres: '17', database_url: false }", "");
+    let mut sim = simulator(&repo);
+    let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    assert!(tests_ran(&run));
+    let log = &run.job("test").step(TEST_STEP).log;
+    assert!(log.contains("url= redis= pg=127.0.0.1:32768"), "{run}");
+}
+
+#[test]
 fn changing_a_service_reruns_the_job() {
     let base = "{ postgres: '17' }";
     for changed in [
@@ -70,6 +80,8 @@ fn changing_a_service_reruns_the_job() {
         "{ postgres: { version: '17', env: { POSTGRES_DB: app } } }",
         "{ postgres: { version: '17', env: { POSTGRES_INITDB_ARGS: --data-checksums } } }",
         "{ postgres: '17', redis: '7.4' }",
+        "{ postgres: '17', database_url: false }",
+        "{ postgres: '17', database_url: TEST_DATABASE_URL }",
     ] {
         let repo = services_fixture(base, "");
         let mut sim = simulator(&repo);

@@ -35,6 +35,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             default: "none",
             meaning: SERVICE,
         },
+        Parameter {
+            name: "database_url",
+            default: "DATABASE_URL",
+            meaning: "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker)",
+        },
     ],
     readme: include_str!("README.md"),
     skill: include_str!("SKILL.md"),
@@ -55,6 +60,8 @@ struct Services {
     services: Vec<Configured>,
     /// Whether the job runs in a container image, which CircleCI runs services beside.
     has_image: bool,
+    /// The variable the one database's URL goes in; `None` sets none.
+    database_url: Option<String>,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -97,7 +104,29 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     Ok(Box::new(Services {
         services,
         has_image: !is_runner_label(context.image),
+        database_url: database_url(params.get("database_url")).context("`database_url`")?,
     }))
+}
+
+/// The variable `database_url` names: `DATABASE_URL` when it's left out, none for `false`.
+fn database_url(value: Option<&Value>) -> Result<Option<String>> {
+    match value {
+        None => Ok(Some("DATABASE_URL".to_string())),
+        Some(Value::Bool(false)) => Ok(None),
+        Some(Value::String(name))
+            if name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+        {
+            Ok(Some(name.clone()))
+        }
+        Some(other) => bail!(
+            "must be an environment variable name (`DATABASE_URL`, `TEST_DATABASE_URL`) or `false` for none, not `{}`",
+            serde_yaml::to_string(other).unwrap_or_default().trim()
+        ),
+    }
 }
 
 fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {

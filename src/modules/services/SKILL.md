@@ -25,6 +25,8 @@ jobs:
   `PGDATABASE`, `REDIS_URL`, `MYSQL_HOST`/`MYSQL_TCP_PORT`. The `mysql` client logs in from the `~/.my.cnf` the
   module writes, so `mysql -e 'select 1'` works as is. Don't hard-code `localhost` or a port: on GitHub
   the host and port differ between container and runner jobs.
+- Rails with parallel tests (`parallelize`) needs `database_url: false`: a `DATABASE_URL` overrides `database.yml` for
+  every worker, so they'd share one database. `database_url: TEST_DATABASE_URL` puts the URL in another variable.
 - Set a database name or user with `env`, such as `postgres: { version: '17', env: { POSTGRES_DB: app_test } }`.
   Credentials must be letters, digits, `.`, `_` or `-`.
 - On CircleCI, the job needs a container `image` with bash in it (the module waits for the services' ports with bash).
