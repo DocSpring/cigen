@@ -56,6 +56,7 @@ impl Services {
             before: vec![run("Connect to the job's services", script)],
             after: Vec::new(),
             services,
+            ..Default::default()
         })
     }
 
@@ -111,6 +112,7 @@ impl Services {
             before: vec![run("Wait for the job's services", script)],
             after: Vec::new(),
             services,
+            ..Default::default()
         })
     }
 
