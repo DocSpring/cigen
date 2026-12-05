@@ -4,7 +4,8 @@
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 pub struct ShellResult {
     pub success: bool,
@@ -12,6 +13,8 @@ pub struct ShellResult {
     pub outputs: BTreeMap<String, String>,
     pub env: BTreeMap<String, String>,
     pub path: Vec<String>,
+    /// It was still running when its time limit ran out, and was killed.
+    pub killed: bool,
 }
 
 /// The command line for a `shell:` value, as GitHub documents it for Linux runners.
@@ -26,6 +29,8 @@ fn shell_command(shell: Option<&str>) -> Result<Vec<String>> {
     Ok(template.split_whitespace().map(str::to_string).collect())
 }
 
+/// Runs `script`. With a `limit`, a script still running when it runs out is killed, with every
+/// process it started.
 pub fn run(
     script: &str,
     shell: Option<&str>,
@@ -33,6 +38,7 @@ pub fn run(
     env: &BTreeMap<String, String>,
     extra_path: &[String],
     temp: &Path,
+    limit: Option<Duration>,
 ) -> Result<ShellResult> {
     let script_path = temp.join("step.sh");
     let output_path = temp.join("github_output");
@@ -79,14 +85,27 @@ pub fn run(
         .env("GITHUB_OUTPUT", &output_path)
         .env("GITHUB_ENV", &env_path)
         .env("GITHUB_PATH", &path_path);
-    let output = command
-        .output()
+    let stdout_path = temp.join("step.stdout");
+    let stderr_path = temp.join("step.stderr");
+    command
+        .stdin(Stdio::null())
+        .stdout(std::fs::File::create(&stdout_path)?)
+        .stderr(std::fs::File::create(&stderr_path)?);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command
+        .spawn()
         .with_context(|| format!("starting `{}`", argv.join(" ")))?;
+    let (status, killed) = match limit {
+        None => (child.wait()?, false),
+        Some(limit) => wait_within(&mut child, limit)?,
+    };
 
-    let mut log = String::from_utf8_lossy(&output.stdout).into_owned();
-    log.push_str(&String::from_utf8_lossy(&output.stderr));
+    let mut log = String::from_utf8_lossy(&std::fs::read(&stdout_path)?).into_owned();
+    log.push_str(&String::from_utf8_lossy(&std::fs::read(&stderr_path)?));
     Ok(ShellResult {
-        success: output.status.success(),
+        killed,
+        success: status.success() && !killed,
         log,
         outputs: parse_key_values(&std::fs::read_to_string(&output_path)?)?,
         env: parse_key_values(&std::fs::read_to_string(&env_path)?)?,
@@ -96,6 +115,28 @@ pub fn run(
             .map(str::to_string)
             .collect(),
     })
+}
+
+/// Waits up to `limit` for `child`, then kills it and the processes it started. True when it
+/// was killed.
+fn wait_within(
+    child: &mut std::process::Child,
+    limit: Duration,
+) -> Result<(std::process::ExitStatus, bool)> {
+    let deadline = Instant::now() + limit;
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait()? {
+            return Ok((status, false));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Its process group, so a `sleep` it started dies with it.
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .status();
+    let _ = child.kill();
+    Ok((child.wait()?, true))
 }
 
 /// Parses `name=value` lines and `name<<DELIMITER` blocks.
@@ -152,11 +193,43 @@ mod tests {
             &env,
             &[],
             temp.path(),
+            None,
         )
         .unwrap();
         assert!(result.success, "{}", result.log);
         assert_eq!(result.outputs["value"], "hi");
         assert_eq!(result.env["FOO"], "bar");
+    }
+
+    #[test]
+    fn a_script_past_its_limit_is_killed_with_what_it_started() {
+        let temp = tempfile::tempdir().unwrap();
+        let started = std::time::Instant::now();
+        let result = run(
+            "sleep 60\n",
+            None,
+            temp.path(),
+            &BTreeMap::new(),
+            &[],
+            temp.path(),
+            Some(Duration::from_millis(200)),
+        )
+        .unwrap();
+        assert!(result.killed && !result.success);
+        assert!(started.elapsed() < Duration::from_secs(30));
+
+        let result = run(
+            "echo done\n",
+            None,
+            temp.path(),
+            &BTreeMap::new(),
+            &[],
+            temp.path(),
+            Some(Duration::from_secs(30)),
+        )
+        .unwrap();
+        assert!(!result.killed && result.success, "{}", result.log);
+        assert_eq!(result.log, "done\n");
     }
 
     #[test]
@@ -169,6 +242,7 @@ mod tests {
             &BTreeMap::new(),
             &[],
             temp.path(),
+            None,
         )
         .unwrap();
         assert!(!result.success);

@@ -1,44 +1,14 @@
 //! mockci's background steps and step groups, as GitHub documents them: a background step's
 //! result (its failure, outputs and environment) reaches the job only at a `wait` or `wait-all`
 //! that includes it, or at the implicit `wait-all` before the post steps; `parallel:` runs its
-//! steps as background steps and waits for them; `cancel:` drops a background step's result.
+//! steps as background steps and waits for them. `cancel:` is in `mockci_background_cancel.rs`,
+//! and what a background step sees of the files in `mockci_background_files.rs`.
 
 mod support;
 
 use cigen_mockci::{Event, Outcome, RunReport, Simulator};
+use support::background::{WORKFLOW, run, step, steps};
 use support::fixture_repo::FixtureRepo;
-
-const WORKFLOW: &str = ".github/workflows/ci.yml";
-
-fn run(steps: &str) -> RunReport {
-    let repo = FixtureRepo::new();
-    repo.write(
-        WORKFLOW,
-        &format!("on: push\njobs:\n  job:\n    runs-on: ubuntu-latest\n    steps:\n{steps}"),
-    );
-    let sha = repo.commit("initial");
-    let mut sim = Simulator::new(repo.path()).unwrap();
-    sim.run(
-        WORKFLOW,
-        &Event::Push {
-            branch: "main".into(),
-            sha,
-        },
-    )
-    .unwrap()
-}
-
-fn steps(run: &RunReport) -> Vec<(String, Outcome)> {
-    run.job("job")
-        .steps
-        .iter()
-        .map(|step| (step.name.clone(), step.conclusion))
-        .collect()
-}
-
-fn step(name: &str, outcome: Outcome) -> (String, Outcome) {
-    (name.to_string(), outcome)
-}
 
 const FAILING_IN_BACKGROUND: &str = "      - name: server
         id: server
@@ -147,24 +117,6 @@ fn run_steps_waiting() -> RunReport {
 ")
 }
 
-/// A step that failed before the cancel stays failed: cancelling it changes nothing.
-#[test]
-fn cancelling_a_step_already_waited_for_keeps_its_failure() {
-    let run = run("      - name: flaky
-        id: flaky
-        run: exit 1
-        background: true
-      - wait: flaky
-        continue-on-error: true
-      - cancel: flaky
-");
-    assert_eq!(
-        run.job("job").step("flaky").conclusion,
-        Outcome::Failure,
-        "{run}"
-    );
-}
-
 /// A wait or cancel naming a background step its `if` skipped, or one that ran in the
 /// foreground, has nothing to wait for: generated workflows skip a job's steps on a rerun, the
 /// waits included.
@@ -197,22 +149,6 @@ fn a_quoted_background_flag_is_read_as_the_runner_reads_it() {
         "{run}"
     );
     assert_eq!(run.job("job").result, Outcome::Failure, "{run}");
-}
-
-/// A background step still running when it's cancelled never fails the job.
-#[test]
-fn a_cancelled_background_step_fails_nothing() {
-    let run = run("      - name: monitor
-        id: monitor
-        run: exit 1
-        background: true
-      - cancel: monitor
-");
-    assert_eq!(run.job("job").result, Outcome::Success, "{run}");
-    assert_eq!(
-        run.job("job").step("monitor").conclusion,
-        Outcome::Cancelled
-    );
 }
 
 #[test]

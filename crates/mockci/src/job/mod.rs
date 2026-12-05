@@ -3,6 +3,7 @@
 
 mod background;
 mod interrupt;
+mod snapshot;
 mod state;
 mod step;
 

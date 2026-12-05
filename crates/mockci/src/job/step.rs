@@ -18,6 +18,8 @@ pub(super) struct Ran {
     pub(super) outputs: BTreeMap<String, String>,
     pub(super) env: BTreeMap<String, String>,
     pub(super) path: Vec<String>,
+    /// It was still running when its time limit ran out, and was killed.
+    pub(super) killed: bool,
 }
 
 /// Runs `step`, a run or uses step: in the foreground, or in the background when its
@@ -67,7 +69,7 @@ pub(crate) fn run_or_start(
         };
     if in_background {
         // It runs at the wait that includes it, with the job as it is now.
-        background::start(step, name, scope, step_env, state);
+        background::start(ctx, step, name, scope, step_env, state)?;
         return Ok(());
     }
     let mut env = state.defaults.clone();
@@ -83,6 +85,7 @@ pub(crate) fn run_or_start(
         env,
         &path,
         &mut state.posts,
+        None,
     )?;
     finish(step, name, ran, state);
     Ok(())
@@ -90,7 +93,7 @@ pub(crate) fn run_or_start(
 
 /// Runs a run or uses step's work, with `env` (the runner's defaults and the job's `env`, before
 /// the step's own) and `path` as the job had them when the step started. An action's post step
-/// goes on `posts`.
+/// goes on `posts`. A run step still running after `limit` is killed.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute(
     ctx: &JobContext,
@@ -102,6 +105,7 @@ pub(super) fn execute(
     mut env: BTreeMap<String, String>,
     path: &[String],
     posts: &mut Vec<(String, crate::actions::PostStep)>,
+    limit: Option<std::time::Duration>,
 ) -> Result<Ran> {
     if let Some(uses) = &step.uses {
         let with = step
@@ -119,6 +123,7 @@ pub(super) fn execute(
             outputs: result.outputs,
             env: result.env,
             path: Vec::new(),
+            killed: false,
         });
     }
     let script = expr::interpolate(step.run.as_deref().unwrap_or_default(), scope)?;
@@ -135,13 +140,14 @@ pub(super) fn execute(
             job.id
         );
     }
-    let result = shell::run(&script, shell, &cwd, &env, path, &ctx.temp)?;
+    let result = shell::run(&script, shell, &cwd, &env, path, &ctx.temp, limit)?;
     Ok(Ran {
         success: result.success,
         log: result.log,
         outputs: result.outputs,
         env: result.env,
         path: result.path,
+        killed: result.killed,
     })
 }
 
