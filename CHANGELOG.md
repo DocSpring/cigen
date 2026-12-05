@@ -228,6 +228,8 @@ Each release's section is its GitHub release notes.
 - `cigen check-toolchains <file> --hash <hash>` checks that the Rust toolchains a job installed are the manifests its hash covered,
   from the file `cigen hash --toolchains` writes; `cigen hash --rust-channels` (or `CIGEN_RUST_CHANNELS`) takes the
   manifests a planner resolved. See [`cigen check-toolchains`](https://cigen.dev/docs/cli/#cigen-check-toolchains).
+- `cigen plan --github-decide` refuses a job named twice in `--hit`, `--hash` or `--always`, and a malformed `--needs`.
+  `--needs` takes one edge each, so a job with several needs is named once for each of them.
 
 ### Config
 

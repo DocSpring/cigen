@@ -521,9 +521,9 @@ behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event
 | --------------------------------------- | ------------------------------------------------------------------------------------ |
 | `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.     |
 | `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.            |
-| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                    |
-| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                                   |
-| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                                 |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                      |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                     |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.            |
 | `--run-attempt <n>`                     | `github.run_attempt`.                                                                |
 | `--force <value>`                       | `true` runs every job.                                                               |
 | `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                      |
