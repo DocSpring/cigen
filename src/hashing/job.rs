@@ -183,17 +183,25 @@ pub(super) fn warn_on_stale_modules(job_id: &str, generated: &str, current: &str
     } else {
         current
     };
-    eprintln!(
-        "warning: job `{job_id}`'s CI config was generated with modules digest {generated}, \
+    let message = format!(
+        "job `{job_id}`'s CI config was generated with modules digest {generated}, \
          but its modules now generate different steps (digest {current}). Regenerate the CI \
          config with the cigen version CI runs; until then the job runs the steps generated \
          before."
+    );
+    crate::report::warn(
+        "stale_modules",
+        message.clone(),
+        format!("warning: {message}"),
     );
 }
 
 fn unknown_job(config: &CigenConfig, job_id: &str) -> ConfigError {
     let ids: Vec<&str> = config.jobs.keys().map(String::as_str).collect();
-    let error = ConfigError::new(format!("there's no job named `{job_id}`"));
+    let error = ConfigError::new(
+        crate::config::ErrorCode::UnknownJob,
+        format!("there's no job named `{job_id}`"),
+    );
     match suggest::closest(job_id, &ids) {
         Some(close) => error.suggest(format!("did you mean `{close}`?")),
         None => error.suggest(format!("Jobs: {}.", ids.join(", "))),

@@ -44,9 +44,11 @@ fn config(provider: &str, workflow_github: &str, jobs: &str) -> String {
 fn a_config_without_github_is_refused() {
     let repo = history(&config("circleci", "", &job("test", "")));
     let output = run(repo.path(), &["--last", "3", "--config", "cigen.yml"], &[]);
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("models only GitHub workflows"), "{stderr}");
+    let message = support::replay::error_message(&output);
+    assert!(
+        message.contains("models only GitHub workflows"),
+        "{message}"
+    );
 
     // Each commit's own config: the commits are listed and left out.
     let report = report(repo.path(), &["--last", "3"], &[]);

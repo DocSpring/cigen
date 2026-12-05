@@ -169,7 +169,11 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
             ..unresolved(&pin.channel, "")
         };
         if matches!(source, Source::Live) {
-            eprintln!("warning: {}", resolution.described);
+            crate::report::warn(
+                "unresolved_version",
+                resolution.described.clone(),
+                format!("warning: {}", resolution.described),
+            );
         }
         return resolution;
     }
