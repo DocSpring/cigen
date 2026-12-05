@@ -34,7 +34,8 @@ Each release's section is its GitHub release notes.
 - A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
   `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
   stays the same, and the dependent used to skip on a stale result. Under `skip: in_job` it gets no skip flow, and
-  the planner runs it with the reason "a job it needs always runs". A need on the `cigen_install` job doesn't count.
+  the planner runs it with a reason that names the job without inputs. A need on the `cigen_install` job doesn't count, nor
+  does a CircleCI approval job, which the rule looks through to the jobs before it.
   Give the needed job `inputs` to let both skip again.
 
 - A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and

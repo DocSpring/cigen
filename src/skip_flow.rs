@@ -3,7 +3,7 @@
 //! (`JobDefinition.skip_flow`); `cigen replay` asks the same question, so its estimate counts a
 //! skip only where generated CI could make one.
 
-use crate::schema::CigenConfig;
+use crate::schema::{CigenConfig, Job};
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -70,37 +70,49 @@ fn own_skip_flow(
     if job.inputs.is_empty() {
         return Err(AlwaysRuns::NoInputs);
     }
-    // A job uses what the jobs it needs made, so it can skip only if each of them can. The
-    // `cigen_install` job always runs, but every job in job mode needs it for cigen itself.
     if !seen.insert(job_id.to_string()) {
         return Ok(());
     }
+    needs_skip(config, job, provider, seen)
+}
+
+/// Whether every job `job` needs can skip, as a job can only skip when each of them can: it uses
+/// what they made. The `cigen_install` job always runs, but every job in job mode needs it for
+/// cigen itself, so it doesn't count (it answers `InstallBuilder`). A CircleCI approval job
+/// (`type: approval`) has no steps and hands nothing on, so the walk goes through it to its own
+/// needs.
+fn needs_skip(
+    config: &CigenConfig,
+    job: &Job,
+    provider: &str,
+    seen: &mut BTreeSet<String>,
+) -> Result<(), AlwaysRuns> {
     for need in &job.needs {
-        if config.cigen_install.job() == Some(need.as_str()) {
-            continue;
-        }
-        for id in need_ids(config, need) {
-            match own_skip_flow(config, &id, provider, seen) {
-                Ok(()) | Err(AlwaysRuns::InstallBuilder) => {}
-                Err(_) => return Err(AlwaysRuns::NeedAlwaysRuns),
+        let result = match config.jobs.get(need) {
+            Some(approval) if is_approval(approval) => {
+                if seen.insert(need.clone()) {
+                    needs_skip(config, approval, provider, seen)
+                } else {
+                    Ok(())
+                }
             }
+            _ => own_skip_flow(config, need, provider, seen),
+        };
+        match result {
+            Ok(()) | Err(AlwaysRuns::InstallBuilder) => {}
+            Err(_) => return Err(AlwaysRuns::NeedAlwaysRuns),
         }
     }
     Ok(())
 }
 
-/// The jobs in `config` that `need` names: the job by that id, or, in a config the core expanded
-/// for a provider, every job generated from it (a matrix job's instances, by `config_id`).
-fn need_ids(config: &CigenConfig, need: &str) -> Vec<String> {
-    if config.jobs.contains_key(need) {
-        return vec![need.to_string()];
-    }
-    config
-        .jobs
-        .iter()
-        .filter(|(_, job)| job.config_id.as_deref() == Some(need))
-        .map(|(id, _)| id.clone())
-        .collect()
+/// Whether `job` is a CircleCI approval job (`circleci: { type: approval }`).
+fn is_approval(job: &Job) -> bool {
+    job.circleci
+        .as_ref()
+        .and_then(|block| block.get("type"))
+        .and_then(serde_yaml::Value::as_str)
+        == Some("approval")
 }
 
 #[cfg(test)]
@@ -211,17 +223,54 @@ mod tests {
         assert_eq!(skip_flow(&config, "test", "github"), Ok(()));
     }
 
-    /// A need on a cigen `matrix:` job, as expanded (instances whose `config_id` is the need).
+    /// An instance named like the install job isn't it: the install job is found by its
+    /// config id, so a no-inputs job whose instance is called `build_cigen` still stops a skip.
     #[test]
-    fn a_need_is_found_through_its_instances() {
-        let mut instance = job(&[]);
-        instance.config_id = Some("build".into());
-        let config = config(vec![
-            ("build-stable", instance),
-            ("test", needing(&["src/**"], &["build"])),
+    fn an_instance_named_like_the_install_job_isnt_it() {
+        let mut fetch = job(&[]);
+        fetch.config_id = Some("fetch".into());
+        let mut install = job(&[]);
+        install.config_id = Some("build_cigen".into());
+        let mut config = config(vec![
+            ("build_cigen", fetch),
+            ("default_build_cigen", install),
+            ("test", needing(&["src/**"], &["build_cigen"])),
         ]);
+        config.cigen_install = CigenInstall::Job("build_cigen".into());
         assert_eq!(
             skip_flow(&config, "test", "github"),
+            Err(AlwaysRuns::NeedAlwaysRuns)
+        );
+    }
+
+    fn approval(needs: &[&str]) -> Job {
+        let mut job = needing(&[], needs);
+        job.circleci = Some(serde_yaml::from_str("type: approval").unwrap());
+        job
+    }
+
+    /// An approval job has no steps and hands nothing on: the walk goes through it to its needs.
+    #[test]
+    fn an_approval_job_passes_its_needs_through() {
+        let built = config(vec![
+            ("build", job(&["src/**"])),
+            ("hold", approval(&["build"])),
+            ("deploy", needing(&["deploy/**"], &["hold"])),
+        ]);
+        assert_eq!(skip_flow(&built, "deploy", "circleci"), Ok(()));
+        assert_eq!(
+            skip_flow(&built, "hold", "circleci"),
+            Err(AlwaysRuns::NoInputs)
+        );
+
+        // A job without inputs before the approval still makes `deploy` run.
+        let config = config(vec![
+            ("fetch", job(&[])),
+            ("hold", approval(&["fetch"])),
+            ("deploy", needing(&["deploy/**"], &["hold"])),
+        ]);
+        assert_eq!(
+            skip_flow(&config, "deploy", "circleci"),
             Err(AlwaysRuns::NeedAlwaysRuns)
         );
     }

@@ -389,9 +389,10 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 
 A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
 needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own
-`inputs` look. `cigen plan --local` and `cigen replay` give the reason: a job it needs always runs. Give the needed job
+`inputs` look. `cigen plan --local` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
 `inputs` to let both skip. A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it
-only builds the cigen the other jobs run.
+only builds the cigen the other jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
+hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## Limits today
 

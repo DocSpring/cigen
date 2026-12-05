@@ -148,3 +148,30 @@ fn a_workflow_with_nothing_planned_has_no_planner() {
     let plan = plan_workflow("ci", &[lint], None, &BTreeMap::new(), false).unwrap();
     assert!(!plan.planner);
 }
+
+/// A job with inputs whose need, directly or through another job, has none: the reason names
+/// that job, and the need it's reached through.
+#[test]
+fn a_job_whose_need_has_no_inputs_says_which() {
+    let inputs = |mut job: JobDefinition, skip_flow: bool| {
+        job.source_files = vec!["src/**".into()];
+        job.skip_flow = skip_flow;
+        job
+    };
+    let mut floating = job("floating", &[]);
+    floating.skip_flow = false;
+    let jobs = [
+        floating,
+        inputs(job("middle", &["floating"]), false),
+        inputs(job("test", &["middle"]), false),
+    ];
+    let plan = plan(&jobs);
+    assert_eq!(
+        plan["middle"].reason,
+        "`floating`, which it needs, has no inputs, so it runs on every commit, and what this job uses can change on any commit"
+    );
+    assert_eq!(
+        plan["test"].reason,
+        "`floating`, which it needs through `middle`, has no inputs, so it runs on every commit, and what this job uses can change on any commit"
+    );
+}

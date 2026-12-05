@@ -77,3 +77,57 @@ fn only_jobs_cigen_can_hash_get_a_skip_flow() {
         assert_eq!(step["env"]["CIGEN_MATRIX"].as_str(), Some(entry));
     }
 }
+
+/// The install job is found by its config id, never by the name a job is generated as: with a
+/// default stage prefix the install job is `default_build_cigen`, and an instance of `fetch` (no
+/// inputs) whose id is `build_cigen` still makes the job that needs it run.
+#[test]
+fn an_instance_named_like_the_install_job_still_stops_a_skip() {
+    let config = "provider: github
+cigen_install:
+  job: build_cigen
+workflows:
+  ci:
+    stage_prefix: true
+    default_stage_prefix: true
+    jobs:
+      build_cigen:
+        image: rust:latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo build --release
+      fetch:
+        image: rust:latest
+        matrix:
+          stage: [deploy]
+          job_name: [build_cigen]
+        steps:
+          - run: make fetch
+      test:
+        image: rust:latest
+        needs: [fetch]
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+";
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", config).write("src/lib.rs", "v1");
+    support::cigen()
+        .arg("generate")
+        .current_dir(repo.path())
+        .assert()
+        .success();
+    let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    let workflow: Value = serde_yaml::from_str(&text).unwrap();
+    let names: Vec<&str> = workflow["jobs"]
+        .as_mapping()
+        .unwrap()
+        .keys()
+        .filter_map(Value::as_str)
+        .collect();
+    // `fetch`'s instance is keyed `build_cigen` in the expanded config, and generated as
+    // `deploy_build_cigen`; the install job is `default_build_cigen`.
+    assert!(names.contains(&"deploy_build_cigen"), "{names:?}");
+    assert!(names.contains(&"default_build_cigen"), "{names:?}");
+    assert!(!has_hash_step(&workflow, "default_test"), "{text}");
+}
