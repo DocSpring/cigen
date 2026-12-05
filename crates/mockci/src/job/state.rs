@@ -27,6 +27,33 @@ pub(super) struct State {
     pub(super) services: BTreeMap<String, Service>,
     /// `runner.os`, from the job's runner label.
     pub(super) runner_os: &'static str,
+    /// Background steps that have started, whose work runs at a `wait` or `wait-all`.
+    pub(super) pending: Vec<super::background::Pending>,
+    /// Every run step's process group, killed when the job ends.
+    pub(super) groups: StepGroups,
+}
+
+/// The process groups of a job's run steps. When the job ends (or fails to run), each is sent
+/// `SIGKILL`, as GitHub's runner kills the processes a job's steps left running (`cmd &`, a
+/// server never stopped), so none outlives the job.
+#[derive(Default)]
+pub(super) struct StepGroups(Vec<u32>);
+
+impl StepGroups {
+    /// Keeps `group` when a process the step left running is still in it. A group that emptied
+    /// can have its id given to an unrelated process group later, which the job mustn't kill.
+    pub(super) fn add(&mut self, group: Option<u32>) {
+        self.0
+            .extend(group.filter(|group| crate::shell::signal_group(*group, "0")));
+    }
+}
+
+impl Drop for StepGroups {
+    fn drop(&mut self) {
+        for group in &self.0 {
+            crate::shell::signal_group(*group, "KILL");
+        }
+    }
 }
 
 impl State {
@@ -106,6 +133,24 @@ impl State {
         log: String,
         outputs: BTreeMap<String, String>,
     ) {
+        self.context(step, outcome, conclusion, &outputs);
+        self.reports.push(StepReport {
+            name,
+            id: step.id.clone(),
+            outcome,
+            conclusion,
+            log,
+        });
+    }
+
+    /// Sets `steps.<id>` for `step`, if it has an id.
+    pub(super) fn context(
+        &mut self,
+        step: &Step,
+        outcome: Outcome,
+        conclusion: Outcome,
+        outputs: &BTreeMap<String, String>,
+    ) {
         if let Some(id) = &step.id {
             let outputs = outputs
                 .iter()
@@ -119,12 +164,46 @@ impl State {
                 ]),
             );
         }
-        self.reports.push(StepReport {
-            name,
-            id: step.id.clone(),
-            outcome,
-            conclusion,
-            log,
-        });
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::StepGroups;
+    use std::process::Command;
+
+    /// A group whose processes are all gone isn't kept: its id may be reused by the time the job
+    /// ends. One with a process left is, and dies with the job.
+    #[test]
+    fn only_a_group_with_a_process_left_is_kept() {
+        let spawn = |script: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            let mut child = command.spawn().unwrap();
+            child.wait().unwrap();
+            child.id()
+        };
+        let mut groups = StepGroups::default();
+        groups.add(Some(spawn("true")));
+        assert!(groups.0.is_empty());
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let left = spawn(&format!(
+            "sleep 300 >/dev/null 2>&1 & echo $! > '{}'",
+            pidfile.display()
+        ));
+        groups.add(Some(left));
+        assert_eq!(groups.0, [left]);
+        drop(groups);
+        // Not `kill -0` on the group: in a container whose PID 1 never reaps orphans, the killed
+        // `sleep` stays a zombie, which `kill -0` still reaches.
+        let pid = std::fs::read_to_string(&pidfile).unwrap();
+        let exited = || crate::shell::tests::exited(&pid);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !exited() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(exited(), "the group outlived the job");
     }
 }

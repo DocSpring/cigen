@@ -150,6 +150,7 @@ steps:
 | --------------- | ------------------------------------------------------------------------------------------------------------ |
 | `provider`      | Required. `github`, `circleci`, or a list of both.                                                           |
 | `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                            |
+| `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).               |
 | `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                          |
 | `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                         |
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                |
@@ -176,14 +177,14 @@ workflows:
 
 Everything under `workflows.<name>` other than `jobs`:
 
-| Key                      | What it is                                                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                    |
-| `circleci`               | CircleCI workflow keys.                                                                                                 |
-| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.         |
-| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.  |
-| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                         |
-| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1 (unreleased). |
+| Key                      | What it is                                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                   |
+| `circleci`               | CircleCI workflow keys.                                                                                                |
+| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.        |
+| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`. |
+| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                        |
+| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.             |
 
 A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`.
 

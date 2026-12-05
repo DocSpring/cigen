@@ -11,7 +11,7 @@
 use crate::context::{CircleciContext, JobVariant};
 use crate::install::install_step;
 use crate::job::build_checkout_invocation;
-use crate::passes::{hash_step, is_planned, parallelism, record_steps};
+use crate::passes::{ToolchainCheck, hash_step, is_planned, parallelism, record_steps};
 use crate::setup_job::setup_executor;
 use crate::yaml::single;
 use anyhow::Result;
@@ -42,7 +42,15 @@ pub(crate) fn recorder_job(job: &JobDefinition, context: &CircleciContext) -> Va
         install_step(&context.version),
         hash_step(job, context),
     ];
-    steps.extend(record_steps(job));
+    // It doesn't install the job's toolchains: it checks the ones each container left in the
+    // workspace (`toolchains.rs`).
+    let check = if job.modules_digest.is_empty() {
+        ToolchainCheck::None
+    } else {
+        steps.push(crate::toolchains::attach_step());
+        ToolchainCheck::Containers(parallelism(job).unwrap_or(1))
+    };
+    steps.extend(record_steps(job, check));
     map.insert("steps".into(), Value::Sequence(steps));
     Value::Mapping(map)
 }

@@ -35,6 +35,10 @@ pub struct JobHash {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pipeline_values: BTreeMap<String, String>,
     pub hash: String,
+    /// Why the job never skips, though it has a hash: it gets no skip flow (`cigen::skip_flow`),
+    /// so it runs on every commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub always_runs: Option<String>,
     /// The exact Node release each Node version resolved to (`22` → `22.12.0`), which the
     /// planner hands the job. `cigen explain` names it in `also_hashed`.
     #[serde(skip)]
@@ -47,6 +51,14 @@ pub struct JobHash {
     /// jobs it needs run in or beside: their digests were resolved, and can move.
     #[serde(skip)]
     pub image_tags: Vec<String>,
+    /// The checksum each Rust channel resolved to while hashing the job, its needed jobs'
+    /// included (`stable` → sha256), which the planner hands the job (`CIGEN_RUST_CHANNELS`).
+    #[serde(skip)]
+    pub rust_channels: std::collections::BTreeMap<String, String>,
+    /// The job's own Rust channels among them: the toolchains it installs, which
+    /// `cigen check-toolchains` compares with what rustup installed before the job records.
+    #[serde(skip)]
+    pub own_rust_channels: std::collections::BTreeMap<String, String>,
 }
 
 /// One entry of a job's `inputs`.
@@ -63,6 +75,17 @@ pub struct PatternFiles {
     pub pattern: String,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
+    /// Submodules it counts, each by the commit it's pinned to, sorted
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<Submodule>,
+}
+
+/// A submodule an input counts: its path relative to the project root, and the commit the
+/// index pins it to.
+#[derive(Debug, Clone, Serialize)]
+pub struct Submodule {
+    pub path: String,
+    pub pin: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -82,6 +105,10 @@ pub struct DerivedPattern {
     pub reason: &'static str,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
+    /// Submodules it names itself, each by its pin: a pattern cigen adds never reaches inside
+    /// one
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<Submodule>,
 }
 
 impl DerivedPattern {
@@ -95,6 +122,7 @@ impl DerivedPattern {
             pattern: found.pattern,
             reason,
             files: found.files,
+            submodules: found.submodules,
         }
     }
 }
@@ -162,10 +190,13 @@ pub fn hash_job(
             .and_then(|value| value.as_object().cloned()),
         _ => None,
     };
+    // Forget what an earlier job resolved, so the record is this job's and its needs' alone.
+    let _ = super::floating::take_resolved_rust_channels();
     let (digest, mut explained) = JobHasher::new(config, base_dir, files)
         .with_pipeline_values(pipeline)
         .with_github_matrix_entry(github_entry)
         .explain(job_id, modules_digest)?;
+    explained.rust_channels = super::floating::take_resolved_rust_channels();
     explained.runs_matrix |= cigen_matrix;
     if let Some(entry) = matrix_entry {
         explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);

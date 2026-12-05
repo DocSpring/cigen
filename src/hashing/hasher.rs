@@ -4,8 +4,9 @@
 //! change to one of them must make it run too.
 
 use super::files::FileHasher;
-use super::job::{DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
+use super::job::{DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
 use super::needs;
+use super::patterns::Reach;
 use super::pipeline::PipelineValues;
 use crate::inputs;
 use crate::schema::CigenConfig;
@@ -13,6 +14,9 @@ use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+mod declared;
+mod needed;
 
 pub(super) struct JobHasher<'a, 'f> {
     pub config: &'a CigenConfig,
@@ -30,6 +34,9 @@ pub(super) struct JobHasher<'a, 'f> {
     github_entry: Option<serde_json::Map<String, serde_json::Value>>,
     /// The image tags (not digests) of every job hashed so far, the needed jobs' included.
     image_tags: std::collections::BTreeSet<String>,
+    /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
+    /// worked out on first use.
+    generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -44,6 +51,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             pipeline: &super::pipeline::NONE,
             github_entry: None,
             image_tags: Default::default(),
+            generated_needs: None,
         }
     }
 
@@ -75,49 +83,6 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         let explained = self.compute(job_id, generated_modules, entry)?;
         self.chain.pop();
         Ok(explained)
-    }
-
-    /// The raw digest of a job another job needs.
-    fn digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
-        if let Some(digest) = self.done.get(job_id) {
-            return Ok(digest.clone());
-        }
-        self.enter(job_id)?;
-        let matrix = self
-            .config
-            .jobs
-            .get(job_id)
-            .is_some_and(|job| job.matrix.is_some());
-        let digest = if matrix {
-            self.instances_digest(job_id)?
-        } else {
-            self.compute(job_id, None, None)?.0
-        };
-        self.chain.pop();
-        self.done.insert(job_id.to_string(), digest.clone());
-        Ok(digest)
-    }
-
-    /// A needed cigen `matrix:` job, hashed instance by instance (see `matrix::instances_digest`).
-    fn instances_digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
-        let (base_dir, chain, pipeline) = (self.base_dir, &self.chain, self.pipeline);
-        let files = &mut *self.files;
-        let mut image_tags = std::collections::BTreeSet::new();
-        let digest = super::matrix::instances_digest(self.config, job_id, |config| {
-            let mut hasher = JobHasher::new(config, base_dir, files).with_pipeline_values(pipeline);
-            hasher.chain = chain.clone();
-            let digest = hasher.compute(job_id, None, None)?.0;
-            image_tags.append(&mut hasher.image_tags);
-            Ok(digest)
-        });
-        self.image_tags.append(&mut image_tags);
-        digest
-    }
-
-    fn enter(&mut self, job_id: &str) -> Result<()> {
-        needs::check_chain(&self.chain, job_id)?;
-        self.chain.push(job_id.to_string());
-        Ok(())
     }
 
     fn compute(
@@ -173,7 +138,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         }
         let mut derived_patterns = Vec::new();
         for pattern in &derived.patterns {
-            let (digest, found) = self.patterns.hash(pattern, base_dir, self.files)?;
+            let (digest, found) =
+                self.patterns
+                    .hash(pattern, Reach::Literal, base_dir, self.files)?;
             hasher.update(b"\0module-input\0");
             hasher.update(pattern.as_bytes());
             hasher.update([0u8]);
@@ -204,8 +171,13 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // What each floating pin resolves to now: a new release changes the hash.
         let mut node_releases = std::collections::BTreeMap::new();
         let mut release_outputs = std::collections::BTreeMap::new();
+        let mut own_rust_channels = std::collections::BTreeMap::new();
         for pin in &derived.floating {
             let resolution = super::floating::resolve(pin);
+            if pin.toolchain == "rust" && super::floating::is_checksum(&resolution.value) {
+                // By the toolchain rustup installs: `update-hashes` names its file so.
+                own_rust_channels.insert(pin.rust_toolchain(), resolution.value.clone());
+            }
             if let Some(release) = &resolution.release {
                 node_releases.insert(pin.channel.clone(), release.clone());
                 if let Some(output) = &pin.output {
@@ -228,9 +200,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
         let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
 
-        // The jobs it needs, each by its whole hash (see `needs`).
+        // The jobs it needs as generated, its stage's included, each by its whole hash.
+        let job_needs = self.needs_of(job_id)?;
         let mut needs = Vec::new();
-        needs::hash_needs(job_id, &job.needs, &mut hasher, &mut |need| {
+        needs::hash_needs(job_id, &job_needs, &mut hasher, &mut |need| {
             let digest = self.digest(need)?;
             needs.push(NeededJob {
                 job: need.to_string(),
@@ -260,61 +233,13 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             matrix_entry: None,
             pipeline_values,
             hash: hex::encode(&digest),
+            always_runs: None,
             node_releases,
             release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
+            rust_channels: std::collections::BTreeMap::new(),
+            own_rust_channels,
         };
         Ok((digest, explained))
-    }
-
-    /// Hashes the job's `inputs` in order, returning each with the files it matched.
-    fn declared_inputs(
-        &mut self,
-        job_id: &str,
-        entries: &[String],
-        hasher: &mut Sha256,
-    ) -> Result<Vec<DeclaredInput>> {
-        let mut declared = Vec::new();
-        for entry in entries {
-            let (tag, name, digest, matched) = match entry.strip_prefix('@') {
-                Some(group) => {
-                    let mut list = self
-                        .config
-                        .input_group_patterns(group)
-                        .with_context(|| format!("Job '{job_id}' uses `@{group}`"))?;
-                    list.sort();
-                    let mut group_hasher = Sha256::new();
-                    group_hasher.update(group.as_bytes());
-                    group_hasher.update([0u8]);
-                    if list.is_empty() {
-                        group_hasher.update(b"empty-group");
-                    }
-                    let mut matched = Vec::new();
-                    for pattern in &list {
-                        let (digest, found) =
-                            self.patterns.hash(pattern, self.base_dir, self.files)?;
-                        group_hasher.update(pattern.as_bytes());
-                        group_hasher.update([0u8]);
-                        group_hasher.update(&digest);
-                        matched.push(found);
-                    }
-                    ("group", group, group_hasher.finalize().to_vec(), matched)
-                }
-                None => {
-                    let (digest, found) = self.patterns.hash(entry, self.base_dir, self.files)?;
-                    ("pattern", entry.as_str(), digest, vec![found])
-                }
-            };
-            hasher.update(tag.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(name.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(&digest);
-            declared.push(DeclaredInput {
-                entry: entry.clone(),
-                patterns: matched,
-            });
-        }
-        Ok(declared)
     }
 }

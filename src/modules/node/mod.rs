@@ -108,6 +108,9 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
     if !root.join(&package_json).is_file() {
+        if let Some(error) = super::in_unchecked_submodule(root, &path) {
+            return Err(error);
+        }
         bail!("there's no `package.json` in `{path}`; set `path:` to the directory that has it");
     }
     let version = Version::find(root, &path, params.version.as_deref(), &package_json)?;

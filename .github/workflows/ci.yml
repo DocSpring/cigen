@@ -22,7 +22,9 @@ jobs:
       plan_test: ${{ steps.decide.outputs.plan_test }}
       hash_test: ${{ steps.hashes.outputs.hash_test }}
       node_releases_clippy: ${{ steps.hashes.outputs.node_releases_clippy }}
+      rust_channels_clippy: ${{ steps.hashes.outputs.rust_channels_clippy }}
       node_releases_test: ${{ steps.hashes.outputs.node_releases_test }}
+      rust_channels_test: ${{ steps.hashes.outputs.rust_channels_test }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -33,9 +35,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -109,11 +109,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
@@ -153,9 +149,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -168,19 +162,17 @@ jobs:
           --modules-digest d84a94e18c02f9e3 \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_clippy }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_clippy }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_clippy }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
@@ -198,7 +190,11 @@ jobs:
       id: cigen_passed
       if: ${{ success() }}
       run: |
-        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        fi
+      env:
+        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_clippy != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
@@ -218,9 +214,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -240,11 +234,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Spelling
       run: sh scripts/tool typos
@@ -276,24 +266,21 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Regenerate workflows
       run: cigen generate
     - name: Check for uncommitted changes
       run: |
         # The checkout belongs to another user inside the container; git refuses it otherwise.
         git config --global --add safe.directory "$PWD"
-        if ! git diff --exit-code .github/workflows/; then
+        # `git status`, not `git diff`: a generated file nobody committed is out of sync too.
+        if [ -n "$(git status --porcelain -- .github/workflows/ .github/cigen/)" ]; then
+          git status --short -- .github/workflows/ .github/cigen/
+          git diff -- .github/workflows/ .github/cigen/
           echo "ERROR: Generated workflows are out of sync with .cigen config"
           echo "Please run 'cargo build --workspace && cargo run -- generate' and commit the changes"
           exit 1
@@ -315,9 +302,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -330,19 +315,17 @@ jobs:
           --modules-digest d84a94e18c02f9e3 \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_test }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_test }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Install Rust toolchain
       run: |
         rustup toolchain install
@@ -362,7 +345,11 @@ jobs:
       id: cigen_passed
       if: ${{ success() }}
       run: |
-        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        fi
+      env:
+        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}

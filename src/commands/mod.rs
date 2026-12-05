@@ -1,3 +1,4 @@
+mod check_toolchains;
 mod expand;
 mod explain;
 mod generate;
@@ -12,8 +13,10 @@ mod record;
 mod replay;
 pub mod report;
 mod store_env;
+mod unclaimed;
 mod validate;
 
+pub use check_toolchains::{CheckToolchainsArgs, check_toolchains_command};
 pub use expand::{DocumentFormat, ExpandArgs, expand_command};
 pub use explain::{ExplainArgs, explain_command};
 pub use generate::generate_command;
@@ -22,4 +25,5 @@ pub use modules::{ModulesCommand, modules_command};
 pub use plan::{PlanArgs, plan_command};
 pub use record::{RecordArgs, record_command};
 pub use replay::{ReplayArgs, replay_command};
+pub use unclaimed::{UnclaimedArgs, unclaimed_command};
 pub use validate::{ValidateArgs, validate_command};

@@ -1,8 +1,10 @@
 //! `cigen validate`: load the config and report every problem in it.
 
+use super::generate::project_root;
 use super::report::{OutputFormat, print_json};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use cigen::config::{ConfigErrors, find, load};
+use cigen::planning::warnings::nothing_planned;
 use clap::Args;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -23,6 +25,8 @@ struct Report<'a> {
     valid: bool,
     config: Option<&'a Path>,
     errors: &'a ConfigErrors,
+    /// Problems that don't stop it generating (`cigen generate` prints them too).
+    warnings: &'a [cigen::report::Warning],
 }
 
 /// Returns whether the config is valid. Errors in text form go to stderr through the caller,
@@ -35,7 +39,24 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     let result = path
         .as_ref()
         .map_err(Clone::clone)
-        .and_then(|path| load(path).map(|config| (config.jobs.len(), config.workflows.len())));
+        .and_then(|path| load(path).map(|config| (path, config)));
+    let warnings = match &result {
+        Ok((path, config)) => {
+            let config_file = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .with_context(|| format!("the config path has no file name: {}", path.display()))?;
+            nothing_planned(config, config_file, &project_root(path))?
+                .into_iter()
+                .map(|message| cigen::report::Warning {
+                    code: cigen::planning::warnings::CODE.to_string(),
+                    message,
+                })
+                .collect()
+        }
+        Err(_) => Vec::new(),
+    };
+    let result = result.map(|(_, config)| (config.jobs.len(), config.workflows.len()));
     match args.format {
         OutputFormat::Json => {
             let none = ConfigErrors(Vec::new());
@@ -43,6 +64,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                 valid: result.is_ok(),
                 config: path.as_deref().ok(),
                 errors: result.as_ref().err().unwrap_or(&none),
+                warnings: &warnings,
             })?;
             Ok(result.is_ok())
         }
@@ -53,6 +75,9 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                 "{} is valid: {jobs} job(s) in {workflows} workflow(s).",
                 path.display()
             );
+            for warning in &warnings {
+                eprintln!("warning: {}", warning.message);
+            }
             Ok(true)
         }
     }

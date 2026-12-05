@@ -49,9 +49,44 @@ workflows:
 A module's steps go after the checkout and the skip check, before the job's own steps. A module that saves a cache
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
+### Where module steps go
+
+To run a step of the job's own first, such as installing a native library a build needs, put a `- modules:` step where
+the modules' steps should go:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules: [rust]
+        inputs: ['src/**']
+        steps:
+          - run: sudo apt-get install -y libpq-dev
+          - modules: [rust]
+          - run: cargo test
+```
+
+`- modules: [rust]` places the modules named, in the order `modules:` lists them; `- modules: all` places every module
+the job lists. A module no `- modules:` step names keeps its place before the job's own steps. Steps a module adds after
+the job (a `save_cache`) stay at the end. The checkout and the skip check still come first, so a job that skips runs
+none of its steps, on either side of the marker.
+
+Where the marker is changes what the job runs, so moving it reruns the job. `cigen validate` refuses a marker that names
+a module the job doesn't list, places a module twice, is in a job with no modules or in a command's steps, or would run
+a module before one it needs (`playwright` before `node`, including a `playwright` left unplaced, so first, while `node`
+is placed later). A `- modules:` step has no other keys, so a CircleCI command named `modules` needs another name.
+
+A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which
+waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before the steps that use them: with
+`- modules: all` last, setup-node, setup-ruby and the services wait run after the job's own steps.
+
 Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
-the job's file and the fix. From 0.2.1 (unreleased, on `main`), it expands each module for every provider the config
+the job's file and the fix. From 0.2.1, it expands each module for every provider the config
 names, as `generate` does, so a module
 that fails for one provider (`services` on CircleCI with no job `image`) or two jobs whose modules add different services
 of the same name fail `validate` too. An unknown name suggests the closest one:
@@ -214,8 +249,8 @@ pinned, so neither moves the hash. GitHub Actions only, so far. Its full referen
 
 ## The `services` module
 
-> **Unreleased.** The `services` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it: there, define
-> services at the top level and name them in each job (see [services](/docs/jobs/#services)).
+> From 0.2.1. In 0.2.0, define services at the top level and name them in each job (see
+> [services](/docs/jobs/#services)).
 
 Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables
 the job connects with:
@@ -259,7 +294,7 @@ There's no default version. The hash holds the digest a tag such as `postgres:17
 
 ## The `kache` module
 
-> **Unreleased.** The `kache` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it.
+> From 0.2.1.
 
 Caches the job's Rust compiles with [kache](https://github.com/kunobi-ninja/kache), which wraps `rustc`. List it after
 the `rust` module:
@@ -302,7 +337,7 @@ aren't supported yet. Its full reference is
 
 ## The `ruby` module
 
-> **Unreleased.** The `ruby` module is on `main` and comes in 0.2.1. cigen 0.2.0 doesn't have it.
+> From 0.2.1.
 
 Installs Ruby, runs `bundle install` with the lockfile frozen, and caches the installed gems. For a project with these
 files:

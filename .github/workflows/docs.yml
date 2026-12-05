@@ -36,11 +36,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
@@ -78,11 +74,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Wait for CI checks to complete
       uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
@@ -104,11 +96,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Deploy to GitHub Pages
       uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

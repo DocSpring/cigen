@@ -196,10 +196,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -258,7 +258,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job api --modules-digest 3ce3afdb4a79e444)
+          hash=$(cigen hash --job api --modules-digest 3ce3afdb4a79e444 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/api.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/api"
           echo "Hash: $hash"
     - run:
@@ -304,6 +304,10 @@ jobs:
             circleci step halt
             exit 0
           fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/api.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/api")"; then
+            circleci step halt
+            exit 0
+          fi
           mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
           cp "${TMPDIR:-/tmp}/cigen/hashes/api" "${TMPDIR:-/tmp}/cigen/passed/api"
     - save_cache:
@@ -317,10 +321,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -379,7 +383,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest b0ccf93e2cdcc861)
+          hash=$(cigen hash --job test --modules-digest b0ccf93e2cdcc861 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -421,6 +425,10 @@ jobs:
           set -eu
           if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
             echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/test")"; then
             circleci step halt
             exit 0
           fi

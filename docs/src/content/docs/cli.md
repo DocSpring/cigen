@@ -26,7 +26,7 @@ cigen validate --format json       # the problems as data
 | `--format <format>`     | `text` (the default) or `json`.                                                                        |
 
 The top level is checked first, then each command, workflow and job on its own, so one broken job doesn't hide the
-problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1 (unreleased, on `main`), each
+problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1, each
 job's modules are expanded for every provider, as `generate` would, so a config that validates generates; 0.2.0 checks
 that each module loads, and a few module errors appear only at `generate`. Every unknown key is reported, each
 with its own suggestion, so one run lists them all. A file that isn't valid YAML stops loading at that file.
@@ -42,7 +42,9 @@ The config has 2 problems. `cigen validate --format json` lists them as data.
 ```
 
 With `--format json`, it prints one object on stdout, for agents and scripts. `line` is set for YAML syntax errors, and
-`suggestion` is `null` when there's nothing to suggest:
+`suggestion` is `null` when there's nothing to suggest. `warnings` lists problems that don't stop the config generating,
+each with a stable `code` ([warning codes](#warning-codes)) and its `message`; the text form prints them on stderr as
+`warning: …`, and so does `cigen generate`:
 
 ```json
 {
@@ -57,7 +59,8 @@ With `--format json`, it prints one object on stdout, for agents and scripts. `l
       "message": "unknown key `requires`",
       "suggestion": "`requires` is now `needs`."
     }
-  ]
+  ],
+  "warnings": []
 }
 ```
 
@@ -84,7 +87,8 @@ with `--format json`) prints a failure as JSON on stdout too, and exits 1. Logs 
 }
 ```
 
-The fields are the ones `validate` prints. `validate --format json` keeps its own `{valid, config, errors}` object. A
+The fields are the ones `validate` prints. `validate --format json` keeps its own `{valid, config, errors, warnings}`
+object. A
 provider plugin's error has the code `provider_error`, the provider's own code in `provider_code`
 (`GITHUB_GENERATE_ERROR`), and its fix hint as the suggestion. Any other failure (the file system, the network) is one
 error with the code `error`, no file or path, and the whole message. A command line clap can't parse (an unknown
@@ -92,40 +96,56 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 
 `code` is a stable name to match on: a code never changes meaning once released; new ones may be added.
 
-| Code                       | What it means                                                             |
-| -------------------------- | ------------------------------------------------------------------------- |
-| `config_not_found`         | No config at the path given, or none in the project                       |
-| `both_layouts`             | Both a `cigen.yml` and a `.cigen/` directory                              |
-| `unreadable`               | A config file or directory that can't be read                             |
-| `invalid_yaml`             | A file that isn't valid YAML                                              |
-| `matrix_value_rewritten`   | A matrix value YAML would read as something other than what's written     |
-| `not_a_mapping`            | A file or key that must be a mapping and isn't                            |
-| `non_string_key`           | A key or name that isn't a string                                         |
-| `invalid_file_name`        | A file name that isn't valid UTF-8                                        |
-| `defined_twice`            | The same key, or job id, defined in two places                            |
-| `missing_config_file`      | A `.cigen/` directory with no `config.yml`                                |
-| `unknown_key`              | A key cigen doesn't know, usually with the key it may be                  |
-| `invalid_value`            | A value of the wrong type or form                                         |
-| `no_provider`              | No CI provider configured                                                 |
-| `unknown_provider`         | A provider cigen doesn't have                                             |
-| `reserved_name`            | A job id starting with `cigen_`, which cigen keeps for its own jobs       |
-| `unknown_job`              | A job that isn't defined                                                  |
-| `no_jobs`                  | The config defines no jobs                                                |
-| `needs_itself`             | A job that needs itself                                                   |
-| `unknown_need`             | A job that needs a job that isn't defined                                 |
-| `matrix_and_strategy`      | A job with both a cigen `matrix:` and a GitHub `strategy`                 |
-| `invalid_condition`        | A workflow condition with no kind, or an empty expression                 |
-| `unsupported_condition`    | A workflow condition its provider can't evaluate                          |
-| `invalid_input`            | An `input_groups` entry or a job's input pattern that isn't valid         |
-| `unknown_input_group`      | A job input naming an `@group` that isn't defined                         |
-| `insecure_pass_store`      | A `pass_store` URL that can't carry the run's token                       |
-| `unused_pass_store`        | A `pass_store` no workflow uses                                           |
-| `no_planner`               | `skip: planner` where there's no planner                                  |
-| `unknown_module`           | A module that isn't in the registry                                       |
-| `unknown_module_parameter` | A module parameter the module doesn't take                                |
-| `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong |
-| `provider_error`           | A provider plugin's own error, with its code in `provider_code`           |
-| `error`                    | Any other failure                                                         |
+| Code                       | What it means                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `config_not_found`         | No config at the path given, or none in the project                               |
+| `both_layouts`             | Both a `cigen.yml` and a `.cigen/` directory                                      |
+| `unreadable`               | A config file or directory that can't be read                                     |
+| `invalid_yaml`             | A file that isn't valid YAML                                                      |
+| `matrix_value_rewritten`   | A matrix value YAML would read as something other than what's written             |
+| `not_a_mapping`            | A file or key that must be a mapping and isn't                                    |
+| `non_string_key`           | A key or name that isn't a string                                                 |
+| `invalid_file_name`        | A file name that isn't valid UTF-8                                                |
+| `defined_twice`            | The same key, or job id, defined in two places                                    |
+| `missing_config_file`      | A `.cigen/` directory with no `config.yml`                                        |
+| `unknown_key`              | A key cigen doesn't know, usually with the key it may be                          |
+| `invalid_value`            | A value of the wrong type or form                                                 |
+| `no_provider`              | No CI provider configured                                                         |
+| `unknown_provider`         | A provider cigen doesn't have                                                     |
+| `reserved_name`            | A job id starting with `cigen_`, which cigen keeps for its own jobs               |
+| `unknown_job`              | A job that isn't defined                                                          |
+| `no_jobs`                  | The config defines no jobs                                                        |
+| `needs_itself`             | A job that needs itself                                                           |
+| `unknown_need`             | A job that needs a job that isn't defined                                         |
+| `matrix_and_strategy`      | A job with both a cigen `matrix:` and a GitHub `strategy`                         |
+| `invalid_condition`        | A workflow condition with no kind, or an empty expression                         |
+| `unsupported_condition`    | A workflow condition its provider can't evaluate                                  |
+| `invalid_input`            | An `input_groups` entry or a job's input pattern that isn't valid                 |
+| `unknown_input_group`      | A job input naming an `@group` that isn't defined                                 |
+| `insecure_pass_store`      | A `pass_store` URL that can't carry the run's token                               |
+| `unused_pass_store`        | A `pass_store` no workflow uses                                                   |
+| `no_planner`               | `skip: planner` where there's no planner                                          |
+| `unknown_module`           | A module that isn't in the registry                                               |
+| `unknown_module_parameter` | A module parameter the module doesn't take                                        |
+| `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong         |
+| `module_placement`         | A `- modules:` step that can't place its modules                                  |
+| `reusable_caller`          | A job that calls a reusable workflow and has a key only a job with steps can have |
+| `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs               |
+| `provider_error`           | A provider plugin's own error, with its code in `provider_code`                   |
+| `error`                    | Any other failure                                                                 |
+
+`module_placement` is for a `- modules:` step that parses but can't be placed. One that doesn't parse
+(`- modules: node`, or `modules: all` beside another key) is an `invalid_value` at the job.
+
+## Warning codes
+
+A warning doesn't stop the config generating. Its `code` is stable in the same way as an error's.
+
+| Code                 | What it means                                                                                                                                                                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nothing_planned`    | A `skip: planner` workflow whose planner can plan none of its jobs, so every job runs every time; the message gives each job's reason ([checkout options](/docs/skipping/#checkout-options))                                                                              |
+| `untrusted_checkout` | A workflow that keeps passes in the GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (`pull_request_target`, `issue_comment`, `workflow_run`), which could save a pass the default branch trusts ([skipping](/docs/skipping/)) |
+| `workflow_size`      | A GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file ([skipping](/docs/skipping/#installing-cigen-on-the-runner))                                                                                                                                |
 
 ## `cigen generate`
 
@@ -149,9 +169,8 @@ generating again changes nothing.
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
 With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
-warnings, each with a stable code. Today the one warning is `untrusted_checkout`: a workflow that keeps passes in the
-GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (see
-[skipping](/docs/skipping/)). Providers report errors only. A failure prints [errors as JSON](#errors-as-json).
+warnings, each with a stable [code](#warning-codes); a GitHub workflow over the 512,000 bytes GitHub allows a
+workflow file fails generation. Providers report errors only. A failure prints [errors as JSON](#errors-as-json).
 
 ```json
 {
@@ -169,19 +188,21 @@ cigen hash --job test
 cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 ```
 
-| Option                               | What it does                                                                                                                                                                                                                                       |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--job <id>`                         | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                                                                                             |
-| `-p`, `--pattern <glob>`             | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`.                                                                                                          |
-| `--config <path>`                    | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                                                                                                                                 |
-| `--base-dir <dir>`                   | The project root that globs are relative to. Default `.`.                                                                                                                                                                                          |
-| `--output <name>`                    | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                                                                                                                                     |
-| `--cache <file>`                     | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                                                                                                                                  |
-| `--matrix <json>`                    | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash.                                      |
-| `--pipeline-value <name>=<value>`    | A CircleCI pipeline value as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name, and the rest is the value, whatever it holds. Repeat it for more values.                                                      |
-| `--uses-pipeline-value <job>=<name>` | A job, by config id, that uses a pipeline value. The value goes into that job's hash, and so into the hash of every job that needs it. A value a job uses that no `--pipeline-value` gives is an error.                                            |
-| `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation (a cigen bug) and still prints its own.                                                                                                         |
-| `--node-releases <json>`             | The Node releases a planner resolved the job's Node versions to (`{"22": "v22.12.0"}`). The job hashes those rather than a release published since. With `--output`, each resolved release is written as `node_release_<digest>` for `setup-node`. |
+| Option                               | What it does                                                                                                                                                                                                                                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--job <id>`                         | Hash a job, by its id in the config (`build/test`): its inputs, its definition and its [derived inputs](/docs/inputs/#derived-inputs).                                                                                                                                                                      |
+| `-p`, `--pattern <glob>`             | Hash the files these globs match, with the same [rules as inputs](/docs/inputs/). Repeat it for more globs. Used when there's no `--job`.                                                                                                                                                                   |
+| `--config <path>`                    | The config for `--job`. Default: the one in `--base-dir`. Elsewhere, its modules are checked against `--base-dir`.                                                                                                                                                                                          |
+| `--base-dir <dir>`                   | The project root that globs are relative to. Default `.`.                                                                                                                                                                                                                                                   |
+| `--output <name>`                    | Also write `name=<hash>` to `$GITHUB_OUTPUT`, when that's set.                                                                                                                                                                                                                                              |
+| `--cache <file>`                     | Keep per-file hashes in this file, keyed by size and modification time, to hash faster next time.                                                                                                                                                                                                           |
+| `--matrix <json>`                    | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash.                                                                                               |
+| `--pipeline-value <name>=<value>`    | A CircleCI pipeline value as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name, and the rest is the value, whatever it holds. Repeat it for more values.                                                                                                               |
+| `--uses-pipeline-value <job>=<name>` | A job, by config id, that uses a pipeline value. The value goes into that job's hash, and so into the hash of every job that needs it. A value a job uses that no `--pipeline-value` gives is an error.                                                                                                     |
+| `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation, naming the reason when it knows one (an image tag that moved, a Rust channel the job resolved itself), and still prints its own.                                                                        |
+| `--node-releases <json>`             | The Node releases a planner resolved the job's Node versions to (`{"22": "v22.12.0"}`). The job hashes those rather than a release published since. With `--output`, each resolved release is written as `node_release_<digest>` for `setup-node`.                                                          |
+| `--rust-channels <json>`             | The manifests a planner resolved the job's floating Rust channels to, as channel → sha256 (`{"stable": "3f…"}`); also read from `CIGEN_RUST_CHANNELS`. The job hashes those without fetching them. A channel it doesn't name, or a value that isn't 64 hex digits, the job resolves itself, with a warning. |
+| `--toolchains <file>`                | Write the sha256 each of the job's own floating Rust channels hashed to this JSON file, with the job's hash, for `cigen check-toolchains` to check before the job records its pass.                                                                                                                         |
 
 Patterns that match no files hash to the word `empty`.
 
@@ -195,7 +216,9 @@ generated CircleCI config passes them in each hash step and in the setup job's `
 A job that uses a floating Rust channel (`stable`, `nightly`, `1.80`) fetches what the channel points to now from
 `static.rust-lang.org` and hashes that, and one whose `node` module has a loose version on GitHub (`22`, `lts/*`, an
 `engines.node` range) hashes the newest release in `nodejs.org/dist/index.json` that the version takes in, so a new
-release changes the hash. If the fetch fails, it warns and the hash is one no other run gets, so the job runs. See [floating toolchains](/docs/skipping/#floating-toolchains).
+release changes the hash. If the fetch fails, it warns and the hash is one no other run gets, so the job runs. A
+planned job hashes the Rust manifests its plan resolved (`--rust-channels`) and fetches none. See
+[floating toolchains](/docs/skipping/#floating-toolchains).
 
 ## `cigen explain`
 
@@ -280,6 +303,44 @@ With `--format json`, it prints one object with `job`, `workflow`, `inputs` (eac
 `hash`), `also_hashed`, `runs_matrix`, `matrix_entry` (the entry given, or `null`) and `hash`. An unknown job is an
 error that suggests the closest id.
 
+## `cigen unclaimed`
+
+Lists the files git tracks that no job's hash reads: a file a job uses but doesn't list as an input is a false skip
+waiting to happen, since changing it doesn't rerun the job. Add each file a job uses to its `inputs`, and list the rest
+under [`unclaimed`](/docs/inputs/#unclaimed-files).
+
+```sh
+cigen unclaimed
+cigen unclaimed --format json   # the same, as data
+cigen unclaimed --check         # exit 1 if any file is unclaimed, for CI
+```
+
+| Option                  | What it does                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`.                                         |
+| `--base-dir <dir>`      | The project root, whose tracked files are listed. Default `.`.                        |
+| `--format <format>`     | `text` (the default) or `json`.                                                       |
+| `--check`               | Exit 1 when any file is unclaimed. Without it, the command exits 0 whatever it finds. |
+
+A file is claimed when a job's hash reads it, exactly as [`cigen explain`](#cigen-explain) lists them: its declared
+inputs, and the toolchain pins, lockfiles, module files and files named in its steps that cigen derives. Each instance
+of a [`matrix:`](/docs/jobs/#matrix) job counts, since each can have its own inputs. The config's own files (the
+`cigen.yml`, or everything in `.cigen/`) are counted apart: they reach each hash through the job's definition. Floating
+toolchains aren't resolved, so it needs no network, and nothing it does changes a hash. Untracked files aren't listed.
+
+```text
+$ cigen unclaimed
+2 of 40 tracked files are unclaimed: no job's hash reads them (31 read by a job's hash, 5 in the config, 2 under `unclaimed`).
+  docs/guide.md
+  scripts/release.sh
+
+Add each file a job uses to its `inputs`, and list the rest under `unclaimed`.
+```
+
+An `unclaimed` glob that matches no tracked file is named, since it may be stale. With `--format json`, it prints one
+object with `files` (the unclaimed files, sorted), the counts `tracked`, `claimed`, `config` and `ignored`, and
+`unused_patterns`.
+
 ## `cigen expand`
 
 Prints the whole config as one `cigen.yml`, the way the loader sees it: a `.cigen/` directory's files merged into one
@@ -332,7 +393,7 @@ config with problems prints the same errors as `cigen validate` and nothing on s
 
 ## `cigen modules`
 
-From 0.2.1 (unreleased, on `main`). Lists the [modules](/docs/modules/) a job can name under `modules:`, or shows one:
+From 0.2.1. Lists the [modules](/docs/modules/) a job can name under `modules:`, or shows one:
 its parameters with their defaults and meanings, then its README. It reads the registry the module docs are generated
 from, so it always matches the cigen you run, and needs no config.
 
@@ -367,7 +428,7 @@ options below, it runs the steps of a planner in CI.
 
 ### Locally
 
-From 0.2.1 (unreleased, on `main`). `cigen plan` reads the config, works out the jobs the GitHub provider would
+From 0.2.1. `cigen plan` reads the config, works out the jobs the GitHub provider would
 generate, and prints, workflow by workflow, each job with its hash and what the planner does with it. Each job comes
 after the jobs it needs. It changes nothing and reads no pass store: the GitHub Actions cache can't be read from your
 machine. So a job that the planner looks up is shown with its key and the conditions it runs under, never as skipped.
@@ -430,7 +491,7 @@ rest) are errors without `--github-hashes` or `--github-decide`, and `--workflow
 
 ### On CircleCI
 
-The two halves of a CircleCI setup job that skips jobs which already passed. From 0.2.1 (unreleased, on `main`), the
+The two halves of a CircleCI setup job that skips jobs which already passed. From 0.2.1, the
 CircleCI provider's setup job calls both (see [skipping on CircleCI](/docs/skipping/#on-circleci)), and `--job` takes
 `<name>:<id>`; in 0.2.0 no generated job calls it, and `--job` takes the config id.
 
@@ -479,7 +540,7 @@ runs a matrix and gets no `--matrix` gets a warning: its hash is the job's, whic
 ### On GitHub Actions
 
 Two more modes are the steps of the GitHub planner job (`cigen_plan`), which plans a whole workflow before any job
-starts. A workflow with [`skip: planner`](/docs/skipping/#the-planner) runs them, from 0.2.1 (unreleased).
+starts. A workflow with [`skip: planner`](/docs/skipping/#the-planner) runs them, from 0.2.1.
 
 ```sh
 cigen plan --github-hashes --github-job build --github-job test:build/test
@@ -498,9 +559,9 @@ behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event
 | --------------------------------------- | ------------------------------------------------------------------------------------ |
 | `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.     |
 | `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.            |
-| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                    |
-| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                                   |
-| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                                 |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                      |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                     |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.            |
 | `--run-attempt <n>`                     | `github.run_attempt`.                                                                |
 | `--force <value>`                       | `true` runs every job.                                                               |
 | `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                      |
@@ -536,6 +597,29 @@ given an empty hash (one that didn't pass) is skipped. No generated workflow use
 | `--job <name>=<hash>` | A job that passed, by its generated name, at its hash. |
 | `--generation <n>`    | The key generation. Default `0`.                       |
 
+## `cigen check-toolchains`
+
+Checks, before a job records its pass, that the Rust toolchains it installed are the ones its hash covered. The file is
+the one `cigen hash --toolchains` wrote: the job's hash, and each floating channel that hash resolved, with the
+manifest's sha256 (`{"hash": "…", "toolchains": {"stable": "…"}}`). `--hash` is the job's hash, which the file must
+name, so a step that overwrote the file can't make the job record.
+
+```sh
+cigen check-toolchains "$RUNNER_TEMP/cigen-toolchains.json" --hash "$JOB_HASH"
+```
+
+For each toolchain it reads the start of the manifest checksum rustup kept when it installed or updated it
+(`$RUSTUP_HOME/update-hashes/<channel>-<host>`, `~/.rustup` by default). The host is the one the toolchain names
+(`stable-aarch64-apple-darwin`), else rustup's default host (`rustup show`) when it has the channel for several. It
+exits 0 when every one matches, or when the file names none. On a mismatch, or when it can't tell, it prints a
+warning annotation naming the toolchain and both checksums and exits 1, and the generated record step then records
+nothing, so the job runs again next time. A missing or unreadable file can't tell: the hash step always writes one, so
+something removed it. Nor can a file that names another hash, or an empty `--hash`. The job's own result doesn't change. Generated workflows run it in each module job's record
+step, with the file outside the checkout (`$RUNNER_TEMP` on GitHub, `$TMPDIR` on CircleCI), where a `git clean`
+doesn't reach it. A CircleCI job with `parallelism` records through a separate job: each container saves rustup's
+`update-hashes` to the workspace, and the recorder checks every container's against the file, recording nothing if any
+is missing or differs.
+
 ## `cigen replay`
 
 Estimates how many job runs cigen would have skipped over the project's git history, with no CI. It's an estimate from
@@ -553,3 +637,4 @@ cigen replay --last 200 --config ../my-cigen.yml --format json
 | `CIGEN_PLUGIN_DIR`    | The directory that holds the provider binaries.                                               |
 | `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`.            |
 | `CIGEN_NODE_DIST_URL` | Where loose Node versions are resolved (its `index.json`). Default `https://nodejs.org/dist`. |
+| `CIGEN_RUST_CHANNELS` | The Rust manifests a planner resolved, for `cigen hash --rust-channels`.                      |

@@ -83,6 +83,14 @@
       "additionalProperties": true,
       "default": {}
     },
+    "unclaimed": {
+      "description": "Globs of tracked files no job needs as an input, on purpose (a README, docs, generated\nCI config): `cigen unclaimed` doesn't report them. Hashes don't change with it.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "workflows": {
       "description": "Workflows, by name",
       "type": "object",
@@ -94,6 +102,13 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "AllModules": {
+      "description": "The word `all`.",
+      "type": "string",
+      "enum": [
+        "all"
+      ]
+    },
     "Artifact": {
       "description": "Artifact definition",
       "type": "object",
@@ -369,6 +384,22 @@
         },
         {
           "type": "string"
+        }
+      ]
+    },
+    "ModulePlacement": {
+      "description": "The modules a `- modules:` step places: every module the job lists, or the ones named.",
+      "anyOf": [
+        {
+          "description": "`all`: every module the job lists",
+          "$ref": "#/$defs/AllModules"
+        },
+        {
+          "description": "The modules to place here, by name",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       ]
     },
@@ -809,6 +840,18 @@
           },
           "required": [
             "save_cache"
+          ]
+        },
+        {
+          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. Only in\na job's own `steps:`; generation replaces it with the modules' steps.",
+          "type": "object",
+          "properties": {
+            "modules": {
+              "$ref": "#/$defs/ModulePlacement"
+            }
+          },
+          "required": [
+            "modules"
           ]
         },
         {

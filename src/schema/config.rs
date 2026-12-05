@@ -6,6 +6,7 @@ use crate::config::suggest::closest;
 use crate::config::{ConfigError, ErrorCode};
 
 use super::command::CommandDefinition;
+use super::github_job::{container_image_conflict, reusable_caller_errors};
 use super::install::CigenInstall;
 use super::job::Job;
 use super::workflow::{WorkflowConditionKind, WorkflowConfig};
@@ -19,6 +20,9 @@ pub struct CigenConfig {
 
     /// Named groups of inputs, referenced from jobs as `@name`
     pub input_groups: BTreeMap<String, Vec<String>>,
+
+    /// Globs of files no job needs as an input, on purpose (`cigen unclaimed`)
+    pub unclaimed: Vec<String>,
 
     /// Service containers jobs can name
     pub services: Mapping,
@@ -58,7 +62,7 @@ impl CigenConfig {
     /// Checks across jobs and workflows. `broken` names jobs that exist but failed to parse,
     /// so naming one in `needs` isn't reported again. Errors carry key paths, not files.
     pub fn validate(&self, broken: &BTreeSet<String>) -> Vec<ConfigError> {
-        let mut errors = Vec::new();
+        let mut errors = super::placement::validate(self);
         if self.jobs.is_empty() && broken.is_empty() {
             errors.push(
                 ConfigError::new(ErrorCode::NoJobs, "the config defines no jobs")
@@ -112,6 +116,11 @@ impl CigenConfig {
                     .suggest("Use one: put every dimension in `matrix:`, or every one in `github: { strategy: { matrix } }`."),
                 );
             }
+        }
+
+        for (job_id, job) in &self.jobs {
+            errors.extend(reusable_caller_errors(job_id, job));
+            errors.extend(container_image_conflict(job_id, job));
         }
 
         let providers = self.get_providers();

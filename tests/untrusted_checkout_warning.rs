@@ -12,7 +12,9 @@ const HEAD: &str = "${{ github.event.pull_request.head.sha }}";
 
 /// The warnings `cigen generate` prints for a config whose workflow `ci` has `on` and job
 /// `build` has `job`'s YAML, with `top` at the top of `config.yml`. A `top` that names a pass
-/// store makes `ci` a `skip: planner` workflow.
+/// store makes `ci` a `skip: planner` workflow. The planner leaves out a job that checks out
+/// another `ref`, and a workflow with nothing planned has its own warning (`nothing_planned`):
+/// that one is left out.
 fn warnings(top: &str, on: &str, job: &str) -> String {
     let repo = FixtureRepo::new();
     let planner = if top.contains("pass_store") {
@@ -27,15 +29,18 @@ fn warnings(top: &str, on: &str, job: &str) -> String {
         )
         .write(".cigen/workflows/ci/jobs/build.yml", job);
     let output = cigen()
-        .args(["generate", "--config", ".cigen"])
+        .args(["generate", "--config", ".cigen", "--format", "json"])
         .current_dir(repo.path())
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stderr)
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    report["warnings"]
+        .as_array()
         .unwrap()
-        .lines()
-        .filter(|line| line.starts_with("warning:"))
+        .iter()
+        .filter(|warning| warning["code"] != "nothing_planned")
+        .map(|warning| warning["message"].as_str().unwrap().to_string())
         .collect::<Vec<_>>()
         .join("\n")
 }

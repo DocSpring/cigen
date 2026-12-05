@@ -4,19 +4,12 @@ description:
   A skipped GitHub job no longer needs a runner, CircleCI jobs skip, and a new Rust or Node release reruns the jobs that
   use it. What's in cigen 0.2.1, and what still doesn't work.
 published: 2026-12-05
-draft: true
 ---
-
-<!--
-Draft until 0.2.1 is tagged. Before publishing:
-- mockci changes (#101, #112) are test-harness only and stay out of the post.
-- Check every link and the install line against the released docs, and set `published` to the release date.
--->
 
 cigen 0.2.1 is out. In the [0.2.0 release](/blog/cigen-0-2-0/), a skipped job still started a GitHub runner, and
 CircleCI jobs didn't skip at all. This one adds a planner that decides before any GitHub job starts, adds skipping on
 CircleCI and on Windows runners, fixes the false skip we warned about in 0.2.0's limits (a new Rust or Node release
-didn't rerun anything), and makes matrix entries skip one by one.
+didn't rerun anything) and [six more](#six-false-skips-fixed) found since, and makes matrix entries skip one by one.
 
 ```sh
 curl -fsSL https://cigen.dev/install.sh | sh
@@ -34,11 +27,12 @@ exists gets no runner at all. A `cigen_gate` job, the one check to require, fail
 and records the passes of the jobs that ran. If the planner itself fails, every job runs.
 
 The cost is one small job (checkout, install and hashing) before any other job starts. Some jobs aren't planned and run
-as they would without it: jobs with no inputs, jobs that run GitHub's own matrix, jobs with `checkout` options, jobs on
-Windows runners or on a runner cigen can't resolve (`runs-on: ${{ inputs.runner }}`, which might be Windows), and jobs
-whose `if:` calls `failure()`, `always()` or `cancelled()`. Every job the first four need runs too, on every commit, so
-a `test` job without inputs or with a GitHub matrix keeps the `build` job it needs from ever skipping. Give it inputs,
-or use a cigen `matrix:` instead of GitHub's: each instance is planned on its own.
+as they would without it: jobs with no inputs, jobs that run GitHub's own matrix, jobs whose `checkout` options give
+other files than the planner's own checkout (another `ref`, a sparse tree, full history), jobs on Windows runners or on
+a runner cigen can't resolve (`runs-on: ${{ inputs.runner }}`, which might be Windows), and jobs whose `if:` calls
+`failure()`, `always()` or `cancelled()`. Every job the first four need runs too, on every commit, so a `test` job
+without inputs or with a GitHub matrix keeps the `build` job it needs from ever skipping. Give it inputs, or use a cigen
+`matrix:` instead of GitHub's: each instance is planned on its own.
 [The planner](/docs/skipping/#the-planner) has the details.
 
 ## CircleCI jobs skip
@@ -115,12 +109,41 @@ Changing a link's target reruns the job, even when the target is outside the job
 directory stopped `cigen hash` ("Is a directory"), so every job whose inputs included one failed (#97). A link that
 leaves the project or dangles now hashes instead of failing.
 
-## A false skip fixed
+## Six false skips fixed
 
 **A job that needs a job without `inputs`.** Such a job, whether it needs it directly or through other jobs, now always
 runs, on GitHub, on CircleCI and in `cigen replay`. The job without inputs runs on every commit, so what it hands on can
 change while the dependent's own hash stays the same; in 0.2.0 the dependent could skip on a stale result. A need on the
 `cigen_install` job doesn't count. Give the needed job `inputs` and both skip again.
+
+**A job in a stage that needs another stage.** Such a job now hashes the earlier stage's jobs, which the generated CI
+already made it wait for. In 0.2.0 its hash read only the `needs:` it wrote, so a change to an earlier stage's job could
+leave it skipping on a stale result. If one of those jobs has no `inputs`, the job now runs on every commit, as above.
+
+**Background steps.** A job that runs a step in the background (`background: true`) now waits for it before recording
+its pass. A background step's failure fails the job only when something waits for it, so in 0.2.0 the job could record
+a pass first and later skip on it.
+
+**A checkout of another tree.** A job whose checkout takes another `ref`, `path` or `repository`, a sparse tree or its
+submodules, under `checkout:` or in an `actions/checkout` step, or sets such an option from an expression, now always
+runs, and so does every job that needs it. Its hash read the ref's files, or not all of this commit's, so in 0.2.0 a
+commit that changed the job, or only moved a submodule's pin, could skip on an old pass. `cigen explain` says such a job
+never skips.
+
+**Local actions.** A step that uses an action from its own repository as `uses: $/path` now hashes the action's files,
+as `uses: ./path` already did; in 0.2.0, editing such an action could skip the job. Both forms also hash what the
+action's `action.yml` uses in turn (nested local actions and the files its steps name) and the symlinks in its
+directory, by what they point at. A local action now hashes only when it's YAML and shell: a JavaScript action, or one
+with Python, Ruby, PowerShell or a binary among its files, makes the job run every time, with a warning. So does an
+action cigen can't follow, such as a `uses:` it can't place, a link out of the repository, or a script that finds its
+own location or uses the action's path in a way cigen can't read. `uses: ./` now resolves from the repository's root, as
+GitHub does.
+
+**Submodules.** A glob that reaches inside a submodule (`vendor/lib/**/*.c`, `**/*.c`) matched nothing there, and a link
+into a submodule that wasn't checked out hashed the same whatever its pin, so moving the pin could skip the job. Both
+now count the submodule's pin, and so do a file a step names inside a submodule and a local action that is one. A glob
+that can match anywhere (a leading `**`, or a bare name such as `README.md`) counts every submodule's pin; anchor it
+with `/` to avoid that.
 
 ## The node module follows patches and local packages
 
@@ -151,6 +174,8 @@ and step `env` values may be numbers or booleans. The full list is in the
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
   (`file:/opt/lib`, `link:~/lib`), since cigen can't hash it. Move it into the project.
 - Jobs whose `node` module has a loose Node version get a new hash once, and again with each matching Node release.
+- A job with a step that uses a local action written in anything but YAML and shell, a JavaScript action included, now
+  runs on every commit, where it used to skip.
 - On CircleCI, the `node` module needs the job's image tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`): a moving tag (`cimg/node:22`, `node:lts`) fails generation, since the job would keep skipping
   on a Node it never ran on. A digest-pinned image only has to match.
@@ -168,11 +193,21 @@ and step `env` values may be numbers or booleans. The full list is in the
 ## What doesn't work yet
 
 - On GitHub Actions, the planner is opt-in. Without `skip: planner`, a skipped job still starts a runner. Under it, the
-  jobs it can't plan (no inputs, GitHub's own matrix, `checkout` options, a Windows runner or one cigen can't resolve,
-  an `if:` with `failure()`, `always()` or `cancelled()`) still start one, and every job the first four need runs on
-  every commit. Giving a job inputs, or a cigen `matrix:` in place of GitHub's, lets its needs skip. A job that a
-  Windows job needs can check its own pass with `skip: in_job`.
+  jobs it can't plan (no inputs, GitHub's own matrix, `checkout` options that change the files, a Windows runner or one
+  cigen can't resolve, an `if:` with `failure()`, `always()` or `cancelled()`) still start one, and every job the first
+  four need runs on every commit. Giving a job inputs, or a cigen `matrix:` in place of GitHub's, lets its needs skip. A
+  job that a Windows job needs can check its own pass with `skip: in_job`.
 - A job that needs a job without `inputs`, directly or through other jobs, always runs, on both providers.
+- A job whose checkout takes another `ref`, `path` or `repository`, a sparse tree or its submodules always runs, and so
+  does every job that needs it ([checkout options](/docs/skipping/#checkout-options)).
+- A step that uses a local action written in anything but YAML and shell (a JavaScript action, a Python script) makes
+  its job run every time. A shell action can still reach files cigen doesn't hash in a few ways, and then editing the
+  action can still skip the job: a step `shell:` other than bash or sh, a backslash-continued line or a backtick in a
+  `run:` line, a path into the action from the workspace or through `working-directory:`, a `sh` or `bash` that isn't
+  the system's (the action's own `bin/sh`, a `PATH=` before it), or an alias or function named `sh`, `bash` or `source`.
+  [Derived inputs](/docs/inputs/#derived-inputs) lists them, and a fix is planned for 0.2.2.
+- A job that calls a reusable workflow (`uses:` in its `github:` block) always runs, and so does every job that needs
+  it, even under the planner: cigen doesn't hash the workflow it calls.
 - On CircleCI, some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>` or
   `<< pipeline.number >>`, picks its executor with a pipeline value or uses an orb you haven't listed as reading no
   pipeline values, and a few other uses ([skipping on CircleCI](/docs/skipping/#on-circleci)). CircleCI's cache is

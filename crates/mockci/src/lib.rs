@@ -22,6 +22,7 @@ mod interrupt;
 mod job;
 mod job_env;
 mod job_if;
+mod local_action;
 mod oidc;
 mod permissions;
 mod report;
@@ -34,6 +35,7 @@ mod state;
 pub mod workflow;
 mod yaml;
 
+pub use cache::CACHE_PATH_MISSING;
 pub use checks::{Check, Checks};
 pub use circleci::PipelineReport;
 pub use db::CacheEvent;

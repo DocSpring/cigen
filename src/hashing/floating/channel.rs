@@ -27,6 +27,14 @@ pub fn floating(spec: &str) -> Option<String> {
     floats.then(|| channel.to_string())
 }
 
+/// The host a floating toolchain names after its channel (`aarch64-apple-darwin` in
+/// `stable-aarch64-apple-darwin`), if any.
+pub fn host(spec: &str) -> Option<String> {
+    floating(spec)?;
+    let (_, host) = spec.trim().split_once('-')?;
+    (!host.is_empty()).then(|| host.to_string())
+}
+
 /// The channel a toolchain file names: the `channel` of `rust-toolchain.toml`'s `[toolchain]`
 /// table, or a legacy `rust-toolchain` file's single line. `None` when it names no channel
 /// (only `path`, a custom toolchain).
@@ -58,7 +66,25 @@ fn is_year(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::floating;
+    use super::{floating, host};
+
+    #[test]
+    fn a_floating_toolchain_keeps_its_host() {
+        assert_eq!(
+            host("stable-aarch64-apple-darwin").as_deref(),
+            Some("aarch64-apple-darwin")
+        );
+        assert_eq!(
+            host("1.80-x86_64-unknown-linux-gnu").as_deref(),
+            Some("x86_64-unknown-linux-gnu")
+        );
+        assert_eq!(host("stable"), None);
+        assert_eq!(
+            host("nightly-2026-12-01-aarch64-apple-darwin"),
+            None,
+            "dated: doesn't float"
+        );
+    }
 
     #[test]
     fn channels_and_minor_versions_float() {

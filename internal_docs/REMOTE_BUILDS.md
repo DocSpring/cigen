@@ -13,6 +13,7 @@ scripts/on-dev sh -c 'cargo test --lib modules::ruby; cargo test --test module_r
 scripts/on-dev fetch integration_tests     # copy paths back from the box after a refresh
 scripts/on-dev sync                        # only copy the checkout to every box
 scripts/on-dev clean                       # delete this checkout's copy and its target/ on every box
+scripts/on-dev clean --merged              # delete every finished or gone worktree's copy on every box
 ```
 
 One cargo test filter applies to every test binary it runs: `cargo test --lib modules::ruby --test module_ruby` runs no
@@ -21,9 +22,14 @@ so they share one slot and one copy.
 
 ## What it does
 
-1. Takes a build slot with `fleetlayer lease run`: from the pool `.dev-host` names, or whichever of its boxes' kinds is
-   free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light slot (`<kind>-light`), since they don't link.
+1. Takes a build slot with `fleetlayer lease run`: this machine's kind first and then the pool `.dev-host` names, or
+   whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light
+   slot (`<kind>-light`), since they don't link.
    The slot is released when the command ends, however it ends.
+   A run of the whole workspace's tests (`task ci`, `task test`, or `cargo test` with no `-p`, `--test`, `--lib`,
+   `--bin`, `--doc`, `--example` or `--bench`) first takes the `cigen-workspace-test` lease, which allows two at once
+   across the fleet, and only then asks for the build slot, so it holds none while it waits. Without that kind (outside
+   the fleet), it says so and goes straight on.
 2. Copies the checkout (the one the current directory is in, a worktree included) to
    `/opt/code/cigen/checkouts/<machine>-<checkout>` on the box the slot is on, by content and without `.git`, leaving
    out what `.gitignore` lists. The copy's `target/` stays there, so later runs build incrementally.
@@ -54,9 +60,16 @@ pool <lease pool>
 - `<lease kind>` is the box's lease kind; its light kind is `<lease kind>-light`. A box with no light kind takes its
   light runs on its heavy kind.
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
-- The `pool` line is optional. With it, the slot comes from that pool, which picks a free box; when the pool hands out a
-  box no line names, the script leaves that kind out and asks the pool again. Without it, the slot is any of the lines'
-  kinds.
+- The `pool` line is optional. With it, the run asks for the `local` lines' kinds and then the pool
+  (`fleetlayer lease run <local kind> --or <pool>`): this machine's slot if one is free, else a box the pool picks by
+  its tiers. A light run asks for the light kinds and `<pool>-light`. Fleetlayer refuses a pool beside one of its own
+  members, so a `local` kind that's in the pool is left to the pool, and no other line's kind is asked beside it.
+  When the pool hands out a box no line names, the script leaves that kind out and asks again.
+  Without it, the slot is any of the lines'
+  kinds. `fleetlayer lease run` takes at most five kinds, so with more than five lines a run asks for five:
+  `local` first, then the four others with the most slots free now (from `fleetlayer lease list`; for a light run,
+  the box's light kind where it has one), ties going in an order that moves with each run. So an empty box is never
+  left out, and every box gets used. `sync` and `clean` still reach every line.
 
 Without `.dev-host`, `scripts/on-dev` stops and says to write one or to run the command on this machine, and the commit
 hook runs cargo here as before.
@@ -66,7 +79,13 @@ hook runs cargo here as before.
 - A remote box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from
   rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
-- Each checkout's copy keeps its own `target/`: run `scripts/on-dev clean` when a worktree is merged.
+- Each checkout's copy keeps its own `target/`, which grows to 20-25 GB: run `scripts/on-dev clean` when a worktree
+  is merged. Each copy's `.on-dev-owner` names the machine and the worktree it came from, and
+  `scripts/on-dev clean --merged` deletes, on every box, this machine's copies of worktrees that are gone (no checkout
+  at that path any more) or done: no uncommitted changes, merged into their repository's `origin/main` but not at its
+  tip (a worktree just branched keeps its warm copy), and never a main checkout. A copy a lease names, or whose
+  worktree a run holds the lock of, stays. So does a copy with no owner (made before owners): it's listed with its
+  size, to delete by hand.
 - Stopping a run (Ctrl-C, or `kill` with INT or TERM) withdraws its lease if it's still waiting, or releases it.
 - Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
   checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy

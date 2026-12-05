@@ -43,7 +43,7 @@ workflows:
 | `steps`     | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
 | `needs`     | Jobs that must finish first: one id or a list.                                                      |
 | `inputs`    | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1 (unreleased).        |
+| `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                     |
 | `services`  | Names from the top-level `services`.                                                                |
 | `matrix`    | Run the job once per combination of values. See below.                                              |
 | `packages`  | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
@@ -55,6 +55,38 @@ workflows:
 
 Any other key is an error that says what to write instead.
 
+## Calling a reusable workflow
+
+A job whose `github:` block has `uses:` calls a [reusable workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations).
+GitHub runs no steps in such a job and refuses `runs-on`, so cigen generates only its `github:` keys and `needs`:
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      build:
+        image: rust:latest
+        steps:
+          - run: cargo build
+      fuzzing:
+        needs: [build]
+        github:
+          uses: ./.github/workflows/fuzzing.yml
+          if: github.event_name == 'pull_request'
+          with: { rounds: 3 }
+          secrets: inherit
+```
+
+Its `github:` block may have only the keys GitHub allows on a calling job: `name`, `uses`, `with`, `secrets`,
+`strategy`, `needs`, `if`, `concurrency`, `permissions` and `cache-mode`. It can't have `steps`, `inputs`, `image`,
+`services`, `env`, `checkout`, `modules`, `artifacts` or `skip`: the config check refuses them (`reusable_caller`).
+
+A caller always runs, and under `skip: planner` so does every job it needs. cigen doesn't hash the reusable workflow's
+file or its jobs, so what the caller does can change on any commit: every job that needs a caller, directly or through
+other jobs, always runs too, and the planner never plans it.
+
 ## `image`
 
 - **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15` or `windows-latest` becomes `runs-on`. Anything
@@ -65,7 +97,29 @@ Any other key is an error that says what to write instead.
   to choose the tag yourself. To use a machine or macOS executor instead, leave `image` unset and set `machine`, `macos` or
   `executor` in the job's `circleci:` block.
 
-To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block.
+To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
+`image`, on that runner.
+
+For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
+its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be
+the same one, or the config check says to keep one. The options are part of the job's hash. The `credentials` don't
+reach the lookup of the image's digest, which is anonymous: a private image runs its job every time unless it's pinned
+by digest (see [moving image tags](/docs/skipping/#moving-image-tags)).
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        image: golang:1.24
+        github:
+          container:
+            options: --security-opt seccomp=unconfined
+        steps:
+          - run: go test ./...
+```
 
 ## `needs`
 
@@ -73,7 +127,8 @@ To choose a GitHub runner for a container job, set `runs-on` in the job's `githu
 keep the dependencies. A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
 would (see [inputs](/docs/inputs/)). A job that a matrix runs in several stages (`- { stage: us }`, `- { stage: eu }`,
 with `stage_prefix` on) is needed stage by stage: a job in the `us` stage needs `us_build`, and a job in a stage `build`
-has no instance in (an approval in `review`) needs every instance.
+has no instance in (an approval in `review`) needs every instance. A job in a workflow stage that `needs` another
+stage needs every job in that stage, as generated, and hashes them like the jobs it names itself.
 
 ## Services
 
@@ -107,7 +162,7 @@ workflows:
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
 
-From 0.2.1 (unreleased, on `main`), every name in a job's `services` must be defined under the top-level `services`,
+From 0.2.1, every name in a job's `services` must be defined under the top-level `services`,
 and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
 0.2.1, defines Postgres, Redis and MySQL services for you.
 

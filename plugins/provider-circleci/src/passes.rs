@@ -107,7 +107,16 @@ fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String 
             shell_quote(&literal(&job.matrix_entry))
         ));
     }
+    if !job.modules_digest.is_empty() {
+        command.push_str(&format!(" --toolchains \"{}\"", toolchains_file(job)));
+    }
     command
+}
+
+/// Where a job with modules writes its Rust channels and the manifests it hashed
+/// (`cigen hash --toolchains`), for `cigen check-toolchains` before it records.
+pub(crate) fn toolchains_file(job: &JobDefinition) -> String {
+    format!("${{TMPDIR:-/tmp}}/cigen/toolchains/{}.json", job.id)
 }
 
 /// `value` with each `<<` escaped as `\<<`, which CircleCI turns back into `<<` when it compiles
@@ -151,10 +160,43 @@ pub(crate) fn hash_step(job: &JobDefinition, context: &CircleciContext) -> Value
     run_step("Hash inputs", &command, None)
 }
 
-/// After every step succeeded: the pass record, unless this is a fork build.
-pub(crate) fn record_steps(job: &JobDefinition) -> Vec<Value> {
+/// Which Rust toolchains a job checks before it records (`cigen check-toolchains`).
+pub(crate) enum ToolchainCheck {
+    /// A job without modules hashes none.
+    None,
+    /// A job with modules that records itself checks the toolchains it installed.
+    Own,
+    /// A recorder checks the toolchains each of its job's containers installed, from the
+    /// workspace (`toolchains.rs`); a container that left none fails the check.
+    Containers(u64),
+}
+
+/// After every step succeeded: the pass record, unless this is a fork build. A job with
+/// modules records only when the Rust toolchains it installed are the ones its hash covered;
+/// otherwise it halts with its result kept, records nothing, and runs again next time.
+pub(crate) fn record_steps(job: &JobDefinition, check: ToolchainCheck) -> Vec<Value> {
+    let file = toolchains_file(job);
+    let hash = format!(
+        "--hash \"$(cat \"${{TMPDIR:-/tmp}}/cigen/hashes/{}\")\"",
+        job.id
+    );
+    let halt = "  circleci step halt\n  exit 0\n";
+    let check = match check {
+        ToolchainCheck::None => String::new(),
+        ToolchainCheck::Own => {
+            format!("if ! cigen check-toolchains \"{file}\" {hash}; then\n{halt}fi\n")
+        }
+        ToolchainCheck::Containers(containers) => {
+            let nodes: Vec<String> = (0..containers).map(|node| node.to_string()).collect();
+            format!(
+                "for node in {}; do\n  if ! RUSTUP_HOME=\"{}/$node\" cigen check-toolchains \"{file}\" {hash}; then\n    circleci step halt\n    exit 0\n  fi\ndone\n",
+                nodes.join(" "),
+                crate::toolchains::CONTAINERS_DIR.replace("{job}", &job.id),
+            )
+        }
+    };
     let command = format!(
-        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
+        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\n{check}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
         job.id
     );
     let mut save = Mapping::new();

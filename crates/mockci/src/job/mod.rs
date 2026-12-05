@@ -1,19 +1,24 @@
 //! Runs one job: its steps in order with GitHub's `if:`, `continue-on-error`, outputs and
 //! environment rules, then the post steps actions left behind.
 
+mod background;
+mod group;
 mod interrupt;
+mod snapshot;
 mod state;
+mod step;
 
-use crate::actions::{self, PostStep};
+use step::run_or_start;
+
+use crate::actions::PostStep;
 use crate::event::Event;
 use crate::expr::{self, Value};
 use crate::interrupt::Interruption;
 use crate::job_env;
 use crate::report::{JobReport, Outcome, StepReport};
-use crate::shell;
 use crate::sim::Simulator;
 use crate::workflow::{Job, Step, Workflow};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use state::State;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -82,6 +87,8 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         container: job.container.clone(),
         services: job.services.clone(),
         runner_os: job.runner_os(),
+        pending: Vec::new(),
+        groups: Default::default(),
     };
     for (name, value) in workflow.env.iter().chain(&job.env) {
         let scope = state.scope(ctx, &github, needs, &BTreeMap::new());
@@ -93,6 +100,9 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         run_step(ctx, job, step, &github, needs, &mut state)
             .with_context(|| format!("in step `{}` of job `{}`", step.display_name(), job.id))?;
     }
+    // GitHub runs an implicit `wait-all` before any post-job cleanup.
+    background::wait_for_the_rest(ctx, job, &mut state)
+        .with_context(|| format!("in the implicit wait-all of job `{}`", job.id))?;
     for (name, post) in std::mem::take(&mut state.posts).into_iter().rev() {
         let outcome = if state.failed || state.cancelled {
             Outcome::Skipped
@@ -151,84 +161,8 @@ fn run_step(
     needs: &Value,
     state: &mut State,
 ) -> Result<()> {
-    let name = step.display_name();
-    let scope = state.scope(ctx, github, needs, &BTreeMap::new());
-    if !expr::evaluate_condition(step.condition.as_deref(), &scope)? {
-        state.record(
-            step,
-            name,
-            Outcome::Skipped,
-            Outcome::Skipped,
-            String::new(),
-            BTreeMap::new(),
-        );
-        return Ok(());
+    if let Some(group) = &step.group {
+        return group::run_group(ctx, job, step, group, github, needs, state);
     }
-    // Only a step that starts can be stopped: one its `if` skips never runs, and the run then
-    // fails, saying the interruption never happened.
-    if let Some((_, kind)) = ctx
-        .interrupt
-        .filter(|(at, _)| !state.cancelled && *at == name)
-    {
-        interrupt::interrupt(job, step, name, kind, state);
-        return Ok(());
-    }
-    let step_env = step
-        .env
-        .iter()
-        .map(|(k, v)| Ok((k.clone(), expr::interpolate(v, &scope)?)))
-        .collect::<Result<BTreeMap<_, _>>>()?;
-    let scope = state.scope(ctx, github, needs, &step_env);
-    let name = expr::interpolate(&name, &scope)?;
-
-    let (success, log, outputs) = if let Some(uses) = &step.uses {
-        let with = step
-            .with
-            .iter()
-            .map(|(k, v)| Ok((k.clone(), expr::interpolate(v, &scope)?)))
-            .collect::<Result<BTreeMap<_, _>>>()?;
-        let result = actions::run(uses, &with, ctx)?;
-        state.env.extend(result.env);
-        if let Some(post) = result.post {
-            state.posts.push((name.clone(), post));
-        }
-        (result.success, result.log, result.outputs)
-    } else {
-        let script = expr::interpolate(step.run.as_deref().unwrap_or_default(), &scope)?;
-        let mut env = state.defaults.clone();
-        env.extend(state.env.clone());
-        env.extend(step_env);
-        let cwd = match &step.working_directory {
-            Some(dir) => ctx.workspace.join(expr::interpolate(dir, &scope)?),
-            None => ctx.workspace.clone(),
-        };
-        let shell = step.shell.as_deref().or(job.shell.as_deref());
-        if shell.is_none() && job.runner_os() == "Windows" {
-            // GitHub runs it with PowerShell there, which mockci can't.
-            bail!(
-                "step `{name}` of job `{}` has no `shell:` on a Windows runner, where GitHub runs it with PowerShell; mockci runs only `shell: bash` (Git Bash) there",
-                job.id
-            );
-        }
-        let result = shell::run(&script, shell, &cwd, &env, &state.path, &ctx.temp)?;
-        state.env.extend(result.env);
-        state.path.extend(result.path);
-        (result.success, result.log, result.outputs)
-    };
-
-    let outcome = if success {
-        Outcome::Success
-    } else {
-        Outcome::Failure
-    };
-    let conclusion = if !success && step.continue_on_error {
-        Outcome::Success
-    } else {
-        outcome
-    };
-    if conclusion == Outcome::Failure {
-        state.failed = true;
-    }
-    state.record(step, name, outcome, conclusion, log, outputs);
-    Ok(())
+    run_or_start(ctx, job, step, github, needs, state, false)
 }

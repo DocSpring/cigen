@@ -42,7 +42,7 @@ steps:
 | A command name, such as `- setup_db`         | The command's steps | The command                             |
 | A CircleCI step, such as `- store_artifacts` | An error            | Passed through unchanged                |
 
-From 0.2.1 (unreleased, on `main`), a step's `env` values, like a job's, may be text, numbers or booleans (`THREADS: 4`,
+From 0.2.1, a step's `env` values, like a job's, may be text, numbers or booleans (`THREADS: 4`,
 passed on as `'4'`), and a list, a mapping or an empty value is an error that names the key. In 0.2.0 every value must
 be text: quote it (`THREADS: '4'`).
 
@@ -112,6 +112,47 @@ workflows:
           - run: make test
             when: always
 ```
+
+### GitHub step groups
+
+On GitHub, a step can run in the background (`background: true`), and GitHub's
+[step groups](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsparallel)
+pass through as written: `parallel:` runs a list of steps at once and waits for them all, and `wait:`, `wait-all:` and
+`cancel:` wait for or stop background steps. A step in a `parallel:` group is written like any other step, in GitHub's
+form or cigen's (`run: { name, command }`), or as a command, whose steps join the group; a group can't hold another
+group. Their steps are part of the job's hash like any other.
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      lint:
+        image: node:24
+        inputs: ['src/**']
+        steps:
+          - run: npm ci
+          - parallel:
+              - name: Lint JS
+                run: npm run lint:js
+              - name: Lint CSS
+                run: npm run lint:css
+          - name: Start the server
+            id: server
+            run: npm start
+            background: true
+          - run: npm run test:e2e
+          - cancel: server
+```
+
+When the job finds its pass and skips, each step inside a `parallel:` group gets the skip condition; `wait:`, `wait-all:`
+and `cancel:` steps get none, as GitHub doesn't allow `if:` on them, and they wait for or stop steps that were skipped. A
+background step that fails fails the job only at the next wait, so a job that runs a step in the background gets a
+`wait-all:` step before it records its pass. cigen's end-to-end tests run such a job in mockci, its GitHub Actions
+simulator, in both skip modes: the wait brings in the background step's results, a rerun skips, and a background
+failure records no pass.
 
 ## Commands
 

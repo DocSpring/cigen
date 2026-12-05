@@ -31,6 +31,11 @@ pub struct ConfigDocument {
     #[serde(default)]
     pub input_groups: BTreeMap<String, Vec<String>>,
 
+    /// Globs of tracked files no job needs as an input, on purpose (a README, docs, generated
+    /// CI config): `cigen unclaimed` doesn't report them. Hashes don't change with it.
+    #[serde(default)]
+    pub unclaimed: Vec<String>,
+
     /// Service containers jobs can name, passed to the provider as written
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]

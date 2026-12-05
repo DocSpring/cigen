@@ -1,6 +1,7 @@
 //! What the parser accepts: the keys GitHub allows at each level, runner labels, and
 //! `timeout-minutes`.
 
+use crate::yaml::{check_keys, optional_scalar};
 use anyhow::{Context, Result, bail};
 use serde_yaml::{Mapping, Value as Yaml};
 
@@ -44,6 +45,7 @@ pub(super) const STEP_KEYS: &[&str] = &[
     "continue-on-error",
     "working-directory",
     "timeout-minutes",
+    "background",
 ];
 
 /// GitHub-hosted, larger and third-party runner labels never contain `:` or `/`; a value
@@ -81,4 +83,43 @@ pub(super) fn timeout_minutes(map: &Mapping) -> Result<Option<String>> {
         bail!("`timeout-minutes: {text}` must be more than 0");
     }
     Ok(Some(text))
+}
+
+/// `defaults.run` of a workflow or job mapping.
+#[derive(Default)]
+pub(super) struct RunDefaults {
+    pub(super) shell: Option<String>,
+    pub(super) working_directory: Option<String>,
+}
+
+/// GitHub allows only these under `defaults.run`. It evaluates expressions in them (`github`,
+/// `vars` and `inputs`, and at job level `needs`, `strategy` and `matrix` too); mockci refuses them.
+pub(super) fn run_defaults(map: &Mapping) -> Result<RunDefaults> {
+    let Some(defaults) = map.get("defaults") else {
+        return Ok(RunDefaults::default());
+    };
+    check_keys(
+        defaults
+            .as_mapping()
+            .context("`defaults` must be a mapping")?,
+        &["run"],
+        "defaults",
+    )?;
+    let run = match defaults.get("run") {
+        None => return Ok(RunDefaults::default()),
+        Some(Yaml::Mapping(run)) => run,
+        Some(_) => bail!("`defaults.run` must be a mapping"),
+    };
+    check_keys(run, &["shell", "working-directory"], "defaults.run")?;
+    let value = |key: &str| -> Result<Option<String>> {
+        let value = optional_scalar(run, key)?;
+        if value.as_deref().is_some_and(|value| value.contains("${{")) {
+            bail!("mockci doesn't evaluate expressions in `defaults.run.{key}` yet");
+        }
+        Ok(value)
+    };
+    Ok(RunDefaults {
+        shell: value("shell")?,
+        working_directory: value("working-directory")?,
+    })
 }
