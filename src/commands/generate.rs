@@ -78,6 +78,7 @@ pub fn generate_command(
             .files
             .iter()
             .map(|(path, content)| (path.as_str(), content.as_str())),
+        &config_path,
     )?;
     for warning in size_warnings {
         cigen::report::warn(

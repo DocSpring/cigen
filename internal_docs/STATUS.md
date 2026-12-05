@@ -365,11 +365,14 @@ What the code does today, checked against the code in December 2026. Where cigen
       workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
       each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
       resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
-      planner's gate job get the scripts inline. `cigen generate` refuses a workflow over GitHub's 512,000-byte limit
-      on a workflow file (`workflow_too_large`; measured on 5 Dec 2026: a one-job workflow padded with comment lines
-      ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
-      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script makes
-      the pass): inlined in every job, the scripts once took a real
+      planner's gate job get the scripts inline. A `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them;
+      whether a Windows job could then use them is untested. The install step passes its version, and `install.sh`
+      fails on another (`tests/workflow_size.rs`, `install.rs`'s tests). `cigen generate` refuses a workflow over
+      GitHub's 512,000-byte limit on a workflow file (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with
+      `cigen generate --format json`, not validate, as the way to get it as data; measured on 5 Dec 2026: a one-job
+      workflow padded with comment lines ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
+      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script writes
+      the job's marker and makes the pass): inlined in every job, the scripts once took a real
       repository's workflow past the limit.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
