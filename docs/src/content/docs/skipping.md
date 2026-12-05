@@ -305,10 +305,10 @@ file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with
 - Before a job records its pass, `cigen check-toolchains` checks that the toolchain rustup installed is the one its hash
   covered: rustup keeps the start of the sha256 of each channel manifest it installs from
   (`$RUSTUP_HOME/update-hashes/<channel>-<host>`). If they differ (a mirror or CDN that lags, or a toolchain already on
-  a self-hosted runner that `rustup update` didn't move), or rustup kept none, or a step removed the record of what the
-  job hashed, the job records nothing, with a warning,
-  and runs again next time. Its own result doesn't change. On CircleCI, a job with `parallelism` records through a
-  separate job that doesn't install the toolchain, so its pass isn't checked.
+  a self-hosted runner that `rustup update` didn't move), or rustup kept none, or a step removed or overwrote the record
+  of what the job hashed, the job records nothing, with a warning, and runs again next time. Its own result doesn't
+  change. On CircleCI, a job with `parallelism` records through a separate job, which checks each container's
+  toolchains: if one container's differ or are missing, the job records nothing.
 - `cigen explain` shows what each channel resolved to, under the inputs it hashed. It resolves the same way as
   `cigen hash`, so the two give the same hash.
 - [`cigen replay`](/docs/replay/) resolves each channel as of each commit's date instead.
