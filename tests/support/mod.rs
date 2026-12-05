@@ -21,6 +21,7 @@ pub mod replay;
 pub mod ruby;
 pub mod rust_planned;
 pub mod skip;
+pub mod submodule;
 
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};
