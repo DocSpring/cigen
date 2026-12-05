@@ -17,9 +17,12 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
 1. **Compute source hash.** `cigen hash --job <id>` hashes the job's inputs and writes the result to a step output.
    `<id>` is the job's id in the config: a job in `jobs/build/test.yml` is generated as `test` (or `build_test` with
    `stage_prefix`), and hashed as `build/test`. cigen keeps its state in the checkout, under `.cigen/cache/`,
-   `.cigen/skip-cache/` and, with an install job, `.cigen/bin/`, and this step adds them to the repository's
-   `.git/info/exclude`, so a step that fails on
-   untracked files (`git status --porcelain`, `git ls-files --others --exclude-standard`) doesn't see them.
+   `.cigen/skip-cache/` and, with an install job, `.cigen/bin/`. The step before this one, which puts cigen on the
+   runner, adds them to the repository's `.git/info/exclude`, so a step that fails on untracked files
+   (`git status --porcelain`, `git ls-files --others --exclude-standard`) doesn't see them, in a job that hashes its
+   inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
+   `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. A read-only `info/exclude` gets a warning,
+   not a failed step.
 2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A

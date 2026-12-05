@@ -338,9 +338,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
     (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
-    is generated as `test` or `build_test`, and `cigen_install` finds its job the same way; the step first adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to
-    the repository's `info/exclude`, found with `git rev-parse --git-path`, so untracked-file checks don't see cigen's
-    state), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
+    is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
     on GitHub (`expand_for` in `src/modules/expand/github.rs`), for Windows runners, whose default shell is PowerShell
     (#45: on Windows the install step installs the `pc-windows-msvc` release, Arm from a `uname -s` ending in
@@ -355,9 +353,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
     waits for its required checks, which report only on `merge_group`. A scheduled run never skips, and still
     records its pass.
-    - The install script, the record step's script and act's Node step run from files `cigen generate` writes beside the
-      workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
-      each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
+    - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
+      Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
+      `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`), each written only when a step runs it, so
+      each step is one line. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
+      with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
+      repository's `info/exclude` (found with `git rev-parse --git-path`; a newline first when the last line lacks one,
+      and a warning rather than a failure when it can't write), so untracked-file checks don't see cigen's state; the
+      entries are anchored to the root, so state under a `working-directory` isn't covered. A job on Windows (or a runner cigen can't
       resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
       planner's gate job get the scripts inline. `cigen generate` refuses a workflow over GitHub's 512,000-byte limit
       on a workflow file (`workflow_too_large`; measured on 5 Dec 2026: a one-job workflow padded with comment lines
@@ -640,7 +643,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   changes a file and checks whether the hash changes. The same tree hashes the same in git and outside it; the
   `windows` job in cigen's own CI runs these tests and the library's on `windows-latest`.
 - `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on untracked files
-  passes: cigen's state under `.cigen/` is excluded, the cigen an install job hands on (`.cigen/bin/`) included.
+  passes: cigen's state under `.cigen/` is excluded, the cigen an install job hands on (`.cigen/bin/`) included, in a
+  job without inputs too, on a run after a skipped one, and under `skip: planner`.
+- `tests/state_exclude.rs`: the exclude lines add each entry once, keep a last line without a newline whole, work
+  from a subdirectory, do nothing outside git, and warn rather than fail on a read-only `info/exclude`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other

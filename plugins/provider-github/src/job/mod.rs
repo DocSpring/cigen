@@ -178,7 +178,10 @@ pub(crate) fn render_job(
     // the release that generated the workflow (for jobs that check their inputs).
     if has_download_step {
         steps.push(Value::Mapping(with_shell(shell, download_cigen_step())));
-        steps.push(Value::Mapping(with_shell(shell, prepare_cigen_step())));
+        steps.push(Value::Mapping(with_shell(
+            shell,
+            prepare_cigen_step(scripts),
+        )));
     } else if (skip_flow.is_some() || planned)
         && let Install::Release { version } = &context.install
     {
