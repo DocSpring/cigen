@@ -104,9 +104,10 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         "actions/cache/save" => {
             check_inputs(name, with, CACHE_INPUTS)?;
             let paths = cache::parse_paths(required(with, "path")?)?;
-            ctx.cache()
+            let said = ctx
+                .cache()
                 .save(required(with, "key")?, &paths, &ctx.save_scope())?;
-            Ok(ActionResult::ok("cache saved"))
+            Ok(ActionResult::ok(said))
         }
         "actions/upload-artifact" => {
             check_inputs(name, with, UPLOAD_INPUTS)?;
