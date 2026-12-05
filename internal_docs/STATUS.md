@@ -156,14 +156,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   and an unknown job. The DAG resolves `after` to instances, less any a consuming need or stage need also names
   (`src/orchestrator/dag.rs`). Only the planner's closure changes: `--github-decide` takes `--after JOB=AFTER`
   (`plan_github/decide.rs`, emitted by `planner/plan_job.rs`; an edge that isn't also a `--needs` edge is an error),
-  CircleCI's continue plan takes the same flag (`plan_circleci/`, emitted by `setup_job.rs`), and the local plan
+  CircleCI's continue plan takes the same flag (`plan_circleci/`, emitted by `setup_job.rs`; an approval in `after`
+  still counts as waited on, so it never leaves while the job runs: `plan_circleci/after_tests.rs`), and the local plan
   (`src/planning/local.rs`) skips those edges, each saying why ("`x` is in `y`'s `after`: `y` consumes nothing from
   it"). `cigen explain` lists them apart from needs, and their `NeededJob` carries `after: true`, which is hashed
   (moving a job between the lists reruns the dependent once). After matrix instances and modules are expanded for each
   provider, `src/orchestrator/after_checks.rs` refuses an edge (`after_consumed`, in `generate`, `plan` and `validate`)
   across which it sees consumption: a `needs` context read naming the job, or one it can't tie to a job, anywhere in the
   dependent's config but its other provider's block; a download against an upload (by name, `pattern` matching any) or
-  `artifacts:`; a restore key or `restore-keys` prefix that could find a saved key (`after_checks/keys.rs`: text,
+  `artifacts:`, in the `after` job or any job upstream of it the dependent doesn't need through a consuming need of its
+  own (`producers`: they skip with it); a restore key or `restore-keys` prefix that could find a saved key
+  (`after_checks/keys.rs`: text,
   expressions compared as written, unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails
   on a miss or whose `cache-hit` is read when the `after` job saves any cache; the `cigen_install` job; and on
   CircleCI `attach_workspace` against a `persist_to_workspace` in the `after` job or upstream of it. Consumption it

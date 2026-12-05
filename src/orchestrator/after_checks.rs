@@ -31,7 +31,7 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
             let Some(after) = config.jobs.get(after_id) else {
                 continue;
             };
-            for reason in reasons(config, provider, &used, after_id, after) {
+            for reason in reasons(config, provider, &used, dependent_id, after_id, after) {
                 let message =
                     format!("job `{dependent_id}` has `{after_id}` in its `after`, but {reason}");
                 let error = ConfigError::new(ErrorCode::AfterConsumed, message.clone())
@@ -94,6 +94,7 @@ fn reasons(
     config: &CigenConfig,
     provider: &str,
     used: &Uses,
+    dependent_id: &str,
     after_id: &str,
     after: &Job,
 ) -> Vec<String> {
@@ -103,26 +104,30 @@ fn reasons(
         reasons.push(format!("reads `{}` from it", read.text));
     }
 
-    let produced = Uses::of(after, provider);
-    if let Some(download) = used.downloads.iter().find(|download| {
-        produced
-            .uploads
-            .iter()
-            .any(|upload| scan::same_artifact(download, upload))
-            || !after.artifacts.is_empty()
-    }) {
-        reasons.push(format!(
-            "downloads {} and `{after_id}` uploads artifacts",
-            download
-                .as_deref()
-                .map_or("every artifact".to_string(), |name| format!(
-                    "artifact `{name}`"
-                ))
-        ));
-    }
-
-    if let Some(reason) = cache_reason(&used.caches, &produced.caches, after_id) {
-        reasons.push(reason);
+    // What could be missing when the dependent runs and `after` skips: its uploads and saves,
+    // and those of every job upstream of it that only it kept running.
+    for (producer_id, label) in producers(config, dependent_id, after_id) {
+        let producer = &config.jobs[&producer_id];
+        let produced = Uses::of(producer, provider);
+        if let Some(download) = used.downloads.iter().find(|download| {
+            produced
+                .uploads
+                .iter()
+                .any(|upload| scan::same_artifact(download, upload))
+                || !producer.artifacts.is_empty()
+        }) {
+            reasons.push(format!(
+                "downloads {} and {label} uploads artifacts",
+                download
+                    .as_deref()
+                    .map_or("every artifact".to_string(), |name| format!(
+                        "artifact `{name}`"
+                    ))
+            ));
+        }
+        if let Some(reason) = cache_reason(&used.caches, &produced.caches, &label) {
+            reasons.push(reason);
+        }
     }
 
     if let CigenInstall::Job(install) = &config.cigen_install
@@ -150,7 +155,7 @@ fn reasons(
     reasons
 }
 
-fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], after_id: &str) -> Option<String> {
+fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], label: &str) -> Option<String> {
     let saved: Vec<&str> = saves
         .iter()
         .flat_map(|cache| cache.saves.iter().map(String::as_str))
@@ -161,7 +166,7 @@ fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], after_id: &str) -> Op
     for restore in restores {
         if restore.depends_on_hit {
             return Some(format!(
-                "a cache restore fails on a miss or reads `cache-hit`, and `{after_id}` saves caches"
+                "a cache restore fails on a miss or reads `cache-hit`, and {label} saves caches"
             ));
         }
         for save in &saved {
@@ -171,7 +176,7 @@ fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], after_id: &str) -> Op
                 .find(|key| keys::could_match(key, save, restore.prefix_only))
             {
                 return Some(format!(
-                    "restores cache key `{key}`, which could find `{after_id}`'s `{save}`"
+                    "restores cache key `{key}`, which could find the key `{save}` that {label} saves"
                 ));
             }
             if let Some(key) = restore
@@ -180,12 +185,44 @@ fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], after_id: &str) -> Op
                 .find(|key| keys::could_match(key, save, true))
             {
                 return Some(format!(
-                    "restores cache key prefix `{key}`, which could find `{after_id}`'s `{save}`"
+                    "restores cache key prefix `{key}`, which could find the key `{save}` that {label} saves"
                 ));
             }
         }
     }
     None
+}
+
+/// The jobs whose uploads and saves may be missing when `dependent_id` runs and `after_id`
+/// skips, each with how to name it: `after_id` itself, and every job it needs, directly or not,
+/// that the dependent doesn't make run through a consuming need of its own.
+fn producers(config: &CigenConfig, dependent_id: &str, after_id: &str) -> Vec<(String, String)> {
+    let walk = |start: &str, consuming_only: bool| {
+        let mut seen = BTreeSet::new();
+        let mut queue = vec![start.to_string()];
+        while let Some(id) = queue.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if let Some(job) = config.jobs.get(&id) {
+                queue.extend(
+                    job.needs
+                        .iter()
+                        .filter(|need| !consuming_only || !job.after.contains(*need))
+                        .cloned(),
+                );
+            }
+        }
+        seen
+    };
+    let runs_with_dependent = walk(dependent_id, true);
+    let mut producers = vec![(after_id.to_string(), format!("`{after_id}`"))];
+    for id in walk(after_id, false) {
+        if id != after_id && !runs_with_dependent.contains(&id) && config.jobs.contains_key(&id) {
+            producers.push((id.clone(), format!("`{id}`, upstream of `{after_id}`,")));
+        }
+    }
+    producers
 }
 
 /// The first job, `after_id` itself or one it needs (directly or not), that persists to the

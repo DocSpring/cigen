@@ -14,6 +14,9 @@ pub(crate) mod channels;
 mod entries;
 mod rewrite;
 
+#[cfg(test)]
+mod after_tests;
+
 use anyhow::{Context, Result, bail};
 use entries::{after_edges, check_names, workflows};
 use serde_yaml::Value;
@@ -200,6 +203,16 @@ pub fn plan(
         }
         if let Some((job, missing)) = after.difference(&order_only).next() {
             bail!("`--after {job}={missing}`: `{job}` doesn't require `{missing}`");
+        }
+        // An approval in a job's `after` still holds that job back: it passes nothing on, but
+        // leaving it out would run the job unapproved.
+        for (job, required) in &order_only {
+            if approvals.contains(required) {
+                dependents
+                    .entry(required.clone())
+                    .or_default()
+                    .insert(job.clone());
+            }
         }
         (names, approvals, dependents)
     };

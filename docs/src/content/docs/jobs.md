@@ -178,14 +178,19 @@ the job take something, one matrix instance at a time, and say to move the job t
 
 - a read of `needs.<job>` (or `needs['<job>']`, or the whole `needs` context, such as `toJSON(needs)`) anywhere in the
   job: steps, `env`, `if`, a step's `with`, the job's `outputs`, or a reusable workflow call's `with:` and `secrets:`;
-- an `actions/download-artifact` step when the `after` job uploads an artifact it could download (by name; a download
-  with no name, or with a `pattern`, matches any);
-- an `actions/cache` restore whose key, or a `restore-keys` prefix, could find a key the `after` job saves (CircleCI's
+- an `actions/download-artifact` step when the `after` job, or a job it needs that the job doesn't need itself
+  (directly or not), uploads an artifact it could download (by name; a download with no name, or with a `pattern`,
+  matches any): those jobs skip along with the `after` job;
+- an `actions/cache` restore whose key, or a `restore-keys` prefix, could find a key the `after` job, or such a job
+  upstream of it, saves (CircleCI's
   `restore_cache` looks every key up as a prefix). Keys are compared as text, with each expression compared as written:
   two different expressions, or an expression against plain text, count as a match. A restore with
   `fail-on-cache-miss: true`, or whose `cache-hit` the job reads, is refused when the `after` job saves any cache;
 - the `cigen_install` job, whose `cigen-bin` artifact every skipping job downloads;
 - on CircleCI, `attach_workspace` when the `after` job, or a job it needs, persists to the workspace.
+
+An approval job (CircleCI's `type: approval`) in `after` still holds the job back: it's never left out while the job
+runs.
 
 What cigen can't see stays your responsibility: a reusable workflow's own steps, an action that caches or downloads
 inside itself (`Swatinem/rust-cache` with a shared key, a remote build cache), or a script that fetches another job's

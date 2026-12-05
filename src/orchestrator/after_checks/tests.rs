@@ -233,3 +233,43 @@ fn matrix_instances_are_checked_one_by_one_3f() {
         "{refusals:#?}"
     );
 }
+
+/// When `test` runs and `build` skips, `setup` (which only `build` needs) skips too, so what it
+/// uploads or saves is missing as well (the #226 review's probe: a pattern download that matched
+/// nothing passed). Unless `test` needs `setup` itself, which then runs with it.
+#[test]
+fn what_a_job_upstream_of_the_after_job_produces_counts_3b_3c() {
+    let upstream = |setup: &str, test: &str| {
+        format!(
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      setup:\n{}      build:\n        needs: [setup]\n        steps:\n          - run: ./build\n      test:\n        after: [build]\n{}",
+            indent(setup),
+            indent(test)
+        )
+    };
+    let upload =
+        "steps:\n  - uses: actions/upload-artifact@v4\n    with: { name: reports-unit, path: r }\n";
+    let download =
+        "steps:\n  - uses: actions/download-artifact@v4\n    with: { pattern: 'reports-*' }\n";
+    let refusals = refusals_in(&upstream(upload, download), "github");
+    assert!(
+        refusals.iter().any(|line| line.contains(
+            "downloads every artifact and `setup`, upstream of `build`, uploads artifacts"
+        )),
+        "{refusals:#?}"
+    );
+    let save = "steps:\n  - uses: actions/cache/save@v4\n    with: { key: deps-v1, path: d }\n";
+    let restore =
+        "steps:\n  - uses: actions/cache/restore@v4\n    with: { key: deps-v1, path: d }\n";
+    let refusals = refusals_in(&upstream(save, restore), "github");
+    assert!(
+        refusals.iter().any(|line| line.contains(
+            "restores cache key `deps-v1`, which could find the key `deps-v1` that `setup`, upstream of `build`, saves"
+        )),
+        "{refusals:#?}"
+    );
+    // `test` needs `setup` itself: it runs when `test` does.
+    for (setup, test) in [(upload, download), (save, restore)] {
+        let text = upstream(setup, &format!("needs: [setup]\n{test}"));
+        assert_eq!(refusals_in(&text, "github"), Vec::<String>::new());
+    }
+}
