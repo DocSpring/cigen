@@ -45,12 +45,17 @@ pub(crate) fn step_scripts(job: &JobDefinition) -> StepScripts {
 /// `${{ github.workspace }}`: in a container job only the variable is the path inside the
 /// container.
 pub(crate) fn run_shared(path: &str, args: &str) -> Value {
+    Value::String(shared_command(path, args))
+}
+
+/// The command `run_shared` runs, for a step that runs more around it.
+pub(crate) fn shared_command(path: &str, args: &str) -> String {
     let args = if args.is_empty() {
         String::new()
     } else {
         format!(" {args}")
     };
-    Value::String(format!("sh \"$GITHUB_WORKSPACE/{path}\"{args}\n"))
+    format!("sh \"$GITHUB_WORKSPACE/{path}\"{args}\n")
 }
 
 /// The header of every shared file.
@@ -117,5 +122,19 @@ pub(crate) fn shared_files<'a>(
             ),
         ));
     }
+    if !files.is_empty() {
+        // A Windows runner's checkout gives text files CRLF line endings by default, which `sh`
+        // refuses: these keep LF everywhere.
+        files.push((
+            GITATTRIBUTES,
+            format!(
+                "{}* text eol=lf\n",
+                header("Keeps these scripts' line endings LF in every checkout.")
+            ),
+        ));
+    }
     files
 }
+
+/// Keeps the shared scripts' line endings LF in every checkout.
+pub(crate) const GITATTRIBUTES: &str = ".github/cigen/.gitattributes";

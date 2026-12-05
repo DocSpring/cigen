@@ -34,7 +34,7 @@ pub(crate) fn convert_job(
     steps.extend(convert_steps_list(&job.steps)?);
     steps.extend(marker_steps(job));
     if planned {
-        steps.extend(record_steps(job));
+        steps.extend(record_steps(job, !job.modules_digest.is_empty()));
     }
     map.insert(Value::String("steps".into()), Value::Sequence(steps));
 

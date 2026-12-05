@@ -133,7 +133,9 @@ what GitHub would do with it.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
-  sets an environment variable for every step, the way a runner's own environment would. The skip tests point
+  sets an environment variable for every step, the way a runner's own environment would. Steps get the host's
+  `HOME`-based `CARGO_HOME` and `RUSTUP_HOME`, so a fake that keeps state there gets its own directory instead:
+  `Simulator::scratch_dir` (the fake `rustup` in `tests/support/mod.rs` uses one for `RUSTUP_HOME`). The skip tests point
   `CIGEN_RELEASE_URL` at a fake release on disk (`tests/support/release.rs`), so the generated install step downloads
   cigen and checks its checksum as it would from GitHub.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set

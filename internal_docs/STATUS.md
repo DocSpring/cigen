@@ -357,11 +357,14 @@ What the code does today, checked against the code in December 2026. Where cigen
       workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
       each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
       resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
-      planner's gate job get the scripts inline. `cigen generate` refuses a workflow over GitHub's 512,000-byte limit
-      on a workflow file (`workflow_too_large`; measured on 5 Dec 2026: a one-job workflow padded with comment lines
-      ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
-      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script makes
-      the pass): inlined in every job, the scripts once took a real
+      planner's gate job get the scripts inline. A `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them;
+      whether a Windows job could then use them is untested. The install step passes its version, and `install.sh`
+      fails on another (`tests/workflow_size.rs`, `install.rs`'s tests). `cigen generate` refuses a workflow over
+      GitHub's 512,000-byte limit on a workflow file (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with
+      `cigen generate --format json`, not validate, as the way to get it as data; measured on 5 Dec 2026: a one-job
+      workflow padded with comment lines ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
+      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script writes
+      the job's marker and makes the pass): inlined in every job, the scripts once took a real
       repository's workflow past the limit.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
@@ -886,8 +889,16 @@ What the code does today, checked against the code in December 2026. Where cigen
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
-31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed, so on a runner that
-    can't reach it every job using one runs (with a warning). A toolchain file must name a `channel` (the module
+31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed. Under the planner
+    only the plan fetches: it hands each job the manifest checksums it hashed (`rust_channels_<job>` on GitHub,
+    `CIGEN_RUST_CHANNELS` in the job's `environment` in CircleCI's `planned.yml`), and the job hashes those. Without the
+    planner (`skip: in_job`, or an unplanned CircleCI pipeline), a runner that can't reach the dist server runs every
+    job using one (with a warning), unless `CIGEN_RUST_DIST_URL` names a mirror it can reach. Before recording, a module
+    job runs `cigen check-toolchains`: if rustup's `update-hashes` file for a channel doesn't start with the checksum
+    the job hashed, or is missing, or the file the hash step wrote (outside the checkout) is gone, it records nothing
+    and warns (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with
+    `parallelism` records through its `cigen_record_<job>` job, which doesn't install the toolchain, so its pass isn't
+    checked. A toolchain file must name a `channel` (the module
     refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
