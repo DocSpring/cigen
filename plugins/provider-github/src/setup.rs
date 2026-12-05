@@ -26,7 +26,8 @@ pub(crate) fn build_checkout_step(job: &JobDefinition) -> Mapping {
     step
 }
 
-pub(crate) fn install_node_runtime_step() -> Mapping {
+/// Installs Node under `act`, from the shared script or inline.
+pub(crate) fn install_node_runtime_step(scripts: crate::scripts::StepScripts) -> Mapping {
     let mut step = Mapping::new();
     step.insert(
         Value::String("name".into()),
@@ -38,10 +39,12 @@ pub(crate) fn install_node_runtime_step() -> Mapping {
     );
     step.insert(
         Value::String("run".into()),
-        Value::String(
-            "set -e\nif ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then\n  apt-get update\n  apt-get install -y nodejs npm protobuf-compiler\nfi\n"
-                .into(),
-        ),
+        match scripts {
+            crate::scripts::StepScripts::Shared => {
+                crate::scripts::run_shared(crate::scripts::ACT_NODE_SCRIPT, "")
+            }
+            crate::scripts::StepScripts::Inline => Value::String(crate::scripts::ACT_NODE.into()),
+        },
     );
     step
 }

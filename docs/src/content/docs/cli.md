@@ -128,8 +128,13 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `unknown_module`           | A module that isn't in the registry                                       |
 | `unknown_module_parameter` | A module parameter the module doesn't take                                |
 | `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong |
+| `module_placement`         | A `- modules:` step that can't place its modules                          |
+| `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs       |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`           |
 | `error`                    | Any other failure                                                         |
+
+`module_placement` is for a `- modules:` step that parses but can't be placed. One that doesn't parse
+(`- modules: node`, or `modules: all` beside another key) is an `invalid_value` at the job.
 
 ## Warning codes
 
@@ -139,6 +144,7 @@ A warning doesn't stop the config generating. Its `code` is stable in the same w
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `nothing_planned`    | A `skip: planner` workflow whose planner can plan none of its jobs, so every job runs every time; the message gives each job's reason ([checkout options](/docs/skipping/#checkout-options))                                                                              |
 | `untrusted_checkout` | A workflow that keeps passes in the GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (`pull_request_target`, `issue_comment`, `workflow_run`), which could save a pass the default branch trusts ([skipping](/docs/skipping/)) |
+| `workflow_size`      | A GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file ([skipping](/docs/skipping/#installing-cigen-on-the-runner))                                                                                                                                |
 
 ## `cigen generate`
 
@@ -162,8 +168,8 @@ generating again changes nothing.
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
 With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
-warnings, each with a stable [code](#warning-codes). Providers report errors only. A failure prints
-[errors as JSON](#errors-as-json).
+warnings, each with a stable [code](#warning-codes); a GitHub workflow over the 512,000 bytes GitHub allows a
+workflow file fails generation. Providers report errors only. A failure prints [errors as JSON](#errors-as-json).
 
 ```json
 {

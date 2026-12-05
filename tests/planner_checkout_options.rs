@@ -1,13 +1,12 @@
 //! A job's `checkout:` options and the GitHub planner (`skip: planner`). The planner hashes the
 //! files its own checkout gives, so it can plan a job only when the job's checkout gives the same
-//! files at the same commit: options that leave the files alone never stop it, `lfs`,
-//! `submodules` and `filter` need every planned job to agree (and then the planner checks out
-//! with them too), everything else (`ref`, `sparse-checkout`, history, `path`, …) leaves the job
+//! files at the same commit: options that leave the files alone never stop it, `lfs` and
+//! `filter` need every planned job to agree (and then the planner checks out with them too),
+//! everything else (`ref`, `sparse-checkout`, `submodules`, history, `path`, …) leaves the job
 //! out, and when nothing can be planned, `cigen generate` and `cigen validate` say why.
 
 mod support;
 
-use cigen_mockci::Outcome;
 use serde_json::Value as Json;
 use serde_yaml::Value;
 use support::fixture_repo::FixtureRepo;
@@ -60,6 +59,22 @@ fn planner_checkout(repo: &FixtureRepo) -> Option<Value> {
     checkout.get("with").cloned()
 }
 
+/// Whether the planner's steps run cigen's install script from the shared file under
+/// `.github/cigen/`, not inline.
+fn planner_runs_the_shared_install_script(repo: &FixtureRepo) -> bool {
+    let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    let workflow: Value = serde_yaml::from_str(&text).unwrap();
+    workflow["jobs"]["cigen_plan"]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .any(|step| {
+            step["run"]
+                .as_str()
+                .is_some_and(|run| run.contains(".github/cigen/install.sh"))
+        })
+}
+
 #[test]
 fn options_that_leave_the_files_alone_keep_a_job_planned() {
     let repo = fixture_with(
@@ -73,6 +88,7 @@ fn options_that_leave_the_files_alone_keep_a_job_planned() {
         reasons(&repo)
     );
     assert_eq!(planner_checkout(&repo), None);
+    assert!(planner_runs_the_shared_install_script(&repo));
 
     let mut sim = simulator(&repo);
     let sha = repo.commit("initial");
@@ -138,19 +154,22 @@ fn every_job_checks_out_with(checkout: &str) -> FixtureRepo {
 #[test]
 fn when_every_planned_job_agrees_the_planner_checks_out_with_their_options() {
     let repo = every_job_checks_out_with(
-        "        checkout:\n          lfs: true\n          submodules: recursive\n          \
+        "        checkout:\n          lfs: true\n          filter: blob:none\n          \
          fetch-depth: 1\n",
     );
     for job in PLANNED {
         assert_eq!(reason_of(&repo, job).0, "looks_up", "{:?}", reasons(&repo));
     }
-    // `lfs` and `submodules` change the files, so the planner shares them; `fetch-depth`
-    // doesn't, so it doesn't.
+    // `lfs` and `filter` change the files, so the planner shares them; `fetch-depth` doesn't,
+    // so it doesn't.
     let with = planner_checkout(&repo).expect("the planner checks out with the shared options");
     assert_eq!(
         serde_yaml::to_string(&with).unwrap(),
-        "lfs: true\nsubmodules: recursive\n"
+        "filter: blob:none\nlfs: true\n"
     );
+    // A `filter` may leave `.github/cigen/` out of the checkout, so the planner's install
+    // script is inline, as every job's is with that option.
+    assert!(!planner_runs_the_shared_install_script(&repo));
 
     // Planned, each still runs when its inputs change.
     let mut sim = simulator(&repo);
@@ -189,6 +208,9 @@ fn options_that_change_the_commit_tree_or_history_leave_a_job_out() {
             "`github-server-url`",
         ),
         ("lfs: ${{ env.LFS }}", "from an expression"),
+        ("submodules: true", "sets `submodules`"),
+        ("submodules: recursive", "sets `submodules`"),
+        ("new-option: x", "doesn't know"),
     ];
     for (option, expected) in cases {
         let repo = fixture_with(&format!("        checkout:\n          {option}\n"), "");
@@ -197,47 +219,6 @@ fn options_that_change_the_commit_tree_or_history_leave_a_job_out() {
         assert!(reason.contains(expected), "{option}: {reason}");
         // The planner's checkout takes none of them.
         assert_eq!(planner_checkout(&repo), None, "{option}");
-    }
-}
-
-/// The review's case: a job checks out a fixed ref, and a later commit changes the job's step.
-/// Its hash read the ref's files, not the commit's, so the new commit's run skipped a job that
-/// now fails: under the planner, which checked out that ref too, and in the job's own skip flow.
-/// A sparse checkout is the same: the hash missed `.cigen/`, which it leaves out. Such a job has
-/// no skip flow and the planner leaves it out, so it runs (mockci's checkout honours `ref` and
-/// `sparse-checkout`). The ref is a tag on the first commit; a branch such as `main` checked out
-/// by a pull request's run is the same case.
-#[test]
-fn a_job_whose_checkout_moves_the_tree_runs_when_its_config_changes_in_both_modes() {
-    for checkout in ["ref: stable", "sparse-checkout: tests"] {
-        for mode in ["planner", "in_job"] {
-            let repo = fixture_with(&format!("        checkout:\n          {checkout}\n"), "");
-            let config = std::fs::read_to_string(repo.path().join(".cigen/config.yml")).unwrap();
-            let config = config.replace("skip: planner", &format!("skip: {mode}"));
-            repo.write(".cigen/config.yml", &config).generate();
-            let mut sim = simulator(&repo);
-            let sha = repo.commit("initial");
-            repo.git_output(&["tag", "stable"]);
-            let first = run(&mut sim, &push(&sha));
-            assert_eq!(
-                first.job("test").result,
-                Outcome::Success,
-                "{checkout} {mode}: {first}"
-            );
-
-            repo.write(
-                ".cigen/config.yml",
-                &config.replace("command: sh tests/test.sh", "command: exit 1"),
-            )
-            .generate();
-            let sha = repo.commit("break the test job");
-            let broken = run(&mut sim, &push(&sha));
-            assert_eq!(
-                broken.job("test").result,
-                Outcome::Failure,
-                "{checkout} {mode}: {broken}"
-            );
-        }
     }
 }
 

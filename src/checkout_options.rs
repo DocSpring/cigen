@@ -8,6 +8,9 @@
 //!   runs this commit's workflow, so a change to the job could skip on the ref's old pass.
 //! - `sparse-checkout` leaves files out: a change outside the sparse set (`.cigen/` among them)
 //!   wouldn't reach the hash.
+//! - `submodules` (anything but `false`) brings in the submodules' files, which the hash doesn't
+//!   read: a commit that only moves a submodule's pin would skip on the old pass.
+//! - An option cigen doesn't know might do any of these.
 //! - An option set from an expression may do any of these, and cigen can't evaluate it the way
 //!   the job does. Options that never change the files ([`KEEP_FILES`]: credentials, progress)
 //!   and the history and cleaning options ([`HISTORY_AND_CLEAN`], which the planner judges on
@@ -25,6 +28,10 @@ pub enum TreeChange {
     OtherRef,
     /// `sparse-checkout` or `sparse-checkout-cone-mode`.
     Sparse,
+    /// `submodules`, set to anything but `false`.
+    Submodules,
+    /// An option cigen doesn't know.
+    Unknown,
     /// Any option set from an expression.
     Expression,
 }
@@ -41,6 +48,12 @@ impl TreeChange {
             }
             Self::Sparse => {
                 "its checkout sets `sparse-checkout`, which leaves out files its hash must read"
+            }
+            Self::Submodules => {
+                "its checkout sets `submodules`, whose files its hash doesn't read, so moving a submodule's pin wouldn't run it"
+            }
+            Self::Unknown => {
+                "its checkout has an option cigen doesn't know, which might change the files it checks out"
             }
             Self::Expression => {
                 "its checkout sets an option from an expression, which cigen can't evaluate the way the job does"
@@ -73,10 +86,60 @@ pub const KEEP_FILES: &[&str] = &[
 /// the job, minds them (`planning::checkout`), expression or not.
 pub const HISTORY_AND_CLEAN: &[&str] = &["fetch-depth", "fetch-tags", "clean"];
 
+/// Options that change what the files hold, and that cigen reads here: `submodules` (below),
+/// and `lfs` and `filter`, which the hash covers as the working tree has them.
+const CONTENT: &[&str] = &["lfs", "submodules", "filter"];
+
 /// Another tree, or the tree somewhere other than the workspace root the hash reads.
 const ELSEWHERE: &[&str] = &["path", "repository", "github-server-url"];
 /// Only some of this commit's files: a change outside the sparse set never reaches the hash.
 const SPARSE: &[&str] = &["sparse-checkout", "sparse-checkout-cone-mode"];
+
+fn known(key: &str) -> bool {
+    [
+        KEEP_FILES,
+        HISTORY_AND_CLEAN,
+        ELSEWHERE,
+        SPARSE,
+        CONTENT,
+        &["ref"],
+    ]
+    .iter()
+    .any(|list| list.contains(&key))
+}
+
+/// A literal `submodules` value that checks submodules out: `true`, `recursive`, anything but
+/// `false`.
+fn is_truthy(value: &Value) -> bool {
+    match value {
+        Value::Bool(value) => *value,
+        Value::Null => false,
+        Value::String(text) => !text.trim().eq_ignore_ascii_case("false"),
+        _ => true,
+    }
+}
+
+/// Whether `uses` is `actions/checkout`, at any version or commit.
+pub fn is_checkout(uses: &str) -> bool {
+    uses.split('@').next() == Some("actions/checkout")
+}
+
+/// Why `job`'s hash can't stand for this commit's files: its `checkout:` options, or the
+/// inputs of an `actions/checkout` step in its own steps.
+pub fn job_tree_change(job: &crate::schema::Job) -> Option<TreeChange> {
+    let settings = job
+        .checkout
+        .as_ref()
+        .and_then(|options| tree_change(options.iter().map(|(key, value)| (key.as_str(), value))));
+    settings.or_else(|| {
+        job.steps.iter().find_map(|step| match step {
+            crate::schema::Step::Uses(step) if is_checkout(&step.uses) => {
+                tree_change(step.with.iter().map(|(key, value)| (key.as_str(), value)))
+            }
+            _ => None,
+        })
+    })
+}
 
 /// Whether `value` is, or holds, a GitHub expression.
 pub fn is_expression(value: &Value) -> bool {
@@ -105,13 +168,20 @@ pub fn tree_change<'a>(
         Some(TreeChange::OtherRef)
     } else if has(SPARSE) {
         Some(TreeChange::Sparse)
-    // `ref` (above) is matched whatever its value. An expression elsewhere counts unless the
-    // option is one of the two lists that can't change this commit's files: `lfs`, `submodules`,
-    // `filter`, and options cigen doesn't know, may.
-    } else if options.into_iter().any(|(key, value)| {
+    // `ref` (above) counts whatever its value. An expression elsewhere counts unless the option
+    // is in one of the two lists that can't change this commit's files.
+    } else if options.clone().into_iter().any(|(key, value)| {
         !KEEP_FILES.contains(&key) && !HISTORY_AND_CLEAN.contains(&key) && is_expression(value)
     }) {
         Some(TreeChange::Expression)
+    } else if options
+        .clone()
+        .into_iter()
+        .any(|(key, value)| key == "submodules" && is_truthy(value))
+    {
+        Some(TreeChange::Submodules)
+    } else if options.into_iter().any(|(key, _)| !known(key)) {
+        Some(TreeChange::Unknown)
     } else {
         None
     }
@@ -154,5 +224,12 @@ mod tests {
             None
         );
         assert_eq!(change("fetch-depth: 0\nfetch-tags: true\nlfs: true"), None);
+        assert_eq!(change("submodules: true"), Some(TreeChange::Submodules));
+        assert_eq!(
+            change("submodules: recursive"),
+            Some(TreeChange::Submodules)
+        );
+        assert_eq!(change("submodules: false"), None);
+        assert_eq!(change("new-option: x"), Some(TreeChange::Unknown));
     }
 }

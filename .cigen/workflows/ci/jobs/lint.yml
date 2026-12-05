@@ -1,0 +1,11 @@
+image: ubuntu-latest
+inputs: "@lint"
+
+# Formatting isn't checked here: the commit hook formats staged files (rustfmt, prettier, biome) and stages the result.
+steps:
+  - run:
+      name: Spelling
+      command: sh scripts/tool typos
+  - run:
+      name: Workflows
+      command: sh scripts/tool actionlint

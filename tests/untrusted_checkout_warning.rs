@@ -12,7 +12,8 @@ const HEAD: &str = "${{ github.event.pull_request.head.sha }}";
 
 /// The warnings `cigen generate` prints for a config whose workflow `ci` has `on` and job
 /// `build` has `job`'s YAML, with `top` at the top of `config.yml`. A `top` that names a pass
-/// store makes `ci` a `skip: planner` workflow.
+/// store makes `ci` a `skip: planner` workflow. The planner leaves out a job that checks out
+/// another `ref`, and a workflow with nothing planned has its own warning: that one is left out.
 fn warnings(top: &str, on: &str, job: &str) -> String {
     let repo = FixtureRepo::new();
     let planner = if top.contains("pass_store") {
@@ -35,7 +36,7 @@ fn warnings(top: &str, on: &str, job: &str) -> String {
     String::from_utf8(output.stderr)
         .unwrap()
         .lines()
-        .filter(|line| line.starts_with("warning:"))
+        .filter(|line| line.starts_with("warning:") && !line.contains("can plan none of its jobs"))
         .collect::<Vec<_>>()
         .join("\n")
 }

@@ -152,7 +152,7 @@ pub fn job_hash(
     // The modules run in the project, wherever the config file is.
     let config = cigen::config::load_for(&config_path, &root)?;
     let mut file_hasher = file_hasher(&root, cache)?;
-    let job_hash = hash_job(
+    let mut job_hash = hash_job(
         &config,
         job_id,
         &root,
@@ -162,6 +162,12 @@ pub fn job_hash(
         pipeline,
     )?;
     file_hasher.save()?;
+    if let Some(provider) = config.providers.first() {
+        job_hash.always_runs = cigen::skip_flow::skip_flow(&config, job_id, provider)
+            .err()
+            .filter(|reason| *reason != cigen::skip_flow::AlwaysRuns::NoInputs)
+            .map(|reason| reason.to_string());
+    }
     Ok(job_hash)
 }
 

@@ -33,41 +33,6 @@ fn github_and_circleci_generate_one() {
 }
 
 #[test]
-fn a_checkout_that_moves_the_tree_runs_the_job_and_every_job_that_needs_it() {
-    use crate::checkout_options::TreeChange;
-    for (options, change) in [
-        ("ref: stable", TreeChange::OtherRef),
-        ("sparse-checkout: src", TreeChange::Sparse),
-        ("path: app", TreeChange::Elsewhere),
-        ("lfs: ${{ env.LFS }}", TreeChange::Expression),
-    ] {
-        let mut build = job(&["src/**"]);
-        build.checkout = Some(serde_yaml::from_str(options).unwrap());
-        let mut test = job(&["tests/**"]);
-        test.needs = vec!["build".into()];
-        let config = config(vec![("build", build), ("test", test)]);
-        for provider in ["github", "circleci"] {
-            assert_eq!(
-                skip_flow(&config, "build", provider),
-                Err(AlwaysRuns::CheckoutElsewhere(change)),
-                "{options}"
-            );
-            assert_eq!(
-                skip_flow(&config, "test", provider),
-                Err(AlwaysRuns::NeedAlwaysRuns),
-                "{options}"
-            );
-        }
-    }
-    // Options that leave this commit's files alone keep the skip.
-    let mut build = job(&["src/**"]);
-    build.checkout =
-        Some(serde_yaml::from_str("fetch-depth: 0\ntoken: ${{ secrets.TOKEN }}").unwrap());
-    let config = config(vec![("build", build)]);
-    assert_eq!(skip_flow(&config, "build", "github"), Ok(()));
-}
-
-#[test]
 fn a_job_with_no_inputs_always_runs() {
     let config = config(vec![("audit", job(&[]))]);
     assert_eq!(
@@ -189,4 +154,79 @@ fn an_approval_job_passes_its_needs_through() {
         skip_flow(&config, "deploy", "circleci"),
         Err(AlwaysRuns::NeedAlwaysRuns)
     );
+}
+
+/// Stage `post` needs stage `pre`, whose `setup` job has no inputs.
+fn staged() -> CigenConfig {
+    let mut setup = job(&[]);
+    setup.stage = Some("pre".into());
+    setup.workflow = Some("ci".into());
+    let mut after = job(&["src/**"]);
+    after.stage = Some("post".into());
+    after.workflow = Some("ci".into());
+    let mut config = config(vec![("setup", setup), ("after", after)]);
+    let workflow: crate::schema::WorkflowConfig =
+        serde_yaml::from_str("stages:\n  - name: pre\n  - name: post\n    needs: [pre]\n")
+            .expect("a workflow");
+    config.workflows.insert("ci".into(), workflow);
+    config
+}
+
+#[test]
+fn a_stage_need_counts_like_a_written_one() {
+    assert_eq!(
+        skip_flow(&staged(), "after", "github"),
+        Err(AlwaysRuns::NeedAlwaysRuns)
+    );
+}
+
+#[test]
+fn an_expanded_config_reads_its_needs_as_they_are() {
+    let mut config = staged();
+    crate::orchestrator::expand_instances(&mut config).expect("expands");
+    let after = config
+        .jobs
+        .iter()
+        .find(|(_, job)| job.config_id.as_deref() == Some("after"))
+        .map(|(id, _)| id.clone())
+        .expect("an instance of after");
+    assert_eq!(
+        skip_flow(&config, &after, "github"),
+        Err(AlwaysRuns::NeedAlwaysRuns)
+    );
+}
+
+#[test]
+fn a_checkout_that_moves_the_tree_runs_the_job_and_every_job_that_needs_it() {
+    use crate::checkout_options::TreeChange;
+    for (options, change) in [
+        ("ref: stable", TreeChange::OtherRef),
+        ("sparse-checkout: src", TreeChange::Sparse),
+        ("path: app", TreeChange::Elsewhere),
+        ("lfs: ${{ env.LFS }}", TreeChange::Expression),
+    ] {
+        let mut build = job(&["src/**"]);
+        build.checkout = Some(serde_yaml::from_str(options).unwrap());
+        let mut test = job(&["tests/**"]);
+        test.needs = vec!["build".into()];
+        let config = config(vec![("build", build), ("test", test)]);
+        for provider in ["github", "circleci"] {
+            assert_eq!(
+                skip_flow(&config, "build", provider),
+                Err(AlwaysRuns::CheckoutElsewhere(change)),
+                "{options}"
+            );
+            assert_eq!(
+                skip_flow(&config, "test", provider),
+                Err(AlwaysRuns::NeedAlwaysRuns),
+                "{options}"
+            );
+        }
+    }
+    // Options that leave this commit's files alone keep the skip.
+    let mut build = job(&["src/**"]);
+    build.checkout =
+        Some(serde_yaml::from_str("fetch-depth: 0\ntoken: ${{ secrets.TOKEN }}").unwrap());
+    let config = config(vec![("build", build)]);
+    assert_eq!(skip_flow(&config, "build", "github"), Ok(()));
 }

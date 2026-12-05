@@ -3,9 +3,9 @@
 //! (`JobDefinition.skip_flow`); `cigen replay` asks the same question, so its estimate counts a
 //! skip only where generated CI could make one.
 
-use crate::checkout_options::{TreeChange, tree_change};
+use crate::checkout_options::TreeChange;
 use crate::schema::{CigenConfig, Job};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// On CircleCI, a job with `parallelism` records its pass through a recorder job named with this
@@ -46,76 +46,107 @@ impl fmt::Display for AlwaysRuns {
 
 /// Whether `job_id` gets a skip flow when generated for `provider`. The job is looked up in
 /// `config`, either as written (a `matrix:` job) or as the core expands it for a provider (one
-/// job per matrix instance, whose hash step passes its entry to `cigen hash --matrix`).
+/// job per matrix instance, whose hash step passes its entry to `cigen hash --matrix`). To ask
+/// about many jobs of one config, build [`SkipFlows`] once.
 pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
-    own_skip_flow(config, job_id, provider, &mut BTreeSet::new())
+    SkipFlows::new(config).of(job_id, provider)
 }
 
-/// `skip_flow`, with `seen` the jobs already checked on the way here (the loader rejects cycles
-/// in `needs`; this keeps a bug there from recursing forever).
-fn own_skip_flow(
-    config: &CigenConfig,
-    job_id: &str,
-    provider: &str,
-    seen: &mut BTreeSet<String>,
-) -> Result<(), AlwaysRuns> {
-    if provider != "github" && provider != "circleci" {
-        return Err(AlwaysRuns::UnsupportedProvider);
-    }
-    let job = config.jobs.get(job_id);
-    // `cigen_install` names a config id (`tools/build`), and an expanded job is keyed by the name
-    // it's generated as (`build`).
-    let config_id = job.and_then(|job| job.config_id.as_deref());
-    if config.cigen_install.job() == Some(config_id.unwrap_or(job_id)) {
-        return Err(AlwaysRuns::InstallBuilder);
-    }
-    let Some(job) = job else {
-        return Err(AlwaysRuns::NoInputs);
-    };
-    if job.inputs.is_empty() {
-        return Err(AlwaysRuns::NoInputs);
-    }
-    if let Some(change) = job
-        .checkout
-        .as_ref()
-        .and_then(|options| tree_change(options.iter().map(|(key, value)| (key.as_str(), value))))
-    {
-        return Err(AlwaysRuns::CheckoutElsewhere(change));
-    }
-    if !seen.insert(job_id.to_string()) {
-        return Ok(());
-    }
-    needs_skip(config, job, provider, seen)
+/// The skip flows of one config's jobs, reading each job's needs as generated, the jobs its stage
+/// brings in included ([`crate::orchestrator::generated_needs`]), worked out once.
+pub struct SkipFlows<'a> {
+    config: &'a CigenConfig,
+    needs: BTreeMap<String, BTreeSet<String>>,
 }
 
-/// Whether every job `job` needs can skip, as a job can only skip when each of them can: it uses
-/// what they made. The `cigen_install` job always runs, but every job in job mode needs it for
-/// cigen itself, so it doesn't count (it answers `InstallBuilder`). A CircleCI approval job
-/// (`type: approval`) has no steps and hands nothing on, so the walk goes through it to its own
-/// needs.
-fn needs_skip(
-    config: &CigenConfig,
-    job: &Job,
-    provider: &str,
-    seen: &mut BTreeSet<String>,
-) -> Result<(), AlwaysRuns> {
-    for need in &job.needs {
-        let result = match config.jobs.get(need) {
-            Some(approval) if is_approval(approval) => {
-                if seen.insert(need.clone()) {
-                    needs_skip(config, approval, provider, seen)
-                } else {
-                    Ok(())
-                }
-            }
-            _ => own_skip_flow(config, need, provider, seen),
-        };
-        match result {
-            Ok(()) | Err(AlwaysRuns::InstallBuilder) => {}
-            Err(_) => return Err(AlwaysRuns::NeedAlwaysRuns),
+impl<'a> SkipFlows<'a> {
+    /// A config the core expanded for a provider (`orchestrator::expand_instances`, which sets
+    /// each job's `config_id`) already names its needs as generated, so they're read as they are.
+    /// A config whose job graph doesn't build (generating it fails, with that error) falls back
+    /// to the needs as written too.
+    pub fn new(config: &'a CigenConfig) -> Self {
+        let expanded = config.jobs.values().any(|job| job.config_id.is_some());
+        let generated = (!expanded)
+            .then(|| crate::orchestrator::generated_needs(config).ok())
+            .flatten();
+        let needs = generated.unwrap_or_else(|| {
+            config
+                .jobs
+                .iter()
+                .map(|(id, job)| (id.clone(), job.needs.iter().cloned().collect()))
+                .collect()
+        });
+        Self { config, needs }
+    }
+
+    /// Whether `job_id` gets a skip flow when generated for `provider`.
+    pub fn of(&self, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
+        self.own(job_id, provider, &mut BTreeSet::new())
+    }
+
+    /// `of`, with `seen` the jobs already checked on the way here (the loader rejects cycles in
+    /// `needs`; this keeps a bug there from recursing forever).
+    fn own(
+        &self,
+        job_id: &str,
+        provider: &str,
+        seen: &mut BTreeSet<String>,
+    ) -> Result<(), AlwaysRuns> {
+        if provider != "github" && provider != "circleci" {
+            return Err(AlwaysRuns::UnsupportedProvider);
         }
+        let config = self.config;
+        let job = config.jobs.get(job_id);
+        // `cigen_install` names a config id (`tools/build`), and an expanded job is keyed by the
+        // name it's generated as (`build`).
+        let config_id = job.and_then(|job| job.config_id.as_deref());
+        if config.cigen_install.job() == Some(config_id.unwrap_or(job_id)) {
+            return Err(AlwaysRuns::InstallBuilder);
+        }
+        let Some(job) = job else {
+            return Err(AlwaysRuns::NoInputs);
+        };
+        if job.inputs.is_empty() {
+            return Err(AlwaysRuns::NoInputs);
+        }
+        if let Some(change) = crate::checkout_options::job_tree_change(job) {
+            return Err(AlwaysRuns::CheckoutElsewhere(change));
+        }
+        if !seen.insert(job_id.to_string()) {
+            return Ok(());
+        }
+        self.needs_skip(job_id, provider, seen)
     }
-    Ok(())
+
+    /// Whether every job `job_id` needs can skip, as a job can only skip when each of them can:
+    /// it uses what they made. The `cigen_install` job always runs, but every job in job mode
+    /// needs it for cigen itself, so it doesn't count (it answers `InstallBuilder`). A CircleCI
+    /// approval job (`type: approval`) has no steps and hands nothing on, so the walk goes
+    /// through it to its own needs.
+    fn needs_skip(
+        &self,
+        job_id: &str,
+        provider: &str,
+        seen: &mut BTreeSet<String>,
+    ) -> Result<(), AlwaysRuns> {
+        for need in self.needs.get(job_id).into_iter().flatten() {
+            let result = match self.config.jobs.get(need) {
+                Some(approval) if is_approval(approval) => {
+                    if seen.insert(need.clone()) {
+                        self.needs_skip(need, provider, seen)
+                    } else {
+                        Ok(())
+                    }
+                }
+                _ => self.own(need, provider, seen),
+            };
+            match result {
+                Ok(()) | Err(AlwaysRuns::InstallBuilder) => {}
+                Err(_) => return Err(AlwaysRuns::NeedAlwaysRuns),
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Whether `job` is a CircleCI approval job (`circleci: { type: approval }`).

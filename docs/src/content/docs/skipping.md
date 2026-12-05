@@ -72,6 +72,24 @@ The `.sha256` comes from the same release as the archive, so this catches a corr
 release someone replaced.
 Set `CIGEN_RELEASE_URL` on the runner to download from a mirror with the same layout as the GitHub releases.
 
+The script lives in one file that `cigen generate` writes beside the workflows, `.github/cigen/install.sh`, and each job's
+install step runs it from the checkout (`sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"`), so a workflow with many
+jobs stays under GitHub's limit on a workflow file. The step that records a job's pass runs
+`.github/cigen/record.sh` the same way, and so does the step that installs Node under `act`
+(`.github/cigen/act-node.sh`). Commit these files with the workflows; `cigen generate` rewrites them, so a hand edit
+doesn't survive, and writes only the ones a step runs. A job whose checkout may not hold these files, or holds another
+commit's, has the scripts in its steps instead: a job on Windows (or a runner cigen can't resolve), where text checks out with CRLF line endings that
+`sh` refuses, a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
+planner's gate job, which checks nothing out.
+
+GitHub refuses a workflow file over 512,000 bytes (500 KiB) as a "workflow file issue", and the workflow never runs.
+GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow padded with comment lines to exactly
+512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes
+against that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow.
+At 90% of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is
+caught before it breaks. A simple job with skipping takes about 2,400 bytes, so a workflow warns at about 190 such jobs
+and fails at about 210.
+
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds it:
 
 ```yaml
@@ -268,7 +286,7 @@ the job's checkout gives the same files and nothing else the job might read:
 - Options that don't change the files (`persist-credentials`, `show-progress`, `set-safe-directory`, `token` and the
   `ssh-*` options), and the defaults written out (a positive `fetch-depth`, `fetch-tags: false`, `clean: true`), never
   keep a job out.
-- `lfs`, `submodules` and `filter` are fine when every job the planner plans sets the same values: the planner then
+- `lfs` and `filter` are fine when every job the planner plans sets the same values: the planner then
   checks out with them too. When planned jobs disagree, the planner checks out the default way and leaves out every job
   that sets any. A value from an expression (`${{ env.LFS }}`) always runs the job (below).
 - These always leave a job out:
@@ -276,21 +294,24 @@ the job's checkout gives the same files and nothing else the job might read:
     files could skip a job that has changed;
   - `path`, `repository` or `github-server-url`: the job's files are another tree, or elsewhere;
   - `sparse-checkout` (or `sparse-checkout-cone-mode`): the job has only some of the files;
+  - `submodules` (anything but `false`): the job has its submodules' files, which its hash doesn't read;
   - `fetch-depth: 0` (or any value but a positive number) and `fetch-tags: true`: the job may read history or tags
     (`git describe`, release notes), which no input covers;
   - `clean: false`: a self-hosted runner may leave an earlier run's files in the workspace;
   - an option cigen doesn't know.
 
-`ref`, `path`, `repository`, `github-server-url` and `sparse-checkout`, and an expression in any option but the ones
-that never change the files and the history options (`token: ${{ secrets.TOKEN }}` is fine), also turn off a job's own
-skip under `skip: in_job`: its hash would read another commit's files, or not all of this one's, and a change to the
-job could skip on an old pass. Such a job runs on every commit in both modes, and so does every job that needs it,
-directly or through other jobs, as with [a job without inputs](#jobs-that-need-a-job-without-inputs).
+`ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules` and an option cigen doesn't know, and
+an expression in any option but the ones that never change the files and the history options
+(`token: ${{ secrets.TOKEN }}` is fine), also turn off a job's own skip under `skip: in_job`: its hash would read
+another commit's files, or not all of this one's, and a change to the job could skip on an old pass. An
+`actions/checkout` step in the job's own `steps:` counts as its `checkout:` does. Such a job runs on every commit in
+both modes, and so does every job that needs it, directly or through other jobs, as with
+[a job without inputs](#jobs-that-need-a-job-without-inputs). `cigen explain` says so.
 
-`submodules: true` has a limit today: a job's hash covers the repository's own files, not what's inside its submodules,
-so a commit that only moves a submodule to another commit can skip a job that uses it. Listing the submodule's files in
-`inputs` doesn't help: `cigen hash` reads the files the repository's git tracks, and a submodule's files aren't among
-them. This is true with or without the planner.
+A job's hash covers the repository's own files, not what's inside its submodules (`cigen hash` reads the files the
+repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). That's
+why a job with `submodules` always runs: a commit that only moves a submodule to another commit would otherwise skip
+it.
 
 When the planner can plan none of a workflow's jobs, the workflow gets no planner and every job runs on every commit.
 `cigen generate` and `cigen validate` warn about it and give each job's reason (`cigen validate --format json` lists the

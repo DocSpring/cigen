@@ -6,7 +6,7 @@
 //! - Options that never change the files (`persist-credentials`, `token`, `ssh-*`, …), and the
 //!   defaults spelled out (a positive `fetch-depth`, `fetch-tags: false`, `clean: true`), don't
 //!   matter: the hash reads the working tree, which they don't touch.
-//! - `lfs`, `submodules` and `filter` change what the files hold. They're fine when every
+//! - `lfs` and `filter` change what the files hold. They're fine when every
 //!   planned job sets the same literal values: the planner then checks out with them too. When
 //!   planned jobs disagree, only the jobs that set none are planned, and the planner checks out
 //!   the default way. A value from an expression leaves the job out: the planner may not have
@@ -17,25 +17,34 @@
 //!   - `ref` checks out another commit, so the planner would hash that commit's files while the
 //!     job runs this commit's workflow: a change to the job could skip on the ref's old pass;
 //!   - `sparse-checkout` leaves files out, and on the planner it would leave out `.cigen/`;
+//!   - `submodules` brings in submodules' files, which the hash doesn't read, so a commit that
+//!     only moves a submodule's pin would skip;
 //!   - `fetch-depth: 0` (or any value but a positive number) and `fetch-tags: true` bring history
 //!     and tags, which a job may read (`git describe`, release notes) and no input covers;
 //!   - `clean: false` leaves an earlier run's files in the workspace of a self-hosted runner;
 //!   - an option cigen doesn't know might do any of these.
+//!
+//! The options that keep a job's own hash from standing for this commit (`ref`, `path`,
+//! `sparse-checkout`, `submodules`, …) are `cigen::checkout_options`'s, shared with the skip flow,
+//! and an `actions/checkout` step in the job's steps counts as its `checkout:` does.
 
-use crate::checkout_options::{HISTORY_AND_CLEAN, KEEP_FILES, TreeChange, tree_change};
-use crate::plugin::protocol::JobDefinition;
+use crate::checkout_options::{TreeChange, is_checkout, tree_change};
+use crate::plugin::protocol::{JobDefinition, step};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
 /// Inputs that change what the files hold, which the planner can share when every planned job
 /// sets the same literal values.
-const SHAREABLE: &[&str] = &["lfs", "submodules", "filter"];
+const SHAREABLE: &[&str] = &["lfs", "filter"];
 
 /// The reason for a job whose checkout puts another tree, or the tree elsewhere, in its workspace.
 pub const ELSEWHERE: &str = TreeChange::Elsewhere.reason();
 
 /// The reason for a job whose checkout sets `ref`.
 pub const OTHER_REF: &str = TreeChange::OtherRef.reason();
+
+/// The reason for a job whose checkout brings in submodules.
+pub const SUBMODULES: &str = TreeChange::Submodules.reason();
 
 /// The reason for a job whose checkout is sparse.
 pub const SPARSE: &str = TreeChange::Sparse.reason();
@@ -51,11 +60,10 @@ pub const NOT_CLEAN: &str =
 pub const EXPRESSION: &str = TreeChange::Expression.reason();
 
 /// The reason for a job with a checkout option cigen doesn't know.
-pub const UNKNOWN: &str =
-    "its checkout has an option cigen doesn't know, which might change the files it checks out";
+pub const UNKNOWN: &str = TreeChange::Unknown.reason();
 
 /// The reason for a job whose file-changing checkout options differ from other planned jobs'.
-pub const DISAGREES: &str = "its checkout options (`lfs`, `submodules` or `filter`) change the files it checks out, and other planned jobs check out differently";
+pub const DISAGREES: &str = "its checkout options (`lfs` or `filter`) change the files it checks out, and other planned jobs check out differently";
 
 /// An option's value: the YAML the converter serialized it to.
 fn value(text: &str) -> Value {
@@ -69,11 +77,26 @@ fn values(job: &JobDefinition) -> BTreeMap<&str, Value> {
         .collect()
 }
 
-/// Why `job`'s checkout keeps its own hash from reading this commit's files, if it does: such a
-/// job has no skip flow either (`cigen::skip_flow`), and this is the reason the plan gives.
-pub(super) fn tree_reason(job: &JobDefinition) -> Option<&'static str> {
+/// Why `job`'s checkout keeps its own hash from reading this commit's files, if it does: its
+/// `checkout:` options, or an `actions/checkout` step in its steps. Such a job has no skip flow
+/// either (`cigen::skip_flow`), and this is the reason the plan gives.
+pub(crate) fn tree_reason(job: &JobDefinition) -> Option<&'static str> {
     let values = values(job);
-    tree_change(values.iter().map(|(key, value)| (*key, value))).map(TreeChange::reason)
+    let settings = tree_change(values.iter().map(|(key, value)| (*key, value)));
+    let steps = || {
+        job.steps.iter().find_map(|step| match &step.step_type {
+            Some(step::StepType::Uses(uses)) if is_checkout(&uses.module) => {
+                let with: BTreeMap<&str, Value> = uses
+                    .with
+                    .iter()
+                    .map(|(key, text)| (key.as_str(), value(text)))
+                    .collect();
+                tree_change(with.iter().map(|(key, value)| (*key, value)))
+            }
+            _ => None,
+        })
+    };
+    settings.or_else(steps).map(TreeChange::reason)
 }
 
 /// Why `job`'s checkout keeps it out of the plan whatever the other jobs do, if it does.
@@ -90,12 +113,6 @@ pub(super) fn own_reason(job: &JobDefinition) -> Option<&'static str> {
     }
     if get("clean").is_some_and(|clean| *clean != Value::Bool(true)) {
         return Some(NOT_CLEAN);
-    }
-    let known = |key: &str| {
-        KEEP_FILES.contains(&key) || SHAREABLE.contains(&key) || HISTORY_AND_CLEAN.contains(&key)
-    };
-    if job.checkout.keys().any(|key| !known(key)) {
-        return Some(UNKNOWN);
     }
     None
 }
@@ -157,7 +174,8 @@ mod tests {
             (&[("fetch-tags", "false")], None),
             (&[("clean", "true")], None),
             (&[("lfs", "true")], None),
-            (&[("submodules", "recursive")], None),
+            (&[("submodules", "false")], None),
+            (&[("submodules", "recursive")], Some(SUBMODULES)),
             (&[("filter", "blob:none")], None),
             (&[("path", "app")], Some(ELSEWHERE)),
             (&[("repository", "a/b")], Some(ELSEWHERE)),
