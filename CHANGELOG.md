@@ -4,6 +4,18 @@ Each release's section is its GitHub release notes.
 
 ## Unreleased
 
+### Config
+
+- The `kache` module's `remote` shares compiles through an S3-compatible bucket (S3, R2, MinIO), with keys from the
+  `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. Only `save_branch` writes: on GitHub, the job names the
+  `kache-write` environment (`write_environment`), whose secrets hold the write keys, only on a push to `save_branch`,
+  so pull requests, schedules, `pull_request_target` and `workflow_run` get the repository's read-only keys. On
+  CircleCI, every other branch reads only, and the bucket's policy is the only boundary. A fork's pull request gets
+  no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
+  `refs/heads/` prefix is refused.
+
+## 0.2.1
+
 ### Upgrading
 
 - Under the planner (`skip: planner`, and every skipping CircleCI pipeline), a job hashes the Rust manifest its plan
@@ -43,6 +55,24 @@ Each release's section is its GitHub release notes.
   flow and runs on every commit, as a job that names such a need itself already did.
 
 ### Skipping
+
+- A step that uses an action from its own repository with GitHub's self-repository form, `uses: $/path`, now hashes the
+  action's files, as `uses: ./path` already did: before, editing such an action could skip the job. Both forms also hash
+  what the action's `action.yml` uses in turn (nested local actions and the files its steps name) and the symbolic links
+  in its directory, by what they reach. These make the job run every time, with a warning: a `uses:` cigen can't place
+  (a directory that isn't there, a path that leaves the project, `$/` with a ref, a form it doesn't know), a link out of
+  the repository or a dangling one, a JavaScript or Docker action's script or Dockerfile outside its directory, any use
+  of the action path but a literal file under it, in the `action.yml` or any file of the action (the path on its own, as
+  in `cd "$GITHUB_ACTION_PATH"`, a directory under it, another spelling of it, anything more in the same word, or a
+  `..`, `dirname`, a `%` or `#` expansion or an input anywhere in the action), a file of the action that finds its
+  own place (`$0`, `${0…}`, `BASH_SOURCE`, `BASH_ARGV0`) or holds a `..` path, and any file of the action that isn't a
+  UTF-8 shell script or a `Dockerfile` (Python, JavaScript, Ruby, PowerShell, a binary): a local action hashes only
+  when it's YAML and shell. A literal file under the action path counts only where a shell runs it (the command itself
+  with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`), only composite and Docker actions hash (a
+  Docker `entrypoint` only as `sh` or `bash`), and `caller`, `declare -F`, `/proc/` and `ps` count as finding a file's
+  own place. `uses: ./` now resolves from the
+  repository's root, as GitHub does, for a project in a subdirectory too. Paths a step computes at run time without
+  naming the action path, and absolute workspace paths, aren't followed (known problem 41).
 
 - A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
   `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
@@ -290,13 +320,6 @@ Each release's section is its GitHub release notes.
   the store is in the Actions cache on GitHub and in CircleCI's cache, one per job, saved only on `save_branch` (on
   GitHub, only under a trigger that runs its own ref's code). The CircleCI download is checked against pinned
   checksums. A setup that fails compiles without kache, and a change to the version or a `.kache.toml` reruns the job.
-- The `kache` module's `remote` shares compiles through an S3-compatible bucket (S3, R2, MinIO), with keys from the
-  `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. Only `save_branch` writes: on GitHub, the job names the
-  `kache-write` environment (`write_environment`), whose secrets hold the write keys, only on a push to `save_branch`,
-  so pull requests, schedules, `pull_request_target` and `workflow_run` get the repository's read-only keys. On
-  CircleCI, every other branch reads only, and the bucket's policy is the only boundary. A fork's pull request gets
-  no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
-  `refs/heads/` prefix is refused.
 - The `ruby` module installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI, whose tag must
   be an exact version), runs a frozen `bundle install` and caches the gems, keyed by the Ruby that runs, the OS release,
   the Bundler groups and the lockfile. `without`, `with` and `only` set `BUNDLE_WITHOUT`, `BUNDLE_WITH` and

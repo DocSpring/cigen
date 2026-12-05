@@ -127,7 +127,13 @@ pub(super) fn execute(
             .iter()
             .map(|(k, v)| Ok((k.clone(), expr::interpolate(v, scope)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let result = actions::run(uses, &with, ctx)?;
+        let result = if crate::local_action::is_local(uses) {
+            let mut env = env.clone();
+            env.extend(step_env.clone());
+            crate::local_action::run(uses, &with, ctx, &env, path)?
+        } else {
+            actions::run(uses, &with, ctx)?
+        };
         if let Some(post) = result.post {
             posts.push((name.to_string(), post));
         }

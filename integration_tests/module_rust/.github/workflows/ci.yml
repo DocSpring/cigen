@@ -13,9 +13,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+    - name: Install cigen 0.2.1
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -85,9 +85,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+    - name: Install cigen 0.2.1
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -154,9 +154,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+    - name: Install cigen 0.2.1
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
       shell: bash
     - name: Compute source hash
       id: compute_hash
