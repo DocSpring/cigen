@@ -127,7 +127,7 @@ fn powershell_and_cmd_scripts_never_skip_on_an_edit() {
             "pwsh",
             "$ExecutionContext.SessionState.Path.SetLocation('tools'); bash check.sh",
         ),
-        ("cmd", "for %%d in (tools) do %%~nd\\..\\check.cmd"),
+        ("cmd", "for %%d in (tools) do %%~fd\\..\\check.cmd"),
     ] {
         let steps = shell_step(shell, command);
         let config = format!(

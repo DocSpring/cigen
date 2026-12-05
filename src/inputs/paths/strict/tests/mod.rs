@@ -259,7 +259,7 @@ fn powershell_and_cmd_scripts_are_read_only_as_one_plain_command() {
         ". ./tools/enter.ps1",
         "$ExecutionContext.SessionState.Path.SetLocation('tools')",
         "npm ci\nnpm test",
-        "for %%d in (tools) do %%~nd\\..\\check.cmd",
+        "for %%d in (tools) do %%~fd\\..\\check.cmd",
     ] {
         assert!(
             matches!(windows(text).as_slice(), [Unreadable(_)]),
