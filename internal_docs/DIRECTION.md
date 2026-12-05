@@ -624,6 +624,24 @@ pass under it, and runs the job: a later plan resolves the manifest the job inst
 one, so the only cost is that rerun. A planner value is trusted as it is for Node: it comes from the
 same workflow run, and a job that disagrees with it can only rerun, never skip.
 
+**The other direction: the job tests an older toolchain than it hashed.** This one is open today too. The job's
+rustup can read a stale manifest (a CDN or a mirror that lags, or a toolchain already on a self-hosted runner that
+`rustup update` fails to move, which it reports only as a warning), test the old toolchain, and record the pass under
+the new manifest's hash. Every later plan would then skip on a toolchain nobody tested. So before recording, the job
+checks that the toolchain it used is the one it hashed:
+
+- rustup keeps, for each toolchain it installs or updates, the sha256 of the channel manifest it downloaded:
+  `$RUSTUP_HOME/update-hashes/<channel>-<host>` (`~/.rustup` by default) holds its first 20 hex digits. Checked on
+  5 December 2026 with rustup 1.29.3: `update-hashes/stable-x86_64-unknown-linux-gnu` held `5b7037aed7436905b9c8`, and
+  `dist/2026-11-27/channel-rust-stable.toml.sha256` was `5b7037aed7436905b9c8ebc5…`. The manifest rustup stores in the
+  toolchain (`lib/rustlib/multirust-channel-manifest.toml`) is written back out by rustup, not kept as
+  downloaded, so its sha256 matches nothing on the server and can't be used.
+- The hash step writes the checksum it hashed for each channel as an output. The job's record step compares each with
+  its `update-hashes` file (the host from `rustup show`'s "Default host"). On a mismatch, or no file, it records
+  nothing and warns, naming the channel and both checksums, so the next run reruns the job. The job's own result
+  doesn't change.
+- The same check runs in the in-job flow and on CircleCI: it's in the record step, not the plan.
+
 **Rejected.**
 
 - Falling back to the last checksum that resolved (kept in the pass store) when the fetch fails: if a release shipped
@@ -643,10 +661,15 @@ same workflow run, and a job that disagrees with it can only rerun, never skip.
   runs.
 - A release between the plan and the job: the job records under the plan's hash, and `--expect` doesn't warn.
 - The in-job flow is unchanged: an unreachable dist runs the job and warns.
+- A stale toolchain: the dist serves manifest B to the hash and A to the job's rustup (a fake rustup's `update-hashes`
+  holding A's checksum). The job passes, nothing is recorded, a warning names both checksums, and the next push runs
+  it. Then rustup gets B, the job passes and records, and the push after skips. On GitHub with the planner, in the
+  in-job flow, and on CircleCI. Removing the check fails the test.
 - The rendered outputs and env lines are exact, with GitHub's expression braces checked.
 
 **Docs.** skipping.md's floating section (the planner passes Rust channels too; runners without access use the planner
-or a mirror), STATUS known problem 31 (what's left: the in-job flow, toolchains a step installs, replay's release
+or a mirror; a job whose rustup installed a different manifest from the one it hashed records no pass), STATUS
+known problem 31 (what's left: the in-job flow, toolchains a step installs, replay's release
 list; no renumbering), cli.md for `CIGEN_RUST_CHANNELS`, and the CHANGELOG.
 
 #### Moving image tags (known problem 1)
