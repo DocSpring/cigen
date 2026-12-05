@@ -231,3 +231,42 @@ fn a_job_that_needs_a_caller_never_skips_in_either_mode() {
         );
     }
 }
+
+/// A caller whose `if` decides itself (`failure()`, `always()`) keeps that `if` as written under
+/// the planner, and doesn't make its needs run every time: a notify-on-failure caller must fire
+/// when a job it needs fails, and the jobs before it keep their skip.
+#[test]
+fn a_caller_that_decides_itself_keeps_its_if_and_its_needs_keep_their_skip() {
+    for condition in ["failure()", "always()"] {
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+                 build:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+                 steps:\n          - run: cargo build\n      \
+                 test:\n        image: rust:latest\n        needs: [build]\n        inputs: ['src/**']\n        \
+                 steps:\n          - run: cargo test\n      \
+                 notify:\n        needs: [test]\n        github:\n          \
+                 uses: ./.github/workflows/notify.yml\n          if: {condition}\n"
+            ),
+        )
+        .write("src/main.rs", "fn main() {}\n")
+        .generate();
+        let workflow = generated(&repo);
+        let condition_written = workflow["jobs"]["notify"]["if"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            condition_written.contains(condition) && !condition_written.contains("needs.test"),
+            "{condition}: {condition_written}"
+        );
+        let (verdict, reason) = plan_verdict(&repo, "notify");
+        assert_eq!(verdict, "decides_itself", "{condition}: {reason}");
+        for upstream in ["build", "test"] {
+            let (verdict, reason) = plan_verdict(&repo, upstream);
+            assert_eq!(verdict, "looks_up", "{condition} {upstream}: {reason}");
+        }
+    }
+}

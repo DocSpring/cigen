@@ -3,7 +3,7 @@
 use crate::context::{Context, Install};
 use crate::hash_step::compute_hash_step;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
-use crate::planner::{PASSED, PLAN_JOB, Planning};
+use crate::planner::{PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
@@ -16,9 +16,11 @@ use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
 mod caller;
+mod cigen_steps;
 mod container;
 mod install;
 use caller::reusable_caller;
+use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
 
@@ -262,42 +264,6 @@ pub(crate) fn render_job(
     }
 
     Ok(job_map)
-}
-
-/// `wait-all`, before a job records its pass: it fails if any background step failed.
-fn wait_for_background_steps() -> Mapping {
-    let mut step = Mapping::new();
-    step.insert(
-        "name".into(),
-        "Wait for background steps before recording the pass".into(),
-    );
-    step.insert("wait-all".into(), Value::Null);
-    step
-}
-
-/// A planned job's last step: sets `cigen_passed=true` only when every step before it succeeded.
-fn passed_step() -> Mapping {
-    let mut step = Mapping::new();
-    step.insert("name".into(), "Mark the job passed".into());
-    step.insert("id".into(), PASSED.into());
-    step.insert("if".into(), "${{ success() }}".into());
-    step.insert(
-        "run".into(),
-        Value::String(format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n")),
-    );
-    step
-}
-
-/// `step` with `shell:` if it's a run step and there is one. GitHub runs a step without
-/// `shell:` with PowerShell on Windows runners (Git Bash is `bash` there), and bash already on
-/// Linux and macOS, so every step cigen writes says `shell: bash`, except in a container job.
-fn with_shell(shell: Option<&str>, mut step: Mapping) -> Mapping {
-    if let Some(shell) = shell
-        && step.contains_key("run")
-    {
-        step.insert(Value::String("shell".into()), Value::String(shell.into()));
-    }
-    step
 }
 
 #[cfg(test)]

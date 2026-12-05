@@ -111,12 +111,13 @@ pub fn unplanned_reason(
     let own = condition::configured_condition(job)?;
     Ok(if install_job == Some(job.id.as_str()) {
         Some("it builds the cigen the planner runs")
+    } else if own.as_deref().is_some_and(condition::decides_itself) {
+        // Before the other reasons, a reusable workflow caller's included: such a job mustn't
+        // run its needs for them, as a job the planner always runs would (a notify job with
+        // `if: failure()` would run every job), and its `if` must stay as written.
+        Some(SELF_DECIDED)
     } else if job.extra.contains_key("uses") {
         Some(REUSABLE_CALLER)
-    } else if own.as_deref().is_some_and(condition::decides_itself) {
-        // Before the other reasons: such a job mustn't run its needs for them, as a job the
-        // planner always runs would (a notify job with `if: failure()` would run every job).
-        Some(SELF_DECIDED)
     } else if job.skip_mode != "planner" {
         Some("`skip: in_job`")
     } else if !job.skip_flow {
