@@ -16,7 +16,7 @@ Draft until 0.2.1 is tagged. Before publishing:
 cigen 0.2.1 is out. In the [0.2.0 release](/blog/cigen-0-2-0/), a skipped job still started a GitHub runner, and
 CircleCI jobs didn't skip at all. This one adds a planner that decides before any GitHub job starts, adds skipping on
 CircleCI and on Windows runners, fixes the false skip we warned about in 0.2.0's limits (a new Rust or Node release
-didn't rerun anything), and makes matrix entries skip one by one.
+didn't rerun anything) and [five more](#five-false-skips-fixed) found since, and makes matrix entries skip one by one.
 
 ```sh
 curl -fsSL https://cigen.dev/install.sh | sh
@@ -116,7 +116,7 @@ Changing a link's target reruns the job, even when the target is outside the job
 directory stopped `cigen hash` ("Is a directory"), so every job whose inputs included one failed (#97). A link that
 leaves the project or dangles now hashes instead of failing.
 
-## False skips fixed
+## Five false skips fixed
 
 **A job that needs a job without `inputs`.** Such a job, whether it needs it directly or through other jobs, now always
 runs, on GitHub, on CircleCI and in `cigen replay`. The job without inputs runs on every commit, so what it hands on can
@@ -202,7 +202,11 @@ and step `env` values may be numbers or booleans. The full list is in the
 - A job whose checkout takes another `ref`, `path` or `repository`, a sparse tree or its submodules always runs, and so
   does every job that needs it ([checkout options](/docs/skipping/#checkout-options)).
 - A step that uses a local action written in anything but YAML and shell (a JavaScript action, a Python script) makes
-  its job run every time.
+  its job run every time. A shell action can still reach files cigen doesn't hash in a few ways, and then editing the
+  action can still skip the job: a step `shell:` other than bash or sh, a backslash-continued line or a backtick in a
+  `run:` line, a path into the action from the workspace or through `working-directory:`, a `sh` or `bash` that isn't
+  the system's (the action's own `bin/sh`, a `PATH=` before it), or an alias or function named `sh`, `bash` or `source`.
+  [Derived inputs](/docs/inputs/#derived-inputs) lists them, and a fix is planned for 0.2.2.
 - A job that calls a reusable workflow (`uses:` in its `github:` block) always runs, and so does every job that needs
   it, even under the planner: cigen doesn't hash the workflow it calls.
 - On CircleCI, some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>` or
