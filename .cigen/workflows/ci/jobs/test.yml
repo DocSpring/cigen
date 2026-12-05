@@ -3,6 +3,8 @@ inputs:
   - "@rust"
   - "@tests"
   - "@docs_examples"
+modules:
+  - rust
 
 steps:
   - run:

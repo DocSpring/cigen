@@ -21,6 +21,8 @@ jobs:
       hash_lint: ${{ steps.hashes.outputs.hash_lint }}
       plan_test: ${{ steps.decide.outputs.plan_test }}
       hash_test: ${{ steps.hashes.outputs.hash_test }}
+      node_releases_clippy: ${{ steps.hashes.outputs.node_releases_clippy }}
+      node_releases_test: ${{ steps.hashes.outputs.node_releases_test }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -40,9 +42,9 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job clippy:clippy \
+          --github-job clippy:clippy=d84a94e18c02f9e3 \
           --github-job lint:lint \
-          --github-job test:test
+          --github-job test:test=d84a94e18c02f9e3
       shell: bash
     - name: Look up clippy
       id: lookup_clippy
@@ -112,16 +114,17 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+    - name: Install Rust toolchain
+      run: |
+        rustup toolchain install
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
     - name: Install build dependencies
       run: |
         set -e
         apt-get update
         apt-get install -y nodejs npm protobuf-compiler
-    - name: Restore target cache
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
-      with:
-        key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-        path: target/release
     - name: Build cigen and its providers
       run: cargo build --release -p cigen -p cigen-provider-github -p cigen-provider-circleci
     - name: Prepare artifact bundle
@@ -162,11 +165,14 @@ jobs:
         cigen hash \
           --job clippy \
           --base-dir . \
+          --modules-digest d84a94e18c02f9e3 \
           --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_clippy }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_clippy }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -175,13 +181,17 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+    - name: Install Rust toolchain
+      run: |
+        rustup toolchain install
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
     - name: Install protobuf compiler
       run: |
         set -e
         apt-get update
         apt-get install -y protobuf-compiler
-    - name: Install clippy
-      run: rustup component add clippy
     - name: Clippy check
       run: cargo clippy --workspace --all-targets --all-features -- -D warnings
     - name: Mark the job passed
@@ -317,11 +327,14 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
+          --modules-digest d84a94e18c02f9e3 \
           --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_test }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -330,6 +343,12 @@ jobs:
           apt-get update
           apt-get install -y nodejs npm protobuf-compiler
         fi
+    - name: Install Rust toolchain
+      run: |
+        rustup toolchain install
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
     - name: Install protobuf compiler
       run: |
         set -e
