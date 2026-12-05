@@ -204,7 +204,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation, naming the reason when it knows one (an image tag that moved, a Rust channel the job resolved itself), and still prints its own.                                                                        |
 | `--node-releases <json>`             | The Node releases a planner resolved the job's Node versions to (`{"22": "v22.12.0"}`). The job hashes those rather than a release published since. With `--output`, each resolved release is written as `node_release_<digest>` for `setup-node`.                                                          |
 | `--rust-channels <json>`             | The manifests a planner resolved the job's floating Rust channels to, as channel → sha256 (`{"stable": "3f…"}`); also read from `CIGEN_RUST_CHANNELS`. The job hashes those without fetching them. A channel it doesn't name, or a value that isn't 64 hex digits, the job resolves itself, with a warning. |
-| `--toolchains <file>`                | Write the sha256 each of the job's own floating Rust channels hashed to this JSON file (`{}` for none), for `cigen check-toolchains` to check before the job records its pass.                                                                                                                              |
+| `--toolchains <file>`                | Write the sha256 each of the job's own floating Rust channels hashed to this JSON file, with the job's hash, for `cigen check-toolchains` to check before the job records its pass.                                                                                                                         |
 
 Patterns that match no files hash to the word `empty`.
 
@@ -304,6 +304,44 @@ With `--format json`, it prints one object with `job`, `workflow`, `inputs` (eac
 `files`), `derived` (`config` paths, and `files` and `patterns`, each with a `reason`), `needs` (each `job` with its
 `hash`), `also_hashed`, `runs_matrix`, `matrix_entry` (the entry given, or `null`) and `hash`. An unknown job is an
 error that suggests the closest id.
+
+## `cigen unclaimed`
+
+Lists the files git tracks that no job's hash reads: a file a job uses but doesn't list as an input is a false skip
+waiting to happen, since changing it doesn't rerun the job. Add each file a job uses to its `inputs`, and list the rest
+under [`unclaimed`](/docs/inputs/#unclaimed-files).
+
+```sh
+cigen unclaimed
+cigen unclaimed --format json   # the same, as data
+cigen unclaimed --check         # exit 1 if any file is unclaimed, for CI
+```
+
+| Option                  | What it does                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`.                                         |
+| `--base-dir <dir>`      | The project root, whose tracked files are listed. Default `.`.                        |
+| `--format <format>`     | `text` (the default) or `json`.                                                       |
+| `--check`               | Exit 1 when any file is unclaimed. Without it, the command exits 0 whatever it finds. |
+
+A file is claimed when a job's hash reads it, exactly as [`cigen explain`](#cigen-explain) lists them: its declared
+inputs, and the toolchain pins, lockfiles, module files and files named in its steps that cigen derives. Each instance
+of a [`matrix:`](/docs/jobs/#matrix) job counts, since each can have its own inputs. The config's own files (the
+`cigen.yml`, or everything in `.cigen/`) are counted apart: they reach each hash through the job's definition. Floating
+toolchains aren't resolved, so it needs no network, and nothing it does changes a hash. Untracked files aren't listed.
+
+```text
+$ cigen unclaimed
+2 of 40 tracked files are unclaimed: no job's hash reads them (31 read by a job's hash, 5 in the config, 2 under `unclaimed`).
+  docs/guide.md
+  scripts/release.sh
+
+Add each file a job uses to its `inputs`, and list the rest under `unclaimed`.
+```
+
+An `unclaimed` glob that matches no tracked file is named, since it may be stale. With `--format json`, it prints one
+object with `files` (the unclaimed files, sorted), the counts `tracked`, `claimed`, `config` and `ignored`, and
+`unused_patterns`.
 
 ## `cigen expand`
 
@@ -523,9 +561,9 @@ behind. `--run-attempt` above 1 ("re-run all jobs"), `--force true` and `--event
 | --------------------------------------- | ------------------------------------------------------------------------------------ |
 | `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.     |
 | `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.            |
-| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output).                                    |
-| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs.                                   |
-| `--needs <job>=<need>`                  | An edge of the workflow's job graph.                                                 |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                      |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                     |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.            |
 | `--run-attempt <n>`                     | `github.run_attempt`.                                                                |
 | `--force <value>`                       | `true` runs every job.                                                               |
 | `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                      |
@@ -564,21 +602,25 @@ given an empty hash (one that didn't pass) is skipped. No generated workflow use
 ## `cigen check-toolchains`
 
 Checks, before a job records its pass, that the Rust toolchains it installed are the ones its hash covered. The file is
-the one `cigen hash --toolchains` wrote: each floating channel the job's hash resolved, with the manifest's sha256.
+the one `cigen hash --toolchains` wrote: the job's hash, and each floating channel that hash resolved, with the
+manifest's sha256 (`{"hash": "…", "toolchains": {"stable": "…"}}`). `--hash` is the job's hash, which the file must
+name, so a step that overwrote the file can't make the job record.
 
 ```sh
-cigen check-toolchains "$RUNNER_TEMP/cigen-toolchains.json"
+cigen check-toolchains "$RUNNER_TEMP/cigen-toolchains.json" --hash "$JOB_HASH"
 ```
 
 For each toolchain it reads the start of the manifest checksum rustup kept when it installed or updated it
 (`$RUSTUP_HOME/update-hashes/<channel>-<host>`, `~/.rustup` by default). The host is the one the toolchain names
 (`stable-aarch64-apple-darwin`), else rustup's default host (`rustup show`) when it has the channel for several. It
-exits 0 when every one matches, or when the file names none (`{}`). On a mismatch, or when it can't tell, it prints a
+exits 0 when every one matches, or when the file names none. On a mismatch, or when it can't tell, it prints a
 warning annotation naming the toolchain and both checksums and exits 1, and the generated record step then records
 nothing, so the job runs again next time. A missing or unreadable file can't tell: the hash step always writes one, so
-something removed it. The job's own result doesn't change. Generated workflows run it in each module job's record
+something removed it. Nor can a file that names another hash, or an empty `--hash`. The job's own result doesn't change. Generated workflows run it in each module job's record
 step, with the file outside the checkout (`$RUNNER_TEMP` on GitHub, `$TMPDIR` on CircleCI), where a `git clean`
-doesn't reach it.
+doesn't reach it. A CircleCI job with `parallelism` records through a separate job: each container saves rustup's
+`update-hashes` to the workspace, and the recorder checks every container's against the file, recording nothing if any
+is missing or differs.
 
 ## `cigen replay`
 

@@ -20,10 +20,11 @@
 # The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per
 # box, `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
 # machine (a copy under ~/.cache/cigen-on-dev, so the worktree's own target/ isn't shared), and optionally a line
-# `pool <name>` to take the slot from that lease pool, which picks a free box; a box the pool gives with no line here
-# is left out and the pool asked again. Without a pool line, the slot is any of the lines' kinds, whichever is free
-# first (five of them at most: `local` first, then the rest in turn). fmt, check and clippy take the light kinds
-# (`<kind>-light`, `<pool>-light`). Without .dev-host this script stops: run the command on this machine instead.
+# `pool <name>` to take the slot from that lease pool, which picks a free box (left out beside a `local` line, until
+# Fleetlayer takes a pool in an `--or` list); a box the pool gives with no line here is left out and the pool asked
+# again. Without a pool line, the slot is any of the lines' kinds, whichever is free first (five of them at most:
+# `local` first, then the rest in turn). fmt, check and clippy take the light kinds (`<kind>-light`, `<pool>-light`).
+# Without .dev-host this script stops: run the command on this machine instead.
 # internal_docs/REMOTE_BUILDS.md has the details.
 set -eu
 
@@ -38,23 +39,17 @@ config=${CIGEN_DEV_HOST:-$(grep -v '^[[:space:]]*\(#\|$\)' "$dir/.dev-host" 2> /
 [ -n "$config" ] || die "no build box: write .dev-host at the checkout's root (internal_docs/REMOTE_BUILDS.md), or run \`$*\` on this machine"
 pool=$(printf '%s\n' "$config" | awk '$1 == "pool" {print $2; exit}')
 boxes=$(printf '%s\n' "$config" | awk '$1 != "pool"')
+# Fleetlayer takes a pool only on its own, never in an `--or` list of kinds (its story sc-9946 will expand a pool
+# there), so beside a `local` line a pool line is left out and the run asks for the lines' kinds, this machine's first.
+printf '%s\n' "$boxes" | awk '$1 == "local" {found = 1} END {exit !found}' && pool=
 [ -n "$boxes" ] || die ".dev-host names no box: add a line \`<ssh host> <lease kind>\`"
-# `fleetlayer lease run` takes at most five kinds, so without a pool a run asks for five of the lines: `local` first,
-# then the rest from a place that moves with each run (this script's process ID, or $CIGEN_ON_DEV_SEED), so every
-# box gets used. sync, clean and the run inside the slot still see every line; a pool line asks the pool alone.
-asked=$(printf '%s\n' "$boxes" | awk -v seed="${CIGEN_ON_DEV_SEED:-$$}" '
-  $1 == "local" { mine[++locals] = $0; next }
-  { rest[++others] = $0 }
-  END {
-    for (i = 1; i <= locals && n < 5; i++) { print mine[i]; n++ }
-    for (i = 0; i < others && n < 5; i++) { print rest[(seed + i) % others + 1]; n++ }
-  }')
-
 # fmt, check and clippy don't link: they take a light slot. Everything else takes a heavy one.
 class=${CIGEN_ON_DEV_CLASS:-heavy}
 case "$1 ${2:-}" in
   "cargo fmt" | "cargo check" | "cargo clippy" | "task fmt-check" | "task clippy") class=light ;;
 esac
+
+
 
 # Where a box keeps the copies, the tools and the temporary directories: /opt/code/cigen there, or a cache folder for
 # `local`. Sets root, copy and the prefix rsync puts before a path (`<host>:`, or nothing).
@@ -193,6 +188,50 @@ case $1 in
     exit ;;
 esac
 
+# `fleetlayer lease run` runs in the background so a signal to this script reaches it too: it then withdraws a lease
+# still waiting, or releases one held, rather than going on waiting after this script is gone. It's sent INT for
+# either signal, since while it waits it acts on INT and not on TERM.
+child=
+stop() {
+  [ -n "$child" ] && kill -INT "$child" 2> /dev/null
+  wait "$child" 2> /dev/null
+  exit "$1"
+}
+trap 'stop 130' INT
+trap 'stop 143' TERM
+
+# Whether the command runs the whole workspace's tests: `task ci`, `task test`, or `cargo test` (after `env` and its
+# assignments) with no package or target picked.
+workspace_run() {
+  [ "$1" = env ] && shift
+  while [ $# -gt 0 ] && [ "${1#*=}" != "$1" ]; do shift; done
+  case "$1 ${2:-}" in
+    "task ci" | "task test") return 0 ;;
+    "cargo test") shift 2 ;;
+    *) return 1 ;;
+  esac
+  for arg in "$@"; do
+    case $arg in
+      --) return 0 ;;
+      -p* | --package* | --test | --test=* | --lib | --bin* | --doc | --example* | --bench*) return 1 ;;
+    esac
+  done
+}
+
+# At most two whole-workspace test runs at once across the fleet: such a run takes the `cigen-workspace-test` lease
+# first and runs this script again inside it, so it holds no build slot while it waits for one.
+if [ -z "${CIGEN_ON_DEV_WORKSPACE:-}" ] && workspace_run "$@"; then
+  if fleetlayer lease list 2> /dev/null | grep -q '^cigen-workspace-test:'; then
+    CIGEN_ON_DEV_WORKSPACE=held fleetlayer lease run cigen-workspace-test --reason "cigen on-dev: $* ($name)" \
+      -- "$0" "$@" &
+    child=$!
+    status=0
+    wait "$child" || status=$?
+    exit "$status"
+  fi
+  echo "scripts/on-dev: no cigen-workspace-test lease kind here, so this whole-workspace run doesn't wait for one" >&2
+fi
+
 # The command for the box. `task` isn't installed there, so the tasks that build are spelled out; lint needs no build
 # and runs here, before the slot is taken.
 mode=command
@@ -208,13 +247,46 @@ case "$1 ${2:-}" in
   "task "*) die "\`task ${2:-}\` isn't one this script runs there; run it on this machine" ;;
 esac
 
-# The slot: from the pool, or any of the lines' kinds.
+# `fleetlayer lease run` takes at most five kinds, so without a pool a run asks for five of the lines: `local` first,
+# then the four others with the most slots free now (from `fleetlayer lease list`, a light run's `<kind>-light` where
+# there is one), ties going in an order that moves with each run (this script's process ID, or $CIGEN_ON_DEV_SEED), so
+# an empty box is never left out and every box gets used. sync, clean and the run inside the slot still see every line;
+# a pool line (with no `local` line) asks the pool alone.
+listing=
+[ -z "$pool" ] && [ "$(printf '%s\n' "$boxes" | wc -l)" -gt 5 ] && listing=$(fleetlayer lease list 2> /dev/null || true)
+asked=$(printf '%s\n' "$boxes" | LISTING=$listing awk -v seed="${CIGEN_ON_DEV_SEED:-$$}" -v class="$class" '
+  BEGIN {
+    # `<kind>: <held> of <slots> slots held`
+    lines = split(ENVIRON["LISTING"], listed, "\n")
+    for (i = 1; i <= lines; i++) {
+      split(listed[i], word, " ")
+      if (word[3] == "of" && word[5] == "slots") { name = word[1]; sub(/:$/, "", name); free[name] = word[4] - word[2] }
+    }
+  }
+  $1 == "local" { mine[++locals] = $0; next }
+  { rest[++others] = $0 }
+  END {
+    for (i = 1; i <= locals && n < 5; i++) { print mine[i]; n++ }
+    for (i = 0; i < others; i++) {
+      line = rest[(seed + i) % others + 1]
+      split(line, word, " ")
+      kind = (class == "light" && (word[2] "-light") in free) ? word[2] "-light" : word[2]
+      order[i] = line; slots[i] = (kind in free) ? free[kind] : 0
+    }
+    while (n < 5 && picked < others) {
+      best = -1
+      for (i = 0; i < others; i++) if (!(i in taken) && (best < 0 || slots[i] > slots[best])) best = i
+      taken[best] = 1; picked++; print order[best]; n++
+    }
+  }')
+
+# The slot: from the pool, or any of the lines' kinds. A box without a light kind (`<kind>-light`) takes its light runs
+# on its heavy kind.
 suffix=
 [ "$class" = light ] && suffix=-light
 if [ -n "$pool" ]; then
   set -- "$pool$suffix"
 else
-  # A box without a light kind (`<kind>-light`) takes its light runs on its heavy kind.
   known=
   if [ -n "$suffix" ]; then
     known=$(fleetlayer lease list --json 2> /dev/null | grep -o '"name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
@@ -229,17 +301,6 @@ missing=$(mktemp)
 trap 'rm -f "$missing"' EXIT
 export CIGEN_ON_DEV_INSIDE=$mode CIGEN_ON_DEV_COMMAND=$command CIGEN_ON_DEV_MISSING=$missing \
   CIGEN_ON_DEV_CLASS=$class
-# `fleetlayer lease run` runs in the background so a signal to this script reaches it too: it then withdraws a lease
-# still waiting, or releases one held, rather than going on waiting after this script is gone. It's sent INT for
-# either signal, since while it waits it acts on INT and not on TERM.
-child=
-stop() {
-  [ -n "$child" ] && kill -INT "$child" 2> /dev/null
-  wait "$child" 2> /dev/null
-  exit "$1"
-}
-trap 'stop 130' INT
-trap 'stop 143' TERM
 excludes=
 status=0
 for _ in 1 2 3 4; do

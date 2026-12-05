@@ -20,7 +20,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
   or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
   the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
-  two always agree. Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
+  two always agree. `cigen unclaimed [--config <path>] [--base-dir <dir>] [--format text|json] [--check]`
+  (`src/unclaimed.rs`) hashes every job (each instance of a cigen `matrix:` job) through `hash_job` with floating
+  toolchains unresolved (replay's `Source::Fixed`, so no network) and lists the tracked files none read, the config's
+  own files (the `cigen.yml`, or all of `.cigen/`) and the top-level `unclaimed` globs aside; `--check` exits 1 when it
+  finds any. A job's hash doesn't cover the top-level config, so `unclaimed` changes none (`tests/unclaimed.rs`). Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
   hash equals the CI step's for a config that hasn't changed since it was generated. The jobs a job needs are hashed the
   same way, with this cigen's modules digest, so a job that needs a job with modules got a new hash in CI with #14 (its
   generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
@@ -224,6 +228,25 @@ What the code does today, checked against the code in December 2026. Where cigen
   directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
   same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,
   `cigen-provider-github.exe` on Windows).
+- **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
+  by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
+  counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
+  submodule lists its gitlink too (`pathspec::list_inputs`, `src/pathspec/gitlinks.rs`, after dropping empty and `.`
+  segments, and any `..` counts as reaching; only for patterns the user wrote, so a leading `**` or a bare name
+  cigen widens to `**/x` counts every submodule's pin, while the patterns cigen adds, `**/package.json` and modules'
+  inputs, count a gitlink they match or that their literal leading segments reach inside, `web/pnpm-lock.yaml` for
+  `web`: `hashing::patterns::Reach`, `pathspec::list_derived`). Outside git, where no pin can be read, any hash of a
+  project whose `.gitmodules` lists a submodule fails (`gitlinks::refuse_outside_git`, from `pathspec::list`,
+  `pathspec::files_under` and `gitlinks::pins`), whichever way an input reaches it; `gitlinks::pins` swallows only
+  "not a git repository" and fails on any other git error. A file a step names inside a submodule, and a local action
+  (`uses: ./tools`) that is one or sits inside one, counts its gitlink (`src/inputs/step_files.rs`). A link to a
+  directory holding one hashes it the same way, and a link whose target is a submodule or inside one hashes by its pin,
+  checked out or not, lexically when the target doesn't exist, walking a chain of links one component at a time
+  (`src/hashing/links/lexical.rs`). A link whose path passes through a submodule and out again with `..`
+  (`e2e/assets/src/../../t.ts`) hashes its target as usual and counts the pin of each submodule it passed through. A
+  module whose path is inside a submodule reads its lockfile from disk, so it needs submodules checked out before the
+  hash step: deinitialised, hashing fails, saying so (`modules::in_unchecked_submodule`). `cigen explain` lists each counted submodule as
+  `submodule <path> at <pin>`, apart from a pattern's files.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
   tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
@@ -652,6 +675,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
   changes a file and checks whether the hash changes. The same tree hashes the same in git and outside it; the
   `windows` job in cigen's own CI runs these tests and the library's on `windows-latest`.
+- `tests/submodule_inputs.rs`: a submodule under an input glob hashes by its pinned commit (a new pin changes the
+  hash, an edit inside it doesn't), the same checked out, deinitialised or with its directory gone; a glob reaching
+  inside it (`e2e/assets/**/*.c`, `e2e/assets/src/a.c`, `**/*.c`, `..` and `//` spellings), a link to a directory
+  holding it, and a link to a directory or file inside it change with its pin, and a link into it hashes the same
+  checked out or not, a chain of two links included; `**/package.json`, which cigen adds, doesn't count it, while a
+  node module's lockfile inside it does, and fails to hash when it isn't checked out; a file a step names inside it,
+  and a local action that is one, count its pin, checked out or not; a link through it and out with `..` hashes its
+  target and its pin; `explain` lists it by its pin. The link, step and module cases are in
+  `tests/submodule_links_and_steps.rs`; `tests/submodule_outside_git.rs` checks that, outside git, a glob, a step word,
+  a link and a local action reaching it each fail to hash; shared helpers are in `tests/support/submodule.rs`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other
@@ -666,6 +699,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files and
   the jobs a job needs, in JSON and text, and its hash equals `cigen hash --job`'s before and after an input, a module
   input or a needed job changes, and for a matrix entry.
+- `tests/unclaimed.rs`: `cigen unclaimed` counts declared, derived (step-named, lockfile, toolchain pin) and per-matrix
+  instance inputs as claimed, the config's files and `unclaimed` globs apart, untracked files not at all; `--check`
+  exits 1 only while a file is unclaimed; a stale glob is named; `unclaimed` leaves a job's hash as it was; invalid
+  entries are config errors.
 - `tests/expand.rs`: expanding every config in the repository gives a `cigen.yml` that loads to the same config and
   expands to itself; the JSON form is the same document; an invalid config isn't expanded.
 - `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
@@ -905,10 +942,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     planner (`skip: in_job`, or an unplanned CircleCI pipeline), a runner that can't reach the dist server runs every
     job using one (with a warning), unless `CIGEN_RUST_DIST_URL` names a mirror it can reach. Before recording, a module
     job runs `cigen check-toolchains`: if rustup's `update-hashes` file for a channel doesn't start with the checksum
-    the job hashed, or is missing, or the file the hash step wrote (outside the checkout) is gone, it records nothing
-    and warns (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with
-    `parallelism` records through its `cigen_record_<job>` job, which doesn't install the toolchain, so its pass isn't
-    checked. A toolchain file must name a `channel` (the module
+    the job hashed, or is missing, or the file the hash step wrote (outside the checkout) is gone or names another job
+    hash (`--hash`, from `JOB_HASH` on GitHub and the hash file on CircleCI), it records nothing and warns
+    (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with `parallelism` records through its
+    `cigen_record_<job>` job: each container persists its `update-hashes` to the workspace
+    (`/tmp/cigen/gate/<job>.toolchains/<node>`), and the recorder checks every container's, recording nothing if one is
+    missing or differs. A toolchain file must name a `channel` (the module
     refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and

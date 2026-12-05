@@ -23,8 +23,13 @@ so they share one slot and one copy.
 ## What it does
 
 1. Takes a build slot with `fleetlayer lease run`: from the pool `.dev-host` names, or whichever of its boxes' kinds is
-   free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light slot (`<kind>-light`), since they don't link.
+   free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light
+   slot (`<kind>-light`), since they don't link.
    The slot is released when the command ends, however it ends.
+   A run of the whole workspace's tests (`task ci`, `task test`, or `cargo test` with no `-p`, `--test`, `--lib`,
+   `--bin`, `--doc`, `--example` or `--bench`) first takes the `cigen-workspace-test` lease, which allows two at once
+   across the fleet, and only then asks for the build slot, so it holds none while it waits. Without that kind (outside
+   the fleet), it says so and goes straight on.
 2. Copies the checkout (the one the current directory is in, a worktree included) to
    `/opt/code/cigen/checkouts/<machine>-<checkout>` on the box the slot is on, by content and without `.git`, leaving
    out what `.gitignore` lists. The copy's `target/` stays there, so later runs build incrementally.
@@ -56,10 +61,14 @@ pool <lease pool>
   light runs on its heavy kind.
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
 - The `pool` line is optional. With it, the slot comes from that pool, which picks a free box; when the pool hands out a
-  box no line names, the script leaves that kind out and asks the pool again. Without it, the slot is any of the lines'
+  box no line names, the script leaves that kind out and asks the pool again. Fleetlayer takes a pool only on its own,
+  never in an `--or` list beside kinds, so beside a `local` line the pool line is left out and the run asks for the
+  lines' kinds, this machine's first (until Fleetlayer can expand a pool there).
+  Without it, the slot is any of the lines'
   kinds. `fleetlayer lease run` takes at most five kinds, so with more than five lines a run asks for five:
-  `local` first, then the other lines from a place that moves with each run, so every box gets used. `sync` and
-  `clean` still reach every line.
+  `local` first, then the four others with the most slots free now (from `fleetlayer lease list`; for a light run,
+  the box's light kind where it has one), ties going in an order that moves with each run. So an empty box is never
+  left out, and every box gets used. `sync` and `clean` still reach every line.
 
 Without `.dev-host`, `scripts/on-dev` stops and says to write one or to run the command on this machine, and the commit
 hook runs cargo here as before.
