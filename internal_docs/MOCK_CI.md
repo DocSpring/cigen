@@ -296,6 +296,13 @@ so the fork scenario sets `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME` as proje
 `cigen generate` in it, commit, then run the workflow in a `Simulator` and assert on the `RunReport`. Change files,
 commit, advance the clock with `advance_days`, and run again: the cache and the record carry over between runs.
 
+Tests that assert a planned skip need a case-sensitive temp directory. Steps see `GITHUB_ACTIONS=true`, so the planner
+checks its workspace as on a runner, and where the filesystem folds case (macOS's default, a casefold directory on
+Linux) it plans every job to run by design (`src/commands/plan_github/linux_only.rs`). Those tests start with
+`if support::case_folding::planned_skips_refused() { return; }`, so on a Mac they print why and pass without checking
+the skip. Run them on Linux or with `scripts/on-dev`. `a_planner_in_a_workspace_that_folds_case_runs_every_job` in
+`tests/planner_runner.rs` checks the guard itself there.
+
 ```rust
 let mut sim = Simulator::new(repo.path())?;
 sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());

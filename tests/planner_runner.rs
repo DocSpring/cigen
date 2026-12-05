@@ -7,6 +7,7 @@
 mod support;
 
 use cigen_mockci::Outcome;
+use support::case_folding;
 use support::fixture_repo::FixtureRepo;
 use support::planner::{PLANNED, break_planner, fixture_with_top, green, ran, run};
 use support::skip::{WORKFLOW, push, simulator};
@@ -21,6 +22,9 @@ const LABELS: &str = "planner:\n  runs_on: [self-hosted, linux]\n";
 
 #[test]
 fn the_planner_and_the_gate_run_on_the_configured_runner_and_plan_as_usual() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let labels = serde_yaml::from_str::<serde_yaml::Value>("[self-hosted, linux]").unwrap();
     for (top, expected) in [
         (
@@ -56,6 +60,9 @@ const DIFFERENT_CHECKOUT: &str = "    - name: A checkout that differs from the j
 
 #[test]
 fn a_plan_that_differs_from_the_jobs_own_hash_makes_them_run_every_time() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with_top(LABEL, "", "", "");
     let mut sim = simulator(&repo);
     let sha = break_planner(
@@ -162,4 +169,39 @@ fn a_planner_that_sees_fewer_files_than_the_job_never_skips_it() {
         Outcome::Failure,
         "{second}"
     );
+}
+
+/// In a workspace that folds case (a Mac's temp directory, a casefold directory on Linux), the
+/// planner plans every job to run, and says why; on a case-sensitive one it skips as usual. So on
+/// a Mac this test checks the guard where the other skip tests return early.
+#[test]
+fn a_planner_in_a_workspace_that_folds_case_runs_every_job() {
+    let repo = fixture_with_top(LABEL, "", "", "");
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    let folds = case_folding::folds_case();
+    for attempt in ["first", "again"] {
+        let report = run(&mut sim, &push(&sha));
+        if !folds {
+            green(&report);
+            let expected: &[&str] = if attempt == "first" { &PLANNED } else { &[] };
+            assert_eq!(ran(&report), expected, "{attempt}\n{report}");
+            continue;
+        }
+        // Every job runs, against a plan that names no pass, and the gate stays green.
+        assert_eq!(ran(&report), PLANNED, "{attempt}\n{report}");
+        assert_eq!(
+            report.job("cigen_gate").result,
+            Outcome::Success,
+            "{attempt}\n{report}"
+        );
+        assert!(
+            report
+                .job("cigen_plan")
+                .steps
+                .iter()
+                .any(|step| step.log.contains("case-insensitive filesystem")),
+            "{attempt}\n{report}"
+        );
+    }
 }

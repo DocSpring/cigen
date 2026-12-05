@@ -263,9 +263,12 @@ The jobs keep their own runners. The planner's runner must be Linux, with bash, 
 cigen. Each job hashes itself again and records its pass under its own hash, so a planner that sees more files than the
 job, or different bytes, only makes the job run. A planner that sees fewer files could skip a job whose inputs changed:
 macOS's default filesystem ignores case, so two tracked paths that differ only in case check out there as one file. So
-cigen refuses a macOS or Windows label (a Windows checkout's text is CRLF too), an expression (cigen can't tell which
+cigen refuses a label that names macOS or Windows anywhere (`macos-15`, `self-hosted-macos`, `mac-mini`, `osx`,
+`darwin`, `windows-latest`, `win64`; a Windows checkout's text is CRLF too), an expression (cigen can't tell which
 runner it picks), a container image, and `runs_on: { group: … }` (runner groups aren't supported). A label can't prove
-the OS, so the planner also checks the runner it's on: anywhere but Linux it warns and plans every job to run.
+the OS, and a Linux runner's workspace can ignore case too (ext4's casefold, a directory mounted from a Mac). So the
+planner also checks where it runs: on a runner that isn't Linux, or in a workspace where a file it writes is found
+under its name in other case, it warns and plans every job to run.
 
 Changing the runner can make every job run once, when the new runner saves cache entries under another compression
 method. The same goes for a list of self-hosted labels that matches machines with different compression tools (zstd on

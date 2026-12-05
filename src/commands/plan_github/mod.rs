@@ -165,10 +165,8 @@ fn hashes(
     if let Some(name) = entries.keys().next() {
         bail!("`--github-matrix {name}=...` names no `--github-job`");
     }
-    if let Some(os) = linux_only::refused_os() {
-        println!(
-            "::warning title=cigen plan::the planner runs on {os}, where its checkout can hold fewer files than a Linux job's (a case-insensitive filesystem, CRLF text), so every job runs: give `planner: {{ runs_on }}` a Linux runner"
-        );
+    if let Some(reason) = linux_only::refusal(base_dir) {
+        println!("::warning title=cigen plan::{reason}");
         return Ok(jobs
             .into_iter()
             .map(|(name, _, _)| (format!("hash_{name}"), super::plan::unplanned()))

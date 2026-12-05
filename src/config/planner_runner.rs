@@ -2,10 +2,11 @@
 //! Linux. Each job hashes itself again and records its pass under its own hash, so a planner
 //! that sees more files than the job, or different bytes, only makes it run. But a planner
 //! that sees fewer can skip a job whose inputs changed: on macOS's case-insensitive filesystem
-//! two paths that differ only in case check out as one file. So Windows and macOS labels are
-//! refused, and so is a runner an expression picks, which can't be checked at all. A label
-//! can't prove the OS (`self-hosted`, a larger runner's own name), so the planner also refuses
-//! to plan skips on a runner that isn't Linux (`cigen plan --github-hashes`).
+//! two paths that differ only in case check out as one file. So a label that names Windows or
+//! macOS anywhere is refused, and so is a runner an expression picks, which can't be checked at
+//! all. A label can't prove the OS (`self-hosted`, a larger runner's own name), so the planner
+//! also refuses to plan skips on a runner that isn't Linux or whose workspace folds case
+//! (`cigen plan --github-hashes`).
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -65,12 +66,12 @@ fn check_labels(planner: &PlannerConfig, at: &[&str]) -> Option<ConfigError> {
                 format!("`{label}` looks like a container image, not a runner label: the planner runs on the runner itself"),
                 "Name a runner label (`ubuntu-latest`, a larger or self-hosted runner's labels).",
             )
-        } else if label.to_ascii_lowercase().starts_with("windows") {
+        } else if os_family(label) == Some("Windows") {
             (
                 format!("`{label}` is a Windows runner: the planner's scripts are bash, and a Windows checkout's CRLF text would hash differently from the jobs'"),
                 "Run the planner on a Linux runner: the jobs it plans may still run on Windows.",
             )
-        } else if label.to_ascii_lowercase().starts_with("macos") {
+        } else if os_family(label) == Some("macOS") {
             (
                 format!("`{label}` is a macOS runner: its case-insensitive filesystem checks two paths that differ only in case out as one file, so the planner could see fewer files than a job and skip it when one changed"),
                 "Run the planner on a Linux runner: the jobs it plans may still run on macOS.",
@@ -84,6 +85,25 @@ fn check_labels(planner: &PlannerConfig, at: &[&str]) -> Option<ConfigError> {
                 .suggest(fix),
         )
     })
+}
+
+/// The OS a label names anywhere in it, when it isn't Linux: `windows-latest`, `self-hosted-macos`,
+/// `mac-mini`, `osx-arm64`, `darwin`. A word is split at any character that isn't a letter or a
+/// digit, so `machine-1` names nothing.
+fn os_family(label: &str) -> Option<&'static str> {
+    let label = label.to_ascii_lowercase();
+    let word = |names: &[&str]| {
+        label
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| names.contains(&word))
+    };
+    if label.contains("windows") || word(&["win", "win32", "win64"]) {
+        Some("Windows")
+    } else if label.contains("macos") || label.contains("darwin") || word(&["mac", "osx"]) {
+        Some("macOS")
+    } else {
+        None
+    }
 }
 
 impl CigenConfig {

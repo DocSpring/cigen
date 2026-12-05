@@ -57,6 +57,8 @@ fn a_runner_label_or_labels_at_either_level_are_valid() {
     for top in [
         "planner:\n  runs_on: ubuntu-24.04-arm\n",
         "planner:\n  runs_on: [self-hosted, linux]\n",
+        // Words that only contain `mac` or `win` name no OS.
+        "planner:\n  runs_on: [self-hosted, machine-1, winterfell]\n",
     ] {
         assert_eq!(
             validate(&config(top, "planner", "")),
@@ -75,6 +77,12 @@ fn a_runner_the_planner_cant_hash_on_is_refused() {
         ("[self-hosted, Windows]", "Windows"),
         ("macos-15", "macOS"),
         ("[self-hosted, macOS]", "macOS"),
+        ("self-hosted-macos-arm64", "macOS"),
+        ("[self-hosted, mac-mini]", "macOS"),
+        ("osx-arm64", "macOS"),
+        ("[self-hosted, Darwin]", "macOS"),
+        ("self-hosted-windows", "Windows"),
+        ("[self-hosted, win64]", "Windows"),
         ("'${{ vars.RUNNER }}'", "expression"),
         ("ubuntu:24.04", "container image"),
     ];
