@@ -855,8 +855,15 @@ What the code does today, checked against the code in December 2026. Where cigen
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
-31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed, so on a runner that
-    can't reach it every job using one runs (with a warning). A toolchain file must name a `channel` (the module
+31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed. Under the planner
+    only the plan fetches: it hands each job the manifest checksums it hashed (`rust_channels_<job>` on GitHub,
+    `CIGEN_RUST_CHANNELS` in the job's `environment` in CircleCI's `planned.yml`), and the job hashes those. Without the
+    planner (`skip: in_job`, or an unplanned CircleCI pipeline), a runner that can't reach the dist server runs every
+    job using one (with a warning), unless `CIGEN_RUST_DIST_URL` names a mirror it can reach. Before recording, a module
+    job runs `cigen check-toolchains`: if rustup's `update-hashes` file for a channel doesn't start with the checksum
+    the job hashed, or is missing, it records nothing and warns (`tests/floating_rust_planned.rs`). A CircleCI job with
+    `parallelism` records through its `cigen_record_<job>` job, which doesn't install the toolchain, so its pass isn't
+    checked. A toolchain file must name a `channel` (the module
     refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and

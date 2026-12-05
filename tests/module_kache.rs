@@ -34,7 +34,7 @@ fn fixture(provider: &str) -> FixtureRepo {
 fn kache_simulator(repo: &FixtureRepo) -> Simulator {
     let mut sim = simulator(repo);
     sim.stub_action("Swatinem/rust-cache", [])
-        .provide_command("rustup", "echo \"rustup $*\"\n")
+        .provide_command("rustup", support::FAKE_RUSTUP)
         .unwrap()
         .provide_command(
             "cargo",

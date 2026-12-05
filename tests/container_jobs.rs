@@ -60,7 +60,7 @@ fn a_container_job_skips_and_its_digest_matches_what_it_runs() {
     let repo = fixture("rust:1.90-alpine");
     let mut sim = simulator(&repo);
     sim.stub_action("Swatinem/rust-cache", [])
-        .provide_command("rustup", "echo \"rustup $*\"\n")
+        .provide_command("rustup", support::FAKE_RUSTUP)
         .unwrap()
         .provide_command("cargo", "echo \"cargo $*\"\n")
         .unwrap();

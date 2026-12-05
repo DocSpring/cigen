@@ -4,7 +4,9 @@
 //! - `--github-hashes` writes each planned job's hash as `hash_<name>`, the hash
 //!   `cigen hash --job` gives the job itself, and the Node releases its loose Node versions
 //!   resolved to as `node_releases_<name>`, which the job's hash step takes
-//!   (`cigen hash --node-releases`), so it installs the release the plan hashed;
+//!   (`cigen hash --node-releases`), so it installs the release the plan hashed, and the
+//!   manifests its Rust channels resolved to as `rust_channels_<name>`, which it hashes
+//!   without fetching them (`CIGEN_RUST_CHANNELS`);
 //! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `plan_<name>=run|skip`
 //!   for every planned job at once, with the reasons in the step summary.
 //!
@@ -189,6 +191,15 @@ fn hashes(
                     outputs.push((
                         format!("node_releases_{name}"),
                         serde_json::to_string(&tags).expect("a map of strings serializes"),
+                    ));
+                }
+                // The manifests its Rust channels resolved to, which the job hashes without
+                // fetching them (`CIGEN_RUST_CHANNELS`).
+                if !job_hash.rust_channels.is_empty() {
+                    outputs.push((
+                        format!("rust_channels_{name}"),
+                        serde_json::to_string(&job_hash.rust_channels)
+                            .expect("a map of strings serializes"),
                     ));
                 }
                 job_hash.hash

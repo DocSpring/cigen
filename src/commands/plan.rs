@@ -189,6 +189,18 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
                     );
                 }
                 println!("{id} {}", job_hash.hash);
+                // The manifests its Rust channels resolved to, which the continued config
+                // hands the job, so it hashes them without fetching.
+                if !job_hash.rust_channels.is_empty() {
+                    let json = serde_json::to_string(&job_hash.rust_channels)
+                        .expect("a map of strings serializes");
+                    let channels = dir.join(super::plan_circleci::channels::DIR);
+                    if let Err(error) = write_hash(&channels, &format!("{id}.json"), &json) {
+                        eprintln!(
+                            "warning: cigen plan can't write job `{id}`'s Rust channels, so it resolves them itself: {error:#}"
+                        );
+                    }
+                }
                 job_hash.hash
             }
             Err(error) => {

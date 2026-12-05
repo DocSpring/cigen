@@ -1,7 +1,7 @@
 //! The skip flow: hash the job's inputs, look for a pass marker in the Actions cache, skip the
 //! remaining steps on an exact hit, and record a marker when the job succeeds, but only under a
 //! trigger that runs its own ref's code (`cigen::github_events`).
-use crate::hash_step::compute_hash_step;
+use crate::hash_step::{HashStep, toolchains_checked};
 use serde_yaml::{Mapping, Value};
 
 /// The matrix entry a job's hash covers.
@@ -16,6 +16,9 @@ pub(crate) enum Matrix {
 }
 
 use cigen::github_events::recording_event;
+
+/// The id of a job with modules' record step, whose `recorded` output its cache save needs.
+const RECORD_STEP: &str = "cigen_record";
 
 pub(crate) struct SkipFlow {
     pub(crate) compute_step: Mapping,
@@ -36,8 +39,16 @@ pub(crate) fn build_skip_flow(
     modules_digest: &str,
     matrix: &Matrix,
 ) -> SkipFlow {
-    let compute_step =
-        compute_hash_step(config_id, config_flag, modules_digest, matrix, None, None);
+    let compute_step = HashStep {
+        config_id,
+        config_flag,
+        modules_digest,
+        matrix,
+        expect: None,
+        node_releases: None,
+        rust_channels: None,
+    }
+    .render();
 
     let mut cache_with = Mapping::new();
     cache_with.insert(
@@ -80,6 +91,20 @@ pub(crate) fn build_skip_flow(
     let condition = format!("{missed} || github.event_name == 'schedule'");
     let records = format!("success() && ({condition}) && {}", recording_event());
 
+    // A job with modules records only when the Rust toolchains it installed are the ones its
+    // hash covered (`cigen check-toolchains`); the record step says so in `recorded`, and the
+    // save needs it. When they aren't, nothing is saved, and the job runs again next time.
+    let modules = !modules_digest.is_empty();
+    let (check, recorded, saves) = if modules {
+        (
+            format!("if ! {}; then\n  exit 0\nfi\n", toolchains_checked()),
+            "echo 'recorded=true' >> \"$GITHUB_OUTPUT\"\n",
+            format!(" && steps.{RECORD_STEP}.outputs.recorded == 'true'"),
+        )
+    } else {
+        (String::new(), "", String::new())
+    };
+
     // An explicit save, where `actions/cache` would save in its post step under any trigger.
     // A hit's key already exists, so only a miss saves.
     let mut save_step = Mapping::new();
@@ -95,7 +120,7 @@ pub(crate) fn build_skip_flow(
     save_step.insert(
         Value::String("if".into()),
         Value::String(format!(
-            "env.ACT != 'true' && success() && {missed} && {}",
+            "env.ACT != 'true' && success() && {missed} && {}{saves}",
             recording_event()
         )),
     );
@@ -105,6 +130,12 @@ pub(crate) fn build_skip_flow(
         Value::String("name".into()),
         Value::String("Record job completion".into()),
     );
+    if modules {
+        record_step.insert(
+            Value::String("id".into()),
+            Value::String(RECORD_STEP.into()),
+        );
+    }
     record_step.insert(Value::String("if".into()), Value::String(records));
     record_step.insert(
         Value::String("run".into()),
@@ -115,10 +146,10 @@ if [ -z \"$HASH\" ]; then
   echo 'JOB_HASH missing' >&2
   exit 1
 fi
-MARKER=.cigen/skip-cache/{job_id}/$HASH
+{check}MARKER=.cigen/skip-cache/{job_id}/$HASH
 mkdir -p \"$(dirname \"$MARKER\")\"
 date > \"$MARKER\"
-"
+{recorded}"
         )),
     );
 

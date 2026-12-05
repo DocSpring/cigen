@@ -16,6 +16,7 @@ mod context;
 mod image;
 mod index;
 mod node;
+mod planned;
 mod replay;
 mod rust;
 
@@ -24,6 +25,10 @@ pub use context::{ImageContext, image_context, with_image_context};
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
+pub use planned::{
+    is_checksum, resolved_a_rust_channel_itself, take_resolved_rust_channels,
+    with_planned_rust_channels,
+};
 pub use replay::ReplayChannels;
 
 use anyhow::{Context, Result};
@@ -190,13 +195,34 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
         return image::resolve(channel, &source);
     }
     match source {
-        Source::Live => rust::live(channel),
+        Source::Live => live_rust(channel),
         Source::AsOf { date, channels } => match channels.index() {
             Ok(index) => rust::as_of(channel, &date, index),
             Err(error) => unresolved(&rust::name(channel), error),
         },
         Source::Fixed { .. } => fixed(&rust::name(channel)),
     }
+}
+
+/// A Rust channel now: the checksum its plan resolved, or else the one it has on the dist server.
+fn live_rust(channel: &str) -> Resolution {
+    if let Some(checksum) = planned::planned(channel) {
+        planned::note(channel, &checksum, false);
+        return Resolution {
+            described: format!(
+                "{}'s manifest as the plan resolved it (sha256 {})",
+                rust::name(channel),
+                &checksum[..12]
+            ),
+            value: checksum,
+            release: None,
+        };
+    }
+    let resolution = rust::live(channel);
+    if planned::is_checksum(&resolution.value) {
+        planned::note(channel, &resolution.value, true);
+    }
+    resolution
 }
 
 pub(super) fn fixed(name: &str) -> Resolution {

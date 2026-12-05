@@ -1,7 +1,7 @@
 //! Renders one job: its runner, `needs`, environment and steps, wrapped in the skip flow when
 //! the job declares inputs.
 use crate::context::{Context, Install};
-use crate::hash_step::compute_hash_step;
+use crate::hash_step::{HashStep, toolchains_checked};
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::planner::{PASSED, PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
@@ -186,17 +186,25 @@ pub(crate) fn render_job(
                 job.id
             )
         });
-        steps.push(Value::Mapping(with_shell(
-            shell,
-            compute_hash_step(
-                &job.config_id,
-                &context.config_flag,
-                &job.modules_digest,
-                &matrix,
-                Some(&expect),
-                node_releases.as_deref(),
-            ),
-        )));
+        // A job whose hash meets a module may resolve a Rust channel, which its plan hands it.
+        let rust_channels = planning
+            .is_some_and(|planning| planning.hashes_modules(job))
+            .then(|| {
+                format!(
+                    "${{{{ needs.{PLAN_JOB}.outputs.rust_channels_{} }}}}",
+                    job.id
+                )
+            });
+        let step = HashStep {
+            config_id: &job.config_id,
+            config_flag: &context.config_flag,
+            modules_digest: &job.modules_digest,
+            matrix: &matrix,
+            expect: Some(&expect),
+            node_releases: node_releases.as_deref(),
+            rust_channels: rust_channels.as_deref(),
+        };
+        steps.push(Value::Mapping(with_shell(shell, step.render())));
     }
 
     // PHASE 3: Dependencies (only if not skipped)
@@ -226,7 +234,10 @@ pub(crate) fn render_job(
     // PHASE 6: A planned job says it passed, for the gate to record (only if every step
     // succeeded: `continue-on-error` on the job hides a failure from the gate's `needs`).
     if planned {
-        steps.push(Value::Mapping(with_shell(shell, passed_step())));
+        steps.push(Value::Mapping(with_shell(
+            shell,
+            passed_step(!job.modules_digest.is_empty()),
+        )));
     }
 
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
@@ -242,15 +253,21 @@ pub(crate) fn render_job(
 }
 
 /// A planned job's last step: sets `cigen_passed=true` only when every step before it succeeded.
-fn passed_step() -> Mapping {
+/// A job with modules also needs the Rust toolchains it installed to be the ones its hash
+/// covered (`cigen check-toolchains`); when they aren't, the gate records nothing for it and it
+/// runs again next time, and the job keeps its result.
+fn passed_step(modules: bool) -> Mapping {
+    let mark = format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n");
+    let script = if modules {
+        format!("if {}; then\n  {mark}fi\n", toolchains_checked())
+    } else {
+        mark
+    };
     let mut step = Mapping::new();
     step.insert("name".into(), "Mark the job passed".into());
     step.insert("id".into(), PASSED.into());
     step.insert("if".into(), "${{ success() }}".into());
-    step.insert(
-        "run".into(),
-        Value::String(format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n")),
-    );
+    step.insert("run".into(), Value::String(script));
     step
 }
 

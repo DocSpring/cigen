@@ -38,6 +38,28 @@ pub fn plugin_dir() -> &'static Path {
 
 /// The local stand-in for the Rust dist server (`tests/fixtures/rust-dist`), so a floating
 /// toolchain resolves without the network and the same way every run.
+/// A fake `rustup` for mockci jobs that keeps what the real one keeps for `cigen
+/// check-toolchains`: for each channel on the dist server it installs from, the first 20 hex
+/// digits of the manifest's checksum, in `$RUSTUP_HOME/update-hashes/<channel>-<host>`. It
+/// installs from `$FAKE_RUSTUP_DIST`, else from the dist `cigen hash` resolves channels from
+/// (`$CIGEN_RUST_DIST_URL`), so a test can give it an older manifest than the hash saw.
+pub const FAKE_RUSTUP: &str = r#"dist="${FAKE_RUSTUP_DIST:-${CIGEN_RUST_DIST_URL:-}}"
+dist="${dist#file://}"
+home="${RUSTUP_HOME:-$HOME/.rustup}"
+mkdir -p "$home/update-hashes"
+for file in "$dist"/dist/channel-rust-*.toml.sha256; do
+  [ -f "$file" ] || continue
+  channel="${file##*/channel-rust-}"
+  channel="${channel%.toml.sha256}"
+  head -c 20 "$file" > "$home/update-hashes/$channel-x86_64-unknown-linux-gnu"
+done
+case "$*" in
+  "show active-toolchain") echo "stable-x86_64-unknown-linux-gnu (default)" ;;
+  show) echo "Default host: x86_64-unknown-linux-gnu" ;;
+  *) echo "rustup $*" ;;
+esac
+"#;
+
 pub fn rust_dist_url() -> String {
     format!(
         "file://{}",

@@ -81,6 +81,7 @@ jobs:
           --job app \
           --base-dir . \
           --modules-digest 6288f2ea3c4ae3b9 \
+          --toolchains .cigen/toolchains.json \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -120,6 +121,7 @@ jobs:
     - run: cd crates/app && cargo build --target wasm32-unknown-unknown
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
         set -e
@@ -128,9 +130,13 @@ jobs:
           echo 'JOB_HASH missing' >&2
           exit 1
         fi
+        if ! cigen check-toolchains .cigen/toolchains.json; then
+          exit 0
+        fi
         MARKER=.cigen/skip-cache/app/$HASH
         mkdir -p "$(dirname "$MARKER")"
         date > "$MARKER"
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
@@ -139,7 +145,7 @@ jobs:
       with:
         path: .cigen/skip-cache/app
         key: job-skip-${{ runner.os }}-app-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   clippy:
     runs-on: ubuntu-latest
     steps:
@@ -213,6 +219,7 @@ jobs:
           --job clippy \
           --base-dir . \
           --modules-digest 06be4b894d6bf521 \
+          --toolchains .cigen/toolchains.json \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -249,6 +256,7 @@ jobs:
     - run: cargo clippy --all-targets -- -D warnings
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
         set -e
@@ -257,9 +265,13 @@ jobs:
           echo 'JOB_HASH missing' >&2
           exit 1
         fi
+        if ! cigen check-toolchains .cigen/toolchains.json; then
+          exit 0
+        fi
         MARKER=.cigen/skip-cache/clippy/$HASH
         mkdir -p "$(dirname "$MARKER")"
         date > "$MARKER"
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
@@ -268,7 +280,7 @@ jobs:
       with:
         path: .cigen/skip-cache/clippy
         key: job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   fmt:
     runs-on: ubuntu-latest
     steps:
@@ -342,6 +354,7 @@ jobs:
           --job fmt \
           --base-dir . \
           --modules-digest 8acb5e367d550b6d \
+          --toolchains .cigen/toolchains.json \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       shell: bash
@@ -375,6 +388,7 @@ jobs:
     - run: cargo fmt --check
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
         set -e
@@ -383,9 +397,13 @@ jobs:
           echo 'JOB_HASH missing' >&2
           exit 1
         fi
+        if ! cigen check-toolchains .cigen/toolchains.json; then
+          exit 0
+        fi
         MARKER=.cigen/skip-cache/fmt/$HASH
         mkdir -p "$(dirname "$MARKER")"
         date > "$MARKER"
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
@@ -394,4 +412,4 @@ jobs:
       with:
         path: .cigen/skip-cache/fmt
         key: job-skip-${{ runner.os }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'

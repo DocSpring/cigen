@@ -7,7 +7,9 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use warnings::{expect_warning, planned_node_releases, planned_release_warnings};
+use warnings::{
+    Moved, expect_warning, planned_node_releases, planned_release_warnings, planned_rust_channels,
+};
 
 mod warnings;
 
@@ -51,8 +53,9 @@ pub struct HashArgs {
 
     #[command(flatten)]
     pub pipeline: PipelineValueArgs,
-    /// The hash the planner computed for this job. A different hash is a cigen bug: it prints a
-    /// warning annotation and carries on with the hash it computed. Empty means no plan.
+    /// The hash the planner computed for this job. If this job's hash differs, it prints a
+    /// warning annotation (naming the reason when it knows one, such as a moved image tag) and
+    /// carries on with the hash it computed. Empty means no plan.
     #[arg(long = "expect", requires = "job")]
     pub expect: Option<String>,
 
@@ -61,13 +64,25 @@ pub struct HashArgs {
     /// since. Empty means no plan.
     #[arg(long = "node-releases", requires = "job")]
     pub node_releases: Option<String>,
+
+    /// The checksums the planner resolved this job's Rust channels to, as JSON
+    /// (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so
+    /// only the plan needs to reach the dist server. Empty means no plan.
+    #[arg(long = "rust-channels", env = "CIGEN_RUST_CHANNELS", requires = "job")]
+    pub rust_channels: Option<String>,
+
+    /// Write the checksum each of the job's own Rust channels resolved to here, as JSON, for
+    /// `cigen check-toolchains` to compare with the toolchains the job installs
+    #[arg(long = "toolchains", value_name = "FILE", requires = "job")]
+    pub toolchains: Option<PathBuf>,
 }
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
         let pipeline = args.pipeline.parse()?;
         let planned = planned_node_releases(args.node_releases.as_deref());
-        let job_hash =
+        let channels = planned_rust_channels(args.rust_channels.as_deref());
+        let job_hash = cigen::hashing::floating::with_planned_rust_channels(channels, || {
             cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
                 job_hash(
                     &args.base_dir,
@@ -78,7 +93,11 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
                     args.matrix.as_deref(),
                     &pipeline,
                 )
-            })?;
+            })
+        })?;
+        if let Some(path) = &args.toolchains {
+            write_toolchains(path, &job_hash.own_rust_channels)?;
+        }
         for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
             println!("{warning}");
         }
@@ -88,8 +107,11 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             .expect
             .as_deref()
             .filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
-        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &job_hash.image_tags)
-        {
+        let moved = Moved {
+            image_tags: &job_hash.image_tags,
+            rust_channel: cigen::hashing::floating::resolved_a_rust_channel_itself(),
+        };
+        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &moved) {
             println!("{warning}");
         }
         // Before the hash, which a step reads last: the release the job's `setup-node` installs.
@@ -107,6 +129,22 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         }
         hash_patterns(&args)
     }
+}
+
+/// Writes the job's own Rust channels and their checksums to `path` as JSON (`{}` for none),
+/// replacing what an earlier run left there.
+fn write_toolchains(
+    path: &Path,
+    channels: &std::collections::BTreeMap<String, String>,
+) -> Result<()> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+    }
+    let json = serde_json::to_string(channels).expect("a map of strings serializes");
+    fs::write(path, json).with_context(|| format!("writing {}", path.display()))
 }
 
 fn hash_patterns(args: &HashArgs) -> Result<()> {

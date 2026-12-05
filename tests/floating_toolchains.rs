@@ -252,7 +252,7 @@ fn a_generated_job_reruns_after_a_stable_release() {
     let mut sim = support::skip::simulator(&repo);
     sim.runner_env("CIGEN_RUST_DIST_URL", &dist_env(dist.path()))
         .stub_action("Swatinem/rust-cache", [])
-        .provide_command("rustup", "echo \"rustup $*\"\n")
+        .provide_command("rustup", support::FAKE_RUSTUP)
         .unwrap()
         .provide_command("cargo", "echo \"cargo $*\"\n")
         .unwrap();
