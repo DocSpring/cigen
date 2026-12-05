@@ -1,8 +1,9 @@
 //! GitHub refuses a workflow file over 500 KiB: "Each workflow file in the `.github/workflows`
-//! directory must be 500 KB or smaller to trigger a run" (docs.github.com, Actions limits). A
-//! probe measured it in raw bytes, 512,000 inclusive: a 512,000-byte workflow ran
-//! (github.com/ndbroadbent/cigen-probes/actions/runs/47474999433) and a 512,001-byte one was
-//! refused as "a workflow file issue" (…/runs/47474997980). `cigen generate` refuses to write a
+//! directory must be 500 KB or smaller to trigger a run" (docs.github.com, Actions limits).
+//! Measured on 5 Dec 2026, in raw bytes, 512,000 inclusive: a one-job workflow (`on: push`, one
+//! `run: echo` step) padded with YAML comment lines to exactly 512,000 bytes ran when pushed, and
+//! the same padded to 512,001 bytes didn't: the run failed with no jobs, and GitHub said "This
+//! run likely failed because of a workflow file issue". `cigen generate` refuses to write a
 //! workflow over the limit, which would never run, and warns from 90% of it, so a growing
 //! workflow is caught before it breaks.
 

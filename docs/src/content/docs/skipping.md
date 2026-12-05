@@ -82,8 +82,9 @@ commit's, has the scripts in its steps instead: a job on Windows (or a runner ci
 `sh` refuses, a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
 planner's gate job, which checks nothing out.
 
-GitHub refuses a workflow file over 512,000 bytes (500 KiB) as a "workflow file issue", and the workflow never runs:
-a probe found a 512,000-byte file runs and a 512,001-byte one doesn't. `cigen generate` checks each workflow it writes
+GitHub refuses a workflow file over 512,000 bytes (500 KiB) as a "workflow file issue", and the workflow never runs.
+GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow padded with comment lines to exactly
+512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes
 against that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow.
 At 90% of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is
 caught before it breaks. A simple job with skipping takes about 2,400 bytes, so a workflow warns at about 190 such jobs
