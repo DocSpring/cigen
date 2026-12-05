@@ -6,6 +6,7 @@
 use super::files::FileHasher;
 use super::job::{DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
 use super::needs;
+use super::patterns::Reach;
 use super::pipeline::PipelineValues;
 use crate::inputs;
 use crate::schema::CigenConfig;
@@ -173,7 +174,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         }
         let mut derived_patterns = Vec::new();
         for pattern in &derived.patterns {
-            let (digest, found) = self.patterns.hash(pattern, base_dir, self.files)?;
+            let (digest, found) =
+                self.patterns
+                    .hash(pattern, Reach::Files, base_dir, self.files)?;
             hasher.update(b"\0module-input\0");
             hasher.update(pattern.as_bytes());
             hasher.update([0u8]);
@@ -291,8 +294,12 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                     }
                     let mut matched = Vec::new();
                     for pattern in &list {
-                        let (digest, found) =
-                            self.patterns.hash(pattern, self.base_dir, self.files)?;
+                        let (digest, found) = self.patterns.hash(
+                            pattern,
+                            Reach::IntoSubmodules,
+                            self.base_dir,
+                            self.files,
+                        )?;
                         group_hasher.update(pattern.as_bytes());
                         group_hasher.update([0u8]);
                         group_hasher.update(&digest);
@@ -301,7 +308,12 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                     ("group", group, group_hasher.finalize().to_vec(), matched)
                 }
                 None => {
-                    let (digest, found) = self.patterns.hash(entry, self.base_dir, self.files)?;
+                    let (digest, found) = self.patterns.hash(
+                        entry,
+                        Reach::IntoSubmodules,
+                        self.base_dir,
+                        self.files,
+                    )?;
                     ("pattern", entry.as_str(), digest, vec![found])
                 }
             };

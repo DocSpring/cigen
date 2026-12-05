@@ -86,7 +86,13 @@ fn a_submodule_hashes_by_its_pinned_commit() {
 
 #[test]
 fn an_input_inside_a_submodule_counts_its_pin() {
-    for input in ["e2e/assets/**/*.c", "e2e/assets/src/a.c", "**/*.c"] {
+    for input in [
+        "e2e/assets/**/*.c",
+        "e2e/assets/src/a.c",
+        "**/*.c",
+        "e2e/other/../assets/src/a.c",
+        "e2e//assets/src/a.c",
+    ] {
         let (repo, sub) = with_submodule(input);
         let before = hash(repo.path());
         pin_a_new_commit(&repo, &sub);
@@ -99,13 +105,78 @@ fn an_input_inside_a_submodule_counts_its_pin() {
 #[test]
 fn a_link_to_a_directory_holding_a_submodule_counts_its_pin() {
     for target in ["e2e", "e2e/assets"] {
-        let (repo, sub) = with_submodule("link");
+        let (repo, sub) = with_submodule("/link");
         std::os::unix::fs::symlink(target, repo.path().join("link")).unwrap();
         repo.commit("link");
         let before = hash(repo.path());
         pin_a_new_commit(&repo, &sub);
         assert_ne!(hash(repo.path()), before, "{target}");
     }
+}
+
+/// Unix only, as above. A link to a path inside a submodule hashes by the submodule's pin,
+/// whether it's checked out (CI) or not (replay), and the same either way.
+#[cfg(unix)]
+#[test]
+fn a_link_into_a_submodule_counts_its_pin() {
+    for target in ["e2e/assets/src", "e2e/assets/src/a.c"] {
+        let (repo, sub) = with_submodule("/inlink");
+        std::os::unix::fs::symlink(target, repo.path().join("inlink")).unwrap();
+        repo.commit("link");
+        let checked_out = hash(repo.path());
+        deinit(&repo);
+        assert_eq!(hash(repo.path()), checked_out, "{target}: deinitialised");
+
+        repo.git_output(&[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "update",
+            "--init",
+            "--quiet",
+        ]);
+        pin_a_new_commit(&repo, &sub);
+        let pinned = hash(repo.path());
+        assert_ne!(pinned, checked_out, "{target}: a new pin");
+        deinit(&repo);
+        assert_eq!(
+            hash(repo.path()),
+            pinned,
+            "{target}: a new pin, deinitialised"
+        );
+    }
+}
+
+fn deinit(repo: &FixtureRepo) {
+    repo.git_output(&["submodule", "deinit", "--quiet", "--force", "e2e/assets"]);
+}
+
+/// cigen adds `**/package.json` to every job's inputs. A pattern cigen adds never reaches
+/// inside a submodule, so a job whose own inputs don't reach it ignores a new pin.
+#[test]
+fn a_pattern_cigen_adds_doesnt_count_a_submodule() {
+    let (repo, sub) = with_submodule("/e2e/t.ts");
+    let before = hash(repo.path());
+    pin_a_new_commit(&repo, &sub);
+    assert_eq!(hash(repo.path()), before);
+}
+
+/// `explain` lists a submodule an input reaches by its pin, apart from the files it matches.
+#[test]
+fn explain_shows_a_submodule_by_its_pin() {
+    let (repo, _sub) = with_submodule("e2e/**");
+    let pin = repo.git_output(&["rev-parse", "HEAD:e2e/assets"]);
+    let output = support::cigen()
+        .args(["explain", "e2e"])
+        .current_dir(repo.path())
+        .output()
+        .expect("run cigen explain");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains(&format!("submodule e2e/assets at {}", pin.trim())),
+        "{text}"
+    );
+    assert!(text.contains("e2e/** (1 file, 1 submodule)"), "{text}");
 }
 
 #[test]

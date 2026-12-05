@@ -216,8 +216,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
-  submodule lists its gitlink too (`pathspec::list_inputs`, `src/pathspec/gitlinks.rs`; only for hashing, not for the
-  modules' own file lists), and a link to a directory holding one hashes it the same way (`src/hashing/links.rs`).
+  submodule lists its gitlink too (`pathspec::list_inputs`, `src/pathspec/gitlinks.rs`, after dropping empty and `.`
+  segments, and any `..` counts as reaching; only for patterns the user wrote, so a leading `**` or a bare name
+  cigen widens to `**/x` counts every submodule's pin, while the patterns cigen adds, `**/package.json` and modules'
+  inputs, count only a gitlink they match: `hashing::patterns::Reach`). A link to a directory holding one hashes it the
+  same way, and a link whose target is a submodule or inside one hashes by its pin, checked out or not, lexically when
+  the target doesn't exist (`src/hashing/links.rs`). `cigen explain` lists each counted submodule as `submodule <path>
+at <pin>`, apart from a pattern's files.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
   tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
@@ -613,8 +618,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `windows` job in cigen's own CI runs these tests and the library's on `windows-latest`.
 - `tests/submodule_inputs.rs`: a submodule under an input glob hashes by its pinned commit (a new pin changes the
   hash, an edit inside it doesn't), the same checked out, deinitialised or with its directory gone; a glob reaching
-  inside it (`e2e/assets/**/*.c`, `e2e/assets/src/a.c`, `**/*.c`) and a link to a directory holding it change with
-  its pin.
+  inside it (`e2e/assets/**/*.c`, `e2e/assets/src/a.c`, `**/*.c`, `..` and `//` spellings), a link to a directory
+  holding it, and a link to a directory or file inside it change with its pin, and a link into it hashes the same
+  checked out or not; `**/package.json`, which cigen adds, doesn't count it; `explain` lists it by its pin.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other

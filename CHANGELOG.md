@@ -162,8 +162,11 @@ Each release's section is its GitHub release notes.
   (#97).
 - A git submodule under a job's input glob hashes by the commit it's pinned to, so pinning another commit reruns the
   job. It used to fail `cigen hash` with "Is a directory", checked out or not, and so did a link to a directory holding
-  one. A glob that reaches inside a submodule (`vendor/lib/**/*.c`, `**/*.c`) now counts its pin too: before, it
-  matched nothing there, and the job skipped whatever the pin.
+  one. A glob that reaches inside a submodule (`vendor/lib/**/*.c`, `**/*.c`) now counts its pin too, and so does a
+  link to a path inside one: before, the glob matched nothing there, and the link hashed the same whatever the pin
+  when the submodule wasn't checked out, so the job skipped. A glob that can match anywhere (a leading `**`, or a bare
+  name such as `README.md`) counts every submodule's pin, so a new pin reruns that job; anchor it with `/` to avoid
+  that. The patterns cigen adds itself (`**/package.json`, a module's lockfiles) don't reach inside submodules.
 
 ### Install
 

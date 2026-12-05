@@ -44,7 +44,13 @@ A git submodule under an input glob counts by the commit it's pinned to, as git 
 reruns the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It
 hashes the same whether the submodule is checked out, left empty, or gone. A glob that reaches inside a submodule
 (`vendor/lib/**/*.c`, `vendor/lib/src/a.c`, `**/*.c`) counts the submodule's pin in the same way, since git lists
-nothing inside it, and so does a link to a directory that holds one. `.gitmodules` counts only when it's an input.
+nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts only
+when it's an input. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`.
+
+A glob that can match anywhere (a leading `**`, or a name with no `/`, such as `README.md`, which cigen reads as
+`**/README.md`) also counts every submodule's pin, since a file it matches could be inside any of them: a new pin in any
+submodule reruns the job. Anchor it with `/` (`/README.md`) to avoid that. The patterns cigen adds to every job itself
+(`**/package.json`, a module's lockfiles) count a submodule only when they match its path, never what's inside it.
 
 The rules are gitignore's, which err towards matching more files: a glob that matches too little would skip a job whose
 inputs changed.

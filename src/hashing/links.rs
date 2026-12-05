@@ -7,7 +7,9 @@
 //! - what it resolves to: a file's content, or for a directory every tracked file it reaches,
 //!   following links inside it (each directory once, so link loops end);
 //! - for a link that leaves the repository or doesn't resolve (dangling, or a loop of links), a
-//!   marker for which. Its target can't be hashed, so only its text counts.
+//!   marker for which. Its target can't be hashed, so only its text counts;
+//! - for a link into a submodule, the commit the submodule is pinned to, checked out or not:
+//!   nothing inside a submodule is tracked, and replay's worktrees don't check it out.
 //!
 //! "Inside" means inside the repository (git's top level; the project directory outside git),
 //! not inside the project: a project below the repository root can link to a sibling directory,
@@ -36,12 +38,16 @@ pub(super) struct Links {
 struct Repo {
     root: PathBuf,
     files: Vec<PathBuf>,
+    /// Each submodule, relative to the root, with the commit it's pinned to.
+    pins: BTreeMap<PathBuf, String>,
 }
 
 /// What a link resolves to.
 enum Target {
     File(PathBuf),
     Directory(PathBuf),
+    /// A path in the submodule there, relative to the repository.
+    Submodule(PathBuf),
     Outside,
     Unresolved,
 }
@@ -83,6 +89,13 @@ impl FileHasher {
                 hasher.update(slash(&path).as_bytes());
                 hasher.update([0u8]);
             }
+            Target::Submodule(path) => {
+                let pin = &self.links.repo.as_ref().expect("target() loaded it").pins[&path];
+                hasher.update(b"submodule\0");
+                hasher.update(slash(&path).as_bytes());
+                hasher.update([0u8]);
+                hasher.update(pin.as_bytes());
+            }
             Target::Outside => hasher.update(b"outside\0"),
             Target::Unresolved => hasher.update(b"unresolved\0"),
         }
@@ -90,14 +103,21 @@ impl FileHasher {
     }
 
     fn target(&mut self, base: &Path, absolute: &Path) -> Result<Target> {
+        let repo = self.repo(base)?;
         let Ok(resolved) = std::fs::canonicalize(absolute) else {
-            return Ok(Target::Unresolved);
+            // A path inside a submodule that isn't checked out doesn't exist, but still names it.
+            return Ok(lexical_target(absolute)
+                .and_then(|path| Some(path.strip_prefix(&repo.root).ok()?.to_path_buf()))
+                .and_then(|inside| submodule_holding(repo, &inside))
+                .map_or(Target::Unresolved, Target::Submodule));
         };
-        let root = &self.repo(base)?.root;
-        let Ok(inside) = resolved.strip_prefix(root) else {
+        let Ok(inside) = resolved.strip_prefix(&repo.root) else {
             return Ok(Target::Outside);
         };
         let inside = inside.to_path_buf();
+        if let Some(submodule) = submodule_holding(repo, &inside) {
+            return Ok(Target::Submodule(submodule));
+        }
         Ok(if resolved.is_dir() {
             Target::Directory(inside)
         } else {
@@ -200,12 +220,49 @@ fn load_repo(base: &Path) -> Result<Repo> {
         let root = std::fs::canonicalize(top.trim())
             .with_context(|| format!("resolving the repository root {}", top.trim()))?;
         let files = crate::pathspec::files_under(&root, Path::new(""))?;
-        return Ok(Repo { root, files });
+        let pins = crate::pathspec::submodule_pins(&root)?;
+        return Ok(Repo { root, files, pins });
     }
     let root = std::fs::canonicalize(base)
         .with_context(|| format!("resolving the project directory {}", base.display()))?;
     let files = crate::pathspec::files_under(&root, Path::new(""))?;
-    Ok(Repo { root, files })
+    Ok(Repo {
+        root,
+        files,
+        pins: BTreeMap::new(),
+    })
+}
+
+/// The submodule `inside` (relative to the repository) is in, or is.
+fn submodule_holding(repo: &Repo, inside: &Path) -> Option<PathBuf> {
+    inside
+        .ancestors()
+        .find(|path| repo.pins.contains_key(*path))
+        .map(Path::to_path_buf)
+}
+
+/// Where the link at `absolute` points when that doesn't exist: each link in the chain read
+/// against its own resolved directory, `..` taken lexically. `None` past 40 links (a loop).
+fn lexical_target(absolute: &Path) -> Option<PathBuf> {
+    let mut path = absolute.to_path_buf();
+    for _ in 0..40 {
+        let Ok(text) = std::fs::read_link(&path) else {
+            return Some(resolve_existing(&path));
+        };
+        let dir = std::fs::canonicalize(path.parent()?).ok()?;
+        let mut next = PathBuf::new();
+        for part in dir.join(text).components() {
+            match part {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    next.pop();
+                }
+                other => next.push(other),
+            }
+        }
+        path = next;
+    }
+    None
 }
 
 /// A link's text as git records it. On Windows a link's target comes back with `\`, which git
@@ -217,4 +274,16 @@ fn link_text(text: &Path) -> String {
     } else {
         text.into_owned()
     }
+}
+
+/// `path` with its longest part that exists resolved (links in its directories followed), and
+/// the rest as written.
+fn resolve_existing(path: &Path) -> PathBuf {
+    for existing in path.ancestors().skip(1) {
+        if let Ok(resolved) = std::fs::canonicalize(existing) {
+            let rest = path.strip_prefix(existing).expect("an ancestor");
+            return resolved.join(rest);
+        }
+    }
+    path.to_path_buf()
 }

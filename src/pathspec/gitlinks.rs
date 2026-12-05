@@ -6,11 +6,24 @@
 
 use anyhow::{Context, Result};
 use globset::GlobBuilder;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The submodules under `base_dir` (relative to it) that one of `globs` could match a path
 /// inside.
 pub(super) fn reached(base_dir: &Path, globs: &[String; 2]) -> Result<Vec<PathBuf>> {
+    Ok(pins(base_dir)?
+        .into_keys()
+        .filter(|link| {
+            let link = super::slash(link);
+            globs.iter().any(|glob| could_reach(glob, &link))
+        })
+        .collect())
+}
+
+/// Every submodule under `base_dir` (relative to it), with the commit the index pins it to
+/// (`git ls-files -s`, mode 160000).
+pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-s", "-z"])
         .output()
@@ -20,10 +33,9 @@ pub(super) fn reached(base_dir: &Path, globs: &[String; 2]) -> Result<Vec<PathBu
         .split('\0')
         .filter_map(|entry| {
             let (fields, name) = entry.split_once('\t')?;
-            fields.starts_with("160000 ").then_some(name)
+            let sha = fields.strip_prefix("160000 ")?.split(' ').next()?;
+            Some((PathBuf::from(name), sha.to_string()))
         })
-        .filter(|link| globs.iter().any(|glob| could_reach(glob, link)))
-        .map(PathBuf::from)
         .collect())
 }
 
@@ -34,7 +46,12 @@ fn could_reach(glob: &str, link: &str) -> bool {
     if glob.contains('{') {
         return true;
     }
-    let mut segments = glob.split('/');
+    // A `..` could step back into the submodule from anywhere: count it as reaching. Empty and
+    // `.` segments name nothing, as git reads a path.
+    if glob.split('/').any(|segment| segment == "..") {
+        return true;
+    }
+    let mut segments = glob.split('/').filter(|s| !s.is_empty() && *s != ".");
     for part in link.split('/') {
         match segments.next() {
             None => return false,
@@ -72,6 +89,10 @@ mod tests {
             ("vendor/other/**", false),
             ("src/**", false),
             ("vendor/*.c", false),
+            ("vendor/other/../lib/src/a.c", true),
+            ("vendor//lib/src/a.c", true),
+            ("vendor/./lib/src/a.c", true),
+            ("./vendor/lib/a.c", true),
         ] {
             assert_eq!(could_reach(glob, "vendor/lib"), reaches, "{glob}");
         }
