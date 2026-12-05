@@ -15,8 +15,9 @@
 //!   workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
 //!   `working_directory` counts as the root. A job with a directory cigen can't place (a
 //!   variable, an expression, a glob, a path outside the project) always runs
-//!   (`crate::skip_flow`). A local action (`uses: ./path`) brings every file in its directory. Files those
-//!   files mention are not followed.
+//!   (`crate::skip_flow`). A local action (`uses: ./path` or `$/path`) brings every file in its
+//!   directory and what its `action.yml` names, and a `uses:` cigen can't place makes the job
+//!   always run (see `named`). Files other files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
@@ -25,6 +26,7 @@
 //!   files it contributes (see `crate::modules`).
 
 mod images;
+mod named;
 mod packages;
 mod paths;
 mod steps;
@@ -34,6 +36,7 @@ use anyhow::{Context, Result, bail};
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 pub(crate) use paths::project_path;
+use paths::words;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -140,14 +143,28 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.config.sort();
 
-    let mut files = BTreeSet::new();
-    let mut walk = steps::Walk::new(Some(project_root)).with_submodules(
-        crate::pathspec::submodule_pins(project_root)?
-            .into_keys()
-            .map(|path| crate::pathspec::slash(&path))
-            .collect(),
-    );
+    let submodules: Vec<String> = crate::pathspec::submodule_pins(project_root)?
+        .into_keys()
+        .map(|path| crate::pathspec::slash(&path))
+        .collect();
+    let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
     walk.job(config, job, &commands)?;
+    // Local actions, and what can't be hashed in them (`named`).
+    let mut steps = vec![serde_json::to_value(&job.steps)?];
+    for name in &commands {
+        steps.push(serde_json::to_value(&config.commands[name].steps)?);
+    }
+    let mut named = named::Named::new(project_root, submodules);
+    for value in &steps {
+        named.steps(value)?;
+    }
+    derived.floating.extend(
+        named
+            .unhashable
+            .into_iter()
+            .map(crate::hashing::floating::FloatingPin::unhashable),
+    );
+    let mut files = named.files;
     files.extend(walk.files);
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         if project_root.join(pin).is_file() {

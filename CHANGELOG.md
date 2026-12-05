@@ -4,6 +4,38 @@ Each release's section is its GitHub release notes.
 
 ## Unreleased
 
+### Skipping
+
+- A script a step names is found from the directory the step runs in, not only the project root: its
+  `working-directory` (a CircleCI run step's `working_directory`), GitHub's `defaults.run.working-directory`, or a `cd`
+  earlier in the step (`cd tools && sh check.sh`, followed through several `cd`s and into directories the script
+  creates, quotes read as the shell reads them, subshells, `pushd`, `popd` and `cd -` followed, a `cd` that may not
+  run (after `&&`, in an `if`, or without errexit) leaving the script in both places, and backslashes as separators
+  under PowerShell or cmd), with the workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
+  `working_directory` (`~/project`, `$HOME/project`, `/home/circleci/project`) counting as the root. Editing such a
+  script used to leave the job skipping.
+- A job with a working directory or `cd` target cigen can't place (a variable such as `$APP_DIR` or an expression,
+  alone or after the workspace, a glob, a path that leaves the project, an absolute, home or temporary path, or more
+  than 64 directory changes in a step) now always runs, and `cigen generate` warns about it. So does a step whose
+  script a small strict grammar can't read in full: it accepts plain commands, simple quotes, lists, pipes, `if`,
+  subshells, `set -e` and its kin, and `cd`, `pushd` and `popd` with literal arguments, plus loops, `case`, groups,
+  functions and the background when nothing inside moves, single quotes, POSIX escapes in double quotes, defaults
+  that only read (`${NAME:-}`), a plain `${{ matrix.<key> }}` in an argument, and `echo NAME=value` into
+  `$GITHUB_ENV` or `$BASH_ENV` with only runner directories expanded. Everything else (a here-doc, a carriage return,
+  whitespace bash doesn't split on, `$[ ]`, a path built from a variable such as `./$D/build.sh`, a runner's script named by
+  a variable or a template (`sh $D`, `sh << parameters.script >>`), `eval`, `source`,
+  `alias`, `trap`, `shopt`, a command word that expands, another command's directory option, any other write to
+  either file) makes the job always run, and a raw-text check for anything that could move can only refuse more.
+  PowerShell and cmd scripts are placed only as one plain command; an unknown `shell:`, and `BASH_ENV`, `ENV` or a
+  variable `cd` reads in an `env:` block, make the job always run. The steps modules add aren't read: every module
+  parameter that reaches a step is checked as a plain value.
+- The `playwright` module's apt clean-up runs `env $SUDO rm` and `env $SUDO chown`, so its job keeps skipping.
+- With GitHub's `defaults.run.working-directory` on a job or workflow, cigen's own steps (installing cigen, hashing,
+  the skip check, recording) start in the workspace root (`working-directory: ${{ github.workspace }}`). They started
+  in the default directory, where they couldn't find the config, and the job failed.
+
+## 0.2.1
+
 ### Upgrading
 
 - Under the planner (`skip: planner`, and every skipping CircleCI pipeline), a job hashes the Rust manifest its plan
@@ -43,6 +75,24 @@ Each release's section is its GitHub release notes.
   flow and runs on every commit, as a job that names such a need itself already did.
 
 ### Skipping
+
+- A step that uses an action from its own repository with GitHub's self-repository form, `uses: $/path`, now hashes the
+  action's files, as `uses: ./path` already did: before, editing such an action could skip the job. Both forms also hash
+  what the action's `action.yml` uses in turn (nested local actions and the files its steps name) and the symbolic links
+  in its directory, by what they reach. These make the job run every time, with a warning: a `uses:` cigen can't place
+  (a directory that isn't there, a path that leaves the project, `$/` with a ref, a form it doesn't know), a link out of
+  the repository or a dangling one, a JavaScript or Docker action's script or Dockerfile outside its directory, any use
+  of the action path but a literal file under it, in the `action.yml` or any file of the action (the path on its own, as
+  in `cd "$GITHUB_ACTION_PATH"`, a directory under it, another spelling of it, anything more in the same word, or a
+  `..`, `dirname`, a `%` or `#` expansion or an input anywhere in the action), a file of the action that finds its
+  own place (`$0`, `${0…}`, `BASH_SOURCE`, `BASH_ARGV0`) or holds a `..` path, and any file of the action that isn't a
+  UTF-8 shell script or a `Dockerfile` (Python, JavaScript, Ruby, PowerShell, a binary): a local action hashes only
+  when it's YAML and shell. A literal file under the action path counts only where a shell runs it (the command itself
+  with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`), only composite and Docker actions hash (a
+  Docker `entrypoint` only as `sh` or `bash`), and `caller`, `declare -F`, `/proc/` and `ps` count as finding a file's
+  own place. `uses: ./` now resolves from the
+  repository's root, as GitHub does, for a project in a subdirectory too. Paths a step computes at run time without
+  naming the action path, and absolute workspace paths, aren't followed (known problem 41).
 
 - A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
   `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
@@ -148,33 +198,6 @@ Each release's section is its GitHub release notes.
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
 - A scheduled run (`on: schedule`) never skips, and still records its pass.
-- A script a step names is found from the directory the step runs in, not only the project root: its
-  `working-directory` (a CircleCI run step's `working_directory`), GitHub's `defaults.run.working-directory`, or a `cd`
-  earlier in the step (`cd tools && sh check.sh`, followed through several `cd`s and into directories the script
-  creates, quotes read as the shell reads them, subshells, `pushd`, `popd` and `cd -` followed, a `cd` that may not
-  run (after `&&`, in an `if`, or without errexit) leaving the script in both places, and backslashes as separators
-  under PowerShell or cmd), with the workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
-  `working_directory` (`~/project`, `$HOME/project`, `/home/circleci/project`) counting as the root. Editing such a
-  script used to leave the job skipping.
-- A job with a working directory or `cd` target cigen can't place (a variable such as `$APP_DIR` or an expression,
-  alone or after the workspace, a glob, a path that leaves the project, an absolute, home or temporary path, or more
-  than 64 directory changes in a step) now always runs, and `cigen generate` warns about it. So does a step whose
-  script a small strict grammar can't read in full: it accepts plain commands, simple quotes, lists, pipes, `if`,
-  subshells, `set -e` and its kin, and `cd`, `pushd` and `popd` with literal arguments, plus loops, `case`, groups,
-  functions and the background when nothing inside moves, single quotes, POSIX escapes in double quotes, defaults
-  that only read (`${NAME:-}`), a plain `${{ matrix.<key> }}` in an argument, and `echo NAME=value` into
-  `$GITHUB_ENV` or `$BASH_ENV` with only runner directories expanded. Everything else (a here-doc, a carriage return,
-  whitespace bash doesn't split on, `$[ ]`, a path built from a variable such as `./$D/build.sh`, a runner's script named by
-  a variable or a template (`sh $D`, `sh << parameters.script >>`), `eval`, `source`,
-  `alias`, `trap`, `shopt`, a command word that expands, another command's directory option, any other write to
-  either file) makes the job always run, and a raw-text check for anything that could move can only refuse more.
-  PowerShell and cmd scripts are placed only as one plain command; an unknown `shell:`, and `BASH_ENV`, `ENV` or a
-  variable `cd` reads in an `env:` block, make the job always run. The steps modules add aren't read: every module
-  parameter that reaches a step is checked as a plain value.
-- The `playwright` module's apt clean-up runs `env $SUDO rm` and `env $SUDO chown`, so its job keeps skipping.
-- With GitHub's `defaults.run.working-directory` on a job or workflow, cigen's own steps (installing cigen, hashing,
-  the skip check, recording) start in the workspace root (`working-directory: ${{ github.workspace }}`). They started
-  in the default directory, where they couldn't find the config, and the job failed.
 - `cigen replay` counts a job or matrix entry on Windows as skipping like any other, now that the install step installs
   cigen's Windows build (#45), when the release it models has one (from 0.2.1; `CIGEN_REPLAY_VERSION` picks the
   release, replay's own by default). With `cigen_install: { job }`, a run on another OS or architecture than the
