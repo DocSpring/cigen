@@ -236,6 +236,10 @@ Each release's section is its GitHub release notes.
 
 ### Commands
 
+- `cigen unclaimed` lists the files git tracks that no job's hash reads (declared or derived inputs), so a missing input
+  shows before it causes a false skip. The config's files and the new top-level `unclaimed` globs (a README, docs, the
+  generated CI config) are left out. It takes `--format json`, and `--check` exits 1 when any file is unclaimed, for CI.
+  See [`cigen unclaimed`](https://cigen.dev/docs/cli/#cigen-unclaimed).
 - `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
   providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
   Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).

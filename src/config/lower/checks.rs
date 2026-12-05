@@ -1,4 +1,5 @@
-//! Checks across the jobs of a config: the cigen install, input groups and the pass store.
+//! Checks across the jobs of a config: the cigen install, input groups, `unclaimed` and the
+//! pass store.
 
 use crate::config::code::ErrorCode;
 use crate::config::error::ConfigError;
@@ -117,6 +118,31 @@ pub(super) fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec
                 .error_at(ErrorCode::UnusedPassStore, &["pass_store"], "no workflow uses the pass store")
                 .suggest("Only GitHub Actions workflows with `skip: planner` use `pass_store`: set `skip: planner` on a workflow, or remove `pass_store`."),
         );
+    }
+    errors
+}
+
+/// Each `unclaimed` entry must be a glob, matched like an input (`crate::pathspec`).
+pub(super) fn check_unclaimed(config: &CigenConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for pattern in &config.unclaimed {
+        let error = if pattern.trim().is_empty() {
+            ConfigError::new(ErrorCode::InvalidInput, "an `unclaimed` entry is empty")
+                .suggest("Give a glob of tracked files, such as `docs/` or `*.md`, or remove it.")
+        } else if let Some(group) = pattern.strip_prefix('@') {
+            ConfigError::new(
+                ErrorCode::InvalidInput,
+                format!("`unclaimed` takes globs, not input groups (`{pattern}`)"),
+            )
+            .suggest(format!(
+                "List the files `{group}` shouldn't claim as globs, such as `docs/`."
+            ))
+        } else if let Err(error) = crate::pathspec::check_separators(pattern) {
+            ConfigError::new(ErrorCode::InvalidInput, error.to_string())
+        } else {
+            continue;
+        };
+        errors.push(error.at(&["unclaimed"]));
     }
     errors
 }

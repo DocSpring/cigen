@@ -303,6 +303,44 @@ With `--format json`, it prints one object with `job`, `workflow`, `inputs` (eac
 `hash`), `also_hashed`, `runs_matrix`, `matrix_entry` (the entry given, or `null`) and `hash`. An unknown job is an
 error that suggests the closest id.
 
+## `cigen unclaimed`
+
+Lists the files git tracks that no job's hash reads: a file a job uses but doesn't list as an input is a false skip
+waiting to happen, since changing it doesn't rerun the job. Add each file a job uses to its `inputs`, and list the rest
+under [`unclaimed`](/docs/inputs/#unclaimed-files).
+
+```sh
+cigen unclaimed
+cigen unclaimed --format json   # the same, as data
+cigen unclaimed --check         # exit 1 if any file is unclaimed, for CI
+```
+
+| Option                  | What it does                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `-c`, `--config <path>` | The config. Default: the one in `--base-dir`.                                         |
+| `--base-dir <dir>`      | The project root, whose tracked files are listed. Default `.`.                        |
+| `--format <format>`     | `text` (the default) or `json`.                                                       |
+| `--check`               | Exit 1 when any file is unclaimed. Without it, the command exits 0 whatever it finds. |
+
+A file is claimed when a job's hash reads it, exactly as [`cigen explain`](#cigen-explain) lists them: its declared
+inputs, and the toolchain pins, lockfiles, module files and files named in its steps that cigen derives. Each instance
+of a [`matrix:`](/docs/jobs/#matrix) job counts, since each can have its own inputs. The config's own files (the
+`cigen.yml`, or everything in `.cigen/`) are counted apart: they reach each hash through the job's definition. Floating
+toolchains aren't resolved, so it needs no network, and nothing it does changes a hash. Untracked files aren't listed.
+
+```text
+$ cigen unclaimed
+2 of 40 tracked files are unclaimed: no job's hash reads them (31 read by a job's hash, 5 in the config, 2 under `unclaimed`).
+  docs/guide.md
+  scripts/release.sh
+
+Add each file a job uses to its `inputs`, and list the rest under `unclaimed`.
+```
+
+An `unclaimed` glob that matches no tracked file is named, since it may be stale. With `--format json`, it prints one
+object with `files` (the unclaimed files, sorted), the counts `tracked`, `claimed`, `config` and `ignored`, and
+`unused_patterns`.
+
 ## `cigen expand`
 
 Prints the whole config as one `cigen.yml`, the way the loader sees it: a `.cigen/` directory's files merged into one

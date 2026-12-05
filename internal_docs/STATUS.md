@@ -20,7 +20,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
   or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
   the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
-  two always agree. Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
+  two always agree. `cigen unclaimed [--config <path>] [--base-dir <dir>] [--format text|json] [--check]`
+  (`src/unclaimed.rs`) hashes every job (each instance of a cigen `matrix:` job) through `hash_job` with floating
+  toolchains unresolved (replay's `Source::Fixed`, so no network) and lists the tracked files none read, the config's
+  own files (the `cigen.yml`, or all of `.cigen/`) and the top-level `unclaimed` globs aside; `--check` exits 1 when it
+  finds any. A job's hash doesn't cover the top-level config, so `unclaimed` changes none (`tests/unclaimed.rs`). Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
   hash equals the CI step's for a config that hasn't changed since it was generated. The jobs a job needs are hashed the
   same way, with this cigen's modules digest, so a job that needs a job with modules got a new hash in CI with #14 (its
   generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
@@ -430,7 +434,8 @@ What the code does today, checked against the code in December 2026. Where cigen
       commands); a group inside a group is an error. A `background:` from an expression counts as a background step.
       A skip condition goes on each step of a `parallel:` group and on no wait or cancel step (GitHub refuses `if:`
       there). A job with a background step gets a `wait-all:` step before it records its pass, since a background
-      step's failure fails the job only at a wait. mockci doesn't simulate step groups or background steps.
+      step's failure fails the job only at a wait. mockci simulates step groups and background steps (MOCK_CI.md), and
+      `tests/github_background_steps.rs` runs a generated job with them end to end.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
@@ -546,7 +551,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   dependents, fails the gate and records only the jobs that passed; a time-out hidden by job-level `continue-on-error`
   passes the gate but is never recorded; a planner that times out runs everything green; two planned workflows name their gates. `tests/mockci_cancel.rs`
   replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow, and
-  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows.
+  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows. `tests/mockci_background_steps.rs`: mockci's background steps and step groups (`background:`, `wait:`,
+  `wait-all:`, `cancel:`, `parallel:`), whose results reach the job only at a wait; `mockci_background_files.rs`: each
+  works on the workspace and `HOME` as they were when it started, its changes merged back at its wait;
+  `mockci_background_cancel.rs`: `cancel:` with a grace period, and a cancelled run.
   `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
   `tests/plan_local.rs` runs each golden fixture's generated `cigen_plan` steps (and those of configs with a job that
@@ -693,6 +701,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files and
   the jobs a job needs, in JSON and text, and its hash equals `cigen hash --job`'s before and after an input, a module
   input or a needed job changes, and for a matrix entry.
+- `tests/unclaimed.rs`: `cigen unclaimed` counts declared, derived (step-named, lockfile, toolchain pin) and per-matrix
+  instance inputs as claimed, the config's files and `unclaimed` globs apart, untracked files not at all; `--check`
+  exits 1 only while a file is unclaimed; a stale glob is named; `unclaimed` leaves a job's hash as it was; invalid
+  entries are config errors.
 - `tests/expand.rs`: expanding every config in the repository gives a `cigen.yml` that loads to the same config and
   expands to itself; the JSON form is the same document; an invalid config isn't expanded.
 - `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
@@ -1007,8 +1019,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     at. A moving ref (a branch such as `@main`, or a tag such as `@v4` that's moved to each release) can start running
     new code while the job's hash stays the same, so the job keeps skipping. Pin actions to a full commit SHA to make an
     upgrade change the hash.
-40. Background steps and parallel step groups aren't run end to end: mockci doesn't simulate them, so the `wait-all:`
-    before the record step is checked only in generated YAML (`tests/github_step_groups.rs`).
+40. Resolved (PR #190): background steps and parallel step groups weren't run end to end, so the `wait-all:` before
+    the record step was checked only in generated YAML. mockci now simulates them, and
+    `tests/github_background_steps.rs` runs generated jobs with background steps in both skip modes: a named wait
+    brings in the step's files, a rerun skips, and a background failure fails the job at the wait and records no pass,
+    as it does with no wait of its own, where only the `wait-all:` cigen inserts stops the pass.
 41. Paths an action or a step computes at run time (from variables, inputs or command output) without naming the action
     path, and absolute workspace paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't
     followed; the job is hashed without what they reach. A local action's own action path is the exception: unless every

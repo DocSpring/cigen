@@ -112,6 +112,7 @@ fn run_action(
             &step_env,
             path,
             &ctx.temp,
+            None,
         )?;
         log.push_str(&result.log);
         env.extend(result.env);

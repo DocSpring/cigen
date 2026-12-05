@@ -27,6 +27,30 @@ pub(super) struct State {
     pub(super) services: BTreeMap<String, Service>,
     /// `runner.os`, from the job's runner label.
     pub(super) runner_os: &'static str,
+    /// Background steps that have started, whose work runs at a `wait` or `wait-all`.
+    pub(super) pending: Vec<super::background::Pending>,
+    /// Every run step's process group, killed when the job ends.
+    pub(super) groups: StepGroups,
+}
+
+/// The process groups of a job's run steps. When the job ends (or fails to run), each is sent
+/// `SIGKILL`, as GitHub's runner kills the processes a job's steps left running (`cmd &`, a
+/// server never stopped), so none outlives the job.
+#[derive(Default)]
+pub(super) struct StepGroups(Vec<u32>);
+
+impl StepGroups {
+    pub(super) fn add(&mut self, group: Option<u32>) {
+        self.0.extend(group);
+    }
+}
+
+impl Drop for StepGroups {
+    fn drop(&mut self) {
+        for group in &self.0 {
+            crate::shell::signal_group(*group, "KILL");
+        }
+    }
 }
 
 impl State {
@@ -106,6 +130,24 @@ impl State {
         log: String,
         outputs: BTreeMap<String, String>,
     ) {
+        self.context(step, outcome, conclusion, &outputs);
+        self.reports.push(StepReport {
+            name,
+            id: step.id.clone(),
+            outcome,
+            conclusion,
+            log,
+        });
+    }
+
+    /// Sets `steps.<id>` for `step`, if it has an id.
+    pub(super) fn context(
+        &mut self,
+        step: &Step,
+        outcome: Outcome,
+        conclusion: Outcome,
+        outputs: &BTreeMap<String, String>,
+    ) {
         if let Some(id) = &step.id {
             let outputs = outputs
                 .iter()
@@ -119,12 +161,5 @@ impl State {
                 ]),
             );
         }
-        self.reports.push(StepReport {
-            name,
-            id: step.id.clone(),
-            outcome,
-            conclusion,
-            log,
-        });
     }
 }
