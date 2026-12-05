@@ -141,3 +141,93 @@ fn steps_inputs_and_keys_github_refuses_on_a_caller_are_errors() {
         ]
     );
 }
+
+/// `report` needs `fuzzing`, which calls a reusable workflow cigen doesn't hash: what `report`
+/// uses from it can change with that workflow's file on any commit, so `report` must never skip,
+/// in either mode, and a change to the file can't leave it skipping.
+fn with_report(skip: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &config(
+            skip,
+            &format!(
+                "{CALLER}      report:\n        image: rust:latest\n        needs: [fuzzing]\n        \
+                 inputs: ['src/**']\n        steps:\n          - run: cargo run --bin report\n"
+            ),
+        ),
+    )
+    .write(".github/workflows/fuzzing.yml", "on: workflow_call\njobs:\n  fuzz:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fuzz\n")
+    .write("src/main.rs", "fn main() {}\n")
+    .generate();
+    repo
+}
+
+fn plan_verdict(repo: &FixtureRepo, id: &str) -> (String, String) {
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["plan", "--format", "json", "--workflow", "ci"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let plan: Json = serde_json::from_slice(&output.stdout).unwrap();
+    let job = plan["workflows"][0]["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|job| job["id"] == id)
+        .unwrap()
+        .clone();
+    (
+        job["verdict"].as_str().unwrap().to_string(),
+        job["reason"].as_str().unwrap_or_default().to_string(),
+    )
+}
+
+#[test]
+fn a_job_that_needs_a_caller_never_skips_in_either_mode() {
+    // In-job: `report` gets no skip flow, before and after the reusable workflow changes.
+    let repo = with_report("");
+    for change in [false, true] {
+        if change {
+            repo.write(
+                ".github/workflows/fuzzing.yml",
+                "on: workflow_call\njobs:\n  fuzz:\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 1\n",
+            )
+            .generate();
+        }
+        let workflow = generated(&repo);
+        let steps = workflow["jobs"]["report"]["steps"].as_sequence().unwrap();
+        assert!(
+            !steps
+                .iter()
+                .any(|step| step["name"] == "Compute source hash"),
+            "`report` must have no skip flow: {steps:?}"
+        );
+        // `build`, which needs nothing that always runs, still skips.
+        let build = workflow["jobs"]["build"]["steps"].as_sequence().unwrap();
+        assert!(
+            build
+                .iter()
+                .any(|step| step["name"] == "Compute source hash")
+        );
+    }
+
+    // Planner: `report` always runs, and the plan says why.
+    let repo = with_report("    skip: planner\n");
+    for change in [false, true] {
+        if change {
+            repo.write(
+                ".github/workflows/fuzzing.yml",
+                "on: workflow_call\njobs:\n  fuzz:\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 1\n",
+            )
+            .generate();
+        }
+        let (verdict, reason) = plan_verdict(&repo, "report");
+        assert_eq!(verdict, "runs", "{reason}");
+        assert!(
+            reason.contains("`fuzzing`, which it needs, calls a reusable workflow"),
+            "{reason}"
+        );
+    }
+}

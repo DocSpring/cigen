@@ -9,13 +9,17 @@ use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
 use crate::skip::{Matrix, build_skip_flow};
 use crate::steps::{apply_condition, apply_step_condition};
-use crate::user_steps::render_steps;
+use crate::user_steps::{flat_steps, render_steps};
 use crate::yaml::{map_from_string_map, parse_yaml_value};
 use anyhow::Context as _;
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
+mod caller;
+mod container;
 mod install;
+use caller::reusable_caller;
+use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
 
 /// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
@@ -68,16 +72,18 @@ pub(crate) fn render_job(
         job_map.insert(Value::String(key.clone()), parse_yaml_value(value_yaml));
     }
 
+    // A `runs-on` of the job's own (a self-hosted runner) replaces only the runner: a container
+    // `image:` still runs as the job's container, as its hash covers that image.
     let runs_on_key = Value::String("runs-on".into());
-    if !job_map.contains_key(&runs_on_key) {
-        let (runs_on, container) = determine_runner(&job.image);
-        if let Some(runs_on_value) = runs_on {
-            job_map.insert(runs_on_key.clone(), runs_on_value);
-        }
-        if let Some(container_value) = container {
-            let merged = merge_container(job, container_value, job_map.get("container"))?;
-            job_map.insert(Value::String("container".into()), merged);
-        }
+    let (runs_on, container) = determine_runner(&job.image);
+    if !job_map.contains_key(&runs_on_key)
+        && let Some(runs_on_value) = runs_on
+    {
+        job_map.insert(runs_on_key.clone(), runs_on_value);
+    }
+    if let Some(container_value) = container {
+        let merged = merge_container(job, container_value, job_map.get("container"))?;
+        job_map.insert(Value::String("container".into()), merged);
     }
 
     // A container job runs a step with no `shell:` with `sh` in the container, and `shell: bash`
@@ -150,8 +156,9 @@ pub(crate) fn render_job(
     let has_download_step = cigen_from.is_some();
     let user_steps = render_steps(&job.steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
+    let running: Vec<Mapping> = flat_steps(&user_steps).cloned().collect();
     let needs_node_runtime =
-        job_needs_node_runtime(&user_steps, skip_flow.is_some(), has_download_step);
+        job_needs_node_runtime(&running, skip_flow.is_some(), has_download_step);
 
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 
@@ -216,7 +223,7 @@ pub(crate) fn render_job(
     // A background step that fails fails the job only at the next `wait`, or at GitHub's own
     // `wait-all` after the last step, so a pass recorded before then could hide its failure.
     // Anything but a literal `false` (an expression) may run in the background.
-    let background = user_steps.iter().any(|step| {
+    let background = running.iter().any(|step| {
         step.get("background")
             .is_some_and(|value| *value != Value::Bool(false))
     });
@@ -254,72 +261,6 @@ pub(crate) fn render_job(
         }
     }
 
-    Ok(job_map)
-}
-
-/// The container a job runs in when its `image:` is a container image: that image, with the
-/// other keys of its `github: { container }` (`options`, `env`, `ports`, `volumes`,
-/// `credentials`), which cigen passes through. The two must name the same image if both do.
-fn merge_container(
-    job: &JobDefinition,
-    generated: Value,
-    given: Option<&Value>,
-) -> anyhow::Result<Value> {
-    let conflict = |other: &str| {
-        anyhow::anyhow!(
-            "job `{}` has `image: {}` and `github: {{ container: {{ image: {other} }} }}`: keep one, or make them the same image",
-            job.id,
-            job.image
-        )
-    };
-    match given {
-        None => Ok(generated),
-        Some(Value::String(image)) if *image == job.image => Ok(generated),
-        Some(Value::String(image)) => Err(conflict(image)),
-        Some(Value::Mapping(given)) => {
-            match given.get("image") {
-                Some(Value::String(image)) if *image != job.image => return Err(conflict(image)),
-                Some(Value::String(_)) | None => {}
-                Some(other) => return Err(conflict(&format!("{other:?}"))),
-            }
-            let Value::Mapping(mut merged) = generated else {
-                anyhow::bail!(
-                    "the generated container for job `{}` isn't a mapping",
-                    job.id
-                );
-            };
-            for (key, value) in given {
-                if key.as_str() != Some("image") {
-                    merged.insert(key.clone(), value.clone());
-                }
-            }
-            Ok(Value::Mapping(merged))
-        }
-        Some(other) => anyhow::bail!(
-            "job `{}`'s `github: {{ container }}` must be an image name or a mapping, found {other:?}",
-            job.id
-        ),
-    }
-}
-
-/// A job that calls a reusable workflow (`github: { uses }`): GitHub refuses `runs-on` and
-/// `steps` on it, so it's its `github:` keys and `needs` and nothing else. It has no inputs (the
-/// config check refuses them), so it never skips and the planner never plans it; under the
-/// planner it's guarded like any job it doesn't plan.
-fn reusable_caller(job: &JobDefinition, planning: Option<&Planning>) -> anyhow::Result<Mapping> {
-    let mut job_map = Mapping::new();
-    for (key, value_yaml) in &job.extra {
-        job_map.insert(Value::String(key.clone()), parse_yaml_value(value_yaml));
-    }
-    if !job.needs.is_empty() {
-        job_map.insert(
-            Value::String("needs".into()),
-            Value::Sequence(job.needs.iter().cloned().map(Value::String).collect()),
-        );
-    }
-    if let Some(planning) = planning {
-        planning.guard(job, &mut job_map)?;
-    }
     Ok(job_map)
 }
 

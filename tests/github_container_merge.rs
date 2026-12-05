@@ -60,6 +60,43 @@ fn without_an_image_of_its_own_the_container_takes_the_jobs() {
     assert_eq!(container["options"], Value::from("--cpus 2"), "{text}");
 }
 
+/// A `runs-on` of the job's own picks the runner and nothing else: the job still runs in its
+/// `image:`, which its hash covers, with the container's other keys.
+#[test]
+fn with_its_own_runs_on_the_job_still_runs_in_its_image() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: golang:1.24\n        \
+         inputs: ['src/**']\n        github:\n          runs-on: self-hosted\n          container:\n            \
+         options: --cpus 2\n        steps:\n          - run: go test ./...\n      \
+         plain:\n        image: golang:1.24\n        inputs: ['src/**']\n        github:\n          \
+         runs-on: [self-hosted, linux]\n        steps:\n          - run: go vet ./...\n",
+    )
+    .write("src/main.go", "package main\n")
+    .generate();
+    let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    let workflow: Value = serde_yaml::from_str(&text).unwrap();
+    let test = &workflow["jobs"]["test"];
+    assert_eq!(test["runs-on"], Value::from("self-hosted"), "{text}");
+    assert_eq!(
+        test["container"]["image"],
+        Value::from("golang:1.24"),
+        "{text}"
+    );
+    assert_eq!(
+        test["container"]["options"],
+        Value::from("--cpus 2"),
+        "{text}"
+    );
+    let plain = &workflow["jobs"]["plain"];
+    assert_eq!(
+        plain["container"]["image"],
+        Value::from("golang:1.24"),
+        "{text}"
+    );
+}
+
 #[test]
 fn two_different_images_are_an_error() {
     let repo = repo("            image: golang:1.23\n");

@@ -118,7 +118,9 @@ workflows:
 On GitHub, a step can run in the background (`background: true`), and GitHub's
 [step groups](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsparallel)
 pass through as written: `parallel:` runs a list of steps at once and waits for them all, and `wait:`, `wait-all:` and
-`cancel:` wait for or stop background steps. Their steps are part of the job's hash like any other.
+`cancel:` wait for or stop background steps. A step in a `parallel:` group is written like any other step, in GitHub's
+form or cigen's (`run: { name, command }`), or as a command, whose steps join the group; a group can't hold another
+group. Their steps are part of the job's hash like any other.
 
 ```yaml
 # cigen.yml

@@ -63,8 +63,16 @@ pub fn reason_text(
         Some(via) => format!("which it needs through `{via}`"),
         None => "which it needs".to_string(),
     };
+    let calls = jobs
+        .iter()
+        .any(|candidate| candidate.id == floating && candidate.extra.contains_key("uses"));
+    let why = if calls {
+        "calls a reusable workflow, which cigen doesn't hash"
+    } else {
+        "has no inputs"
+    };
     format!(
-        "`{floating}`, {how}, has no inputs, so it runs on every commit, and what this job uses can change on any commit"
+        "`{floating}`, {how}, {why}, so it runs on every commit, and what this job uses can change on any commit"
     )
 }
 
@@ -86,7 +94,7 @@ fn no_inputs_need<'a>(
         let Some(need) = find(id) else {
             continue;
         };
-        if need.source_files.is_empty() {
+        if need.source_files.is_empty() || need.extra.contains_key("uses") {
             return Some((id, via));
         }
         let via = via.or(Some(id));

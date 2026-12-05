@@ -83,8 +83,9 @@ Its `github:` block may have only the keys GitHub allows on a calling job: `name
 `strategy`, `needs`, `if`, `concurrency`, `permissions` and `cache-mode`. It can't have `steps`, `inputs`, `image`,
 `services`, `env`, `checkout`, `modules`, `artifacts` or `skip`: the config check refuses them (`reusable_caller`).
 
-A caller has no inputs, so it never skips, and under `skip: planner` it always runs, and so does every job it needs.
-cigen doesn't hash the reusable workflow's file or its jobs; that would matter only if a caller could skip.
+A caller always runs, and under `skip: planner` so does every job it needs. cigen doesn't hash the reusable workflow's
+file or its jobs, so what the caller does can change on any commit: every job that needs a caller, directly or through
+other jobs, always runs too, and the planner never plans it.
 
 ## `image`
 
@@ -96,7 +97,8 @@ cigen doesn't hash the reusable workflow's file or its jobs; that would matter o
   to choose the tag yourself. To use a machine or macOS executor instead, leave `image` unset and set `machine`, `macos` or
   `executor` in the job's `circleci:` block.
 
-To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block.
+To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
+`image`, on that runner.
 
 For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
 its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be

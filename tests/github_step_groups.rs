@@ -117,6 +117,66 @@ fn a_job_with_a_background_step_waits_for_it_before_recording_its_pass() {
     );
 }
 
+/// A step in a group is rendered as a top-level step is: cigen's `run: { name, command }` form
+/// comes out as GitHub's own `name:` and `run:`, which GitHub requires there too.
+#[test]
+fn a_cigen_style_step_in_a_group_is_rendered_as_github_syntax() {
+    let repo = repo(
+        "",
+        "          - parallel:\n              - run: { name: Lint JS, command: npm run lint:js }\n              \
+         - name: Lint CSS\n                run: npm run lint:css\n",
+    );
+    repo.generate();
+    let steps = steps(&repo);
+    let group = steps
+        .iter()
+        .find(|step| step.get("parallel").is_some())
+        .expect("the group is generated");
+    let first = &group["parallel"][0];
+    assert_eq!(first["name"], "Lint JS", "{group:?}");
+    assert_eq!(
+        first["run"].as_str().map(str::trim),
+        Some("npm run lint:js"),
+        "{group:?}"
+    );
+    assert_eq!(group["parallel"][1]["name"], "Lint CSS", "{group:?}");
+}
+
+/// `background:` from an expression may be true when the job runs, so the job waits as for a
+/// literal `true`: anything else would record a pass before a background failure could fail it.
+#[test]
+fn a_background_step_from_an_expression_is_waited_for() {
+    let repo = repo(
+        "",
+        "          - name: Start server\n            run: npm start\n            \
+         background: ${{ github.event_name == 'push' }}\n          - run: npm test\n",
+    );
+    repo.generate();
+    let steps = steps(&repo);
+    let (wait, _) = named(
+        &steps,
+        "Wait for background steps before recording the pass",
+    );
+    let (record, _) = named(&steps, "Record job completion");
+    assert!(wait < record, "{steps:?}");
+}
+
+#[test]
+fn a_group_inside_a_group_is_an_error() {
+    let repo = repo(
+        "",
+        "          - parallel:\n              - parallel:\n                  - run: npm test\n",
+    );
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate", "--config", ".cigen"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("can't hold another step group"), "{stderr}");
+}
+
 #[test]
 fn a_parallel_that_isnt_a_list_of_steps_is_an_error() {
     let repo = repo("", "          - parallel: npm test\n");
