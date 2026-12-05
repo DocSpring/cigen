@@ -434,7 +434,8 @@ What the code does today, checked against the code in December 2026. Where cigen
       commands); a group inside a group is an error. A `background:` from an expression counts as a background step.
       A skip condition goes on each step of a `parallel:` group and on no wait or cancel step (GitHub refuses `if:`
       there). A job with a background step gets a `wait-all:` step before it records its pass, since a background
-      step's failure fails the job only at a wait. mockci doesn't simulate step groups or background steps.
+      step's failure fails the job only at a wait. mockci simulates step groups and background steps (MOCK_CI.md), and
+      `tests/github_background_steps.rs` runs a generated job with them end to end.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
@@ -550,7 +551,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   dependents, fails the gate and records only the jobs that passed; a time-out hidden by job-level `continue-on-error`
   passes the gate but is never recorded; a planner that times out runs everything green; two planned workflows name their gates. `tests/mockci_cancel.rs`
   replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow, and
-  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows.
+  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows. `tests/mockci_background_steps.rs`: mockci's background steps and step groups (`background:`, `wait:`,
+  `wait-all:`, `cancel:`, `parallel:`), whose results reach the job only at a wait; `mockci_background_files.rs`: each
+  works on the workspace and `HOME` as they were when it started, its changes merged back at its wait;
+  `mockci_background_cancel.rs`: `cancel:` with a grace period, and a cancelled run.
   `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
   `tests/plan_local.rs` runs each golden fixture's generated `cigen_plan` steps (and those of configs with a job that
@@ -992,8 +996,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
 39. Reserved for PR #169; its text replaces this line.
-40. Background steps and parallel step groups aren't run end to end: mockci doesn't simulate them, so the `wait-all:`
-    before the record step is checked only in generated YAML (`tests/github_step_groups.rs`).
+40. Resolved (PR #190): background steps and parallel step groups weren't run end to end, so the `wait-all:` before
+    the record step was checked only in generated YAML. mockci now simulates them, and
+    `tests/github_background_steps.rs` runs generated jobs with background steps in both skip modes: a named wait
+    brings in the step's files, a rerun skips, and a background failure fails the job at the wait and records no pass,
+    as it does with no wait of its own, where only the `wait-all:` cigen inserts stops the pass.
 41. Reserved for PR #169; its text replaces this line.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
