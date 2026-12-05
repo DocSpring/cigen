@@ -7,10 +7,10 @@ steps:
   - name: Setup pnpm
     # The version comes from the root package.json's `packageManager`; naming one here as well
     # fails the action ("Multiple versions of pnpm specified").
-    uses: pnpm/action-setup@v4
+    uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
   - name: Setup Node.js
-    uses: actions/setup-node@v4
+    uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
     with:
       node-version: "24"
       cache: pnpm
@@ -33,9 +33,9 @@ steps:
       command: pnpm --dir docs check:seo
 
   - name: Configure Pages
-    uses: actions/configure-pages@v5
+    uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 
   - name: Upload artifact
-    uses: actions/upload-pages-artifact@v3
+    uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
     with:
       path: docs/dist
