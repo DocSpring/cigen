@@ -392,18 +392,24 @@ What the code does today, checked against the code in December 2026. Where cigen
     command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
     waits for its required checks, which report only on `merge_group`. A scheduled run never skips, and still
     records its pass.
-    - The install script, the record step's script and act's Node step run from files `cigen generate` writes beside the
-      workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
-      each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
-      resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
-      planner's gate job get the scripts inline. A `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them;
-      whether a Windows job could then use them is untested. The install step passes its version, and `install.sh`
-      fails on another (`tests/workflow_size.rs`, `install.rs`'s tests). `cigen generate` refuses a workflow over
-      GitHub's 512,000-byte limit on a workflow file (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with
-      `cigen generate --format json`, not validate, as the way to get it as data; measured on 5 Dec 2026: a one-job
-      workflow padded with comment lines ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
-      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script writes
-      the job's marker and makes the pass): inlined in every job, the scripts once took a real
+    - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
+      Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
+      `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`), each written only when a step runs it, so
+      each step is one line. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
+      with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
+      repository's `info/exclude` (found with `git rev-parse --git-path`; a newline first when the last line lacks one,
+      and a warning rather than a failure when it can't write), so untracked-file checks don't see cigen's state; the
+      entries are anchored to the root, so state under a `working-directory` isn't covered. A job on Windows (or a
+      runner cigen can't resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets
+      `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job get the scripts inline. A
+      `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them; whether a Windows job could then use them is
+      untested. The install step passes its version, and `install.sh` fails on another (`tests/workflow_size.rs`,
+      `install.rs`'s tests). `cigen generate` refuses a workflow over GitHub's 512,000-byte limit on a workflow file
+      (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with `cigen generate --format json`, not validate,
+      as the way to get it as data; measured on 5 Dec 2026: a one-job workflow padded with comment lines ran at 512,000
+      bytes and not at 512,001) and warns `workflow_size` at 90% (`src/workflow_size.rs`, `tests/workflow_size.rs`;
+      `tests/github_record_script.rs` checks the record script writes the job's marker and makes the pass): inlined in
+      every job, the scripts once took a real
       repository's workflow past the limit.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
@@ -695,6 +701,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   target and its pin; `explain` lists it by its pin. The link, step and module cases are in
   `tests/submodule_links_and_steps.rs`; `tests/submodule_outside_git.rs` checks that, outside git, a glob, a step word,
   a link and a local action reaching it each fail to hash; shared helpers are in `tests/support/submodule.rs`.
+- `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on untracked files
+  passes: cigen's state under `.cigen/` is excluded, the cigen an install job hands on (`.cigen/bin/`) included, in a
+  job without inputs too, on a run after a skipped one, and under `skip: planner`.
+- `tests/state_exclude.rs`: the exclude lines add each entry once, keep a last line without a newline whole, work
+  from a subdirectory, do nothing outside git, and warn rather than fail on a read-only `info/exclude`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other
