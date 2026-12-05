@@ -4,6 +4,12 @@
 # Makes the hook fail, not skip, in a checkout without lefthook (a worktree without node_modules).
 rc: scripts/lefthook-rc
 
+# Every worktree shares one .git/hooks. Left on, lefthook rewrites those hooks in place whenever it runs with a
+# lefthook.yml that differs from the one they came from (a branch older or newer than another worktree's), and a
+# commit in another worktree that runs the hook mid-rewrite fails with a syntax error. `pnpm install` (lefthook
+# install) still writes them.
+no_auto_install: true
+
 pre-commit:
   jobs:
     - name: trim-trailing-whitespace
