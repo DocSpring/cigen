@@ -57,6 +57,7 @@ fn job_keys_pass_through_and_environment_merges_with_env() {
     let sha = repo.commit("initial");
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     let event = Event::Push {
         branch: "main".into(),
         sha,

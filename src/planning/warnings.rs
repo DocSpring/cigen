@@ -8,6 +8,9 @@ use crate::schema::{CigenConfig, CigenInstall};
 use anyhow::Result;
 use std::path::Path;
 
+/// The warning's stable code, in `--format json` output.
+pub const CODE: &str = "nothing_planned";
+
 /// One warning for each GitHub workflow where some job asks to be planned (`skip: planner` and
 /// inputs to check) and the planner plans none.
 pub fn nothing_planned(

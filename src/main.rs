@@ -1,5 +1,6 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use commands::report::OutputFormat;
 use std::process::ExitCode;
 
 mod commands;
@@ -31,6 +32,10 @@ enum Commands {
         /// Output directory for generated files (default: .)
         #[arg(short, long)]
         output: Option<String>,
+
+        /// Output format: JSON prints the files written and the warnings, or the errors, on stdout
+        #[arg(long, value_enum, default_value_t = commands::report::OutputFormat::Text)]
+        format: commands::report::OutputFormat,
     },
     /// Compute hashes for file patterns or jobs
     Hash {
@@ -74,14 +79,38 @@ enum Commands {
     },
 }
 
+impl Commands {
+    /// The output format the command was asked for, which its errors are printed in too.
+    fn format(&self) -> OutputFormat {
+        match self {
+            Commands::Generate { format, .. } => *format,
+            Commands::Explain { args } => args.format,
+            Commands::Plan { args } => args.format,
+            Commands::Replay { args } => args.format,
+            Commands::Validate { args } => args.format,
+            Commands::Modules { command } => command.format(),
+            Commands::Expand { args } if args.format == commands::DocumentFormat::Json => {
+                OutputFormat::Json
+            }
+            Commands::Expand { .. } | Commands::Hash { .. } | Commands::Record { .. } => {
+                OutputFormat::Text
+            }
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     init_logging(cli.verbose);
+    let format = cli
+        .command
+        .as_ref()
+        .map_or(OutputFormat::Text, Commands::format);
     match run(cli) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
-            commands::report::print_error(&error);
+            commands::report::print_error(&error, format);
             ExitCode::FAILURE
         }
     }
@@ -90,8 +119,12 @@ fn main() -> ExitCode {
 /// Runs the command. `Ok(false)` means it failed and has already said why.
 fn run(cli: Cli) -> Result<bool> {
     match cli.command {
-        Some(Commands::Generate { config, output }) => {
-            commands::generate_command(config, output)?;
+        Some(Commands::Generate {
+            config,
+            output,
+            format,
+        }) => {
+            commands::generate_command(config, output, format)?;
         }
         Some(Commands::Hash { args }) => {
             commands::hash_command(args)?;
@@ -105,7 +138,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Validate { args }) => return commands::validate_command(args),
         None => {
             // Default to generate command
-            commands::generate_command(None, None)?;
+            commands::generate_command(None, None, OutputFormat::Text)?;
         }
     }
 
@@ -125,5 +158,7 @@ fn init_logging(verbose: u8) {
         .with_env_filter(filter)
         .with_target(false)
         .without_time()
+        // Logs go to stderr, so stdout holds only a command's output (its JSON, with --format json).
+        .with_writer(std::io::stderr)
         .init();
 }

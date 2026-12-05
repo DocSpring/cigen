@@ -191,8 +191,21 @@ fn generate_and_validate_say_why_nothing_is_planned() {
     assert_eq!(report["valid"], true);
     let warnings = report["warnings"].as_array().unwrap();
     assert_eq!(warnings.len(), 1, "{report}");
+    assert_eq!(warnings[0]["code"], "nothing_planned", "{report}");
+
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate", "--config", ".cigen", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let generated: Json = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        generated["warnings"][0]["code"], "nothing_planned",
+        "{generated}"
+    );
     assert!(
-        warnings[0]
+        warnings[0]["message"]
             .as_str()
             .unwrap()
             .contains("`build`: its checkout sets `path`"),

@@ -25,6 +25,7 @@ $ cigen validate --format json
   "config": ".cigen",
   "errors": [
     {
+      "code": "unknown_key",
       "file": ".cigen/workflows/ci/jobs/lint.yml",
       "line": null,
       "path": [
@@ -38,6 +39,7 @@ $ cigen validate --format json
       "suggestion": "did you mean `steps`?"
     },
     {
+      "code": "unknown_input_group",
       "file": ".cigen/workflows/ci/jobs/test.yml",
       "line": null,
       "path": [
@@ -51,6 +53,7 @@ $ cigen validate --format json
       "suggestion": "did you mean `@rust`?"
     },
     {
+      "code": "unknown_need",
       "file": ".cigen/workflows/ci/jobs/test.yml",
       "line": null,
       "path": [

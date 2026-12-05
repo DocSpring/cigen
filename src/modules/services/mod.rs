@@ -10,6 +10,7 @@ use anyhow::{Context as _, Result, bail};
 use kinds::{KINDS, Kind};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 const SERVICE: &str = "a version (the official image's tag), or `{ version | image, name, env }`";
 
@@ -251,6 +252,20 @@ impl Module for Services {
 
     fn inputs(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Each service's image, resolved to the digest its tag points to, so a job reruns when
+    /// `postgres:17` moves to a new image.
+    fn floating(
+        &self,
+        _root: &Path,
+        _providers: &[String],
+    ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        Ok(self
+            .services
+            .iter()
+            .map(|service| crate::hashing::floating::FloatingPin::image(service.image.clone()))
+            .collect())
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {

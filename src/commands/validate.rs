@@ -26,7 +26,7 @@ struct Report<'a> {
     config: Option<&'a Path>,
     errors: &'a ConfigErrors,
     /// Problems that don't stop it generating (`cigen generate` prints them too).
-    warnings: &'a [String],
+    warnings: &'a [cigen::report::Warning],
 }
 
 /// Returns whether the config is valid. Errors in text form go to stderr through the caller,
@@ -47,6 +47,12 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                 .and_then(|name| name.to_str())
                 .with_context(|| format!("the config path has no file name: {}", path.display()))?;
             nothing_planned(config, config_file, &project_root(path))?
+                .into_iter()
+                .map(|message| cigen::report::Warning {
+                    code: cigen::planning::warnings::CODE.to_string(),
+                    message,
+                })
+                .collect()
         }
         Err(_) => Vec::new(),
     };
@@ -70,7 +76,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                 path.display()
             );
             for warning in &warnings {
-                eprintln!("warning: {warning}");
+                eprintln!("warning: {}", warning.message);
             }
             Ok(true)
         }

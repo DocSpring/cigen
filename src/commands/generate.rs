@@ -1,28 +1,51 @@
+use super::report::{OutputFormat, print_json};
 use anyhow::{Context, Result};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+/// What `--format json` prints when generation succeeds.
+#[derive(Serialize)]
+struct Generated {
+    files: Vec<PathBuf>,
+    warnings: Vec<cigen::report::Warning>,
+}
+
 #[allow(clippy::collapsible_if)]
-/// Generate CI configs from cigen.yml
-pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<()> {
+/// Generate CI configs from cigen.yml. As JSON, prints the files written and the warnings
+/// instead of progress lines.
+pub fn generate_command(
+    file: Option<String>,
+    output: Option<String>,
+    format: OutputFormat,
+) -> Result<()> {
+    let json = format == OutputFormat::Json;
+    if json {
+        cigen::report::collect_warnings();
+    }
+    let say = |line: String| {
+        if !json {
+            println!("{line}");
+        }
+    };
     let config_path = match file {
         Some(path) => PathBuf::from(path),
         None => cigen::config::find(Path::new("."))?,
     };
 
-    println!("Loading config from: {}", config_path.display());
+    say(format!("Loading config from: {}", config_path.display()));
     let config = cigen::config::load(&config_path)?;
 
-    println!("Parsed config with {} job(s)", config.jobs.len());
+    say(format!("Parsed config with {} job(s)", config.jobs.len()));
 
     // Determine plugin directory (where provider binaries are)
     let plugin_dir = determine_plugin_dir();
-    println!("Using plugin directory: {}", plugin_dir.display());
+    say(format!("Using plugin directory: {}", plugin_dir.display()));
 
     // Create orchestrator
     let mut orchestrator = cigen::orchestrator::WorkflowOrchestrator::new(plugin_dir);
 
     // Execute workflow
-    println!("Executing workflow...");
+    say("Executing workflow...".to_string());
     let runtime = tokio::runtime::Runtime::new()?;
     let config_file = config_path
         .file_name()
@@ -38,7 +61,8 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
         .map(PathBuf::from)
         .unwrap_or_else(|| project_root(&config_path));
 
-    println!("\nGenerated {} file(s):", result.files.len());
+    say(format!("\nGenerated {} file(s):", result.files.len()));
+    let mut written = Vec::new();
     for (path, content) in &result.files {
         let mut relative_path = PathBuf::from(path);
 
@@ -68,14 +92,24 @@ pub fn generate_command(file: Option<String>, output: Option<String>) -> Result<
         std::fs::write(&full_path, content)
             .with_context(|| format!("Failed to write file: {}", full_path.display()))?;
 
-        println!("  ✓ {}", path);
+        say(format!("  ✓ {}", path));
+        written.push(full_path);
     }
 
     for warning in &warnings {
-        eprintln!("warning: {warning}");
+        cigen::report::warn(
+            cigen::planning::warnings::CODE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
     }
-    println!("\n✨ Done!");
-
+    say("\n✨ Done!".to_string());
+    if json {
+        print_json(&Generated {
+            files: written,
+            warnings: cigen::report::take_warnings(),
+        })?;
+    }
     Ok(())
 }
 
