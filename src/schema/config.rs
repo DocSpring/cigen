@@ -21,6 +21,9 @@ pub struct CigenConfig {
     /// Named groups of inputs, referenced from jobs as `@name`
     pub input_groups: BTreeMap<String, Vec<String>>,
 
+    /// Globs of files no job needs as an input, on purpose (`cigen unclaimed`)
+    pub unclaimed: Vec<String>,
+
     /// Service containers jobs can name
     pub services: Mapping,
 

@@ -77,6 +77,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::CheckToolchainsArgs,
     },
+    /// List the tracked files no job's hash reads, so a missing input shows before it skips a job
+    Unclaimed {
+        #[command(flatten)]
+        args: commands::UnclaimedArgs,
+    },
     /// Check the config and list every problem in it
     Validate {
         #[command(flatten)]
@@ -93,6 +98,7 @@ impl Commands {
             Commands::Plan { args } => args.format,
             Commands::Replay { args } => args.format,
             Commands::Validate { args } => args.format,
+            Commands::Unclaimed { args } => args.format,
             Commands::Modules { command } => command.format(),
             Commands::Expand { args } if args.format == commands::DocumentFormat::Json => {
                 OutputFormat::Json
@@ -142,6 +148,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Record { args }) => commands::record_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
+        Some(Commands::Unclaimed { args }) => return commands::unclaimed_command(args),
         Some(Commands::CheckToolchains { args }) => {
             return commands::check_toolchains_command(args);
         }

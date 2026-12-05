@@ -75,6 +75,17 @@ pub struct PatternFiles {
     pub pattern: String,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
+    /// Submodules it counts, each by the commit it's pinned to, sorted
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<Submodule>,
+}
+
+/// A submodule an input counts: its path relative to the project root, and the commit the
+/// index pins it to.
+#[derive(Debug, Clone, Serialize)]
+pub struct Submodule {
+    pub path: String,
+    pub pin: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -94,6 +105,10 @@ pub struct DerivedPattern {
     pub reason: &'static str,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
+    /// Submodules it names itself, each by its pin: a pattern cigen adds never reaches inside
+    /// one
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<Submodule>,
 }
 
 impl DerivedPattern {
@@ -107,6 +122,7 @@ impl DerivedPattern {
             pattern: found.pattern,
             reason,
             files: found.files,
+            submodules: found.submodules,
         }
     }
 }

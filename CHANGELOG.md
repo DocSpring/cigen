@@ -10,7 +10,8 @@ Each release's section is its GitHub release notes.
   resolved for each floating channel instead of fetching it: a runner that can't reach `static.rust-lang.org` now skips,
   and a release while the run waits no longer makes the job's hash differ from its plan. Before recording a pass, a
   module job now runs `cigen check-toolchains`, and records nothing if rustup installed a different manifest from the one
-  its hash covered. Regenerate the CI config to get both: the hash and record steps change, the hashes don't.
+  its hash covered, or if the toolchains file names another job hash. A CircleCI job with `parallelism` checks every
+  container's toolchains. Regenerate the CI config to get both: the hash and record steps change, the hashes don't.
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
   (`file:/opt/lib`, `link:~/lib`, `C:/lib`): cigen can't hash it. Move it into the project. A bare spec is a path when
   it starts with `.`, `/`, `~/` or a drive, as npm reads it: a tilde range (`~1.2.3`) stays a registry range, and
@@ -187,6 +188,19 @@ Each release's section is its GitHub release notes.
   directory), so changing its target reruns the job even when the target is outside the job's inputs. A link to a
   directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
   (#97).
+- A git submodule under a job's input glob hashes by the commit it's pinned to, so pinning another commit reruns the
+  job. It used to fail `cigen hash` with "Is a directory", checked out or not, and so did a link to a directory holding
+  one. A glob that reaches inside a submodule (`vendor/lib/**/*.c`, `**/*.c`) now counts its pin too, and so does a
+  link to a path inside one: before, the glob matched nothing there, and the link hashed the same whatever the pin
+  when the submodule wasn't checked out, so the job skipped. A glob that can match anywhere (a leading `**`, or a bare
+  name such as `README.md`) counts every submodule's pin, so a new pin reruns that job; anchor it with `/` to avoid
+  that. The patterns cigen adds itself reach inside a submodule only by name (`node: { path: web }` with `web` a
+  submodule counts its pin; `**/package.json` doesn't). A link chain into a submodule that isn't checked out, and a
+  file a step names inside a submodule, count its pin too: before, both were dropped when it wasn't checked out. So
+  does a local action that is a submodule (`uses: ./tools`), and a link that goes into a submodule and out again with
+  `..` now hashes its target and the pin instead of hashing as dangling. Outside a git checkout, a project whose
+  `.gitmodules` lists a submodule now fails to hash instead of hashing whatever is on disk there, and a module inside
+  a submodule that isn't checked out says to check submodules out before the hash step.
 
 ### Install
 
@@ -205,6 +219,10 @@ Each release's section is its GitHub release notes.
 
 ### Commands
 
+- `cigen unclaimed` lists the files git tracks that no job's hash reads (declared or derived inputs), so a missing input
+  shows before it causes a false skip. The config's files and the new top-level `unclaimed` globs (a README, docs, the
+  generated CI config) are left out. It takes `--format json`, and `--check` exits 1 when any file is unclaimed, for CI.
+  See [`cigen unclaimed`](https://cigen.dev/docs/cli/#cigen-unclaimed).
 - `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
   providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
   Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).
@@ -212,9 +230,11 @@ Each release's section is its GitHub release notes.
   `code` (`unknown_key`, `unknown_need`, `config_not_found`…), its file and key path, the message and the fix.
   `cigen generate` takes `--format json` too, and prints the files it wrote and its warnings, each with a code. Text
   output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
-- `cigen check-toolchains <file>` checks that the Rust toolchains a job installed are the manifests its hash covered,
+- `cigen check-toolchains <file> --hash <hash>` checks that the Rust toolchains a job installed are the manifests its hash covered,
   from the file `cigen hash --toolchains` writes; `cigen hash --rust-channels` (or `CIGEN_RUST_CHANNELS`) takes the
   manifests a planner resolved. See [`cigen check-toolchains`](https://cigen.dev/docs/cli/#cigen-check-toolchains).
+- `cigen plan --github-decide` refuses a job named twice in `--hit`, `--hash` or `--always`, and a malformed `--needs`.
+  `--needs` takes one edge each, so a job with several needs is named once for each of them.
 
 ### Config
 
