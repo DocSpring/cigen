@@ -9,10 +9,15 @@ scripts/on-dev task ci                     # fmt-check, clippy and test there; p
 scripts/on-dev task test                   # also task clippy, task fmt-check
 scripts/on-dev cargo test --test golden_fixtures
 scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures
+scripts/on-dev sh -c 'cargo test --lib modules::ruby; cargo test --test module_ruby'   # several filtered runs
 scripts/on-dev fetch integration_tests     # copy paths back from the box after a refresh
 scripts/on-dev sync                        # only copy the checkout to every box
 scripts/on-dev clean                       # delete this checkout's copy and its target/ on every box
 ```
+
+One cargo test filter applies to every test binary it runs: `cargo test --lib modules::ruby --test module_ruby` runs no
+integration test, since none matches `modules::ruby`. For several filtered runs, give them to one `sh -c`, as above,
+so they share one slot and one copy.
 
 ## What it does
 
@@ -26,8 +31,8 @@ scripts/on-dev clean                       # delete this checkout's copy and its
    `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own. If the box has no `protoc`,
    `scripts/on-dev-protoc` installs a pinned, checksummed release under `/opt/code/cigen/tools` first.
 
-`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their cargo
-commands, and `task ci` runs `prettier-check` on this machine before taking the slot.
+`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their
+cargo commands, and `task ci` runs `prettier-check` on this machine before taking the slot.
 
 ## `.dev-host`
 
@@ -41,8 +46,13 @@ pool <lease pool>
 <ssh host> <lease kind>
 ```
 
-- `<ssh host>` is a name `ssh` and `rsync` reach without a prompt (a `Host` in `~/.ssh/config`).
-- `<lease kind>` is the box's lease kind; its light kind is `<lease kind>-light`.
+- `<ssh host>` is a name `ssh` and `rsync` reach without a prompt (a `Host` in `~/.ssh/config`), or `local` for this
+  machine. A local run copies the checkout to `~/.cache/cigen-on-dev/checkouts/<machine>-<checkout>`, so the
+  worktree's own `target/` isn't shared and the copy's stays warm, and runs in a `systemd-run --user --scope` (no
+  scope where there's no systemd, as on macOS). With no pool line, `local <kind>` beside the remote boxes' lines takes
+  whichever is free first, this machine included.
+- `<lease kind>` is the box's lease kind; its light kind is `<lease kind>-light`. A box with no light kind takes its
+  light runs on its heavy kind.
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
 - The `pool` line is optional. With it, the slot comes from that pool, which picks a free box; when the pool hands out a
   box no line names, the script leaves that kind out and asks the pool again. Without it, the slot is any of the lines'
@@ -53,8 +63,12 @@ hook runs cargo here as before.
 
 ## Notes
 
-- The box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from rustup, so
-  the first run on a box can spend a minute installing it.
+- A remote box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from
+  rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
 - Each checkout's copy keeps its own `target/`: run `scripts/on-dev clean` when a worktree is merged.
+- Stopping a run (Ctrl-C, or `kill` with INT or TERM) withdraws its lease if it's still waiting, or releases it.
+- Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
+  checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy
+  and test may wait on each other there.
 - A lease that answers "may not" means this session isn't allowed that pool or kind: ask whoever runs the boxes.

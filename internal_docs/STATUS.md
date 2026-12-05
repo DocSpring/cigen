@@ -72,7 +72,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen_gate_<workflow>`. The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
-  and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
+  and always runs, jobs with `skip: in_job`, jobs with no inputs or with a need that has none, directly or through other jobs, jobs that run GitHub's own matrix, jobs whose checkout
   options differ from its own, jobs with a run on a Windows runner or on a runner cigen can't resolve
   (`src/planning/os.rs`, which `cigen plan` shares: a Windows checkout has CRLF text where the planner's has LF, so its
   hash would never match; they check their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows job needs
@@ -325,7 +325,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -495,7 +495,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `pull_request`, `merge_group`, `workflow_dispatch` and `schedule` may record (`issue_comment` and the rest can't);
   grants and tokens are unguessable and end with their job; a job without `id-token: write` gets no token; a fork's
   pull request gets no token and no secrets, so it records nothing, while a tokenless lookup reads a public
-  repository's trusted passes only (never a pull request's, and nothing of a private repository); and the down,
+  repository's trusted passes only (never a pull request's, and nothing of a private repository); a fork's
+  `pull_request_target` run that builds the fork's head gives the fork's code a token, yet its record is refused (403)
+  and `main`'s next push runs (`tests/pass_store_pull_request_target.rs`); and the down,
   slow, garbage, wrong-key, error and quota modes each leave the job running and green. The scenario's steps play a
   client with curl. `tests/store_http.rs`: cigen's own client (`HttpStore`) against the same store: `main`'s pass is
   found by `main` and pull requests, a pull request's only by itself; untrusted events and tokenless runs never record;
@@ -637,7 +639,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against
   the project, in `cigen replay` and `cigen hash`; a commit its modules don't fit counts every job as ran.
 - `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs and to each cigen
-  `matrix:` instance (whose hash step passes its entry), but not to the `cigen_install` job.
+  `matrix:` instance (whose hash step passes its entry), but not to the `cigen_install` job, and an instance named like
+  the install job (under a default stage prefix) doesn't count as it. A job that needs a matrix job keeps its skip
+  flow on GitHub and CircleCI (the expanded config names the instances, since the job graph resolves `needs`).
+- `tests/needs_always_run_circleci.rs`: on CircleCI a job whose need has no inputs gets no pass flow, and an approval
+  job passes its needs through (a no-inputs job before it still stops the skip).
+- `tests/needs_always_run.rs`: in mockci, a job whose need has no inputs, directly or two levels up, runs on a commit
+  that changes none of its inputs, under `skip: in_job` and under the planner.
 - `tests/matrix_instances.rs`: in mockci, each instance of a `matrix:` job with `rust: { toolchain: '${{ matrix.rust
 }}' }` installs its own toolchain and skips on its own; changing one entry's toolchain reruns only that entry; a
   step, an input or a module file reruns every entry; `cigen hash --matrix` takes only an entry the matrix lists.
@@ -860,7 +868,17 @@ What the code does today, checked against the code in December 2026. Where cigen
     newest release in nodejs.org's index, but `actions/setup-node` installed the newest one in its own manifest, which
     lags nodejs.org by hours, so a job could pass on an older Node than its hash named. setup-node now installs the
     release the hash step resolved, and a planned job the release its plan hashed.
-37. Reserved for PR #168 (the GitHub Actions cache store and untrusted code); its text replaces this line.
+37. On GitHub, the Actions cache store can't keep untrusted code from writing a pass. A workflow in the repository
+    (cigen's or not) that runs a pull request's code under `pull_request_target`, `issue_comment` or `workflow_run` runs
+    in the default branch's cache scope, and that code can save to the cache directly (publicly described as GitHub
+    Actions cache poisoning), so it can save a pass key `main` will trust; cigen's own save steps stay out of it (known
+    problem 27), but they can't stop other code. The HTTP store's server checks the run's event and refuses such
+    records (`tests/pass_store_pull_request_target.rs`), but it keeps only `skip: planner` workflows' passes.
+    `cigen generate` warns when one of cigen's own workflows has such a trigger and a job checks out the pull request's
+    code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`, `merge_commit_sha`,
+    `github.head_ref`, `github.event.workflow_run.head_*`, `refs/pull/` or `pull/`) while any job's passes are in the
+    cache (`tests/untrusted_checkout_warning.rs`); it can't see other workflows, a `run:` step that checks the code out
+    itself, or a cigen workflow called (`workflow_call`) from one of those triggers.
 38. Resolved (PR #172): a cigen `matrix:` value that was a whole value where GitHub's workflow schema reads a boolean
     or a number (`continue-on-error`, `timeout-minutes`, `strategy.fail-fast` and the like) went in as text
     (`continue-on-error: 'false'`), and GitHub refused the whole workflow file as invalid ("Unexpected value 'false'",

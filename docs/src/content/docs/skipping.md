@@ -241,7 +241,7 @@ still judges the jobs alone. There's no hosted store yet: VisualCI's is planned,
 ### Jobs the planner leaves out
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
-they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that run GitHub's own matrix
+they have `inputs`): jobs with `skip: in_job`, jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
 (`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), jobs on a Windows runner
 (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the `cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
@@ -377,12 +377,22 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 
 - An unchanged tree skips.
 - A changed input, or a changed job definition, runs.
+- A job that needs a job without `inputs`, directly or through other jobs, runs on every commit.
 - A failed job records no pass, so the next run tries again.
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
+
+## Jobs that need a job without inputs
+
+A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
+needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own
+`inputs` look. `cigen plan --local` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
+`inputs` to let both skip. A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it
+only builds the cigen the other jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
+hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## Limits today
 
@@ -402,6 +412,18 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused, one lookup per job. Under a merge queue, a changed job runs on the pull request, in the queue and on
   `main` (see [merge queues](#merge-queues)).
+- **Untrusted code can write to the cache.** Passes in the GitHub Actions cache are only as safe as every workflow in
+  the repository, cigen's or not. A workflow that runs a pull request's code under `pull_request_target`,
+  `issue_comment` or `workflow_run` runs it in the default branch's cache scope, and that code can save to the cache
+  directly (publicly described as GitHub Actions cache poisoning), including a pass key `main` would skip on. cigen's
+  own steps never save under those triggers, but they can't stop other code. If any workflow does that, keep passes in
+  an [HTTP pass store](#an-http-pass-store) with `skip: planner`: its server refuses passes from those triggers. cigen
+  only sees its own workflows: `cigen generate` warns when one of them has such a trigger and a job checks out the pull
+  request's code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`,
+  `github.event.pull_request.merge_commit_sha`, `github.head_ref`, `github.event.workflow_run.head_sha` or
+  `head_branch`, or a `refs/pull/` or `pull/` ref) while any job keeps its passes in the cache. It doesn't see a `run:`
+  step that checks the code out itself (`gh pr checkout`, `git fetch origin pull/<n>/head`), or a workflow of cigen's
+  that another workflow calls (`workflow_call`) from one of those triggers.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.
