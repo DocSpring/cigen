@@ -58,6 +58,12 @@ Each release's section is its GitHub release notes.
   `cigen generate` and `cigen replay`, as `${{ matrix.os }}` already was. In `cigen replay` a run whose runner cigen
   can't resolve (any other expression) now always runs, under the release install too; it used to count as able to
   skip.
+- A matrix runner written `${{ matrix.OS }}` or `${{ matrix['os'] }}`, or whose value is a list of labels, is resolved
+  per entry too, as GitHub resolves it. A runner group named by an expression with no `labels:`
+  (`group: ${{ vars.GROUP }}`) used to count as Linux: replay counted its runs as skipping and, with
+  `cigen_install: { job }`, the job took the Linux build. It now counts as a runner cigen can't resolve, so with
+  `inputs` under an install job it's a generate error. A matrix `exclude` or `include` now matches as GitHub's does,
+  leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out.
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's

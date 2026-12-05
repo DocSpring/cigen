@@ -373,8 +373,12 @@ What the code does today, checked against the code in December 2026. Where cigen
       uploads. The job must exist and share a workflow with the jobs that skip. Only a job whose every run is on the
       install job's platform takes it (`cigen::planning::install_job`, which `cigen plan --local` shares, with
       `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one; `${{ matrix.<key> }}` in a runner
-      is filled in per entry, a nested key included (`matrix.platform.runs-on`), and any other expression stays
-      unresolved (`src/schema/github_matrix.rs`). A job on another platform, or on a runner cigen can't resolve,
+      is filled in per entry, a nested key included (`matrix.platform.runs-on`), keys ignoring case or indexed
+      (`matrix['os']`), a list value becoming that many labels; a map value, a group named by an expression without
+      `labels:` (`src/schema/runner_os.rs` `labels`) and any other expression stay unresolved
+      (`src/schema/github_matrix.rs`). Matrix entries follow GitHub's `MatrixBuilder`: `exclude` and `include` match
+      leaf by leaf with the expression `==`, so a nested object matches partially, strings ignore case and values of
+      different kinds compare as numbers (`src/schema/github_matrix/compare.rs`). A job on another platform, or on a runner cigen can't resolve,
       neither needs the install job nor downloads `cigen-bin`, and with `inputs` it's a generate error naming its config
       id. When cigen can't tell the install job's own platform (an expression, or a matrix over several), only Linux
       jobs may have `inputs`.

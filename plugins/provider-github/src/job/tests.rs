@@ -215,20 +215,26 @@ fn a_matrix_runner_with_a_windows_entry_takes_no_linux_cigen() {
 }
 
 /// A runner cigen can't resolve might be Windows: with inputs it's an error saying how to fix it.
+/// A runner group without labels whose name is an expression is one too.
 #[test]
 fn a_runner_cigen_cant_resolve_with_inputs_is_an_error() {
-    let runner = [("runs-on", "${{ inputs.runner }}")];
-    let error = with_linux_builder(job_mode_job("deploy", "", &runner, true)).unwrap_err();
-    assert!(
-        error.contains(
-            "job 'deploy' checks its inputs, but its runner is an expression cigen can't resolve"
-        ),
-        "{error}"
-    );
-    assert!(error.contains("Give it a runner label"), "{error}");
-    let mapping = with_linux_builder(job_mode_job("deploy", "", &runner, false)).unwrap();
-    let job = mapping.get("deploy").and_then(Value::as_mapping).unwrap();
-    assert!(!has_step(job, "Download cigen binary"), "{job:?}");
+    for runs_on in ["${{ inputs.runner }}", "{group: '${{ vars.GROUP }}'}"] {
+        let runner = [("runs-on", runs_on)];
+        let error = with_linux_builder(job_mode_job("deploy", "", &runner, true)).unwrap_err();
+        assert!(
+            error.contains(
+                "job 'deploy' checks its inputs, but its runner is an expression cigen can't resolve"
+            ),
+            "{runs_on}: {error}"
+        );
+        assert!(error.contains("Give it a runner label"), "{error}");
+        let mapping = with_linux_builder(job_mode_job("deploy", "", &runner, false)).unwrap();
+        let job = mapping.get("deploy").and_then(Value::as_mapping).unwrap();
+        assert!(
+            !has_step(job, "Download cigen binary"),
+            "{runs_on}: {job:?}"
+        );
+    }
 }
 
 /// macOS can't run a Linux build either.

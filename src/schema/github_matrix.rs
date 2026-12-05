@@ -2,15 +2,33 @@
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeSet;
 
-/// `labels` with each `${{ matrix.<key> }}` filled in from `entry`, a nested key included
-/// (`${{ matrix.platform.runs-on }}`). Any other expression (`${{ matrix.os || 'x' }}`), or a key
-/// the entry lacks or that holds a list or a map, stays as written, so the label stays one cigen
-/// can't resolve.
+mod compare;
+
+/// `labels` with each `${{ matrix.<key> }}` filled in from `entry`: a nested key included
+/// (`${{ matrix.platform.runs-on }}`), in any case (`matrix.OS`) or indexed (`matrix['os']`). A
+/// label that is only the expression, whose value is a list of labels, becomes those labels. Any
+/// other expression (`${{ matrix.os || 'x' }}`), or a key the entry lacks or that holds a map,
+/// stays as written, so the label stays one cigen can't resolve.
 pub(super) fn fill_matrix(labels: &[String], entry: &Mapping) -> Vec<String> {
     labels
         .iter()
-        .map(|label| fill_label(label, entry))
+        .flat_map(|label| match whole_list(label, entry) {
+            Some(list) => list,
+            None => vec![fill_label(label, entry)],
+        })
         .collect()
+}
+
+/// The labels a label that is just `${{ matrix.<key> }}` names, when its value is a list of them.
+fn whole_list(label: &str, entry: &Mapping) -> Option<Vec<String>> {
+    let inner = label.trim().strip_prefix("${{")?.strip_suffix("}}")?;
+    if inner.contains("}}") {
+        return None;
+    }
+    match matrix_entry(inner.trim(), entry)? {
+        Value::Sequence(items) => items.iter().map(scalar).collect(),
+        _ => None,
+    }
 }
 
 fn fill_label(label: &str, entry: &Mapping) -> String {
@@ -23,7 +41,7 @@ fn fill_label(label: &str, entry: &Mapping) -> String {
         let end = start + len + 2;
         out.push_str(&rest[..start]);
         let inner = rest[start + 3..end - 2].trim();
-        match matrix_value(inner, entry) {
+        match matrix_entry(inner, entry).and_then(scalar) {
             Some(value) => out.push_str(&value),
             None => out.push_str(&rest[start..end]),
         }
@@ -33,22 +51,41 @@ fn fill_label(label: &str, entry: &Mapping) -> String {
     out
 }
 
-/// The scalar `matrix.<key>[.<key>...]` names in `entry`, as text.
-fn matrix_value(expression: &str, entry: &Mapping) -> Option<String> {
-    let path = expression.strip_prefix("matrix.")?;
+/// The value `matrix.<key>[.<key>...]` (or `matrix['<key>']`) names in `entry`, keys matched
+/// ignoring case as GitHub's contexts are.
+fn matrix_entry<'a>(expression: &str, entry: &'a Mapping) -> Option<&'a Value> {
+    let mut rest = expression.strip_prefix("matrix")?;
     let mut value: Option<&Value> = None;
-    for key in path.split('.') {
-        let named = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-        if key.is_empty() || !key.chars().all(named) {
+    let named = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    while !rest.is_empty() {
+        let key = if let Some(after) = rest.strip_prefix('.') {
+            let len = after.find(|c: char| !named(c)).unwrap_or(after.len());
+            let (key, tail) = after.split_at(len);
+            rest = tail;
+            key
+        } else {
+            let after = rest.strip_prefix('[')?;
+            let quote = after.chars().next().filter(|c| *c == '\'' || *c == '"')?;
+            let close = after[1..].find(quote)? + 1;
+            let key = &after[1..close];
+            rest = after[close + 1..].strip_prefix(']')?;
+            key
+        };
+        if key.is_empty() {
             return None;
         }
         let map = match value {
             None => entry,
             Some(value) => value.as_mapping()?,
         };
-        value = Some(map.get(key)?);
+        value = Some(compare::lookup(map, &Value::String(key.to_string()))?);
     }
-    match value? {
+    value
+}
+
+/// A scalar value as text.
+fn scalar(value: &Value) -> Option<String> {
+    match value {
         Value::String(text) => Some(text.clone()),
         Value::Number(number) => Some(number.to_string()),
         Value::Bool(flag) => Some(flag.to_string()),
@@ -94,11 +131,7 @@ pub fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
             })
             .collect();
     }
-    combos.retain(|combo| {
-        !exclude
-            .iter()
-            .any(|ex| ex.iter().all(|(k, v)| combo.get(k) == Some(v)))
-    });
+    combos.retain(|combo| !exclude.iter().any(|ex| compare::matches(ex, combo)));
     let original: BTreeSet<String> = dims
         .iter()
         .filter_map(|(key, _)| key.as_str().map(str::to_string))
@@ -107,9 +140,12 @@ pub fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
     for entry in &include {
         let mut merged = false;
         for combo in combos.iter_mut().take(base) {
-            let keeps_originals = entry.iter().all(|(k, v)| {
-                !k.as_str().is_some_and(|k| original.contains(k)) || combo.get(k) == Some(v)
-            });
+            let filter: Mapping = entry
+                .iter()
+                .filter(|(k, _)| k.as_str().is_some_and(|k| original.contains(k)))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            let keeps_originals = compare::matches(&filter, combo);
             if keeps_originals {
                 for (k, v) in entry {
                     combo.insert(k.clone(), v.clone());
