@@ -12,8 +12,10 @@ what GitHub would do with it.
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
   is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*`:
   `macOS`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
-  of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with `CARGO_HOME` and
-  `RUSTUP_HOME` still pointing at the host's Rust toolchain.
+  of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Its `actions/checkout` clones
+  with `core.autocrlf=true`, as GitHub's Windows images set it, so text files have CRLF unless `.gitattributes` says
+  otherwise. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with
+  `CARGO_HOME` and `RUSTUP_HOME` still pointing at the host's Rust toolchain.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
@@ -56,9 +58,19 @@ what GitHub would do with it.
   what it would on a runner.
 - **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
-  and whose branch filters match its base branch, as a pull request's do. Any other trigger is `Event::OnBranch`
-  (`issue_comment`, `schedule`, `pull_request_target`, …), run from a branch you name, whose ref and cache scope are that
-  branch's; branch filters on those are an error.
+  and whose branch filters match its base branch, as a pull request's do. `Event::PullRequestTarget` runs as GitHub
+  has run `pull_request_target` since 8 December 2025
+  ([changelog](https://github.blog/changelog/2025-11-07-actions-pull_request_target-and-environment-branch-protections-changes/)): from the default branch (the event's `branch` and `sha`: the
+  workflow file, `GITHUB_REF`, `GITHUB_SHA`, the cache scope and what a plain checkout gets), whatever the pull
+  request's base, with secrets and OIDC tokens even for a fork's pull request. Its branch filters match the base;
+  `github.head_ref`, `github.base_ref` and `github.event.pull_request` (`number`, `head.ref`, `head.sha`, `base.ref`)
+  describe the pull request, so a step can build its head with `ref: ${{ github.event.pull_request.head.sha }}`. Any
+  other trigger is `Event::OnBranch` (`issue_comment`, `schedule`, `workflow_run`, …), run from a branch you name,
+  whose ref and cache scope are that branch's; branch filters on those are an error, and `github.event` is empty.
+- **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
+  the step names one; a `ref` that doesn't exist fails the step. A second checkout in the same job fetches and checks
+  out with `--force`, then cleans, as the action's `clean: true` does. Its inputs are checked: `ref`, and
+  `fetch-depth`, which is ignored (mockci clones the whole history).
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
@@ -89,6 +101,15 @@ what GitHub would do with it.
   `Simulator::repository_ids` sets the ids. The grant stops working when the job ends (`OidcProvider::revoke`), failed
   or not. `permissions` are parsed strictly: an unknown scope, or a level GitHub rejects (`id-token: read`), is an
   error, never a silent "no token".
+- **Fork pull requests:** after `Simulator::fork_pull_requests(true)`, `pull_request` runs come from a fork, as GitHub
+  runs them for a contributor without write access: `secrets.*` is empty and no job gets an OIDC token request, even
+  with `id-token: write`. Pushes and other events are unchanged; as on GitHub, `pull_request_target` and `workflow_run`
+  for a fork's pull request keep secrets and tokens, since they run the default branch's workflow
+  (`tests/mockci_pull_request_target.rs`). Every job sees
+  `GITHUB_REPOSITORY_ID` and `${{ github.repository_id }}` (and `github.repository_owner_id`), from
+  `Simulator::repository_ids`. Not modelled: the fork's read-only `GITHUB_TOKEN` (there's no `GITHUB_TOKEN`),
+  `pull_request_review` and `pull_request_review_comment` from forks, and a private repository's "send secrets to
+  workflows from fork pull requests" setting.
 - **A reference pass store** (`crates/passstore`, package `cigen-passstore`, test-only): an HTTP server on a random
   localhost port speaking the protocol in DIRECTION.md (`POST /v1/lookup`, `POST /v1/record`). It's also the OIDC
   provider (`store.oidc()`), so it knows every token's claims and decides scopes from them, never from a request's body:
@@ -100,7 +121,10 @@ what GitHub would do with it.
   the store remembers (not signed JWTs), and end with their job. A client has 2 seconds to send its request and 16 KiB
   of headers. `set_mode` switches `/v1/` to `Down` (closes the connection unanswered), `Slow(duration)`, `Garbage` (a
   200 that isn't JSON), `WrongKey` (a lookup's 200 names a key nobody asked about), `Error` (a 500 whose body is a hit for every key asked about),
-  `OverQuota` (records get 429) or `NotRecorded` (records get `{"recorded": false}`); the token endpoint keeps working.
+  `OverQuota` (records get 429), `NotRecorded` (records get `{"recorded": false}`) or `AcceptAll` (every record gets 201 unchecked, so only the client can refuse one); the token endpoint keeps working, except in `OidcDown` (it answers 500). `token_requests` and `record_requests` count what clients sent.
+  A lookup without a token, as a fork's job sends, names its `repository_id` in the body: once `set_public` lists that
+  repository, it gets the repository's trusted passes and nothing else; otherwise, and for any tokenless record, a 401.
+  A malformed `Authorization` header is refused, never read as no token.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -227,9 +251,12 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 
 `cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
 `tests/mockci_reruns.rs` and `tests/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
-`tests/planner_scenarios.rs` runs the generated planner (`skip: planner`) and its gate.
+`tests/planner_scenarios.rs` runs the generated planner (`skip: planner`) and its gate, and
+`tests/planner_cancel_scenarios.rs` cancels it, its jobs and their passes (cache and store) part way.
 `tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/` tests the store
 over HTTP (`protocol.rs` scopes, `tokens.rs` grants and tokens, `failures.rs` modes and request limits).
+`tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs` run the workflow cigen generates with
+`pass_store:` against it (`tests/support/pass_store.rs`: the store, the planner fixture and a simulator wired together).
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.
 
@@ -239,9 +266,12 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
-(`[self-hosted, windows]` is an error), cache size limits, concurrency groups, reusable workflows, and
-running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
+A step saving to the cache other than through `actions/cache` (so mockci can't show the cache poisoning STATUS known
+problem 37 describes); `refs/pull/*` refs and `actions/checkout`'s `repository` input; `head.repo.full_name` and
+`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
+(`[self-hosted, windows]` is an error), cache size limits, concurrency groups (mockci runs one run at a time; a `cancel-in-progress` is `cancel_during` on
+the run it cancels), reusable workflows, and
+running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
 default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same

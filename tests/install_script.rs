@@ -143,8 +143,18 @@ fn windows_on_arm_gets_the_arm_build_though_git_bash_says_x86_64() {
 
 #[test]
 fn msys2_and_cygwin_count_as_windows() {
-    for system in ["MSYS_NT-10.0-26100", "CYGWIN_NT-10.0-26100"] {
-        let release = release_of("cigen-x86_64-pc-windows-msvc.tar.gz", WINDOWS_BINARIES);
+    for (system, arch) in [
+        ("MSYS_NT-10.0-26100", "x86_64"),
+        // MSYS2's default shell, and its Clang shells.
+        ("UCRT64_NT-10.0-26100", "x86_64"),
+        ("CLANG64_NT-10.0-26100", "x86_64"),
+        ("CLANGARM64_NT-10.0-26200", "aarch64"),
+        ("CYGWIN_NT-10.0-26100", "x86_64"),
+    ] {
+        let release = release_of(
+            &format!("cigen-{arch}-pc-windows-msvc.tar.gz"),
+            WINDOWS_BINARIES,
+        );
         let target = tempdir().unwrap();
         let bin = target.path().join("bin");
         let output = install_on_windows(release.path(), &bin, system);
@@ -209,14 +219,16 @@ fn an_archive_without_the_providers_is_refused() {
 
 #[test]
 fn thirty_two_bit_windows_is_refused() {
-    let release = release_of("cigen-x86_64-pc-windows-msvc.tar.gz", WINDOWS_BINARIES);
-    let target = tempdir().unwrap();
-    let bin = target.path().join("bin");
-    let output = install_on_windows(release.path(), &bin, "MINGW32_NT-10.0-26100");
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("no build for 32-bit Windows"), "{stderr}");
-    assert!(!bin.join("cigen.exe").exists());
+    for system in ["MINGW32_NT-10.0-26100", "CLANG32_NT-10.0-26100"] {
+        let release = release_of("cigen-x86_64-pc-windows-msvc.tar.gz", WINDOWS_BINARIES);
+        let target = tempdir().unwrap();
+        let bin = target.path().join("bin");
+        let output = install_on_windows(release.path(), &bin, system);
+        assert!(!output.status.success(), "{system}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("no build for 32-bit Windows"), "{stderr}");
+        assert!(!bin.join("cigen.exe").exists(), "{system}");
+    }
 }
 
 /// Git Bash's PATH holds `/d/a/x`, so the hint gives the install directory through `cygpath -u`.

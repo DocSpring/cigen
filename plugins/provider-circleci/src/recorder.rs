@@ -40,7 +40,7 @@ pub(crate) fn recorder_job(job: &JobDefinition, context: &CircleciContext) -> Va
     let mut steps = vec![
         build_checkout_invocation(&context.checkout),
         install_step(&context.version),
-        hash_step(job, &context.config_flag),
+        hash_step(job, context),
     ];
     steps.extend(record_steps(job));
     map.insert("steps".into(), Value::Sequence(steps));

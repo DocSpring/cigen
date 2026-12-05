@@ -38,7 +38,7 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 - `.circleci/main.yml`: the jobs and workflows, with a shallow-checkout command, your commands, and each job's services
   as extra Docker images. From 0.2.1, each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are
   several), the one job to make a required check. Each job with `parallelism` and `inputs` gets a `cigen_record_<job>`
-  job that records its pass once every container has passed, unless it uses pipeline values (then it always runs).
+  job that records its pass once every container has passed.
 
 Jobs check out with CircleCI's `checkout` step, or with the shallow-checkout command when the top-level `circleci:`
 block sets `checkout: { shallow: true }`. The shallow checkout fetches the pipeline's commit (`$CIRCLE_SHA1`) and fails
@@ -52,12 +52,13 @@ error. `context` and `serial-group` go on the job's entry in the workflow, where
 `image` unset can choose its own executor with `machine`, `macos`, `docker` or `executor`; with an `image` or
 `services`, cigen writes `docker` itself, and setting one of those too is an error. `steps`, `requires`, `name`,
 `matrix`, `filters`, `pre-steps`, `post-steps` and `override-with` are errors that say what to write instead (`filters`
-because a job it leaves out never reports to `cigen_gate`), and so is any `type` but `approval`. A
-`<< pipeline.* >>` value in any of these keys means the job always runs, as it does in steps. `parallelism` must be a
-whole number, not a parameter or a quoted string: cigen needs the count to record the job's pass and check each
-container in `cigen_gate`. The top-level `circleci:`
-block is merged into the config. Job ids starting with `cigen_` are reserved. `cigen_install: { job: ... }` is for
-GitHub Actions only: on CircleCI the setup job and each job download the cigen release that generated the config.
+because a job it leaves out never reports to `cigen_gate`), and so is any `type` but `approval`. A `<< pipeline.* >>`
+value in any of these keys is hashed per value, as in steps, except one that picks the executor, which makes the job
+always run ([skipping on CircleCI](/docs/skipping/#on-circleci)). `parallelism` must be a whole number, not a parameter
+or a quoted string: cigen needs the count to record the job's pass and check each container in `cigen_gate`. The
+top-level `circleci:` block is merged into the config. Job ids starting with `cigen_` are reserved.
+`cigen_install: { job: ... }` is for GitHub Actions only: on CircleCI the setup job and each job download the cigen
+release that generated the config.
 
 CircleCI reads YAML 1.1, where an unquoted `yes`, `off`, `1_000`, `1:20`, `0755` or `007` is a boolean or a number,
 and `2026-12-04` is a date. The provider writes every string that YAML 1.1 would read as something else in single

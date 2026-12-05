@@ -35,25 +35,8 @@ impl WorkflowOrchestrator {
         config_file: &str,
         project_root: &Path,
     ) -> Result<GenerationResult> {
-        // 1. Build DAG from job definitions (expands matrix and resolves dependencies)
-        let dag = JobDAG::build(&config)
-            .context("Failed to build dependency graph from job definitions")?;
-
-        // 2. Reconstruct config with expanded jobs for the plugin
-        let mut expanded_jobs = BTreeMap::new();
-        for (instance_id, concrete_job) in dag.jobs() {
-            let mut job = concrete_job.job.clone();
-            // An instance has no matrix of its own; its hash step passes its entry instead.
-            job.matrix = None;
-            job.matrix_entry = concrete_job.matrix_values.clone();
-            // `cigen hash --job` knows the job by its config id, not the name it's generated as.
-            job.config_id = Some(concrete_job.job_id.clone());
-            // Ensure stage is set to the concrete stage
-            job.stage = Some(concrete_job.stage.clone());
-
-            expanded_jobs.insert(instance_id.clone(), job);
-        }
-        config.jobs = expanded_jobs;
+        // 1-2. One job per matrix instance, as the plugins receive them
+        expand_instances(&mut config)?;
 
         // 3. Detect which plugins are needed
         let providers = self.detect_providers(&config)?;
@@ -113,19 +96,7 @@ impl WorkflowOrchestrator {
                 generate_result.fragments.len()
             );
 
-            if !generate_result.diagnostics.is_empty() {
-                let mut has_errors = false;
-                for diag in generate_result.diagnostics {
-                    eprintln!("Plugin diagnostic: [{}] {}", diag.code, diag.message);
-                    if diag.level == 1 {
-                        // Error
-                        has_errors = true;
-                    }
-                }
-                if has_errors {
-                    bail!("Plugin '{}' reported errors", plugin_id);
-                }
-            }
+            super::diagnostics::report(plugin_id, &generate_result.diagnostics)?;
 
             // Collect fragments
             for fragment in generate_result.fragments {
@@ -260,68 +231,27 @@ fn merge_fragments(fragments: Vec<FileFragment>) -> Result<BTreeMap<String, Stri
     Ok(files)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Replaces `config.jobs` with one job per instance of each job's matrix, keyed by the name it's
+/// generated as, as the provider plugins receive them (and as `cigen plan` reads them).
+pub fn expand_instances(config: &mut CigenConfig) -> Result<()> {
+    let dag =
+        JobDAG::build(config).context("Failed to build dependency graph from job definitions")?;
+    let mut expanded_jobs = BTreeMap::new();
+    for (instance_id, concrete_job) in dag.jobs() {
+        let mut job = concrete_job.job.clone();
+        // An instance has no matrix of its own; its hash step passes its entry instead.
+        job.matrix = None;
+        job.matrix_entry = concrete_job.matrix_values.clone();
+        // `cigen hash --job` knows the job by its config id, not the name it's generated as.
+        job.config_id = Some(concrete_job.job_id.clone());
+        // Ensure stage is set to the concrete stage
+        job.stage = Some(concrete_job.stage.clone());
 
-    #[test]
-    fn test_merge_fragments_replace() {
-        let fragments = vec![
-            FileFragment {
-                path: "output.yml".to_string(),
-                content: "version: 1".to_string(),
-                merge_strategy: MergeStrategy::Replace,
-            },
-            FileFragment {
-                path: "output.yml".to_string(),
-                content: "version: 2".to_string(),
-                merge_strategy: MergeStrategy::Replace,
-            },
-        ];
-
-        let files = merge_fragments(fragments).unwrap();
-        assert_eq!(files.get("output.yml").unwrap(), "version: 2");
+        expanded_jobs.insert(instance_id.clone(), job);
     }
-
-    #[test]
-    fn test_merge_fragments_append() {
-        let fragments = vec![
-            FileFragment {
-                path: "output.txt".to_string(),
-                content: "line 1\n".to_string(),
-                merge_strategy: MergeStrategy::Append,
-            },
-            FileFragment {
-                path: "output.txt".to_string(),
-                content: "line 2\n".to_string(),
-                merge_strategy: MergeStrategy::Append,
-            },
-        ];
-
-        let files = merge_fragments(fragments).unwrap();
-        assert_eq!(files.get("output.txt").unwrap(), "line 1\nline 2\n");
-    }
-
-    #[test]
-    fn test_detect_providers() {
-        let config = CigenConfig {
-            providers: vec!["github".to_string(), "circleci".to_string()],
-            ..CigenConfig::default()
-        };
-
-        let orchestrator = WorkflowOrchestrator::new(PathBuf::from("plugins"));
-        let providers = orchestrator.detect_providers(&config).unwrap();
-
-        assert_eq!(providers, vec!["github", "circleci"]);
-    }
-
-    #[test]
-    fn test_detect_providers_requires_a_provider() {
-        let config = CigenConfig::default();
-
-        let orchestrator = WorkflowOrchestrator::new(PathBuf::from("plugins"));
-        let error = orchestrator.detect_providers(&config).unwrap_err();
-
-        assert!(error.to_string().contains("No CI provider configured"));
-    }
+    config.jobs = expanded_jobs;
+    Ok(())
 }
+
+#[cfg(test)]
+mod tests;

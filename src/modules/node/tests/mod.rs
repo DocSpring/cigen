@@ -27,6 +27,7 @@ fn node_on(params: &str, dir: &TempDir, image: &str) -> Result<Box<dyn Module>> 
             root: dir.path(),
             image,
             job: "test",
+            hashed: false,
         },
     )
 }
@@ -72,6 +73,7 @@ const PNPM: &[(&str, &str)] = &[
 ];
 
 mod circleci;
+mod hashed;
 
 #[test]
 fn pnpm_on_github() {
@@ -102,7 +104,7 @@ fn npm_needs_no_corepack_and_yarn_installs_by_major_version() {
         summary(&module.expand("github").unwrap().before),
         [
             format!(
-                "Set up Node: {SETUP_NODE} {{\"node-version-file\":\"web/.node-version\",\"package-manager-cache\":false}}"
+                "Set up Node: {SETUP_NODE} {{\"check-latest\":true,\"node-version-file\":\"web/.node-version\",\"package-manager-cache\":false}}"
             ),
             "Install dependencies: cd web && npm ci".to_string(),
         ]

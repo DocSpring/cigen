@@ -29,6 +29,7 @@ fn fixture(test: &str) -> FixtureRepo {
 fn simulator(repo: &FixtureRepo) -> Simulator {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     sim
 }
 
@@ -207,21 +208,33 @@ fn a_job_that_needs_a_matrix_job_records_the_key_the_setup_job_looks_up() {
     assert!(!report.ran("test"), "{report}");
 }
 
+/// The recorder hashes with the values the job uses, as the job's hash step and the setup job
+/// do, so it saves the key the setup job looks up and the job skips on its pass.
 #[test]
-fn a_job_that_uses_a_pipeline_value_gets_no_recorder_and_always_runs() {
+fn a_job_that_uses_a_pipeline_value_records_with_it_and_skips() {
     let repo = fixture(&TEST.replace(
         "command: sh tests/test.sh",
         "command: sh tests/test.sh << pipeline.git.branch >>",
     ));
     let main = std::fs::read_to_string(repo.path().join(".circleci/main.yml")).unwrap();
-    assert!(!main.contains("cigen_record_test"), "{main}");
+    assert!(main.contains("cigen_record_test"), "{main}");
+    assert!(
+        main.contains("--pipeline-value \"pipeline.git.branch="),
+        "{main}"
+    );
     let mut sim = simulator(&repo);
     let first = repo.commit("initial");
-    for _ in 0..2 {
-        let report = run(&mut sim, &first);
-        assert_eq!(gate(&report), Outcome::Success, "{report}");
-        assert!(report.ran("test"), "{report}");
-    }
+    let report = run(&mut sim, &first);
+    assert_eq!(gate(&report), Outcome::Success, "{report}");
+    assert!(report.ran("test"), "{report}");
+    assert_eq!(
+        saved(&report, "cigen_record_test", "test"),
+        looked_up(&report, "test"),
+        "{report}"
+    );
+    let report = run(&mut sim, &first);
+    assert_eq!(gate(&report), Outcome::Success, "{report}");
+    assert!(!report.ran("test"), "{report}");
 }
 
 #[test]

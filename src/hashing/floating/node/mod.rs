@@ -121,6 +121,14 @@ impl NodeIndex {
         Ok(Self { releases })
     }
 
+    /// The LTS line `version` was published in, if the index lists it as an LTS release.
+    fn lts_of(&self, version: &Version) -> Option<&str> {
+        self.releases
+            .iter()
+            .find(|release| &release.version == version)
+            .and_then(|release| release.lts.as_deref())
+    }
+
     /// The newest release `spec` takes in, published on or before `date` if one is given.
     pub fn newest(&self, spec: &NodeSpec, date: Option<&str>) -> Option<&NodeRelease> {
         self.releases
@@ -147,16 +155,34 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
             return Resolution {
                 value: spec.to_string(),
                 described: format!("{name}, an exact release"),
+                release: Some(spec.trim().trim_start_matches('v').to_string()),
             };
         }
         Err(error) => return unresolved(&name, &format!("{error:#}")),
     };
+    if let Source::Live = source
+        && let Some(tag) = super::planned_node_release(spec)
+        && let Some(planned) = planned(
+            spec,
+            &parsed,
+            &tag,
+            matches!(parsed, NodeSpec::Lts | NodeSpec::LtsLine(_))
+                .then(|| live_node_index().ok())
+                .flatten(),
+        )
+    {
+        return planned;
+    }
     let (index, date) = match source {
         Source::Live => match live_node_index() {
             Ok(index) => (index, None),
             Err(error) => {
                 let resolution = unresolved(&name, error);
-                eprintln!("warning: {}", resolution.described);
+                crate::report::warn(
+                    "unresolved_version",
+                    resolution.described.clone(),
+                    format!("warning: {}", resolution.described),
+                );
                 return resolution;
             }
         },
@@ -174,16 +200,47 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
                 "{name}{when} ({}, the newest release it takes in)",
                 release.tag
             ),
+            release: Some(release.version.to_string()),
         },
         // setup-node would fail to install it; the job runs, and says why.
         None => {
             let resolution = unresolved(&name, &format!("no Node release{when} satisfies it"));
             if date.is_none() {
-                eprintln!("warning: {}", resolution.described);
+                crate::report::warn(
+                    "unresolved_version",
+                    resolution.described.clone(),
+                    format!("warning: {}", resolution.described),
+                );
             }
             resolution
         }
     }
+}
+
+/// The release a planner resolved `spec` to, if `tag` is a stable release `spec` takes in.
+/// Whether a release is LTS, and of which line, is in the index alone: `index` is the job's own,
+/// which lists every release the planner's did, since the index only grows. Without it, an LTS
+/// form takes no planned release, and the job resolves it itself.
+fn planned(
+    text: &str,
+    spec: &NodeSpec,
+    tag: &str,
+    index: Option<&NodeIndex>,
+) -> Option<Resolution> {
+    let version = Version::parse(tag.trim_start_matches('v')).ok()?;
+    let lts = || index.and_then(|index| index.lts_of(&version));
+    let fits = version.pre_release().is_empty()
+        && match spec {
+            NodeSpec::Range(range) => range.satisfies(&version),
+            NodeSpec::Latest => true,
+            NodeSpec::Lts => lts().is_some(),
+            NodeSpec::LtsLine(line) => lts() == Some(line.as_str()),
+        };
+    fits.then(|| Resolution {
+        value: format!("v{version}"),
+        described: format!("Node `{text}` (v{version}, as the planner resolved it)"),
+        release: Some(version.to_string()),
+    })
 }
 
 /// Node's release index, fetched once per process with the short timeout: every hash step

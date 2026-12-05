@@ -201,16 +201,29 @@ jobs:
           set -eu
           version=0.2.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-          case "$(uname -s)" in
+          system=$(uname -s)
+          case "$system" in
             Linux) os=unknown-linux-musl ;;
             Darwin) os=apple-darwin ;;
-            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
           esac
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
           asset="cigen-$arch-$os.tar.gz"
           dir="${TMPDIR:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
@@ -224,23 +237,28 @@ jobs:
           fetch "$base/v$version/$asset" "$dir/$asset"
           fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
           expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
           if command -v sha256sum >/dev/null 2>&1; then
-            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
           else
-            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
           fi
-          if [ "$actual" != "$expected" ]; then
-            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
             exit 1
           fi
-          tar -xzf "$dir/$asset" -C "$dir/bin"
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
           echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
     - run:
         name: Hash inputs
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job app --modules-digest 0fcab3321240136f)
+          hash=$(cigen hash --job app --modules-digest 6288f2ea3c4ae3b9)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/app"
           echo "Hash: $hash"
     - run:
@@ -301,16 +319,29 @@ jobs:
           set -eu
           version=0.2.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-          case "$(uname -s)" in
+          system=$(uname -s)
+          case "$system" in
             Linux) os=unknown-linux-musl ;;
             Darwin) os=apple-darwin ;;
-            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
           esac
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
           asset="cigen-$arch-$os.tar.gz"
           dir="${TMPDIR:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
@@ -324,23 +355,28 @@ jobs:
           fetch "$base/v$version/$asset" "$dir/$asset"
           fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
           expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
           if command -v sha256sum >/dev/null 2>&1; then
-            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
           else
-            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
           fi
-          if [ "$actual" != "$expected" ]; then
-            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
             exit 1
           fi
-          tar -xzf "$dir/$asset" -C "$dir/bin"
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
           echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
     - run:
         name: Hash inputs
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job clippy --modules-digest 71eff9682fdeca18)
+          hash=$(cigen hash --job clippy --modules-digest 06be4b894d6bf521)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/clippy"
           echo "Hash: $hash"
     - run:
@@ -400,16 +436,29 @@ jobs:
           set -eu
           version=0.2.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-          case "$(uname -s)" in
+          system=$(uname -s)
+          case "$system" in
             Linux) os=unknown-linux-musl ;;
             Darwin) os=apple-darwin ;;
-            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
           esac
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
           asset="cigen-$arch-$os.tar.gz"
           dir="${TMPDIR:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
@@ -423,23 +472,28 @@ jobs:
           fetch "$base/v$version/$asset" "$dir/$asset"
           fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
           expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
           if command -v sha256sum >/dev/null 2>&1; then
-            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
           else
-            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
           fi
-          if [ "$actual" != "$expected" ]; then
-            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
             exit 1
           fi
-          tar -xzf "$dir/$asset" -C "$dir/bin"
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
           echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
     - run:
         name: Hash inputs
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job fmt --modules-digest 6db55a9739c964ad)
+          hash=$(cigen hash --job fmt --modules-digest 8acb5e367d550b6d)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/fmt"
           echo "Hash: $hash"
     - run:

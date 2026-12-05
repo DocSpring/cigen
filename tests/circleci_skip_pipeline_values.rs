@@ -1,51 +1,77 @@
-//! A job that uses a pipeline value (`<< pipeline.parameters.suite >>`) isn't planned:
-//! CircleCI fills the value in when it compiles the config, so the same files run differently
-//! from one pipeline to the next and the job's hash can't tell. It runs every time, whether it
-//! names the value in its own steps or through a command.
+//! A job that uses a pipeline value (`<< pipeline.parameters.suite >>`) skips on a pass with the
+//! same value and reruns with another: the job's hash step and the setup job's plan both pass
+//! the values it uses to `cigen hash --pipeline-value`, so each value has its own hash. A job
+//! that needs it changes with it. A job the scanner can't vouch for (`pipeline.number`, an orb
+//! step) always runs, and so does every job that needs it.
 
 mod support;
 
-use cigen_mockci::{Event, Outcome, Simulator};
+use cigen_mockci::{Event, Outcome, PipelineReport, Simulator};
 use support::fixture_repo::FixtureRepo;
 
-const CONFIG: &str = "provider: circleci\ncircleci:\n  parameters:\n    suite:\n      type: string\n      default: quick\n";
+const CONFIG: &str = "provider: circleci\ncircleci:\n  parameters:\n    suite:\n      type: string\n      default: quick\n    flag:\n      type: boolean\n      default: false\n    count:\n      type: integer\n      default: 1\n";
 /// Fails with `full`.
 const RUN: &str =
     "if [ \"$1\" = full ]; then echo 'full suite fails'; exit 1; fi\necho \"$1 suite passes\"\n";
 
-fn run(sim: &mut Simulator, sha: &str, suite: Option<&str>) -> cigen_mockci::PipelineReport {
-    run_with(sim, sha, "suite", suite)
+fn simulator(repo: &FixtureRepo) -> Simulator {
+    let mut sim = Simulator::new(repo.path()).expect("start mockci");
+    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
+    sim
 }
 
-/// A push to `main`, with the pipeline parameter `name` set to `value` if given.
-fn run_with(
+/// A push to `branch`, with these pipeline parameters.
+fn run_on(
     sim: &mut Simulator,
+    branch: &str,
     sha: &str,
-    name: &str,
-    value: Option<&str>,
-) -> cigen_mockci::PipelineReport {
+    given: serde_json::Value,
+) -> PipelineReport {
     let event = Event::Push {
-        branch: "main".into(),
+        branch: branch.into(),
         sha: sha.into(),
     };
-    let mut parameters = serde_json::Map::new();
-    if let Some(value) = value {
-        parameters.insert(name.into(), value.into());
-    }
-    sim.run_circleci_with(&event, parameters)
-        .expect("run the pipeline")
+    let serde_json::Value::Object(parameters) = given else {
+        panic!("parameters must be an object")
+    };
+    let report = sim
+        .run_circleci_with(&event, parameters)
+        .expect("run the pipeline");
+    assert_eq!(report.job("setup").result, Outcome::Success, "{report}");
+    report
 }
 
+fn run(sim: &mut Simulator, sha: &str, given: serde_json::Value) -> PipelineReport {
+    run_on(sim, "main", sha, given)
+}
+
+fn suite(value: &str) -> serde_json::Value {
+    serde_json::json!({ "suite": value })
+}
+
+fn none() -> serde_json::Value {
+    serde_json::json!({})
+}
+
+/// Passes with the default, skips with it again, reruns (and fails) with `full`, and skips
+/// again on the default's pass.
 fn check(repo: &FixtureRepo) {
     repo.write("src/run.sh", RUN).generate();
     let sha = repo.commit("initial");
-    let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    let mut sim = simulator(repo);
 
-    let report = run(&mut sim, &sha, None);
+    let report = run(&mut sim, &sha, none());
     assert_eq!(report.job("test").result, Outcome::Success, "{report}");
+    let report = run(&mut sim, &sha, none());
+    assert!(!report.ran("test"), "the same value skips: {report}");
+    let report = run(&mut sim, &sha, suite("quick"));
+    assert!(
+        !report.ran("test"),
+        "the default given as itself skips: {report}"
+    );
 
-    let report = run(&mut sim, &sha, Some("full"));
+    let report = run(&mut sim, &sha, suite("full"));
     assert!(
         report.ran("test"),
         "the quick suite's pass was reused: {report}"
@@ -56,20 +82,28 @@ fn check(repo: &FixtureRepo) {
         Outcome::Failure,
         "{report}"
     );
+
+    let report = run(&mut sim, &sha, none());
+    assert!(!report.ran("test"), "{report}");
+}
+
+fn job(repo: &FixtureRepo, definition: &str) {
+    repo.write(".cigen/workflows/ci/jobs/test.yml", definition);
 }
 
 #[test]
-fn a_job_that_names_a_pipeline_parameter_always_runs() {
+fn a_job_that_names_a_pipeline_parameter_skips_per_value() {
     let repo = FixtureRepo::new();
-    repo.write(".cigen/config.yml", CONFIG).write(
-        ".cigen/workflows/ci/jobs/test.yml",
+    repo.write(".cigen/config.yml", CONFIG);
+    job(
+        &repo,
         "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: sh src/run.sh << pipeline.parameters.suite >>\n",
     );
     check(&repo);
 }
 
 #[test]
-fn a_job_whose_command_names_a_pipeline_parameter_always_runs() {
+fn a_job_whose_command_names_a_pipeline_parameter_skips_per_value() {
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", CONFIG)
         .write(
@@ -79,19 +113,75 @@ fn a_job_whose_command_names_a_pipeline_parameter_always_runs() {
         .write(
             ".cigen/commands/tests.yml",
             "description: Run the tests\nsteps:\n  - suite\n",
-        )
-        .write(
-            ".cigen/workflows/ci/jobs/test.yml",
-            "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - tests\n",
         );
+    job(
+        &repo,
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - tests\n",
+    );
     check(&repo);
 }
 
-/// A job that needs a pipeline-value job may use what it made: `produce` writes the parameter
-/// to the workspace and `consume` checks it. `consume`'s hash can't see the value either, so it
-/// isn't planned: a pass with `good` mustn't skip a run with `bad`.
 #[test]
-fn a_job_that_needs_a_pipeline_value_job_always_runs() {
+fn a_value_in_the_jobs_environment_skips_per_value() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", CONFIG);
+    job(
+        &repo,
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nenv:\n  SUITE: << pipeline.parameters.suite >>\nsteps:\n  - run: sh src/run.sh \"$SUITE\"\n",
+    );
+    check(&repo);
+}
+
+#[test]
+fn a_value_in_a_when_condition_skips_per_value() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", CONFIG)
+        .write("src/run.sh", RUN);
+    job(
+        &repo,
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - when:\n      condition: << pipeline.parameters.flag >>\n      steps:\n        - run: sh src/run.sh full\n  - run: sh src/run.sh quick\n",
+    );
+    repo.generate();
+    let sha = repo.commit("initial");
+    let mut sim = simulator(&repo);
+    assert_eq!(
+        run(&mut sim, &sha, none()).job("test").result,
+        Outcome::Success
+    );
+    assert!(!run(&mut sim, &sha, none()).ran("test"));
+    let report = run(&mut sim, &sha, serde_json::json!({ "flag": true }));
+    assert!(report.ran("test"), "{report}");
+    assert_eq!(report.job("test").result, Outcome::Failure, "{report}");
+}
+
+#[test]
+fn integers_and_text_with_quotes_and_newlines_skip_per_value() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", CONFIG)
+        .write("src/run.sh", "echo ok\n");
+    job(
+        &repo,
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: |\n      cat \\<<'END'\n      << pipeline.parameters.suite >> << pipeline.parameters.count >>\n      END\n",
+    );
+    repo.generate();
+    let sha = repo.commit("initial");
+    let mut sim = simulator(&repo);
+    let values = [
+        suite("say \"hi\""),
+        suite("two\nlines"),
+        suite(""),
+        serde_json::json!({ "count": 2 }),
+    ];
+    for given in &values {
+        assert!(run(&mut sim, &sha, given.clone()).ran("test"), "{given}");
+        assert!(!run(&mut sim, &sha, given.clone()).ran("test"), "{given}");
+    }
+}
+
+/// `produce` writes the parameter to the workspace and `consume` checks it. `consume` doesn't
+/// name the value, but its hash covers `produce`'s, which does.
+#[test]
+fn a_job_that_needs_a_pipeline_value_job_reruns_when_only_that_value_changes() {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
@@ -108,60 +198,83 @@ fn a_job_that_needs_a_pipeline_value_job_always_runs() {
     .write("src/app.sh", "echo app\n")
     .generate();
     let sha = repo.commit("initial");
-    let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    let mut sim = simulator(&repo);
+    let target = |value: &str| serde_json::json!({ "target": value });
 
-    let report = run_with(&mut sim, &sha, "target", None);
+    let report = run(&mut sim, &sha, none());
     assert_eq!(report.job("consume").result, Outcome::Success, "{report}");
+    let report = run(&mut sim, &sha, none());
+    assert!(!report.ran("produce") && !report.ran("consume"), "{report}");
 
-    let report = run_with(&mut sim, &sha, "target", Some("bad"));
+    let report = run(&mut sim, &sha, target("bad"));
     assert!(
         report.ran("consume"),
         "consume's pass with `good` was reused: {report}"
     );
     assert_eq!(report.job("consume").result, Outcome::Failure, "{report}");
-    assert_eq!(
-        report.job("cigen_gate").result,
-        Outcome::Failure,
-        "{report}"
-    );
 }
 
-/// The steps a job runs as in `.circleci/main.yml`, as YAML text.
-fn main_job(repo: &FixtureRepo, job: &str) -> String {
-    let main: serde_yaml::Value = serde_yaml::from_str(
-        &std::fs::read_to_string(repo.path().join(".circleci/main.yml")).unwrap(),
-    )
-    .unwrap();
-    serde_yaml::to_string(&main["jobs"][job]).unwrap()
-}
-
-/// A pipeline value anywhere in the job's definition (its image, a service's image) changes
-/// what runs with the same files, so the job isn't planned: it gets no hash step.
+/// A job using the branch name that passed on `main` runs on a feature branch, which looks up
+/// `main`'s passes too.
 #[test]
-fn a_job_whose_images_use_a_pipeline_value_isnt_planned() {
+fn a_job_using_the_branch_name_runs_on_another_branch() {
     let repo = FixtureRepo::new();
-    repo.write(
-        ".cigen/config.yml",
-        "provider: circleci\ncircleci:\n  parameters:\n    tag:\n      type: string\n      default: current\nservices:\n  db:\n    image: \"postgres:<< pipeline.parameters.tag >>\"\n",
-    )
-    .write(
-        ".cigen/workflows/ci/jobs/image.yml",
-        "image: \"cimg/base:<< pipeline.parameters.tag >>\"\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo image\n",
-    )
-    .write(
-        ".cigen/workflows/ci/jobs/service.yml",
-        "image: cimg/base:current\nservices: [db]\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo service\n",
-    )
-    .write(
-        ".cigen/workflows/ci/jobs/plain.yml",
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo plain\n",
-    )
-    .write("src/app.sh", "echo app\n")
-    .generate();
-    for job in ["image", "service"] {
-        let definition = main_job(&repo, job);
-        assert!(!definition.contains("cigen hash"), "{job}: {definition}");
+    repo.write(".cigen/config.yml", "provider: circleci\n");
+    job(
+        &repo,
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: test '<< pipeline.git.branch >>' = main\n",
+    );
+    repo.write("src/app.sh", "echo app\n").generate();
+    let sha = repo.commit("initial");
+    let mut sim = simulator(&repo);
+    assert_eq!(
+        run(&mut sim, &sha, none()).job("test").result,
+        Outcome::Success
+    );
+    assert!(!run(&mut sim, &sha, none()).ran("test"));
+    let report = run_on(&mut sim, "feature", &sha, none());
+    assert!(report.ran("test"), "main's pass was reused: {report}");
+    assert_eq!(report.job("test").result, Outcome::Failure, "{report}");
+}
+
+/// The hash steps read each value from a quoted heredoc ending in a line holding the pipeline's
+/// id, which nobody can know when they trigger it: a value holding a delimiter line arrives
+/// intact (it skips on its own pass) and runs nothing.
+#[test]
+fn a_value_holding_a_delimiter_line_hashes_intact_and_runs_nothing() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", CONFIG)
+        .write("src/run.sh", "echo ok\n");
+    job(
+        &repo,
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nenv:\n  SUITE: << pipeline.parameters.suite >>\nsteps:\n  - run: printf '%s' \"$SUITE\" > /dev/null\n",
+    );
+    repo.generate();
+    let sha = repo.commit("initial");
+    let mut sim = simulator(&repo);
+    for line in [
+        "CIGEN_PARAMETER_VALUE_END",
+        "CIGEN_PARAMETER_VALUE_END_",
+        "CIGEN_PARAMETER_VALUE_END_<< pipeline.id >>",
+    ] {
+        let value = suite(&format!(
+            "harmless\n{line}\necho INJECTED >&2; touch PWNED\ncat <<'{line}'"
+        ));
+        for expect_run in [true, false] {
+            let report = run(&mut sim, &sha, value.clone());
+            assert_eq!(report.ran("test"), expect_run, "{line}: {report}");
+            for job in ["setup", "test"] {
+                if !report.ran(job) {
+                    continue;
+                }
+                let injected = report
+                    .job(job)
+                    .steps
+                    .iter()
+                    .flat_map(|step| step.log.lines())
+                    .any(|log| log.trim() == "INJECTED");
+                assert!(!injected, "{job} ran the injected line: {report}");
+            }
+        }
     }
-    assert!(main_job(&repo, "plain").contains("cigen hash"));
 }

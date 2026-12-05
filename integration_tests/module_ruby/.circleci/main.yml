@@ -201,16 +201,29 @@ jobs:
           set -eu
           version=0.2.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-          case "$(uname -s)" in
+          system=$(uname -s)
+          case "$system" in
             Linux) os=unknown-linux-musl ;;
             Darwin) os=apple-darwin ;;
-            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
           esac
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
           asset="cigen-$arch-$os.tar.gz"
           dir="${TMPDIR:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
@@ -224,23 +237,28 @@ jobs:
           fetch "$base/v$version/$asset" "$dir/$asset"
           fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
           expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
           if command -v sha256sum >/dev/null 2>&1; then
-            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
           else
-            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
           fi
-          if [ "$actual" != "$expected" ]; then
-            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
             exit 1
           fi
-          tar -xzf "$dir/$asset" -C "$dir/bin"
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
           echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
     - run:
         name: Hash inputs
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job api --modules-digest c0f0d7cffe533ee2)
+          hash=$(cigen hash --job api --modules-digest 3ce3afdb4a79e444)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/api"
           echo "Hash: $hash"
     - run:
@@ -250,19 +268,19 @@ jobs:
           echo 'export BUNDLE_FROZEN=true' >> "$BASH_ENV"
           echo 'export BUNDLE_WITHOUT=development' >> "$BASH_ENV"
           mkdir -p api/vendor
-          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; } > api/vendor/.cigen-ruby
+          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; { printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd api && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; }; } > api/vendor/.cigen-ruby
     - restore_cache:
         name: Restore gems
         keys:
-        - ruby-v1-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-without:development-{{ .Branch }}~{{ checksum "api/Gemfile.lock" }}
-        - ruby-v1-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-without:development-main~{{ checksum "api/Gemfile.lock" }}
-        - ruby-v1-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-without:development-main~
+        - ruby-v2-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-{{ .Branch }}~{{ checksum "api/Gemfile.lock" }}
+        - ruby-v2-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-main~{{ checksum "api/Gemfile.lock" }}
+        - ruby-v2-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-main~
     - run:
         name: Install gems
         command: cd api && bundle install && bundle clean
     - save_cache:
         name: Save gems
-        key: ruby-v1-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-without:development-{{ .Branch }}~{{ checksum "api/Gemfile.lock" }}
+        key: ruby-v2-{{ arch }}-{{ checksum "api/vendor/.cigen-ruby" }}-{{ .Branch }}~{{ checksum "api/Gemfile.lock" }}
         paths:
         - api/vendor/bundle
     - run:
@@ -304,16 +322,29 @@ jobs:
           set -eu
           version=0.2.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-          case "$(uname -s)" in
+          system=$(uname -s)
+          case "$system" in
             Linux) os=unknown-linux-musl ;;
             Darwin) os=apple-darwin ;;
-            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
           esac
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
           asset="cigen-$arch-$os.tar.gz"
           dir="${TMPDIR:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
@@ -327,23 +358,28 @@ jobs:
           fetch "$base/v$version/$asset" "$dir/$asset"
           fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
           expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
           if command -v sha256sum >/dev/null 2>&1; then
-            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
           else
-            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
           fi
-          if [ "$actual" != "$expected" ]; then
-            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
             exit 1
           fi
-          tar -xzf "$dir/$asset" -C "$dir/bin"
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
           echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
     - run:
         name: Hash inputs
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 2a5679a4fde1a996)
+          hash=$(cigen hash --job test --modules-digest b0ccf93e2cdcc861)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -352,19 +388,19 @@ jobs:
           echo "export BUNDLE_PATH=\"$PWD/vendor/bundle\"" >> "$BASH_ENV"
           echo 'export BUNDLE_FROZEN=true' >> "$BASH_ENV"
           mkdir -p vendor
-          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; } > vendor/.cigen-ruby
+          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; { printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd . && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; }; } > vendor/.cigen-ruby
     - restore_cache:
         name: Restore gems
         keys:
-        - ruby-v1-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-all-{{ .Branch }}~{{ checksum "Gemfile.lock" }}
-        - ruby-v1-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-all-main~{{ checksum "Gemfile.lock" }}
-        - ruby-v1-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-all-main~
+        - ruby-v2-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-{{ .Branch }}~{{ checksum "Gemfile.lock" }}
+        - ruby-v2-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-main~{{ checksum "Gemfile.lock" }}
+        - ruby-v2-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-main~
     - run:
         name: Install gems
         command: bundle install && bundle clean
     - save_cache:
         name: Save gems
-        key: ruby-v1-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-all-{{ .Branch }}~{{ checksum "Gemfile.lock" }}
+        key: ruby-v2-{{ arch }}-{{ checksum "vendor/.cigen-ruby" }}-{{ .Branch }}~{{ checksum "Gemfile.lock" }}
         paths:
         - vendor/bundle
     - run:

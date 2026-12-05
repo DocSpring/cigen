@@ -67,6 +67,9 @@ pub struct Context<'a> {
     /// The name the job is generated as (a matrix instance's own name), for keys that must
     /// differ from job to job.
     pub job: &'a str,
+    /// Whether the job, generated for GitHub, has a hash step (`steps.compute_hash`, from its
+    /// skip flow or the planner), whose outputs a module's steps can read.
+    pub hashed: bool,
 }
 
 impl<'a> Context<'a> {
@@ -76,6 +79,7 @@ impl<'a> Context<'a> {
             root,
             image: "",
             job: "test",
+            hashed: false,
         }
     }
 }
@@ -123,12 +127,14 @@ pub fn spec(name: &str) -> Result<&'static ModuleSpec> {
     find(name).map_err(|problem| anyhow::anyhow!("{problem}"))
 }
 
-fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
+/// The module registered as `name`, or the problem, with the closest name as its suggestion.
+pub fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
     if let Some(spec) = REGISTRY.iter().find(|spec| spec.name == name) {
         return Ok(spec);
     }
     let names: Vec<&str> = REGISTRY.iter().map(|spec| spec.name).collect();
-    let problem = Problem::new(&[], format!("there's no module named `{name}`"));
+    let problem = Problem::new(&[], format!("there's no module named `{name}`"))
+        .with_code(crate::config::ErrorCode::UnknownModule);
     Err(match closest(name, &names) {
         Some(candidate) => problem.suggest(format!("did you mean `{candidate}`?")),
         None => problem.suggest(format!("the modules are {}", quoted(&names))),
@@ -154,7 +160,8 @@ pub fn check(
                 .suggest(format!("the parameters are {}", quoted(&names))));
         };
         if !names.contains(&key.as_str()) {
-            let problem = Problem::new(&[name, key], format!("unknown parameter `{key}`"));
+            let problem = Problem::new(&[name, key], format!("unknown parameter `{key}`"))
+                .with_code(crate::config::ErrorCode::UnknownModuleParameter);
             return Err(match closest(key, &names) {
                 Some(candidate) => problem.suggest(format!("did you mean `{candidate}`?")),
                 None => problem.suggest(format!("the parameters are {}", quoted(&names))),

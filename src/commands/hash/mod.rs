@@ -7,6 +7,9 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use warnings::{expect_warning, planned_node_releases, planned_release_warnings};
+
+mod warnings;
 
 /// Arguments for the `cigen hash` subcommand.
 #[derive(Debug, Args)]
@@ -52,27 +55,48 @@ pub struct HashArgs {
     /// warning annotation and carries on with the hash it computed. Empty means no plan.
     #[arg(long = "expect", requires = "job")]
     pub expect: Option<String>,
+
+    /// The Node releases the planner resolved this job's loose Node versions to, as JSON
+    /// (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published
+    /// since. Empty means no plan.
+    #[arg(long = "node-releases", requires = "job")]
+    pub node_releases: Option<String>,
 }
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
-        let job_hash = job_hash(
-            &args.base_dir,
-            args.config.as_deref(),
-            args.cache_path.as_deref(),
-            job_id,
-            args.modules_digest.as_deref(),
-            args.matrix.as_deref(),
-            &args.pipeline.parse()?,
-        )?;
+        let pipeline = args.pipeline.parse()?;
+        let planned = planned_node_releases(args.node_releases.as_deref());
+        let job_hash =
+            cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
+                job_hash(
+                    &args.base_dir,
+                    args.config.as_deref(),
+                    args.cache_path.as_deref(),
+                    job_id,
+                    args.modules_digest.as_deref(),
+                    args.matrix.as_deref(),
+                    &pipeline,
+                )
+            })?;
+        for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
+            println!("{warning}");
+        }
         // A hash used once (a version cigen couldn't resolve, a file it can't hash) can't be
         // the plan's, and that's not a bug.
         let expect = args
             .expect
             .as_deref()
             .filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
-        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash) {
+        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &job_hash.image_tags)
+        {
             println!("{warning}");
+        }
+        // Before the hash, which a step reads last: the release the job's `setup-node` installs.
+        if args.output_name.is_some() {
+            for (output, release) in &job_hash.release_outputs {
+                write_github_output(output, release)?;
+            }
         }
         emit(&args, &job_hash.hash)
     } else {
@@ -141,19 +165,6 @@ pub fn job_hash(
     Ok(job_hash)
 }
 
-/// The `::warning::` annotation for a job whose hash differs from the planner's, if it does.
-/// The job records under its own hash either way, so a planner bug can't record a wrong pass.
-fn expect_warning(job_id: &str, expect: Option<&str>, hash: &str) -> Option<String> {
-    let expect = expect.filter(|expect| !expect.is_empty())?;
-    (expect != hash).then(|| {
-        format!(
-            "::warning title=cigen hash differs from the plan::job `{job_id}` hashed to {hash}, \
-             but the planner computed {expect}. This is a cigen bug: please report it. The job \
-             ran, and records its pass under {hash}."
-        )
-    })
-}
-
 fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
         .map(|path| HashCache::load(&resolve_path(base_dir, path)))
@@ -170,11 +181,11 @@ fn emit(args: &HashArgs, digest: &str) -> Result<()> {
     Ok(())
 }
 
-fn canonicalize_path(path: &Path) -> Result<PathBuf> {
+pub(super) fn canonicalize_path(path: &Path) -> Result<PathBuf> {
     fs::canonicalize(path).with_context(|| format!("Failed to resolve path {}", path.display()))
 }
 
-fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
+pub(super) fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -244,20 +255,4 @@ pub fn job_hashes(
             )
         })
         .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::expect_warning;
-
-    #[test]
-    fn only_a_different_planned_hash_warns() {
-        assert_eq!(expect_warning("test", None, "abc"), None);
-        assert_eq!(expect_warning("test", Some(""), "abc"), None, "no plan");
-        assert_eq!(expect_warning("test", Some("abc"), "abc"), None);
-        let warning = expect_warning("test", Some("def"), "abc").unwrap();
-        assert!(warning.starts_with("::warning title="), "{warning}");
-        assert!(warning.contains("job `test` hashed to abc"), "{warning}");
-        assert!(warning.contains("planner computed def"), "{warning}");
-    }
 }

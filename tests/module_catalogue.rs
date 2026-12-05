@@ -153,6 +153,7 @@ fn modules_pin_actions_to_commits() {
                 root: &root,
                 image: &image,
                 job: "test",
+                hashed: false,
             },
         )
         .unwrap_or_else(|error| panic!("{}: {error:#}", spec.name));

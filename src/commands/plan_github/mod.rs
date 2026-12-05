@@ -2,7 +2,9 @@
 //! steps, with one lookup-only cache restore per planned job between them:
 //!
 //! - `--github-hashes` writes each planned job's hash as `hash_<name>`, the hash
-//!   `cigen hash --job` gives the job itself;
+//!   `cigen hash --job` gives the job itself, and the Node releases its loose Node versions
+//!   resolved to as `node_releases_<name>`, which the job's hash step takes
+//!   (`cigen hash --node-releases`), so it installs the release the plan hashed;
 //! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `plan_<name>=run|skip`
 //!   for every planned job at once, with the reasons in the step summary.
 //!
@@ -10,6 +12,7 @@
 //! whose output is missing runs.
 
 mod decide;
+mod store;
 
 use super::hash::{ToHash, job_hashes};
 use anyhow::{Context, Result, bail};
@@ -46,8 +49,21 @@ pub struct GithubPlanArgs {
     pub github_matrix: Vec<String>,
 
     /// A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
-    #[arg(long = "hit", value_name = "NAME=VALUE")]
+    #[arg(long = "hit", value_name = "NAME=VALUE", conflicts_with = "store_url")]
     pub hits: Vec<String>,
+
+    /// Look the planned jobs up in the HTTP pass-record store at this base URL, instead of
+    /// taking `--hit`s. Needs each job's `--hash`
+    #[arg(long = "store-url", requires = "github_decide")]
+    pub store_url: Option<String>,
+
+    /// A planned job's hash, `<name>=<hash>`, for `--store-url`
+    #[arg(long = "hash", value_name = "NAME=HASH", requires = "store_url")]
+    pub store_hashes: Vec<String>,
+
+    /// The key generation (`skip.generation`), for `--store-url`
+    #[arg(long = "generation", default_value_t = 0)]
+    pub generation: u32,
 
     /// A job the planner doesn't plan, which always runs: `<name>=<reason>`
     #[arg(long = "always", value_name = "NAME=REASON")]
@@ -73,6 +89,22 @@ pub struct GithubPlanArgs {
 impl GithubPlanArgs {
     pub fn requested(&self) -> bool {
         self.github_hashes || self.github_decide
+    }
+
+    /// A flag given that only `--github-hashes` or `--github-decide` reads, if there is one.
+    pub fn ci_only_flag(&self) -> Option<&'static str> {
+        [
+            (!self.github_jobs.is_empty(), "--github-job"),
+            (!self.github_matrix.is_empty(), "--github-matrix"),
+            (!self.hits.is_empty(), "--hit"),
+            (!self.always.is_empty(), "--always"),
+            (!self.needs.is_empty(), "--needs"),
+            (self.run_attempt != "1", "--run-attempt"),
+            (!self.force.is_empty(), "--force"),
+            (!self.event.is_empty(), "--event"),
+        ]
+        .into_iter()
+        .find_map(|(given, flag)| given.then_some(flag))
     }
 }
 
@@ -143,38 +175,61 @@ fn hashes(
         Vec::new()
     })
     .into_iter();
-    Ok(jobs
-        .into_iter()
-        .map(|(name, id, _)| {
-            let hash = match hashes.next() {
-                Some(Ok(job_hash)) => job_hash.hash,
-                Some(Err(error)) => {
-                    println!(
-                        "::warning title=cigen plan::can't hash job `{id}`, so it runs: {error:#}"
-                    );
-                    super::plan::unplanned()
+    let mut outputs = Vec::new();
+    for (name, id, _) in jobs {
+        let hash = match hashes.next() {
+            Some(Ok(job_hash)) => {
+                // The releases the plan hashed, which the job then hashes and installs too.
+                if !job_hash.node_releases.is_empty() {
+                    let tags: BTreeMap<&String, String> = job_hash
+                        .node_releases
+                        .iter()
+                        .map(|(spec, release)| (spec, format!("v{release}")))
+                        .collect();
+                    outputs.push((
+                        format!("node_releases_{name}"),
+                        serde_json::to_string(&tags).expect("a map of strings serializes"),
+                    ));
                 }
-                None => super::plan::unplanned(),
-            };
-            (format!("hash_{name}"), hash)
-        })
-        .collect())
+                job_hash.hash
+            }
+            Some(Err(error)) => {
+                println!(
+                    "::warning title=cigen plan::can't hash job `{id}`, so it runs: {error:#}"
+                );
+                super::plan::unplanned()
+            }
+            None => super::plan::unplanned(),
+        };
+        outputs.push((format!("hash_{name}"), hash));
+    }
+    Ok(outputs)
 }
 
+/// `<name>=<value>` flags, each name at most once.
 fn pairs(values: &[String], flag: &str) -> Result<Vec<(String, String)>> {
+    let mut seen = std::collections::BTreeSet::new();
     values
         .iter()
         .map(|pair| {
             let (name, value) = pair
                 .split_once('=')
                 .with_context(|| format!("`--{flag} {pair}` should be `<name>=<value>`"))?;
+            anyhow::ensure!(seen.insert(name), "`--{flag}` names `{name}` twice");
             Ok((name.to_string(), value.to_string()))
         })
         .collect()
 }
 
 fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
-    let hits: BTreeMap<String, String> = pairs(&args.hits, "hit")?.into_iter().collect();
+    let hits: BTreeMap<String, String> = match &args.store_url {
+        Some(url) => {
+            let hashes: BTreeMap<String, String> =
+                pairs(&args.store_hashes, "hash")?.into_iter().collect();
+            store::store_hits(url, args.generation, &hashes)
+        }
+        None => pairs(&args.hits, "hit")?.into_iter().collect(),
+    };
     let mut lookups = Lookups {
         always: pairs(&args.always, "always")?.into_iter().collect(),
         // Anything but a plain number (empty, an expression GitHub didn't expand) is attempt 1.

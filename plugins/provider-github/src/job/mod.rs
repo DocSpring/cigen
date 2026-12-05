@@ -11,33 +11,12 @@ use crate::skip::{Matrix, build_skip_flow};
 use crate::steps::apply_condition;
 use crate::user_steps::render_steps;
 use crate::yaml::{map_from_string_map, parse_yaml_value};
-use anyhow::{Context as _, bail};
+use anyhow::Context as _;
 use cigen::plugin::protocol::*;
 use serde_yaml::{Mapping, Value};
 
-/// The workflow's `cigen_install` job, which builds the cigen its other jobs use, if it has one.
-pub(crate) fn install_job<'a>(
-    jobs: &'a [JobDefinition],
-    context: &Context,
-) -> anyhow::Result<Option<&'a str>> {
-    // `cigen_install` names the job's config id (`tools/build`); the workflow uses the name it's
-    // generated as (`build`).
-    Ok(match &context.install {
-        Install::Job(id) if let Some(job) = jobs.iter().find(|job| &job.config_id == id) => {
-            Some(job.id.as_str())
-        }
-        Install::Job(id) => {
-            if let Some(job) = jobs.iter().find(|job| !job.source_files.is_empty()) {
-                bail!(
-                    "job '{}' needs cigen to check its inputs, but the `cigen_install` job '{id}' is in another workflow. Jobs take cigen from the install job in their own workflow.",
-                    job.id
-                );
-            }
-            None
-        }
-        Install::Release { .. } => None,
-    })
-}
+mod install;
+pub(crate) use install::{cigen_from, install_job};
 
 /// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
 /// named `gate`).
@@ -53,22 +32,29 @@ pub(crate) fn build_jobs_mapping(
         mapping.insert(PLAN_JOB.into(), Value::Mapping(planning.plan_job(context)?));
     }
     for job in jobs {
-        let rendered = render_job(job, context, install_job, planning.as_ref())?;
+        let rendered = render_job(
+            job,
+            context,
+            cigen_from(job, jobs, install_job),
+            planning.as_ref(),
+        )?;
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     if let Some(planning) = &planning {
         mapping.insert(
             planning.gate_name().into(),
-            Value::Mapping(planning.gate_job()),
+            Value::Mapping(planning.gate_job(context)?),
         );
     }
     Ok(mapping)
 }
 
+/// Renders `job`. `cigen_from` is the install job it takes cigen from and waits for
+/// (`cigen_from()`), if any.
 pub(crate) fn render_job(
     job: &JobDefinition,
     context: &Context,
-    install_job: Option<&str>,
+    cigen_from: Option<&str>,
     planning: Option<&Planning>,
 ) -> anyhow::Result<Mapping> {
     let mut job_map = Mapping::new();
@@ -105,10 +91,8 @@ pub(crate) fn render_job(
         );
     }
 
-    // Every other job in the workflow needs the job that builds cigen.
-    if let Some(builder) = install_job
-        && job.id != builder
-    {
+    // A job that takes cigen from the install job waits for it.
+    if let Some(builder) = cigen_from {
         let needs_key = Value::String("needs".into());
         match job_map.get_mut(&needs_key) {
             Some(Value::Sequence(seq)) => {
@@ -139,7 +123,6 @@ pub(crate) fn render_job(
 
     // The core decides which jobs get a skip flow (`cigen::skip_flow`), so `cigen replay` counts
     // a skip only where this provider generates one.
-    let is_builder_job = install_job == Some(job.id.as_str());
     let matrix = if !job.matrix_entry.is_empty() {
         Matrix::Entry(job.matrix_entry.clone())
     } else if job.extra.contains_key("strategy") {
@@ -160,7 +143,7 @@ pub(crate) fn render_job(
     };
 
     // Check what dependencies are actually needed
-    let has_download_step = install_job.is_some() && !is_builder_job;
+    let has_download_step = cigen_from.is_some();
     let user_steps = render_steps(&job.steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
     let needs_node_runtime =
@@ -196,6 +179,13 @@ pub(crate) fn render_job(
     }
     if planned {
         let expect = format!("${{{{ needs.{PLAN_JOB}.outputs.hash_{} }}}}", job.id);
+        // Only a job with modules can have a loose Node version.
+        let node_releases = (!job.modules_digest.is_empty()).then(|| {
+            format!(
+                "${{{{ needs.{PLAN_JOB}.outputs.node_releases_{} }}}}",
+                job.id
+            )
+        });
         steps.push(Value::Mapping(with_shell(
             shell,
             compute_hash_step(
@@ -204,6 +194,7 @@ pub(crate) fn render_job(
                 &job.modules_digest,
                 &matrix,
                 Some(&expect),
+                node_releases.as_deref(),
             ),
         )));
     }
@@ -276,53 +267,6 @@ fn with_shell(shell: Option<&str>, mut step: Mapping) -> Mapping {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn job_with_sources(id: &str, sources: &[&str]) -> JobDefinition {
-        JobDefinition {
-            id: id.to_string(),
-            image: "rust:latest".to_string(),
-            source_files: sources.iter().map(|s| s.to_string()).collect(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn builder_job_does_not_receive_download_step() {
-        let job = job_with_sources("build_cigen", &[]);
-        let commands = Default::default();
-        let context = Context {
-            commands: &commands,
-            services: Mapping::new(),
-            workflow_defaults: Mapping::new(),
-            config_file: "cigen.yml".into(),
-            config_flag: String::new(),
-            install: crate::context::Install::Job("build_cigen".into()),
-        };
-        let rendered = render_job(&job, &context, Some("build_cigen"), None).unwrap();
-
-        let steps_key = Value::String("steps".into());
-        let step_values: Vec<Value> = rendered
-            .get(&steps_key)
-            .and_then(Value::as_sequence)
-            .cloned()
-            .unwrap_or_default();
-
-        let name_key = Value::String("name".into());
-        let names: Vec<String> = step_values
-            .iter()
-            .filter_map(Value::as_mapping)
-            .filter_map(|mapping| mapping.get(&name_key))
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect();
-
-        assert!(names.contains(&"Checkout repository".to_string()));
-        assert!(
-            !names
-                .iter()
-                .any(|name| name == "Download cigen binary" || name == "Prepare cigen binary")
-        );
-    }
-}
+mod planner_tests;
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,55 @@
+//! Jobs the planner leaves out for their runner: on Windows, text checks out with CRLF, so the
+//! planner (on Linux) would hash other bytes than the job does.
+use super::runner_platforms;
+use crate::plugin::protocol::JobDefinition;
+use crate::schema::RunnerOs;
+
+/// The reason given for a job on a Windows runner, which checks its own pass.
+pub const WINDOWS_REASON: &str =
+    "it runs on Windows, where text files check out with CRLF, so it checks its own pass";
+
+/// Why the planner leaves a job out because of its runner, if it does. The planner, on Linux,
+/// would hash LF text where a Windows job checks out CRLF (`core.autocrlf`), so it would never
+/// find the job's pass; a runner cigen can't resolve might be Windows.
+pub(super) fn os_reason(job: &JobDefinition) -> Option<&'static str> {
+    let oses: Vec<_> = runner_platforms(job)
+        .into_iter()
+        .map(|platform| platform.map(|platform| platform.os))
+        .collect();
+    if oses.contains(&Some(RunnerOs::Windows)) {
+        Some(WINDOWS_REASON)
+    } else if oses.contains(&None) {
+        Some(
+            "its runner is an expression cigen can't resolve, and on Windows its text would check out with CRLF, so it checks its own pass",
+        )
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A job with any run on Windows is left out, not only one whose every run is: a GitHub
+    /// matrix with one Windows entry among Linux ones counts.
+    #[test]
+    fn any_windows_run_leaves_a_job_out() {
+        let job = |matrix: &str| JobDefinition {
+            image: "${{ matrix.os }}".into(),
+            extra: [("strategy".to_string(), format!("matrix:\n  os: {matrix}"))]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        assert_eq!(
+            os_reason(&job("[ubuntu-latest, windows-latest]")),
+            Some(WINDOWS_REASON)
+        );
+        assert_eq!(
+            os_reason(&job("[windows-latest, ubuntu-latest, macos-15]")),
+            Some(WINDOWS_REASON)
+        );
+        assert_eq!(os_reason(&job("[ubuntu-latest, macos-15]")), None);
+    }
+}

@@ -13,7 +13,9 @@ mod gate;
 mod plan_job;
 
 use crate::context::Context;
+use crate::job::cigen_from;
 use anyhow::{Result, bail};
+use cigen::planning::{SELF_DECIDED, unplanned_reason};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,10 +66,9 @@ fn marker_path(name: &str) -> String {
     format!(".cigen/skip-cache/{name}")
 }
 
-/// Job `name`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where `hash` is a GitHub
-/// expression. The hash covers the job's runner, so the key needs no OS part.
+/// Job `name`'s pass key ([`cigen::planning::pass_key`]), where `hash` is a GitHub expression.
 fn pass_key(name: &str, hash: &str) -> String {
-    format!("cigen/1/0/{name}/${{{{ {hash} }}}}")
+    cigen::planning::pass_key(name, &format!("${{{{ {hash} }}}}"))
 }
 
 /// Quotes `value` for a POSIX shell when it holds anything but plain word characters.
@@ -166,11 +167,11 @@ impl<'a> Planning<'a> {
         self.planned.contains_key(id)
     }
 
-    /// Every job a job waits for: its own `needs`, then the install job.
+    /// Every job a job waits for: its own `needs`, then the install job if it takes cigen from
+    /// it (`cigen_from`).
     fn needs(&self, job: &'a JobDefinition) -> Vec<&'a str> {
         let mut needs: Vec<&str> = job.needs.iter().map(String::as_str).collect();
-        if let Some(install) = self.install_job
-            && job.id != install
+        if let Some(install) = cigen_from(job, self.jobs, self.install_job)
             && !needs.contains(&install)
         {
             needs.push(install);
@@ -184,10 +185,10 @@ impl<'a> Planning<'a> {
         Ok(job)
     }
 
-    pub(crate) fn gate_job(&self) -> Mapping {
-        let mut job = gate::render(self);
+    pub(crate) fn gate_job(&self, context: &Context) -> Result<Mapping> {
+        let mut job = gate::render(self, context)?;
         bash_steps(&mut job);
-        job
+        Ok(job)
     }
 
     /// Makes a rendered job a planned one: it waits for the planner, runs unless the plan is
@@ -290,33 +291,4 @@ impl<'a> Planning<'a> {
         );
         Ok(())
     }
-}
-
-/// The reason given for a job whose own `if` calls `failure()`, `always()` or `cancelled()`.
-const SELF_DECIDED: &str =
-    "its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs";
-
-/// Why the planner leaves a job out, or `None` if it plans it.
-fn unplanned_reason(
-    job: &JobDefinition,
-    install_job: Option<&str>,
-) -> Result<Option<&'static str>> {
-    let own = condition::configured_condition(job)?;
-    Ok(if install_job == Some(job.id.as_str()) {
-        Some("it builds the cigen the planner runs")
-    } else if own.as_deref().is_some_and(condition::decides_itself) {
-        // Before the other reasons: such a job mustn't run its needs for them, as a job the
-        // planner always runs would (a notify job with `if: failure()` would run every job).
-        Some(SELF_DECIDED)
-    } else if job.skip_mode != "planner" {
-        Some("`skip: in_job`")
-    } else if !job.skip_flow {
-        Some("it has no inputs to check")
-    } else if job.extra.contains_key("strategy") {
-        Some("it runs GitHub's own matrix, so each entry checks its own pass")
-    } else if !job.checkout.is_empty() {
-        Some("its checkout options differ from the planner's")
-    } else {
-        None
-    })
 }

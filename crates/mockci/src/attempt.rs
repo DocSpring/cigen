@@ -27,7 +27,7 @@ impl Simulator {
             bail!("job `{}` uses a matrix, which mockci can't run yet", job.id);
         }
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        let github = event.github_context("", run_id, attempt);
+        let github = event.github_context("", run_id, attempt, self.repository_ids);
         let interrupt = self.interrupt.take();
         if let Some(interrupt) = interrupt
             .as_ref()
@@ -49,6 +49,7 @@ impl Simulator {
             let report = if job_if::should_run(workflow, job, &needs, &reports, &github, cancelled)?
             {
                 let ctx = JobContext {
+                    runner_os: job.runner_os(),
                     sim: self,
                     event,
                     workflow_path: &origin.workflow,

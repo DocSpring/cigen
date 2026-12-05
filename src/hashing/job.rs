@@ -35,6 +35,18 @@ pub struct JobHash {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pipeline_values: BTreeMap<String, String>,
     pub hash: String,
+    /// The exact Node release each Node version resolved to (`22` → `22.12.0`), which the
+    /// planner hands the job. `cigen explain` names it in `also_hashed`.
+    #[serde(skip)]
+    pub node_releases: std::collections::BTreeMap<String, String>,
+    /// The same releases by the hash step's output that setup-node reads
+    /// (`node_release_<digest>` → `22.12.0`).
+    #[serde(skip)]
+    pub release_outputs: std::collections::BTreeMap<String, String>,
+    /// The image references that name a tag (`rust:latest`), not a digest, that the job and the
+    /// jobs it needs run in or beside: their digests were resolved, and can move.
+    #[serde(skip)]
+    pub image_tags: Vec<String>,
 }
 
 /// One entry of a job's `inputs`.
@@ -143,8 +155,16 @@ pub fn hash_job(
         }
         _ => config,
     };
+    // A GitHub matrix entry fills in `${{ matrix.<key> }}` in the job's images.
+    let github_entry = match matrix_entry {
+        Some(entry) if !cigen_matrix => serde_json::from_str::<serde_json::Value>(entry)
+            .ok()
+            .and_then(|value| value.as_object().cloned()),
+        _ => None,
+    };
     let (digest, mut explained) = JobHasher::new(config, base_dir, files)
         .with_pipeline_values(pipeline)
+        .with_github_matrix_entry(github_entry)
         .explain(job_id, modules_digest)?;
     explained.runs_matrix |= cigen_matrix;
     if let Some(entry) = matrix_entry {
@@ -163,16 +183,25 @@ pub(super) fn warn_on_stale_modules(job_id: &str, generated: &str, current: &str
     } else {
         current
     };
-    eprintln!(
-        "warning: job `{job_id}`'s CI config was generated with modules digest {generated}, \
-         but this cigen expands its modules to {current}. Regenerate the CI config with the cigen \
-         version CI runs. The job's hash covers both, so it won't reuse a pass meanwhile."
+    let message = format!(
+        "job `{job_id}`'s CI config was generated with modules digest {generated}, \
+         but its modules now generate different steps (digest {current}). Regenerate the CI \
+         config with the cigen version CI runs; until then the job runs the steps generated \
+         before."
+    );
+    crate::report::warn(
+        "stale_modules",
+        message.clone(),
+        format!("warning: {message}"),
     );
 }
 
 fn unknown_job(config: &CigenConfig, job_id: &str) -> ConfigError {
     let ids: Vec<&str> = config.jobs.keys().map(String::as_str).collect();
-    let error = ConfigError::new(format!("there's no job named `{job_id}`"));
+    let error = ConfigError::new(
+        crate::config::ErrorCode::UnknownJob,
+        format!("there's no job named `{job_id}`"),
+    );
     match suggest::closest(job_id, &ids) {
         Some(close) => error.suggest(format!("did you mean `{close}`?")),
         None => error.suggest(format!("Jobs: {}.", ids.join(", "))),

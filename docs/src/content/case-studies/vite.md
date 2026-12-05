@@ -26,8 +26,8 @@ between 11 November and 3 December 2026. Its CI already skips work. A `changed` 
 We converted Vite's CI workflow to a cigen config without changing Vite, replayed its last 100 commits, and compared
 what cigen would have skipped with what Vite's filter did skip.
 
-**The estimate: 27 of 700 job runs skipped (3.9%), counting a pass only where Vite's real run of that job passed.** If
-every run had passed, as `cigen replay` assumes, it's 30 (4.3%). Vite's filter skipped 42 (6.0%) over the same commits.
+**The estimate: 31 of 700 job runs skipped (4.4%), counting a pass only where Vite's real run of that job passed.** If
+every run had passed, as `cigen replay` assumes, it's 36 (5.1%). Vite's filter skipped 42 (6.0%) over the same commits.
 So for Vite, cigen would skip less than the filter it already has, and the reasons are below: one of them is a skip
 cigen gets right and the filter doesn't.
 
@@ -249,17 +249,18 @@ a run.
 
 | Job                    | Ran (adjusted) | Skipped (adjusted) | Skipped (every run passed) |
 | ---------------------- | -------------- | ------------------ | -------------------------- |
-| Build&Test (6 entries) | 573            | 27                 | 30                         |
+| Build&Test (6 entries) | 569            | 31                 | 36                         |
 | Lint                   | 100            | 0                  | 0                          |
-| **Both jobs**          | 673            | **27 (3.9%)**      | 30 (4.3%)                  |
+| **Both jobs**          | 669            | **31 (4.4%)**      | 36 (5.1%)                  |
 
 `test` skips on six commits: five docs changes, and one that changed only `.github/workflows/bot.yml`. Each skip saves
-five entry runs; the Windows entry always runs (below). Three of those entry runs come back in the adjusted figure: Node
-20 on 25 November, and macOS on 26 and 27 November, after their last run had failed.
+all six entry runs, Windows included: replay models cigen 0.2.1, the first release with a Windows build. Five of those
+entry runs come back in the adjusted figure, after their last run had failed: Node 20 on 25 November, macOS on 26 and 27
+November, and Windows on two of the six commits.
 
 In minutes, using the median successful duration of each job in the window (Node 20 2.6, Node 22 2.3, Node 24 2.2, Node
-26 on Ubuntu 2.2, macOS 4.5, Windows 3.6, lint 1.2), the 27 skipped runs come to about 71 of roughly 1,860 job minutes
-(3.8%). A job cigen skips on GitHub Actions still starts a runner, checks out and hashes before it stops (in cigen's own
+26 on Ubuntu 2.2, macOS 4.5, Windows 3.6, lint 1.2), the 31 skipped runs come to about 85 of roughly 1,860 job minutes
+(4.6%). A job cigen skips on GitHub Actions still starts a runner, checks out and hashes before it stops (in cigen's own
 CI that takes a median of 28 seconds), which a job Vite's filter skips doesn't. The planner in 0.2.1 (`skip: planner`),
 which gives a skipped job no runner, wouldn't change that for `test`: it leaves out jobs that run GitHub's own matrix.
 Moving `test` to a cigen `matrix:` would let the planner plan each instance on its own.
@@ -275,17 +276,17 @@ Vite's filter skipped `test` on seven commits. cigen skips it on six of the same
   there, because the README is under `packages/`, which `test` reads. That's the case cigen is built for: it hashes what
   a job reads, rather than guessing from paths what can't matter. The filter was right on 99 of 100 commits, and on the
   hundredth it happened not to matter.
-- **Windows.** cigen can't skip on Windows yet ([#45](https://github.com/DocSpring/cigen/issues/45)), so on the six
-  commits the Windows entry runs where the filter skipped it. Windows is about 19% of Vite's test and lint minutes a
-  commit.
-- **After a failure.** On the three commits above, the filter skipped `test` after the last run of `test` had failed
-  Node 20 or macOS, so a docs commit showed a green check over code whose last run was red. cigen reruns those entries,
+- **Windows.** From 0.2.1 (unreleased, on `main`), the Windows entry skips like the others
+  ([#45](https://github.com/DocSpring/cigen/issues/45)), and replay counts it that way. It skips on four of the six
+  commits; on the other two its last run had failed. Windows is about 19% of Vite's test and lint minutes a commit.
+- **After a failure.** On the commits above, the filter skipped `test` after the last run of `test` had failed Node 20,
+  macOS or Windows, so a docs commit showed a green check over code whose last run was red. cigen reruns those entries,
   because their hash has no pass.
 - **Where cigen skips more.** Nowhere, in these 100 commits. cigen would skip `test` on a commit that also changed
   something outside both lists, such as `scripts/` or a root config that `test` doesn't read, where the filter runs
   everything because one file didn't match. No commit in the window did that.
 
-The breakdown of the difference, 42 entry runs against 27: 6 for 39452c4f7, 6 for Windows and 3 after failures.
+The breakdown of the difference, 42 entry runs against 31: 6 for 39452c4f7 and 5 after failures.
 
 The filter's `packages/create-vite/template**` line matches no file inside the templates: micromatch treats a `**` that
 isn't a whole path segment as `*`, so it matches the template directories' own paths but nothing under them. tj-actions'
@@ -324,9 +325,9 @@ cigen replay --config path/to/cigen.yml --repo path/to/vite --last 100
 - **Node versions have to be pinned by hand**, as above: cigen doesn't resolve a `26` that a step passes to its own
   install. Installing Node through the `node` module, with a cigen `matrix:` for the versions, would let cigen resolve
   them.
-- **The Windows entry can't run the generated steps** ([#45](https://github.com/DocSpring/cigen/issues/45)). The step
-  that installs cigen is a bash script and cigen has no Windows release, so as generated today the Windows entry fails
-  before Vite's own steps. This config can't go into Vite until that's fixed.
+- **The Windows entry needs 0.2.1** ([#45](https://github.com/DocSpring/cigen/issues/45)). From 0.2.1 the generated
+  install step installs cigen's Windows build under Git Bash, and the entry skips like the others. Generated by 0.2.0,
+  which has no Windows build, it fails at the install step.
 
 ## What a maintainer would notice
 

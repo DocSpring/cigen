@@ -54,7 +54,7 @@ fn collect(value: &serde_json::Value, files: &mut BTreeSet<String>) {
 
 #[test]
 fn the_rust_jobs_hash_the_toolchain_lockfile_and_manifests() {
-    for job in ["fmt", "clippy", "test"] {
+    for job in ["clippy", "test"] {
         let files = hashed(job);
         for file in [
             "rust-toolchain.toml",

@@ -1,5 +1,6 @@
-//! The `cigen_plan` job: hash every planned job, look each hash up with a lookup-only cache
-//! restore, and write `plan_<job>=run|skip` for all of them at once.
+//! The `cigen_plan` job: hash every planned job, look each hash up (with a lookup-only cache
+//! restore per job, or in one batch in the config's `pass_store`), and write
+//! `plan_<job>=run|skip` for all of them at once.
 use super::{Planning, marker_path, pass_key, shell_quote};
 use crate::context::{Context, Install};
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
@@ -12,25 +13,14 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     let mut steps = vec![Value::Mapping(build_checkout_step(
         &JobDefinition::default(),
     ))];
-    match (&context.install, planning.install_job) {
-        (_, Some(_)) => {
-            steps.push(Value::Mapping(download_cigen_step()));
-            steps.push(Value::Mapping(prepare_cigen_step()));
-        }
-        (Install::Release { version }, None) => {
-            steps.push(Value::Mapping(install_release_step(version)));
-        }
-        (Install::Job(id), None) => {
-            bail!(
-                "the `cigen_install` job '{id}' isn't in this workflow, so its planner has no cigen"
-            )
-        }
-    }
+    steps.extend(install_steps(planning, context)?);
     steps.push(Value::Mapping(hashes_step(planning, context)));
-    for name in planning.planned.keys() {
-        steps.push(Value::Mapping(lookup_step(name)));
+    if context.pass_store.is_none() {
+        for name in planning.planned.keys() {
+            steps.push(Value::Mapping(lookup_step(name)));
+        }
     }
-    steps.push(Value::Mapping(decide_step(planning)));
+    steps.push(Value::Mapping(decide_step(planning, context)));
 
     let mut outputs = Mapping::new();
     for name in planning.planned.keys() {
@@ -43,15 +33,62 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
             Value::String(format!("${{{{ steps.hashes.outputs.hash_{name} }}}}")),
         );
     }
+    // The Node releases each planned job with modules hashed, which it installs.
+    for (name, job) in &planning.planned {
+        if !job.modules_digest.is_empty() {
+            outputs.insert(
+                Value::String(format!("node_releases_{name}")),
+                Value::String(format!(
+                    "${{{{ steps.hashes.outputs.node_releases_{name} }}}}"
+                )),
+            );
+        }
+    }
 
     let mut job = Mapping::new();
     job.insert("runs-on".into(), "ubuntu-latest".into());
+    if context.pass_store.is_some() {
+        job.insert("permissions".into(), store_permissions(planning, true));
+    }
     if let Some(install) = planning.install_job {
         job.insert("needs".into(), Value::Sequence(vec![install.into()]));
     }
     job.insert("outputs".into(), Value::Mapping(outputs));
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(job)
+}
+
+/// The steps that put cigen on the runner: the `cigen_install` job's artifact, or the release.
+pub(super) fn install_steps(planning: &Planning, context: &Context) -> Result<Vec<Value>> {
+    Ok(match (&context.install, planning.install_job) {
+        (_, Some(_)) => vec![
+            Value::Mapping(download_cigen_step()),
+            Value::Mapping(prepare_cigen_step()),
+        ],
+        (Install::Release { version }, None) => {
+            vec![Value::Mapping(install_release_step(version))]
+        }
+        (Install::Job(id), None) => {
+            bail!(
+                "the `cigen_install` job '{id}' isn't in this workflow, so its planner has no cigen"
+            )
+        }
+    })
+}
+
+/// A job that talks to the pass store needs the run's OIDC token (`id-token: write`). Job-level
+/// permissions replace the workflow's, so it also gets what its other steps need: reading the
+/// repository to check out (`checkout`), and the run's artifacts with a `cigen_install` job.
+pub(super) fn store_permissions(planning: &Planning, checkout: bool) -> Value {
+    let mut permissions = Mapping::new();
+    if checkout {
+        permissions.insert("contents".into(), "read".into());
+    }
+    if planning.install_job.is_some() {
+        permissions.insert("actions".into(), "read".into());
+    }
+    permissions.insert("id-token".into(), "write".into());
+    Value::Mapping(permissions)
 }
 
 fn script(command: &str, args: &[String]) -> String {
@@ -113,19 +150,37 @@ fn lookup_step(name: &str) -> Mapping {
     step
 }
 
-fn decide_step(planning: &Planning) -> Mapping {
+fn decide_step(planning: &Planning, context: &Context) -> Mapping {
     let mut args = vec![
         "--run-attempt \"$CIGEN_RUN_ATTEMPT\"".to_string(),
         "--force \"$CIGEN_FORCE\"".to_string(),
         "--event \"$CIGEN_EVENT\"".to_string(),
     ];
+    if let Some(store) = &context.pass_store {
+        args.push(format!("--store-url {}", shell_quote(&store.url)));
+        if store.generation != 0 {
+            args.push(format!("--generation {}", store.generation));
+        }
+    }
     for name in planning.planned.keys() {
         args.push(format!("--github-job {name}"));
-        args.push(format!(
-            "--hit \"{name}=${{{{ steps.lookup_{name}.outputs.cache-hit }}}}\""
-        ));
+        if context.pass_store.is_some() {
+            args.push(format!(
+                "--hash \"{name}=${{{{ steps.hashes.outputs.hash_{name} }}}}\""
+            ));
+        } else {
+            args.push(format!(
+                "--hit \"{name}=${{{{ steps.lookup_{name}.outputs.cache-hit }}}}\""
+            ));
+        }
     }
     for (name, reason) in &planning.always {
+        let job = planning
+            .jobs
+            .iter()
+            .find(|job| job.id == *name)
+            .expect("a workflow job");
+        let reason = cigen::planning::reason_text(reason, job, planning.jobs, planning.install_job);
         args.push(format!(
             "--always {}",
             shell_quote(&format!("{name}={reason}"))

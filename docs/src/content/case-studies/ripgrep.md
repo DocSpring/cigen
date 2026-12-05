@@ -23,7 +23,7 @@ ripgrep is a command-line search tool written in Rust: a workspace of nine libra
 toolchains and cross-compilation targets. We converted that workflow to a cigen config without changing ripgrep, then
 replayed its last 100 commits to estimate what cigen would have skipped.
 
-**The estimate: 262 of 2,300 job runs skipped (11.4%).** It's an estimate from git history, not a measurement of real
+**The estimate: 301 of 2,300 job runs skipped (13.1%).** It's an estimate from git history, not a measurement of real
 CI, and the method and its limits are below. It's much lower than [Bootstrap's 35%](/case-studies/bootstrap/), and the
 reason is the useful part: most of ripgrep's commits change code that every job builds.
 
@@ -347,17 +347,18 @@ as CI does, so a new compiler release reruns them.
 | docs                      | 87    | 13      | 13%       |
 | Test benchmarks           | 87    | 13      | 13%       |
 | Compile Fuzz Test Targets | 87    | 13      | 13%       |
-| test (18 entries a push)  | 1,605 | 195     | 10.8%     |
-| **All six jobs**          | 2,038 | 262     | **11.4%** |
+| test (18 entries a push)  | 1,566 | 234     | 13.0%     |
+| **All six jobs**          | 1,999 | 301     | **13.1%** |
 
 The ceiling is low because most commits change code. Of the 100 commits, 78 touched `crates/`, 17 `tests/` and 10
 `Cargo.lock`, and every job builds the whole workspace. Only 14 changed nothing a build reads: docs, `.github/`,
 `pkg/` and scripts.
 
-The table counts every matrix entry as a run, as GitHub does, so `test` is 18 runs a commit and 1,800 of the 2,300.
-In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so when every run
-passes they skip together. `test` skipped on 13 commits, and each skip saves 15 entry runs: the three Windows entries
-can't skip yet (see below), so they always run. Several of the entries that skip are slow cross builds under emulation.
+The table counts every matrix entry as a run, as GitHub does, so `test` is 18 runs a commit and 1,800 of the 2,300. In
+CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so when every run passes
+they skip together. `test` skipped on 13 commits, and each skip saves all 18 entry runs, the three Windows entries
+included: replay models cigen 0.2.1, the first release with a Windows build. Several of the entries that skip are slow
+cross builds under emulation.
 
 ### What the estimate assumes
 
@@ -368,13 +369,13 @@ can't skip yet (see below), so they always run. Several of the entries that skip
 - **One branch.** Only `master`'s first-parent history is replayed. Pull requests aren't modelled.
 - **Pushes only.** Replay reads the workflow's `on`: `ci` runs on every push to `master`, so it counts. No job has an
   `if:` of its own, so none is left out (its `if:` conditions are on steps). Its nightly schedule isn't replayed. See the next section for why skipping it would be wrong anyway.
-- **A pass expires after 7 days unused**, as GitHub's cache evicts it, measured by commit dates. In the summer months
-  a commit came every week or two, so passes expired between commits. With expiry turned off (`--no-expiry`), 263 runs
-  skip (11.4%): one more, in the `pinned` entry, whose `1.96.0` never changes. Every other job installs a channel,
-  and the skips that reach back more than 7 days also cross a new `stable` or `nightly` release, so they rerun anyway.
-  Before `test` resolved its channels, the same run skipped 277 (12.0%), and before #46 was fixed, 287 (12.5%). With
-  expiry on, the release doesn't change the figure: every skip reuses a run from the same day or close to it, before
-  the next nightly.
+- **A pass expires after 7 days unused**, as GitHub's cache evicts it, measured by commit dates. In the summer months a
+  commit came every week or two, so passes expired between commits. With expiry turned off (`--no-expiry`), 302 runs
+  skip (13.1%): one more, in the `pinned` entry, whose `1.96.0` never changes. Every other job installs a channel, and
+  the skips that reach back more than 7 days also cross a new `stable` or `nightly` release, so they rerun anyway.
+  Counting Windows as never skipping, as replay did before 0.2.1, the figure was 263 (11.4%); before `test` resolved its
+  channels, 277 (12.0%), and before #46 was fixed, 287 (12.5%). With expiry on, the release doesn't change the figure:
+  every skip reuses a run from the same day or close to it, before the next nightly.
 - **No minutes.** Without each job's average duration there's no figure for time saved.
 
 To run it yourself, clone ripgrep, save the config above as `cigen.yml` outside the clone, and run:
@@ -407,9 +408,10 @@ And gaps, filed as issues:
   channel resolves to the release it points to when hashing, and a scheduled run never skips, so ripgrep's nightly
   schedule still catches toolchain breakage. `test`'s entries install through the module, so they resolve too.
   `cargo install cargo-fuzz` is unpinned, and nothing resolves it.
-- [#45](https://github.com/DocSpring/cigen/issues/45): the generated skip steps run in Git Bash on Windows, but cigen
-  has no Windows release yet. As generated today, the three Windows entries would fail at the install step, so this
-  config can't go into ripgrep until that's fixed.
+- [#45](https://github.com/DocSpring/cigen/issues/45): from 0.2.1 the generated steps run in Git Bash on Windows and the
+  install step installs cigen's Windows build, so the three Windows entries skip once a release with Windows builds
+  generates them. Replay models 0.2.1, so the estimate above counts them skipping. Generated by 0.2.0, which has no
+  Windows build, they fail at the install step.
 - [#47](https://github.com/DocSpring/cigen/issues/47): the `rust` module couldn't take a toolchain per matrix entry.
   Fixed in [#88](https://github.com/DocSpring/cigen/pull/88), which this config's `test` job uses.
 - [#48](https://github.com/DocSpring/cigen/issues/48): job `env` values had to be strings (`RUST_BACKTRACE: 1` was

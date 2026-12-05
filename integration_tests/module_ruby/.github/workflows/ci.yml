@@ -20,16 +20,29 @@ jobs:
         set -eu
         version=0.2.0
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        case "$(uname -s)" in
+        system=$(uname -s)
+        case "$system" in
           Linux) os=unknown-linux-musl ;;
           Darwin) os=apple-darwin ;;
-          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+          *) echo "cigen has no release for $system" >&2; exit 1 ;;
         esac
-        case "$(uname -m)" in
-          x86_64 | amd64) arch=x86_64 ;;
-          aarch64 | arm64) arch=aarch64 ;;
-          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-        esac
+        if [ "$os" = pc-windows-msvc ]; then
+          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+          case "$system" in
+            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+            *) arch=x86_64 ;;
+          esac
+        else
+          case "$(uname -m)" in
+            x86_64 | amd64) arch=x86_64 ;;
+            aarch64 | arm64) arch=aarch64 ;;
+            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+          esac
+        fi
         asset="cigen-$arch-$os.tar.gz"
         dir="${RUNNER_TEMP:-/tmp}/cigen"
         mkdir -p "$dir/bin"
@@ -43,16 +56,21 @@ jobs:
         fetch "$base/v$version/$asset" "$dir/$asset"
         fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
         expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+        # puts a `\` before the hash.
         if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
         else
-          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
         fi
-        if [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
           exit 1
         fi
-        tar -xzf "$dir/$asset" -C "$dir/bin"
+        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+        # a remote host.
+        (cd "$dir" && tar -xzf "$asset" -C bin)
         echo "$dir/bin" >> "$GITHUB_PATH"
     - name: Compute source hash
       id: compute_hash
@@ -63,7 +81,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest c0f0d7cffe533ee2 \
+          --modules-digest 3ce3afdb4a79e444 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -96,14 +114,15 @@ jobs:
         echo 'BUNDLE_WITHOUT=development' >> "$GITHUB_ENV"
         echo "ruby=$(ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM')" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        echo "groups=$({ printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd api && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: ruby_api
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Restore gems
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-${{ hashFiles('api/Gemfile.lock') }}
+        key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-${{ hashFiles('api/Gemfile.lock') }}
         path: api/vendor/bundle
-        restore-keys: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-
+        restore-keys: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-
       id: ruby_gems_api
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install gems
@@ -112,7 +131,7 @@ jobs:
     - name: Save gems
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-${{ hashFiles('api/Gemfile.lock') }}
+        key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-${{ hashFiles('api/Gemfile.lock') }}
         path: api/vendor/bundle
       if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems_api.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: cd api && bundle exec rake test
@@ -149,16 +168,29 @@ jobs:
         set -eu
         version=0.2.0
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        case "$(uname -s)" in
+        system=$(uname -s)
+        case "$system" in
           Linux) os=unknown-linux-musl ;;
           Darwin) os=apple-darwin ;;
-          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+          *) echo "cigen has no release for $system" >&2; exit 1 ;;
         esac
-        case "$(uname -m)" in
-          x86_64 | amd64) arch=x86_64 ;;
-          aarch64 | arm64) arch=aarch64 ;;
-          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-        esac
+        if [ "$os" = pc-windows-msvc ]; then
+          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+          case "$system" in
+            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+            *) arch=x86_64 ;;
+          esac
+        else
+          case "$(uname -m)" in
+            x86_64 | amd64) arch=x86_64 ;;
+            aarch64 | arm64) arch=aarch64 ;;
+            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+          esac
+        fi
         asset="cigen-$arch-$os.tar.gz"
         dir="${RUNNER_TEMP:-/tmp}/cigen"
         mkdir -p "$dir/bin"
@@ -172,16 +204,21 @@ jobs:
         fetch "$base/v$version/$asset" "$dir/$asset"
         fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
         expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+        # puts a `\` before the hash.
         if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
         else
-          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
         fi
-        if [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
           exit 1
         fi
-        tar -xzf "$dir/$asset" -C "$dir/bin"
+        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+        # a remote host.
+        (cd "$dir" && tar -xzf "$asset" -C bin)
         echo "$dir/bin" >> "$GITHUB_PATH"
     - name: Compute source hash
       id: compute_hash
@@ -192,7 +229,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 2a5679a4fde1a996 \
+          --modules-digest b0ccf93e2cdcc861 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -222,14 +259,15 @@ jobs:
         echo 'BUNDLE_FROZEN=true' >> "$GITHUB_ENV"
         echo "ruby=$(ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM')" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        echo "groups=$({ printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd . && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: ruby
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Restore gems
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-${{ hashFiles('Gemfile.lock') }}
+        key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-${{ hashFiles('Gemfile.lock') }}
         path: vendor/bundle
-        restore-keys: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-
+        restore-keys: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-
       id: ruby_gems
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install gems
@@ -238,7 +276,7 @@ jobs:
     - name: Save gems
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-${{ hashFiles('Gemfile.lock') }}
+        key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-${{ hashFiles('Gemfile.lock') }}
         path: vendor/bundle
       if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: bundle exec rspec

@@ -33,6 +33,7 @@ pub(super) fn ruby_on(params: &str, dir: &TempDir, image: &str) -> Result<Box<dy
             root: dir.path(),
             image,
             job: "test",
+            hashed: false,
         },
     )
 }
@@ -79,4 +80,5 @@ pub(super) fn summary(steps: &[Step]) -> Vec<String> {
 
 mod circleci;
 mod github;
+mod groups;
 mod version;

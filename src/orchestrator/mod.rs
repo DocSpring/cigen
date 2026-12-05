@@ -1,11 +1,15 @@
 /// Job dependency graph and orchestration
 mod convert;
 mod dag;
+mod diagnostics;
 mod job_names;
 pub mod matrix;
 mod matrix_commands;
 mod matrix_expr;
 mod workflow;
 
+pub use convert::config_to_proto;
 pub use dag::{ConcreteJob, JobDAG, job_instances};
-pub use workflow::{FileFragment, GenerationResult, MergeStrategy, WorkflowOrchestrator};
+pub use workflow::{
+    FileFragment, GenerationResult, MergeStrategy, WorkflowOrchestrator, expand_instances,
+};

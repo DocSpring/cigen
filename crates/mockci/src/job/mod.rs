@@ -33,6 +33,8 @@ pub struct JobContext<'a> {
     pub home: PathBuf,
     /// The step (by name) during which the run is cancelled or times out, if it's in this job.
     pub interrupt: Option<(&'a str, Interruption)>,
+    /// `runner.os` for the job's runner (`Job::runner_os`): `Windows`, `macOS` or `Linux`.
+    pub runner_os: &'static str,
 }
 
 impl JobContext<'_> {
@@ -55,9 +57,12 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
     std::fs::create_dir_all(&ctx.temp)?;
     let _temp = crate::state::JobTemp::new([ctx.temp.clone()], ctx.sim.keep);
     std::fs::create_dir_all(&ctx.home)?;
-    let github =
-        ctx.event
-            .github_context(&ctx.workspace.to_string_lossy(), ctx.run_id, ctx.attempt);
+    let github = ctx.event.github_context(
+        &ctx.workspace.to_string_lossy(),
+        ctx.run_id,
+        ctx.attempt,
+        ctx.sim.repository_ids,
+    );
     let (defaults, _grant) = job_env::defaults(ctx, job);
     let mut state = State {
         defaults,

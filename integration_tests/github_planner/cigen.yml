@@ -41,6 +41,18 @@ workflows:
           toolchain: [stable, beta]
         steps:
           - run: cargo +${{ matrix.toolchain }} test
+      web:
+        image: ubuntu-latest
+        inputs: ["src/**"]
+        modules:
+          # A loose version: the planner writes the release it hashed, and the job installs it.
+          - node:
+              version: "22"
+              package_manager: npm
+              install: false
+              cache: false
+        steps:
+          - run: node --version
       notify:
         image: ubuntu-latest
         needs: [test]
