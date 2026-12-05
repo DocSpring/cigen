@@ -106,11 +106,12 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
                 before: steps_before,
                 after: steps_after,
                 services: added,
+                github_job,
             } = expand_for(module.as_ref(), provider, job).with_context(|| context(&id, &name))?;
             let place = places.get(name.as_str()).copied();
             placed.entry(place).or_default().extend(steps_before);
             after.splice(0..0, steps_after);
-            services.push((name, added));
+            services.push((name, added, github_job));
         }
         let own = std::mem::take(&mut job.steps);
         // The indices of the steps modules add, which the strict grammar leaves out.
@@ -133,9 +134,30 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
         job.module_steps = module_steps;
         job.steps = steps;
         job.modules_digest = Some(digest);
-        for (name, added) in services {
+        for (name, added, github_job) in services {
+            let job = config.jobs.get_mut(&id).expect("listed above");
+            add_github_keys(job, github_job).with_context(|| context(&id, &name))?;
             add_to_job(config, &id, added).with_context(|| context(&id, &name))?;
         }
+    }
+    Ok(())
+}
+
+/// Sets the keys a module adds to the GitHub job on its `github:` passthrough, refusing one the
+/// job (or an earlier module) already sets: two owners of one key would silently lose one.
+fn add_github_keys(job: &mut Job, keys: serde_yaml::Mapping) -> Result<()> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let github = job.github.get_or_insert_with(Default::default);
+    for (key, value) in keys {
+        if github.contains_key(&key) {
+            bail!(
+                "the module sets the GitHub job's `{}`, and the job already sets it; remove it from the job's `github:`",
+                key.as_str().unwrap_or("?")
+            );
+        }
+        github.insert(key, value);
     }
     Ok(())
 }

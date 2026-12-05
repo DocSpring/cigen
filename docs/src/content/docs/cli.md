@@ -26,7 +26,7 @@ cigen validate --format json       # the problems as data
 | `--format <format>`     | `text` (the default) or `json`.                                                                        |
 
 The top level is checked first, then each command, workflow and job on its own, so one broken job doesn't hide the
-problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1 (unreleased, on `main`), each
+problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1, each
 job's modules are expanded for every provider, as `generate` would, so a config that validates generates; 0.2.0 checks
 that each module loads, and a few module errors appear only at `generate`. Every unknown key is reported, each
 with its own suggestion, so one run lists them all. A file that isn't valid YAML stops loading at that file.
@@ -393,7 +393,7 @@ config with problems prints the same errors as `cigen validate` and nothing on s
 
 ## `cigen modules`
 
-From 0.2.1 (unreleased, on `main`). Lists the [modules](/docs/modules/) a job can name under `modules:`, or shows one:
+From 0.2.1. Lists the [modules](/docs/modules/) a job can name under `modules:`, or shows one:
 its parameters with their defaults and meanings, then its README. It reads the registry the module docs are generated
 from, so it always matches the cigen you run, and needs no config.
 
@@ -428,7 +428,7 @@ options below, it runs the steps of a planner in CI.
 
 ### Locally
 
-From 0.2.1 (unreleased, on `main`). `cigen plan` reads the config, works out the jobs the GitHub provider would
+From 0.2.1. `cigen plan` reads the config, works out the jobs the GitHub provider would
 generate, and prints, workflow by workflow, each job with its hash and what the planner does with it. Each job comes
 after the jobs it needs. It changes nothing and reads no pass store: the GitHub Actions cache can't be read from your
 machine. So a job that the planner looks up is shown with its key and the conditions it runs under, never as skipped.
@@ -491,7 +491,7 @@ rest) are errors without `--github-hashes` or `--github-decide`, and `--workflow
 
 ### On CircleCI
 
-The two halves of a CircleCI setup job that skips jobs which already passed. From 0.2.1 (unreleased, on `main`), the
+The two halves of a CircleCI setup job that skips jobs which already passed. From 0.2.1, the
 CircleCI provider's setup job calls both (see [skipping on CircleCI](/docs/skipping/#on-circleci)), and `--job` takes
 `<name>:<id>`; in 0.2.0 no generated job calls it, and `--job` takes the config id.
 
@@ -540,7 +540,7 @@ runs a matrix and gets no `--matrix` gets a warning: its hash is the job's, whic
 ### On GitHub Actions
 
 Two more modes are the steps of the GitHub planner job (`cigen_plan`), which plans a whole workflow before any job
-starts. A workflow with [`skip: planner`](/docs/skipping/#the-planner) runs them, from 0.2.1 (unreleased).
+starts. A workflow with [`skip: planner`](/docs/skipping/#the-planner) runs them, from 0.2.1.
 
 ```sh
 cigen plan --github-hashes --github-job build --github-job test:build/test
@@ -614,11 +614,11 @@ For each toolchain it reads the start of the manifest checksum rustup kept when 
 exits 0 when every one matches, or when the file names none. On a mismatch, or when it can't tell, it prints a
 warning annotation naming the toolchain and both checksums and exits 1, and the generated record step then records
 nothing, so the job runs again next time. A missing or unreadable file can't tell: the hash step always writes one, so
-something removed it. Nor can a file that names another hash, or an empty `--hash`. The job's own result doesn't change. Generated workflows run it in each module job's record
-step, with the file outside the checkout (`$RUNNER_TEMP` on GitHub, `$TMPDIR` on CircleCI), where a `git clean`
-doesn't reach it. A CircleCI job with `parallelism` records through a separate job: each container saves rustup's
-`update-hashes` to the workspace, and the recorder checks every container's against the file, recording nothing if any
-is missing or differs.
+something removed it. Nor can a file that names another hash, or an empty `--hash`. The job's own result doesn't
+change. Generated workflows run it in each module job's record step, with the file outside the checkout
+(`$RUNNER_TEMP` on GitHub, `$TMPDIR` on CircleCI), where a `git clean` doesn't reach it. A CircleCI job with
+`parallelism` records through a separate job: each container saves rustup's `update-hashes` to the workspace, and the
+recorder checks every container's against the file, recording nothing if any is missing or differs.
 
 ## `cigen replay`
 

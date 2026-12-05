@@ -1,6 +1,6 @@
 //! `scripts/on-dev` asks `fleetlayer lease run` for at most five lease kinds, which is all it
 //! takes: `local` first, then the other boxes from a place that moves with each run, so every
-//! box gets used. A fake `fleetlayer` on `PATH` records what it was asked for.
+//! box gets used; with a pool line, the `local` kinds and then the pool. A fake `fleetlayer` on `PATH` records what it was asked for.
 #![cfg(unix)]
 
 use std::fs;
@@ -28,14 +28,23 @@ fn kinds(config: &str, seed: usize) -> Vec<String> {
 
 /// The same, with `listing` as what `fleetlayer lease list` prints, for a run of `class`.
 fn kinds_with(config: &str, seed: usize, listing: &str, class: &str) -> Vec<String> {
+    kinds_listed(config, seed, listing, "", class)
+}
+
+/// The same, with `json` as what `fleetlayer lease list --json` prints.
+fn kinds_listed(config: &str, seed: usize, listing: &str, json: &str, class: &str) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
     let fake = dir.path().join("fleetlayer");
     let args = dir.path().join("args");
+    let listed = dir.path().join("listed.json");
+    fs::write(&listed, json).unwrap();
     fs::write(
         &fake,
         format!(
-            "#!/bin/sh\nif [ \"$1 $2\" = 'lease list' ]; then printf '%s' '{listing}'; exit; fi\n\
+            "#!/bin/sh\nif [ \"$1 $2 ${{3:-}}\" = 'lease list --json' ]; then cat '{}'; exit; fi\n\
+             if [ \"$1 $2\" = 'lease list' ]; then printf '%s' '{listing}'; exit; fi\n\
              printf '%s\\n' \"$@\" > '{}'\n",
+            listed.display(),
             args.display()
         ),
     )
@@ -113,19 +122,75 @@ fn five_lines_or_fewer_are_all_asked_for() {
     assert_eq!(kinds(five, 3).len(), 5);
 }
 
-/// Fleetlayer takes a pool only on its own, never in an `--or` list of kinds. Beside a `local`
-/// line the pool is left out and the lines' kinds are asked for, this machine's first, so its
-/// own slots get used; without one the pool is asked alone.
-#[test]
-fn a_pool_is_asked_alone_and_only_without_a_local_line() {
-    for config in [format!("pool shared\n{SIX}"), format!("{SIX}pool shared\n")] {
-        for seed in 0..3 {
-            let asked = kinds(&config, seed);
-            assert_eq!(asked, kinds(SIX, seed), "{config}");
-            assert!(!asked.contains(&"shared".to_string()), "{asked:?}");
-        }
+/// What `fleetlayer lease list --json` prints: kinds `mine`, `k1` and `k1-light`, a pool
+/// `shared` of `k1` and `mine2`, and its light pool `shared-light`.
+const LISTED: &str = r#"{
+  "kinds": [
+    {
+      "name": "k1",
+      "slots": 2
+    },
+    {
+      "name": "k1-light",
+      "slots": 1
+    },
+    {
+      "name": "mine",
+      "slots": 2
     }
-    assert_eq!(kinds("pool shared\nb1 k1\nb2 k2\n", 0), ["shared"]);
+  ],
+  "pools": [
+    {
+      "name": "shared",
+      "members": [
+        {
+          "kind": "k1",
+          "tier": 0
+        },
+        {
+          "kind": "mine2",
+          "tier": 1
+        }
+      ]
+    },
+    {
+      "name": "shared-light",
+      "members": [
+        {
+          "kind": "k1-light",
+          "tier": 0
+        }
+      ]
+    }
+  ],
+  "ended": [
+    {
+      "kind": "mine",
+      "pool": "shared"
+    }
+  ]
+}
+"#;
+
+/// A pool line asks for this machine's own kinds first, then the pool (`--or shared`), which
+/// picks a box by its tiers: no other line's kind, and no member of the pool beside it, which
+/// Fleetlayer refuses. Without a `local` line the pool is asked alone.
+#[test]
+fn a_pool_comes_after_the_local_kinds() {
+    let listed = |config: &str, class| kinds_listed(config, 0, "", LISTED, class);
+    for config in [format!("pool shared\n{SIX}"), format!("{SIX}pool shared\n")] {
+        assert_eq!(listed(&config, "heavy"), ["mine", "shared"], "{config}");
+    }
+    assert_eq!(listed("pool shared\nb1 k1\nb2 k2\n", "heavy"), ["shared"]);
+    // A `local` kind that's one of the pool's members is left to the pool.
+    let config = "local mine2\nlocal mine\npool shared\nb1 k1\n";
+    assert_eq!(listed(config, "heavy"), ["mine", "shared"]);
+    // A light run asks for the light pool, after any light kind of its own.
+    assert_eq!(listed("pool shared\nlocal k1\n", "light"), ["shared-light"]);
+    assert_eq!(
+        listed("pool shared\nlocal mine\n", "light"),
+        ["mine", "shared-light"]
+    );
 }
 
 /// With more than five lines, the four others asked for are those with the most slots free

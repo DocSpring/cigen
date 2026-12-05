@@ -51,6 +51,9 @@ pub struct Job {
     pub steps: Vec<Step>,
     /// The job's service containers, by id. mockci starts none.
     pub services: BTreeMap<String, Service>,
+    /// The environment's name as written (`environment: <name>` or `environment.name`), which
+    /// may be an expression; one that comes to `''` names no environment.
+    pub environment: Option<String>,
 }
 
 impl Job {
@@ -205,6 +208,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         id_token: false,
         steps,
         services: services::parse(map)?,
+        environment: rules::environment(map)?,
     })
 }
 

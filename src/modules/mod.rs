@@ -122,6 +122,10 @@ pub struct Expansion {
     /// Left out of the hash entry when empty, so modules without services hash as before.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub services: BTreeMap<String, Service>,
+    /// Keys the module sets on the GitHub job itself (kache's `environment`), refused if the
+    /// job's own `github:` sets them. Left out of the hash entry when empty, like `services`.
+    #[serde(skip_serializing_if = "serde_yaml::Mapping::is_empty")]
+    pub github_job: serde_yaml::Mapping,
 }
 
 /// The module registered as `name`, or an error naming the closest one.

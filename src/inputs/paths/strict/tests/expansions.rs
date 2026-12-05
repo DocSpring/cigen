@@ -64,6 +64,7 @@ fn a_value_stands_where_it_cant_name_a_script() {
         "printf '%s\\n' \"$X\"",
         "test -n \"$X\"",
         "[ \"$X\" = y ]",
+        "[ \"$X\" != y ] || exit 1",
         "exit $?",
         "S=$D",
         "X=$(git rev-parse HEAD)",

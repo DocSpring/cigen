@@ -327,7 +327,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     the default version (the release's `.sha256` for another) and only then sets `RUSTC_WRAPPER`, and after the steps
     `kache daemon stop` and `save_cache` under the job, branch and revision; on
     other branches the shell (`$CIRCLE_BRANCH`, no pipeline value) empties the store before the save. Both set
-    `KACHE_ADAPTIVE_INCREMENTAL=0`. Every `.kache.toml` is an input. No remote stores or Windows yet.
+    `KACHE_ADAPTIVE_INCREMENTAL=0`. Every `.kache.toml` is an input. With `remote` (an S3-compatible bucket, region,
+    `https://` endpoint and prefix, all in the hash), kache shares compiles through the bucket, with the keys from the
+    `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. GitHub: kache-action's `s3-*` inputs; the job names
+    `write_environment` (`kache-write`, `null` for none) only on a push to `save_branch`, with `deployment: false`, so
+    that environment's write keys replace the repository's read-only ones there alone, and `save-cache` (which turns S3
+    uploads off) follows the same condition, with no `github-cache` or `cache-key-prefix` (kache-action uses no Actions
+    cache with a remote); a module key the job's own `github:` sets is refused
+    (`Expansion::github_job`). CircleCI: a `KACHE_CONFIG` file with the remote, read-only (and
+    `KACHE_REMOTE_READONLY=1`) off `save_branch`. No other remote stores, and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
     or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
@@ -367,7 +375,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -387,18 +395,24 @@ What the code does today, checked against the code in December 2026. Where cigen
     command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
     waits for its required checks, which report only on `merge_group`. A scheduled run never skips, and still
     records its pass.
-    - The install script, the record step's script and act's Node step run from files `cigen generate` writes beside the
-      workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
-      each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
-      resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
-      planner's gate job get the scripts inline. A `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them;
-      whether a Windows job could then use them is untested. The install step passes its version, and `install.sh`
-      fails on another (`tests/workflow_size.rs`, `install.rs`'s tests). `cigen generate` refuses a workflow over
-      GitHub's 512,000-byte limit on a workflow file (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with
-      `cigen generate --format json`, not validate, as the way to get it as data; measured on 5 Dec 2026: a one-job
-      workflow padded with comment lines ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
-      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script writes
-      the job's marker and makes the pass): inlined in every job, the scripts once took a real
+    - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
+      Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
+      `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`), each written only when a step runs it, so
+      each step is one line. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
+      with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
+      repository's `info/exclude` (found with `git rev-parse --git-path`; a newline first when the last line lacks one,
+      and a warning rather than a failure when it can't write), so untracked-file checks don't see cigen's state; the
+      entries are anchored to the root, so state under a `working-directory` isn't covered. A job on Windows (or a
+      runner cigen can't resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets
+      `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job get the scripts inline. A
+      `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them; whether a Windows job could then use them is
+      untested. The install step passes its version, and `install.sh` fails on another (`tests/workflow_size.rs`,
+      `install.rs`'s tests). `cigen generate` refuses a workflow over GitHub's 512,000-byte limit on a workflow file
+      (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with `cigen generate --format json`, not validate,
+      as the way to get it as data; measured on 5 Dec 2026: a one-job workflow padded with comment lines ran at 512,000
+      bytes and not at 512,001) and warns `workflow_size` at 90% (`src/workflow_size.rs`, `tests/workflow_size.rs`;
+      `tests/github_record_script.rs` checks the record script writes the job's marker and makes the pass): inlined in
+      every job, the scripts once took a real
       repository's workflow past the limit.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
@@ -502,7 +516,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
   (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves
   `install.sh` at `https://cigen.dev/install.sh` (`docs/src/lib/install-script.mjs` copies it into the build), and
-  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with the next release after 0.2.0. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
+  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with 0.2.1. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
@@ -690,6 +704,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   target and its pin; `explain` lists it by its pin. The link, step and module cases are in
   `tests/submodule_links_and_steps.rs`; `tests/submodule_outside_git.rs` checks that, outside git, a glob, a step word,
   a link and a local action reaching it each fail to hash; shared helpers are in `tests/support/submodule.rs`.
+- `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on untracked files
+  passes: cigen's state under `.cigen/` is excluded, the cigen an install job hands on (`.cigen/bin/`) included, in a
+  job without inputs too, on a run after a skipped one, and under `skip: planner`.
+- `tests/state_exclude.rs`: the exclude lines add each entry once, keep a last line without a newline whole, work
+  from a subdirectory, do nothing outside git, and warn rather than fail on a read-only `info/exclude`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other
@@ -738,6 +757,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   flow on GitHub and CircleCI (the expanded config names the instances, since the job graph resolves `needs`).
 - `tests/needs_always_run_circleci.rs`: on CircleCI a job whose need has no inputs gets no pass flow, and an approval
   job passes its needs through (a no-inputs job before it still stops the skip).
+- `tests/no_inputs_need_warning.rs`: `cigen generate` warns once for a no-inputs job that jobs with inputs need,
+  counting each matrix instance and jobs that need it through others, but not an approval job or a reusable workflow
+  caller, with the code `no_inputs_need` in JSON.
 - `tests/needs_always_run.rs`: in mockci, a job whose need has no inputs, directly or two levels up, runs on a commit
   that changes none of its inputs, under `skip: in_job` and under the planner.
 - `tests/stage_needs_hashed.rs`: a job in a stage that needs another stage gets a new `cigen hash` when a job in that
@@ -847,6 +869,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
   planned; only a trusted trigger on `save_branch` saves the store (never `pull_request_target`, `issue_comment` or
   `workflow_run` on `main`); and two jobs save under different keys.
+- `tests/module_kache_remote.rs`: with a `remote`, only a push to `save_branch` names the write environment and gets
+  its keys and `save-cache: true`; another branch, a pull request, a schedule, and `pull_request_target` and
+  `workflow_run` on `main` get the repository's read-only keys; a fork's pull request gets no keys and goes green; a
+  change to the bucket, endpoint or prefix reruns the job; a job that sets its own `environment` is refused.
+- `tests/mockci_environments.rs`: mockci's environments: an environment named by an expression replaces only its own
+  secrets, a name of `''` names none, and a fork gets no secrets.
 - `tests/module_placement.rs`: on GitHub and CircleCI, a job step before `- modules: [ruby]` runs before the ruby
   module's install, the skip check runs before both, a skipped job runs neither (on CircleCI the planner leaves it
   out), and moving the marker reruns the job.
@@ -985,8 +1013,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 8. Resolved (PR #19, #22): the README and the docs site described old keys and features that don't exist.
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
-10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs cigen v0.2.0 with `install.sh`, so
-    it can't be built until v0.2.0 is released. With act's default image, jobs in a
+10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs the cigen release its Dockerfile's
+    `CIGEN_VERSION` names (0.2.0) with `install.sh`. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
     because the runner provides Node to container jobs.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
@@ -1052,7 +1080,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     (until #73 the key had no branch, and a pass on any branch was reused on `main`). But CircleCI's cache is shared
     by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
     `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
-    is always `main`.
+    is always `main`. The same holds for the kache module's remote on CircleCI: a branch that edits its own config can
+    drop the read-only setting, so with write keys the bucket's policy is the only boundary. Restricting them to
+    `save_branch` with a context doesn't work: cigen attaches a job's contexts to every run, and a context restricted
+    to one branch fails every other branch's workflow as unauthorized.
 29. Resolved (PR #99): on CircleCI, a job with `parallelism` never recorded a pass, so it always ran: each container
     would save its own cache, and one container passing doesn't mean the job did.
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
@@ -1068,12 +1099,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     hash (`--hash`, from `JOB_HASH` on GitHub and the hash file on CircleCI), it records nothing and warns
     (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with `parallelism` records through its
     `cigen_record_<job>` job: each container persists its `update-hashes` to the workspace
-    (`/tmp/cigen/gate/<job>.toolchains/<node>`), and the recorder checks every container's, recording nothing if one is
-    missing or differs. A toolchain file must name a `channel` (the module
-    refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
-    keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
-    resolved. Replay resolves by commit date, not push time, and
-    needs the release list (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
+    (`/tmp/cigen/gate/<job>/toolchains/<node>`, below its gate markers, which the gate counts alone), and the recorder
+    checks every container's, recording nothing if one is missing or differs. A toolchain file must name a `channel`
+    (the module refuses one that doesn't), and the install step runs `rustup update` on it, since
+    `rustup toolchain install` keeps an older channel the runner image already has. Toolchains installed by a step, not
+    the module, aren't resolved. Replay resolves by commit date, not push time, and needs the release list
+    (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
     `nodejs.org/dist/index.json`, with the same limits. Image tags resolve to digests, with the limits in known
     problem 1. The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
     passed.
@@ -1167,5 +1198,5 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 ## Next
 
-More modules: an S3-compatible store (and kache's remote store on it); the `narrow_inputs`
+More modules: an S3-compatible pass store; the `narrow_inputs`
 opt-in is in review (PR #26). See "Modules" in DIRECTION.md.

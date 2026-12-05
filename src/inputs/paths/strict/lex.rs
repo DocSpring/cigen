@@ -42,9 +42,11 @@ pub(super) struct Word {
     pub expansions: Vec<std::ops::Range<usize>>,
 }
 
-/// Characters a literal word may hold unquoted.
+/// Characters a literal word may hold unquoted. A `!` is plain text in a script (`!=`): history
+/// expansion is off outside an interactive shell, a lone `!` before a blank is negation (an
+/// operator), and extglob's `!(…)` needs a `(`, which ends a word.
 fn literal_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || "_-./:=@+,~^%".contains(c)
+    c.is_ascii_alphanumeric() || "_-./:=@+,~^%!".contains(c)
 }
 
 /// The tokens of `text`, or what the grammar doesn't read and where.
