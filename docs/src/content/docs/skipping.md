@@ -241,7 +241,7 @@ still judges the jobs alone. There's no hosted store yet: VisualCI's is planned,
 ### Jobs the planner leaves out
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
-they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that run GitHub's own matrix
+they have `inputs`): jobs with `skip: in_job`, jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
 (`github: { strategy }`), jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a
 Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the
 `cigen_install` job.
@@ -262,14 +262,35 @@ needs, and plans the job like any other.
 
 #### Checkout options
 
-The planner hashes the files its own checkout gives, so it plans a job only when the job's checkout gives the same files:
+The planner hashes the files its own checkout gives, at the commit the workflow runs for, so it plans a job only when
+the job's checkout gives the same files and nothing else the job might read:
 
-- Options that don't change the files (`fetch-depth`, `fetch-tags`, `persist-credentials`, `clean`, `show-progress`,
-  `set-safe-directory`, `token` and the `ssh-*` options, `github-server-url`) never keep a job out.
-- Options that change them (`ref`, `lfs`, `submodules`, `sparse-checkout`, `sparse-checkout-cone-mode`, `filter`) are
-  fine when every job the planner plans sets the same ones: the planner then checks out with them too. When planned
-  jobs disagree, the planner checks out the default way and leaves out every job that sets any.
-- A job whose checkout sets `path` or `repository`, or an option cigen doesn't know, is always left out.
+- Options that don't change the files (`persist-credentials`, `show-progress`, `set-safe-directory`, `token` and the
+  `ssh-*` options), and the defaults written out (a positive `fetch-depth`, `fetch-tags: false`, `clean: true`), never
+  keep a job out.
+- `lfs`, `submodules` and `filter` are fine when every job the planner plans sets the same values: the planner then
+  checks out with them too. When planned jobs disagree, the planner checks out the default way and leaves out every job
+  that sets any. A value from an expression (`${{ env.LFS }}`) always runs the job (below).
+- These always leave a job out:
+  - `ref`: the job checks out another commit, while its steps come from this commit's workflow, so a hash of the ref's
+    files could skip a job that has changed;
+  - `path`, `repository` or `github-server-url`: the job's files are another tree, or elsewhere;
+  - `sparse-checkout` (or `sparse-checkout-cone-mode`): the job has only some of the files;
+  - `fetch-depth: 0` (or any value but a positive number) and `fetch-tags: true`: the job may read history or tags
+    (`git describe`, release notes), which no input covers;
+  - `clean: false`: a self-hosted runner may leave an earlier run's files in the workspace;
+  - an option cigen doesn't know.
+
+`ref`, `path`, `repository`, `github-server-url` and `sparse-checkout`, and an expression in any option but the ones
+that never change the files and the history options (`token: ${{ secrets.TOKEN }}` is fine), also turn off a job's own
+skip under `skip: in_job`: its hash would read another commit's files, or not all of this one's, and a change to the
+job could skip on an old pass. Such a job runs on every commit in both modes, and so does every job that needs it,
+directly or through other jobs, as with [a job without inputs](#jobs-that-need-a-job-without-inputs).
+
+`submodules: true` has a limit today: a job's hash covers the repository's own files, not what's inside its submodules,
+so a commit that only moves a submodule to another commit can skip a job that uses it. Listing the submodule's files in
+`inputs` doesn't help: `cigen hash` reads the files the repository's git tracks, and a submodule's files aren't among
+them. This is true with or without the planner.
 
 When the planner can plan none of a workflow's jobs, the workflow gets no planner and every job runs on every commit.
 `cigen generate` and `cigen validate` warn about it and give each job's reason (`cigen validate --format json` lists the
@@ -393,12 +414,22 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 
 - An unchanged tree skips.
 - A changed input, or a changed job definition, runs.
+- A job that needs a job without `inputs`, directly or through other jobs, runs on every commit.
 - A failed job records no pass, so the next run tries again.
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
+
+## Jobs that need a job without inputs
+
+A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
+needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own
+`inputs` look. `cigen plan --local` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
+`inputs` to let both skip. A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it
+only builds the cigen the other jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
+hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## Limits today
 

@@ -72,6 +72,8 @@ const UPLOAD_INPUTS: &[&str] = &[
 /// options would put other files in the workspace, so they're refused rather than ignored.
 const CHECKOUT_INPUTS: &[&str] = &[
     "ref",
+    "sparse-checkout",
+    "sparse-checkout-cone-mode",
     "fetch-depth",
     "fetch-tags",
     "persist-credentials",
@@ -214,6 +216,7 @@ fn checkout(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionR
         &["checkout", "--quiet", "--force", "--detach", &commit],
         &ctx.workspace,
     )?;
+    sparse(with, ctx)?;
     crate::git::run(&["clean", "--quiet", "-ffdx"], &ctx.workspace)?;
     for (destination, source) in &ctx.sim.files {
         let target = ctx.workspace.join(destination);
@@ -221,6 +224,40 @@ fn checkout(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionR
         make_executable(&target)?;
     }
     Ok(ActionResult::ok(format!("checked out {commit}")))
+}
+
+/// `sparse-checkout`, as the action does it: a list of patterns, one per line, in cone mode
+/// (directories, plus every file at the root) unless `sparse-checkout-cone-mode` is false. A
+/// checkout without it undoes an earlier sparse one in the same job.
+fn sparse(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<()> {
+    let patterns: Vec<&str> = with
+        .get("sparse-checkout")
+        .map(|text| {
+            text.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if patterns.is_empty() {
+        if with.contains_key("sparse-checkout-cone-mode") {
+            bail!("`sparse-checkout-cone-mode` needs `sparse-checkout`");
+        }
+        if ctx.workspace.join(".git/info/sparse-checkout").exists() {
+            crate::git::run(&["sparse-checkout", "disable"], &ctx.workspace)?;
+        }
+        return Ok(());
+    }
+    let cone = !with.contains_key("sparse-checkout-cone-mode")
+        || boolean_input(with, "sparse-checkout-cone-mode")?;
+    let mut args = vec![
+        "sparse-checkout",
+        "set",
+        if cone { "--cone" } else { "--no-cone" },
+    ];
+    args.extend(patterns);
+    crate::git::run(&args, &ctx.workspace)?;
+    Ok(())
 }
 
 fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionResult> {

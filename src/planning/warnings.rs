@@ -29,7 +29,9 @@ pub fn nothing_planned(
     for (name, jobs) in github_workflows(config, config_file, project_root)? {
         if !jobs
             .iter()
-            .any(|job| job.skip_mode == "planner" && job.skip_flow)
+            // Inputs, not `skip_flow`: a checkout that moves the tree turns the skip flow off,
+            // and such a job still asked to be planned.
+            .any(|job| job.skip_mode == "planner" && !job.source_files.is_empty())
         {
             continue;
         }

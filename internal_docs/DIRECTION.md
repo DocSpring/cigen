@@ -283,10 +283,12 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 ### Why it can't skip falsely
 
 - **One binary.** The planner and the jobs install the same pinned release, or take the same `cigen_install` artifact.
-- **The same files.** Options that change the checked-out files (`ref`, `lfs`, `submodules`, `sparse-checkout`,
-  `filter`) go into the planner's checkout when every planned job agrees on them; when they don't, the jobs that set any
-  always run. A job whose checkout the planner can't reproduce (another repository or `path`) always runs, with that as
-  the reason. Options that don't change the files (`fetch-depth`, `persist-credentials`) don't matter. Built.
+- **The same files, at the same commit.** `lfs`, `submodules` and `filter` go into the planner's checkout when every
+  planned job sets the same literal values; when they don't, the jobs that set any always run. A job whose checkout the
+  planner can't stand in for always runs, with that as the reason: another commit (`ref`), another tree (`repository`,
+  `path`, `github-server-url`), files left out (`sparse-checkout`), history or tags the job may read (`fetch-depth: 0`,
+  `fetch-tags: true`), leftover files (`clean: false`), or an option set from an expression. Options that don't change
+  the files (`persist-credentials`, `token`, a positive `fetch-depth`) don't matter. Built.
 - **Upstream changes reach downstream jobs.** A job's hash includes the hashes of the jobs it `needs`, so a changed
   build makes the tests that use its artifact run. Today's hash does this too (PR #30).
 - **Skips are closed under `needs`.** A job is skipped only if every job that needs it is skipped too, because a
@@ -1143,6 +1145,52 @@ check (sc-8527).
 - An unset value variable makes the job run, in the job's own hash step and in the setup job's plan.
 - A job using `pipeline.git.branch` that passed on `main` runs on a feature branch, which looks up `main`'s pass.
 - `pipeline.number` keeps the job always running.
+
+## Hardening the generated workflows (after 0.2.1)
+
+zizmor, run on cigen's own generated workflows, finds what every user's generated workflows have too: actions named
+by a moving tag (`actions/checkout@v4`), checkouts that leave the job's token in `.git/config`, jobs with no
+`permissions:`, and images named by a moving tag. Modules already pin their actions to commits (`src/modules/steps.rs`
+and each module's constants); the provider's own steps don't. Each change below rewrites every golden file, so each is
+its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that shrinks as each one lands.
+
+### Actions pinned to commits
+
+- One table in the GitHub provider names every action cigen writes itself (checkout, the skip cache's restore and
+  save, the artifact steps the install job uses): the full commit SHA, with the release tag beside it
+  (`actions/checkout@<sha> # <tag>` in the generated output, written as a YAML comment). Modules keep their own pins
+  and move into the same table, so one place lists every action cigen emits.
+- Renovate (or Dependabot) keeps the table current, from the tag in the comment, with a 7-day cooldown
+  (`minimumReleaseAge`, or Dependabot's `cooldown`), so a release that's withdrawn within a week never lands.
+- A test generates every fixture and fails on any `uses:` cigen wrote that isn't a full commit SHA. A user's own
+  `uses:` stays as written: cigen doesn't rewrite them, and zizmor on the user's side reports them.
+- Users update pins by upgrading cigen: a cigen release carries the table it was tested with.
+
+### Checkouts that don't keep the token
+
+- The checkouts cigen writes set `persist-credentials: false`, so later steps (and anything they run) can't push with
+  the job's token from `.git/config`.
+- A job that pushes turns it back on through its existing checkout options (`checkout: { persist-credentials: true }`),
+  which cigen passes through. This depends on how providers' PR #179 classifies checkout options: a
+  `persist-credentials` the user sets is the user's, and the default cigen adds is cigen's.
+
+### Least privilege, for cigen's own jobs only
+
+- cigen's own jobs (the planner, the gate, the install job, the steps the skip cache needs) get exactly the
+  permissions they use: `contents: read`, `actions: read` with an install job, `actions: write` where the GitHub cache
+  saves a pass, `id-token: write` for a pass store that checks the run's OIDC token. `store_permissions` already does
+  this for the planner and the gate.
+- A user's job is never changed silently. A job with no `permissions:` inherits the repository's default, and adding a
+  block takes away every permission it doesn't list, which would break deploys, release uploads and pull request
+  comments. cigen passes the user's `permissions:` through as written. Least privilege for users' jobs comes only as an
+  opt-in setting (or a warning on a job with no block), never as a default.
+
+### Images pinned by digest where cigen picks them
+
+- An image cigen chooses itself (CircleCI's setup job runs `cimg/base:<tag>`) is pinned by digest, in the same table,
+  kept current the same way.
+- A user's own images stay as written. Their digests are already hashed into the job's key (PR #163), so a moved tag
+  reruns the job; pinning them is the user's choice, which zizmor on their side reports.
 
 ## Order of work
 

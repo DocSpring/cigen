@@ -33,11 +33,23 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
-- Under `skip: planner`, a job's `checkout:` options keep it out of the plan only when they change the checked-out
-  files. `fetch-depth`, `persist-credentials` and the other options that don't no longer make it run on every commit.
-  Options that do (`ref`, `lfs`, `submodules`, `sparse-checkout`, `filter`) are shared by the planner's own checkout
-  when every planned job sets the same ones. When the planner can plan none of a workflow's jobs, `cigen generate` and
-  `cigen validate` warn and give each job's reason.
+- A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
+  `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
+  stays the same, and the dependent used to skip on a stale result. Under `skip: in_job` it gets no skip flow, and
+  the planner runs it with a reason that names the job without inputs. A need on the `cigen_install` job doesn't count, nor
+  does a CircleCI approval job, which the rule looks through to the jobs before it.
+  Give the needed job `inputs` to let both skip again.
+- A job whose `checkout:` sets `ref`, `path`, `repository`, `github-server-url` or `sparse-checkout`, or sets an option
+  that may change its files from an expression, now always runs, and so does every job that needs it. Its hash read the
+  ref's files, or not this commit's files, so a commit that changed the job could skip on an old pass, under
+  `skip: in_job` as well as the planner.
+- Under `skip: planner`, a job's `checkout:` options keep it out of the plan only when the planner can't stand in for
+  its checkout. `persist-credentials`, `token`, the `ssh-*` options and the defaults written out (a positive
+  `fetch-depth`, `fetch-tags: false`, `clean: true`) no longer make it run on every commit. `lfs`, `submodules` and
+  `filter` are shared by the planner's own checkout when every planned job sets the same literal values. `ref`,
+  `sparse-checkout`, `fetch-depth: 0`, `fetch-tags: true`, `clean: false`, `github-server-url` and a shared option set
+  from an expression still leave a job out, with a reason for each. When the planner can plan none of a workflow's
+  jobs, `cigen generate` and `cigen validate` warn (`nothing_planned`) and give each job's reason.
 - A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
   `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
   registry which digest a tag points to now (an anonymous manifest `HEAD`, which Docker Hub doesn't count as a pull),

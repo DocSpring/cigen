@@ -72,11 +72,15 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen_gate_<workflow>`. The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
-  and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
+  and always runs, jobs with `skip: in_job`, jobs with no inputs or with a need that has none, directly or through other jobs, jobs that run GitHub's own matrix, jobs whose checkout
   gives other files than its own (`src/planning/checkout.rs`: options that don't change the files, such as
-  `fetch-depth`, never count; options that do, such as `lfs` or `ref`, are shared by the planner's checkout when every
-  planned job sets the same ones, and leave out the jobs that set any when they don't; `path`, `repository` or an
-  unknown option always leave a job out), jobs with a run on a Windows runner or on a runner cigen can't resolve
+  `persist-credentials` or a positive `fetch-depth`, never count; `lfs`, `submodules` and `filter` are shared by the
+  planner's checkout when every planned job sets the same literal values, and leave out the jobs that set any when
+  they don't; `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `fetch-depth: 0`, `fetch-tags: true`,
+  `clean: false`, a shared option from an expression or an unknown option always leave a job out, since the planner
+  would hash another commit or tree than the job reads; `tests/planner_checkout_options.rs`, end to end for `ref` now
+  that mockci's checkout honours it; a job's hash doesn't cover what's inside its submodules, since `git ls-files`
+  doesn't recurse, so a submodule bump alone can skip a job with `submodules:`, planned or not), jobs with a run on a Windows runner or on a runner cigen can't resolve
   (`src/planning/os.rs`, which `cigen plan` shares: a Windows checkout has CRLF text where the planner's has LF, so its
   hash would never match; they check their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows job needs
   never skips. When it can plan none of a workflow's jobs, the workflow gets no planner, and `cigen generate` and
@@ -329,7 +333,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, or an expression in an option that may change the files), whose needs all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -643,7 +647,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against
   the project, in `cigen replay` and `cigen hash`; a commit its modules don't fit counts every job as ran.
 - `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs and to each cigen
-  `matrix:` instance (whose hash step passes its entry), but not to the `cigen_install` job.
+  `matrix:` instance (whose hash step passes its entry), but not to the `cigen_install` job, and an instance named like
+  the install job (under a default stage prefix) doesn't count as it. A job that needs a matrix job keeps its skip
+  flow on GitHub and CircleCI (the expanded config names the instances, since the job graph resolves `needs`).
+- `tests/needs_always_run_circleci.rs`: on CircleCI a job whose need has no inputs gets no pass flow, and an approval
+  job passes its needs through (a no-inputs job before it still stops the skip).
+- `tests/needs_always_run.rs`: in mockci, a job whose need has no inputs, directly or two levels up, runs on a commit
+  that changes none of its inputs, under `skip: in_job` and under the planner.
 - `tests/matrix_instances.rs`: in mockci, each instance of a `matrix:` job with `rust: { toolchain: '${{ matrix.rust
 }}' }` installs its own toolchain and skips on its own; changing one entry's toolchain reruns only that entry; a
   step, an input or a module file reruns every entry; `cigen hash --matrix` takes only an entry the matrix lists.
@@ -883,6 +893,17 @@ What the code does today, checked against the code in December 2026. Where cigen
     [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
+39. Reserved for PR #169; its text replaces this line.
+40. Reserved for PR #180; its text replaces this line.
+41. Reserved for PR #169; its text replaces this line.
+42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
+    or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
+    on the ref's old pass; `path`, `repository` and `github-server-url` (the hash read the workspace root, not the
+    checkout) and `sparse-checkout` (the hash missed what the sparse set leaves out, `.cigen/` included) did the same.
+    `src/checkout_options.rs` now lists those options, and an expression in any option that may change the files, once
+    for both modes: such a job gets no skip flow (`AlwaysRuns::CheckoutElsewhere`), every job that needs it always
+    runs, and the planner leaves it out with the same reason
+    (`tests/planner_checkout_options.rs`, both modes, `ref` and `sparse-checkout`).
 
 ## Next
 

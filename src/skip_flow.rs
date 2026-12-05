@@ -3,7 +3,9 @@
 //! (`JobDefinition.skip_flow`); `cigen replay` asks the same question, so its estimate counts a
 //! skip only where generated CI could make one.
 
-use crate::schema::CigenConfig;
+use crate::checkout_options::{TreeChange, tree_change};
+use crate::schema::{CigenConfig, Job};
+use std::collections::BTreeSet;
 use std::fmt;
 
 /// On CircleCI, a job with `parallelism` records its pass through a recorder job named with this
@@ -22,6 +24,12 @@ pub enum AlwaysRuns {
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
     NoInputs,
+    /// A job it needs, directly or further up, always runs (it has no `inputs`), and what that
+    /// job makes can change on any commit.
+    NeedAlwaysRuns,
+    /// Its `checkout:` options keep its hash from reading this commit's files
+    /// (`cigen::checkout_options`): a change could skip on an old pass.
+    CheckoutElsewhere(TreeChange),
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -30,6 +38,8 @@ impl fmt::Display for AlwaysRuns {
             Self::UnsupportedProvider => "only GitHub and CircleCI skip jobs",
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
+            Self::NeedAlwaysRuns => "a job it needs always runs",
+            Self::CheckoutElsewhere(change) => return change.fmt(f),
         })
     }
 }
@@ -38,6 +48,17 @@ impl fmt::Display for AlwaysRuns {
 /// `config`, either as written (a `matrix:` job) or as the core expands it for a provider (one
 /// job per matrix instance, whose hash step passes its entry to `cigen hash --matrix`).
 pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
+    own_skip_flow(config, job_id, provider, &mut BTreeSet::new())
+}
+
+/// `skip_flow`, with `seen` the jobs already checked on the way here (the loader rejects cycles
+/// in `needs`; this keeps a bug there from recursing forever).
+fn own_skip_flow(
+    config: &CigenConfig,
+    job_id: &str,
+    provider: &str,
+    seen: &mut BTreeSet<String>,
+) -> Result<(), AlwaysRuns> {
     if provider != "github" && provider != "circleci" {
         return Err(AlwaysRuns::UnsupportedProvider);
     }
@@ -54,76 +75,57 @@ pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(
     if job.inputs.is_empty() {
         return Err(AlwaysRuns::NoInputs);
     }
+    if let Some(change) = job
+        .checkout
+        .as_ref()
+        .and_then(|options| tree_change(options.iter().map(|(key, value)| (key.as_str(), value))))
+    {
+        return Err(AlwaysRuns::CheckoutElsewhere(change));
+    }
+    if !seen.insert(job_id.to_string()) {
+        return Ok(());
+    }
+    needs_skip(config, job, provider, seen)
+}
+
+/// Whether every job `job` needs can skip, as a job can only skip when each of them can: it uses
+/// what they made. The `cigen_install` job always runs, but every job in job mode needs it for
+/// cigen itself, so it doesn't count (it answers `InstallBuilder`). A CircleCI approval job
+/// (`type: approval`) has no steps and hands nothing on, so the walk goes through it to its own
+/// needs.
+fn needs_skip(
+    config: &CigenConfig,
+    job: &Job,
+    provider: &str,
+    seen: &mut BTreeSet<String>,
+) -> Result<(), AlwaysRuns> {
+    for need in &job.needs {
+        let result = match config.jobs.get(need) {
+            Some(approval) if is_approval(approval) => {
+                if seen.insert(need.clone()) {
+                    needs_skip(config, approval, provider, seen)
+                } else {
+                    Ok(())
+                }
+            }
+            _ => own_skip_flow(config, need, provider, seen),
+        };
+        match result {
+            Ok(()) | Err(AlwaysRuns::InstallBuilder) => {}
+            Err(_) => return Err(AlwaysRuns::NeedAlwaysRuns),
+        }
+    }
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{AlwaysRuns, skip_flow};
-    use crate::schema::{CigenConfig, CigenInstall, Job, JobMatrix};
-    use std::collections::BTreeMap;
-
-    fn job(inputs: &[&str]) -> Job {
-        let mut job: Job = serde_yaml::from_str("image: ubuntu-latest").expect("a job");
-        job.inputs = inputs.iter().map(|input| input.to_string()).collect();
-        job
-    }
-
-    fn config(jobs: Vec<(&str, Job)>) -> CigenConfig {
-        CigenConfig {
-            providers: vec!["github".into()],
-            jobs: jobs.into_iter().map(|(id, job)| (id.into(), job)).collect(),
-            ..CigenConfig::default()
-        }
-    }
-
-    #[test]
-    fn a_github_job_with_inputs_gets_one() {
-        let config = config(vec![("test", job(&["src/**"]))]);
-        assert_eq!(skip_flow(&config, "test", "github"), Ok(()));
-    }
-
-    #[test]
-    fn github_and_circleci_generate_one() {
-        let config = config(vec![("test", job(&["src/**"]))]);
-        assert_eq!(skip_flow(&config, "test", "circleci"), Ok(()));
-        assert_eq!(
-            skip_flow(&config, "test", "gitlab"),
-            Err(AlwaysRuns::UnsupportedProvider)
-        );
-    }
-
-    #[test]
-    fn a_job_with_no_inputs_always_runs() {
-        let config = config(vec![("audit", job(&[]))]);
-        assert_eq!(
-            skip_flow(&config, "audit", "github"),
-            Err(AlwaysRuns::NoInputs)
-        );
-    }
-
-    #[test]
-    fn the_install_job_always_runs() {
-        let mut config = config(vec![("build_cigen", job(&["src/**"]))]);
-        config.cigen_install = CigenInstall::Job("build_cigen".into());
-        assert_eq!(
-            skip_flow(&config, "build_cigen", "github"),
-            Err(AlwaysRuns::InstallBuilder)
-        );
-    }
-
-    #[test]
-    fn a_cigen_matrix_job_skips_as_written_and_expanded() {
-        let mut matrix = job(&["src/**"]);
-        matrix.matrix = Some(JobMatrix::Dimensions(BTreeMap::from([(
-            "rust".to_string(),
-            vec!["stable".into()],
-        )])));
-        let mut instance = job(&["src/**"]);
-        instance.matrix_entry = BTreeMap::from([("rust".to_string(), "stable".to_string())]);
-        let config = config(vec![("test", matrix), ("test-stable", instance)]);
-        for id in ["test", "test-stable"] {
-            assert_eq!(skip_flow(&config, id, "github"), Ok(()));
-        }
-    }
+/// Whether `job` is a CircleCI approval job (`circleci: { type: approval }`).
+fn is_approval(job: &Job) -> bool {
+    job.circleci
+        .as_ref()
+        .and_then(|block| block.get("type"))
+        .and_then(serde_yaml::Value::as_str)
+        == Some("approval")
 }
+
+#[cfg(test)]
+mod tests;

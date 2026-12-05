@@ -1,11 +1,13 @@
 //! A job's `checkout:` options and the GitHub planner (`skip: planner`). The planner hashes the
 //! files its own checkout gives, so it can plan a job only when the job's checkout gives the same
-//! files: options that leave the files alone never stop it, options that change them need every
-//! planned job to agree (and then the planner checks out with them too), and when nothing can be
-//! planned, `cigen generate` and `cigen validate` say why.
+//! files at the same commit: options that leave the files alone never stop it, `lfs`,
+//! `submodules` and `filter` need every planned job to agree (and then the planner checks out
+//! with them too), everything else (`ref`, `sparse-checkout`, history, `path`, …) leaves the job
+//! out, and when nothing can be planned, `cigen generate` and `cigen validate` say why.
 
 mod support;
 
+use cigen_mockci::Outcome;
 use serde_json::Value as Json;
 use serde_yaml::Value;
 use support::fixture_repo::FixtureRepo;
@@ -61,7 +63,7 @@ fn planner_checkout(repo: &FixtureRepo) -> Option<Value> {
 #[test]
 fn options_that_leave_the_files_alone_keep_a_job_planned() {
     let repo = fixture_with(
-        "        checkout:\n          fetch-depth: 0\n          persist-credentials: false\n",
+        "        checkout:\n          fetch-depth: 1\n          persist-credentials: false\n          clean: true\n",
         "",
     );
     assert_eq!(
@@ -108,45 +110,135 @@ fn a_job_whose_options_change_the_files_is_left_out_when_the_others_check_out_di
     );
 }
 
-#[test]
-fn when_every_planned_job_agrees_the_planner_checks_out_with_their_options() {
+/// The planner fixture's three jobs, every one checking out with `checkout` (config text,
+/// indented as a job's keys).
+fn every_job_checks_out_with(checkout: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
-        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
-         build:\n        image: rust:latest\n        inputs: ['src/**']\n        \
-         checkout:\n          lfs: true\n          fetch-depth: 0\n        \
-         steps:\n          - run: { name: Build, command: sh src/build.sh }\n      \
-         docs:\n        image: rust:latest\n        inputs: ['docs/**']\n        \
-         checkout:\n          lfs: true\n        \
-         steps:\n          - run: { name: Build docs, command: sh docs/build.sh }\n",
+        &format!(
+            "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+             build:\n        image: rust:latest\n        inputs: ['src/**', 'Cargo.toml']\n{checkout}        \
+             steps:\n          - run: {{ name: Build, command: sh src/build.sh }}\n      \
+             test:\n        image: rust:latest\n        needs: [build]\n        \
+             inputs: ['src/**', 'tests/**']\n{checkout}        \
+             steps:\n          - run: {{ name: Run tests, command: sh tests/test.sh }}\n      \
+             docs:\n        image: rust:latest\n        inputs: ['docs/**']\n{checkout}        \
+             steps:\n          - run: {{ name: Build docs, command: sh docs/build.sh }}\n"
+        ),
     )
     .write("src/build.sh", "echo building\n")
+    .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
+    .write("tests/test.sh", "echo testing\n")
     .write("docs/build.sh", "echo docs\n")
     .generate();
-    assert_eq!(
-        reason_of(&repo, "build").0,
-        "looks_up",
-        "{:?}",
-        reasons(&repo)
-    );
-    assert_eq!(reason_of(&repo, "docs").0, "looks_up");
-    // `lfs` changes the files, so the planner shares it; `fetch-depth` doesn't, so it doesn't.
-    let with = planner_checkout(&repo).expect("the planner checks out with `lfs`");
-    assert_eq!(serde_yaml::to_string(&with).unwrap(), "lfs: true\n");
+    repo
 }
 
 #[test]
-fn a_checkout_elsewhere_or_with_an_unknown_option_is_never_planned() {
-    let repo = fixture_with("        checkout:\n          path: app\n", "");
-    let (verdict, reason) = reason_of(&repo, "test");
-    assert_eq!(verdict, "runs");
-    assert!(reason.contains("sets `path` or `repository`"), "{reason}");
+fn when_every_planned_job_agrees_the_planner_checks_out_with_their_options() {
+    let repo = every_job_checks_out_with(
+        "        checkout:\n          lfs: true\n          submodules: recursive\n          \
+         fetch-depth: 1\n",
+    );
+    for job in PLANNED {
+        assert_eq!(reason_of(&repo, job).0, "looks_up", "{:?}", reasons(&repo));
+    }
+    // `lfs` and `submodules` change the files, so the planner shares them; `fetch-depth`
+    // doesn't, so it doesn't.
+    let with = planner_checkout(&repo).expect("the planner checks out with the shared options");
+    assert_eq!(
+        serde_yaml::to_string(&with).unwrap(),
+        "lfs: true\nsubmodules: recursive\n"
+    );
 
-    let repo = fixture_with("        checkout:\n          new-option: x\n", "");
-    let (verdict, reason) = reason_of(&repo, "test");
-    assert_eq!(verdict, "runs");
-    assert!(reason.contains("an option cigen doesn't know"), "{reason}");
+    // Planned, each still runs when its inputs change.
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    let first = run(&mut sim, &push(&sha));
+    green(&first);
+    assert_eq!(ran(&first), PLANNED, "{first}");
+    let second = run(&mut sim, &push(&sha));
+    green(&second);
+    assert!(ran(&second).is_empty(), "{second}");
+    let sha = change(&repo, "tests/test.sh", "echo testing again\n");
+    let changed = run(&mut sim, &push(&sha));
+    green(&changed);
+    assert_eq!(ran(&changed), ["build", "test"], "{changed}");
+    let sha = change(&repo, "docs/build.sh", "echo docs again\n");
+    let changed = run(&mut sim, &push(&sha));
+    green(&changed);
+    assert_eq!(ran(&changed), ["docs"], "{changed}");
+}
+
+#[test]
+fn options_that_change_the_commit_tree_or_history_leave_a_job_out() {
+    let cases = [
+        ("ref: main", "sets `ref`"),
+        (
+            "ref: ${{ github.event.pull_request.head.sha }}",
+            "sets `ref`",
+        ),
+        ("sparse-checkout: src", "sets `sparse-checkout`"),
+        ("sparse-checkout-cone-mode: false", "sets `sparse-checkout`"),
+        ("fetch-depth: 0", "fetches history or tags"),
+        ("fetch-tags: true", "fetches history or tags"),
+        ("clean: false", "sets `clean: false`"),
+        (
+            "github-server-url: https://git.example.com",
+            "`github-server-url`",
+        ),
+        ("lfs: ${{ env.LFS }}", "from an expression"),
+    ];
+    for (option, expected) in cases {
+        let repo = fixture_with(&format!("        checkout:\n          {option}\n"), "");
+        let (verdict, reason) = reason_of(&repo, "test");
+        assert_eq!(verdict, "runs", "{option}: {reason}");
+        assert!(reason.contains(expected), "{option}: {reason}");
+        // The planner's checkout takes none of them.
+        assert_eq!(planner_checkout(&repo), None, "{option}");
+    }
+}
+
+/// The review's case: a job checks out a fixed ref, and a later commit changes the job's step.
+/// Its hash read the ref's files, not the commit's, so the new commit's run skipped a job that
+/// now fails: under the planner, which checked out that ref too, and in the job's own skip flow.
+/// A sparse checkout is the same: the hash missed `.cigen/`, which it leaves out. Such a job has
+/// no skip flow and the planner leaves it out, so it runs (mockci's checkout honours `ref` and
+/// `sparse-checkout`). The ref is a tag on the first commit; a branch such as `main` checked out
+/// by a pull request's run is the same case.
+#[test]
+fn a_job_whose_checkout_moves_the_tree_runs_when_its_config_changes_in_both_modes() {
+    for checkout in ["ref: stable", "sparse-checkout: tests"] {
+        for mode in ["planner", "in_job"] {
+            let repo = fixture_with(&format!("        checkout:\n          {checkout}\n"), "");
+            let config = std::fs::read_to_string(repo.path().join(".cigen/config.yml")).unwrap();
+            let config = config.replace("skip: planner", &format!("skip: {mode}"));
+            repo.write(".cigen/config.yml", &config).generate();
+            let mut sim = simulator(&repo);
+            let sha = repo.commit("initial");
+            repo.git_output(&["tag", "stable"]);
+            let first = run(&mut sim, &push(&sha));
+            assert_eq!(
+                first.job("test").result,
+                Outcome::Success,
+                "{checkout} {mode}: {first}"
+            );
+
+            repo.write(
+                ".cigen/config.yml",
+                &config.replace("command: sh tests/test.sh", "command: exit 1"),
+            )
+            .generate();
+            let sha = repo.commit("break the test job");
+            let broken = run(&mut sim, &push(&sha));
+            assert_eq!(
+                broken.job("test").result,
+                Outcome::Failure,
+                "{checkout} {mode}: {broken}"
+            );
+        }
+    }
 }
 
 /// Every job checks out elsewhere, so the planner plans none of them.
@@ -163,7 +255,7 @@ fn nothing_planned() -> FixtureRepo {
     repo
 }
 
-const WARNING: &str = "warning: workflow `ci` has `skip: planner`, but the planner can plan none of its jobs, so it gets no planner and every job runs every time:\n  - `build`: its checkout sets `path` or `repository`";
+const WARNING: &str = "warning: workflow `ci` has `skip: planner`, but the planner can plan none of its jobs, so it gets no planner and every job runs every time:\n  - `build`: its checkout sets `path`, `repository` or `github-server-url`";
 
 #[test]
 fn generate_and_validate_say_why_nothing_is_planned() {
