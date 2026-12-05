@@ -150,7 +150,9 @@ workflows:
 When the job finds its pass and skips, each step inside a `parallel:` group gets the skip condition; `wait:`, `wait-all:`
 and `cancel:` steps get none, as GitHub doesn't allow `if:` on them, and they wait for or stop steps that were skipped. A
 background step that fails fails the job only at the next wait, so a job that runs a step in the background gets a
-`wait-all:` step before it records its pass. mockci doesn't simulate step groups or background steps yet.
+`wait-all:` step before it records its pass. cigen's end-to-end tests run such a job in mockci, its GitHub Actions
+simulator, in both skip modes: the wait brings in the background step's results, a rerun skips, and a background
+failure records no pass.
 
 ## Commands
 
