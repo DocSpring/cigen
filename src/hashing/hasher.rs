@@ -128,12 +128,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         hasher.update(workflow_settings.as_bytes());
 
         let derived = inputs::derive(config, job_id, base_dir)?;
-        for (label, json) in &derived.config {
-            hasher.update(b"\0derived\0");
-            hasher.update(label.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(json.as_bytes());
-        }
+        super::derived_config::update(&mut hasher, &derived.config);
         for rel in &derived.files {
             let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;
             hasher.update(b"\0file\0");

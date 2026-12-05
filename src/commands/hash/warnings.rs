@@ -98,7 +98,11 @@ mod tests {
     #[test]
     fn only_a_different_planned_hash_warns() {
         assert_eq!(expect_warning("test", None, "abc", &[]), None);
-        assert_eq!(expect_warning("test", Some(""), "abc", &[]), None, "no plan");
+        assert_eq!(
+            expect_warning("test", Some(""), "abc", &[]),
+            None,
+            "no plan"
+        );
         assert_eq!(expect_warning("test", Some("abc"), "abc", &[]), None);
         let warning = expect_warning("test", Some("def"), "abc", &[]).unwrap();
         assert!(warning.starts_with("::warning title="), "{warning}");
