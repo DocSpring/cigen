@@ -614,11 +614,11 @@ For each toolchain it reads the start of the manifest checksum rustup kept when 
 exits 0 when every one matches, or when the file names none. On a mismatch, or when it can't tell, it prints a
 warning annotation naming the toolchain and both checksums and exits 1, and the generated record step then records
 nothing, so the job runs again next time. A missing or unreadable file can't tell: the hash step always writes one, so
-something removed it. Nor can a file that names another hash, or an empty `--hash`. The job's own result doesn't change. Generated workflows run it in each module job's record
-step, with the file outside the checkout (`$RUNNER_TEMP` on GitHub, `$TMPDIR` on CircleCI), where a `git clean`
-doesn't reach it. A CircleCI job with `parallelism` records through a separate job: each container saves rustup's
-`update-hashes` to the workspace, and the recorder checks every container's against the file, recording nothing if any
-is missing or differs.
+something removed it. Nor can a file that names another hash, or an empty `--hash`. The job's own result doesn't
+change. Generated workflows run it in each module job's record step, with the file outside the checkout
+(`$RUNNER_TEMP` on GitHub, `$TMPDIR` on CircleCI), where a `git clean` doesn't reach it. A CircleCI job with
+`parallelism` records through a separate job: each container saves rustup's `update-hashes` to the workspace, and the
+recorder checks every container's against the file, recording nothing if any is missing or differs.
 
 ## `cigen replay`
 
