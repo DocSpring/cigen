@@ -128,6 +128,9 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`           |
 | `error`                    | Any other failure                                                         |
 
+`module_placement` is for a `- modules:` step that parses but can't be placed. One that doesn't parse
+(`- modules: node`, or `modules: all` beside another key) is an `invalid_value` at the job.
+
 ## `cigen generate`
 
 Loads the config, checks it, and writes the generated files.

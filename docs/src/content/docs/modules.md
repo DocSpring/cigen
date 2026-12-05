@@ -80,6 +80,10 @@ a module the job doesn't list, places a module twice, is in a job with no module
 a module before one it needs (`playwright` before `node`, including a `playwright` left unplaced, so first, while `node`
 is placed later). A `- modules:` step has no other keys, so a CircleCI command named `modules` needs another name.
 
+A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which
+waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before the steps that use them: with
+`- modules: all` last, setup-node, setup-ruby and the services wait run after the job's own steps.
+
 Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
 the job's file and the fix. From 0.2.1 (unreleased, on `main`), it expands each module for every provider the config
