@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: cigen validate, generate, hash, explain, expand, plan and replay, with every option.
+description: cigen validate, generate, hash, explain, expand, modules, plan and replay, with every option.
 ---
 
 ```text
@@ -252,7 +252,104 @@ The YAML loads to the same config as the directory, but comments aren't kept. Co
 stay as references (`- setup`): expanding them into steps is the provider's job. The config is checked first, so a
 config with problems prints the same errors as `cigen validate` and nothing on stdout.
 
+## `cigen modules`
+
+From 0.2.1 (unreleased, on `main`). Lists the [modules](/docs/modules/) a job can name under `modules:`, or shows one:
+its parameters with their defaults and meanings, then its README. It reads the registry the module docs are generated
+from, so it always matches the cigen you run, and needs no config.
+
+```sh
+cigen modules list
+cigen modules show rust
+cigen modules list --format json   # {modules: [{name, summary, family, providers, requires, parameters}]}
+cigen modules show node --format json   # the same fields for one module, plus readme
+```
+
+```text
+$ cigen modules list
+kache: Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time.
+  family: none; providers: circleci, github; needs first: rust
+  parameters: version, save_branch
+…
+```
+
+Each parameter has a `name`, a `default` and a `meaning`, as the module's README documents it. `family` is the
+toolchain whose pins and lockfiles the module adds to a job's inputs (`null` for none), and `requires` lists the
+modules a job must name before this one. The files a module adds to a job's hash depend on its parameters and the
+project: `cigen explain <job>` shows them. An unknown name is an error that suggests the closest module.
+
+| Option              | What it does      |
+| ------------------- | ----------------- |
+| `--format <format>` | `text` or `json`. |
+
 ## `cigen plan`
+
+Run with no options, `cigen plan` shows on your machine what the GitHub planner would do with each job. With the
+options below, it runs the steps of a planner in CI.
+
+### Locally
+
+From 0.2.1 (unreleased, on `main`). `cigen plan` reads the config, works out the jobs the GitHub provider would
+generate, and prints, workflow by workflow, each job with its hash and what the planner does with it. Each job comes
+after the jobs it needs. It changes nothing and reads no pass store: the GitHub Actions cache can't be read from your
+machine. So a job that the planner looks up is shown with its key and the conditions it runs under, never as skipped.
+
+```sh
+cigen plan
+cigen plan --workflow ci --format json   # one workflow, as data
+```
+
+```text
+Workflow `ci` (planned by `cigen_plan`)
+  build: looks up cigen/1/0/build/9c1e…
+    runs unless a pass is recorded under its key, and runs anyway if `test` runs (it needs this job)
+  docs: looks up cigen/1/0/docs/41d0…
+    runs unless a pass is recorded under its key
+  notify: runs
+    it has no inputs to check
+  test: looks up cigen/1/0/test/b7a2…
+    runs unless a pass is recorded under its key
+
+The pass store isn't read locally: a job that looks up its key skips only if CI finds a pass there.
+```
+
+The jobs it plans, their hashes and their keys are the ones the generated `cigen_plan` job computes, from the same code;
+`cigen explain <job>` shows what a hash covers. It plans only GitHub Actions workflows (a config without the `github`
+provider is an error that says so), and takes no pipeline values, since GitHub Actions has none.
+
+What the verdicts and reasons mean:
+
+| Verdict          | Reason                                                                                     | What it means                                                                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `looks up <key>` | runs unless a pass is recorded under its key                                               | The planner looks the key up. A pass there skips the job; none runs it. Except that every job runs on a scheduled run, a re-run of all jobs, and a manual run with `cigen_force`. |
+| `looks up <key>` | ... and runs anyway if `<job>` runs (it needs this job)                                    | A job that needs it is planned too. If that job runs, this one runs as well, since a skipped job leaves no outputs or artifacts behind.                                           |
+| `runs`           | `<job>` needs it and runs                                                                  | A job that always runs needs it, directly or through other jobs, so it runs whatever the store holds.                                                                             |
+| `runs`           | cigen can't hash it, so it runs: `<error>`                                                 | Its hash failed (a missing file, a toolchain that can't be resolved). The planner gives it a key no pass is recorded under.                                                       |
+| `runs`           | it has no inputs to check                                                                  | It has no `inputs`, so nothing tells cigen whether it passed before.                                                                                                              |
+| `runs`           | it builds the cigen the planner runs                                                       | The [`cigen_install`](/docs/install/) job: the planner waits for it.                                                                                                              |
+| `runs`           | it runs GitHub's own matrix, so each entry checks its own pass                             | A job with a GitHub `strategy.matrix` isn't planned; each entry looks itself up once it starts.                                                                                   |
+| `runs`           | its checkout options differ from the planner's                                             | The planner hashes the project as its own checkout sees it, so a job checked out differently isn't planned.                                                                       |
+| `runs <key>`     | `` `skip: in_job` ``: it starts, then skips its steps if a pass is recorded under its key  | A [`skip: in_job`](/docs/skipping/) job gets a runner, then looks itself up. `<runner.os>` in the key is the runner's OS, filled in on the runner.                                |
+| `runs`           | the workflow runs only on `schedule`, and a scheduled run runs every job                   | The workflow's `on:` names only `schedule`, and a scheduled run never skips, in the planner or in the job.                                                                        |
+| `decides itself` | its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs | The planner leaves it and its `if` alone, and it doesn't make the jobs it needs run.                                                                                              |
+
+A workflow with no job to plan has no planner, and says so. The jobs cigen adds (`cigen_plan`, `cigen_gate`) aren't
+listed. A job with GitHub's own matrix shows no hash: each entry hashes with its entry.
+
+CI hashes the committed files of a git checkout, so `cigen plan` warns when its keys may not be CI's: outside a git
+repository, and when tracked files differ from the last commit (edited, deleted or staged; untracked files aren't
+inputs). A job whose input you deleted can't hash locally and shows as running, though CI, hashing the commit, may
+still skip it. Commit to see CI's keys. The flags only a CI planner reads (`--hit`, `--github-job`, `--event` and the
+rest) are errors without `--github-hashes` or `--github-decide`, and `--workflow` and `--format` are errors with them.
+
+| Option              | What it does                                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--workflow <name>` | Plan only this workflow.                                                                                                      |
+| `--format json`     | Print `{workflows: [{name, planner, jobs: [{id, config_id, planned, matrix, hash, key, verdict, runs_if, reason, needs}]}]}`. |
+| `--config <path>`   | The config. Default: the one in `--base-dir`.                                                                                 |
+| `--base-dir <dir>`  | The project root that inputs are relative to. Default `.`.                                                                    |
+
+### On CircleCI
 
 The two halves of a CircleCI setup job that skips jobs which already passed. From 0.2.1 (unreleased, on `main`), the
 CircleCI provider's setup job calls both (see [skipping on CircleCI](/docs/skipping/#on-circleci)), and `--job` takes

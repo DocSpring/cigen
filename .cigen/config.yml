@@ -33,6 +33,16 @@ input_groups:
     - "docs/src/content/blog/**/*.md"
     - "docs/src/examples/*.yml"
 
+  # What prettier checks (.prettierignore leaves out the generated files), and what decides how.
+  prettier:
+    - "**/*.md"
+    - "**/*.yml"
+    - "**/*.yaml"
+    - ".prettierrc"
+    - ".prettierignore"
+    - "package.json"
+    - "pnpm-lock.yaml"
+
   docs:
     - "*.md"
     - "docs/**/*"

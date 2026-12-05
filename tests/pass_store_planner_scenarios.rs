@@ -107,7 +107,9 @@ fn whatever_the_store_does_wrong_every_job_runs_and_the_gate_stays_green() {
         "{:?}",
         recorded(&store)
     );
-    assert!(recorded(&store).len() >= before.len());
+    // `main`'s first passes are all still there.
+    let now = recorded(&store);
+    assert!(before.iter().all(|pass| now.contains(pass)), "{now:?}");
     assert!(ran(&run(&mut sim, &push(&sha))).is_empty());
 }
 
@@ -117,7 +119,12 @@ fn a_store_that_wont_keep_passes_leaves_the_gate_green_and_the_jobs_running() {
     let sha = repo.commit("initial");
     for mode in [Mode::OverQuota, Mode::NotRecorded] {
         store.set_mode(mode);
+        let sent = store.record_requests();
         let full = run(&mut sim, &push(&sha));
+        assert!(
+            store.record_requests() > sent,
+            "{mode:?}: the gate didn't try to record"
+        );
         green(&full);
         assert_eq!(ran(&full), PLANNED, "{mode:?}\n{full}");
         assert!(store.passes().is_empty(), "{mode:?}");

@@ -258,7 +258,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job release --modules-digest 2954550825228331)
+          hash=$(cigen hash --job release --modules-digest b12bd33165f4f150)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/release"
           echo "Hash: $hash"
     - run:
@@ -427,7 +427,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 94f51eaac71ecec2)
+          hash=$(cigen hash --job test --modules-digest 4b75faaacb2846a8)
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:

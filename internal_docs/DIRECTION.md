@@ -298,7 +298,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 ### Migration from the per-job flow
 
 1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).
-2. `cigen plan` locally, read-only, with reasons. This is also the first agent tool in order-of-work item 5.
+2. `cigen plan` locally, read-only, with reasons (done for GitHub workflows, hashes only, since the Actions cache
+   can't be read from a laptop). This is also the first agent tool in order-of-work item 5.
 3. Generate the planner, the job conditions and the gate behind `skip: planner` (done in PR #90, with cigen's own CI
    switched to it). Jobs lose their in-job lookup, early exit and record step: the gate records each planned job that
    succeeded, under the hash the job output, because the Actions cache's entry version hashes the compression method
@@ -309,7 +310,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
    implements the same protocol. The reference server is built (`crates/passstore`), and so is the client behind the
    trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
    and `cigen record`, and opt-in config (`pass_store:`) generates both (the GitHub Actions cache stays the default,
-   with byte-identical output). Still to come: mockci scenarios for each failure mode and for fork pull requests.
+   with byte-identical output). Its mockci scenarios, for every failure mode and for fork pull requests, are built
+   (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`).
 5. S3/R2, then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
    (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.
@@ -654,7 +656,7 @@ The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.r
 
 The index, `src/modules/README.md` (each module's name, summary, family, providers and parameters), is generated from
 the registry and checked like a golden file (`CIGEN_UPDATE_GOLDEN=1`). The cigen.dev docs and the skills shipped with
-the CLI come from the module directories; `cigen modules list` and `cigen modules show <name>` belong to the agent tools.
+the CLI come from the module directories; `cigen modules list` and `cigen modules show <name>` print the registry.
 
 Every module has scenarios in `tests/module_scenarios.rs`: changing an input the module contributes reruns a job that
 uses it; without `narrow_inputs`, changing another family's lockfile reruns it; with `narrow_inputs: true`, the same
@@ -884,8 +886,10 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
 - **CRLF.** cigen hashes the files on disk, so with `core.autocrlf` on, a Windows hash covers the CRLF text the build
   reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
-  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. cigen's own `*.sh`
-  files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
+  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. For the same reason
+  the planner (on Linux) leaves Windows jobs out and they check their own pass; mockci's checkout uses
+  `core.autocrlf=true` on a `windows-*` runner, so a test catches a Windows job hashed anywhere but on Windows. cigen's
+  own `*.sh` files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
 - **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
   match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
   matches no files (`pathspec::check_separators` and `check_matched`, at `validate` and when hashing). Git for Windows
@@ -932,9 +936,13 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    `RUNNER_TEMP`'s `D:\a\_temp`, it puts a `\` before the hash) and extracts from inside its directory (GNU tar reads
    `D:\...` as a remote host). It installs from Git Bash and from MSYS2's and Cygwin's shells, and a checksum that isn't
    64 characters never matches.
-6. The `windows` job stops waiting for `build_cigen` (it downloads the Linux binary it never runs, about two minutes).
-   Replay stops counting Windows runs as always running, and the docs lose their Windows caveats (skipping.md,
-   setup.md, the case studies, STATUS known problems).
+6. The `windows` job stops waiting for `build_cigen` (it downloaded the Linux binary it never runs, about two minutes).
+   Done: in `cigen_install: job` mode a job on another OS or architecture than the install job
+   (`cigen::schema::can_run_build`, which replay shares), or on a runner cigen can't resolve, takes no cigen from it,
+   and such a job with `inputs` is a generate error; when cigen can't tell the install job's platform, only Linux jobs
+   may have `inputs`. It can skip once it has a Windows cigen to hash with: a
+   Windows build in the install job, or the release install. Still to do: replay stops counting Windows runs as always
+   running, and the docs lose their Windows caveats (skipping.md, setup.md, the case studies, STATUS known problems).
 
 ## Pipeline values on CircleCI
 

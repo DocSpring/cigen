@@ -10,8 +10,9 @@ Commands:
   generate  Generate CI configuration (default command)
   hash      Compute hashes for file patterns or jobs
   explain   Show what a job's hash covers: its inputs, the files they match, and the hash
+  modules   List the modules a job can use, or show one's parameters and docs
   expand    Print the whole config as one cigen.yml document, the way the loader sees it
-  plan      Plan a setup job: hash jobs, then write the config to continue with, without the jobs that already passed
+  plan      Show what the GitHub planner would do with each job, or run a CI planner's steps
   record    Record the passes a GitHub Actions run earned in an HTTP pass-record store
   replay    Estimate how many job runs cigen would have skipped over the project's git history
   validate  Check the config and list every problem in it
@@ -122,10 +123,10 @@ Options:
           The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's instance runs it. It goes into the hash, so each entry has its own hash and pass marker
       --pipeline-value <NAME=VALUE>
           A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --uses-pipeline-value <JOB=NAME>
           A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --expect <EXPECT>
           The hash the planner computed for this job. A different hash is a cigen bug: it prints a warning annotation and carries on with the hash it computed. Empty means no plan
       --node-releases <NODE_RELEASES>
@@ -151,7 +152,7 @@ Options:
 
 ```console
 $ cigen plan --help
-Plan a setup job: hash jobs, then write the config to continue with, without the jobs that already passed
+Show what the GitHub planner would do with each job, or run a CI planner's steps
 
 Usage: cigen plan [OPTIONS]
 
@@ -174,10 +175,10 @@ Options:
           The CircleCI config to continue with (the generated `.circleci/main.yml`)
       --passed <DIR>
           A directory holding a file named after each job whose pass was found
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --output <FILE>
           Where to write the planned config
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --github-hashes
           Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide
@@ -204,6 +205,10 @@ Options:
           `true` runs every job (the `cigen_force` input); anything else doesn't [default: ]
       --event <EVENT>
           `github.event_name`: a `schedule` run runs every job [default: ]
+      --workflow <NAME>
+          Run locally (none of the flags above): plan only this workflow
+      --format <FORMAT>
+          Run locally: the plan's format [default: text] [possible values: text, json]
   -h, --help
           Print help
 
