@@ -7,6 +7,11 @@ use std::path::{Path, PathBuf};
 /// to a link into a submodule that isn't checked out), and `..` taken from where the walk is.
 /// `None` past 40 links (a loop).
 pub(super) fn lexical_target(absolute: &Path) -> Option<PathBuf> {
+    walk(absolute).map(|(target, _)| target)
+}
+
+/// [`lexical_target`], and every path the walk went through on the way, links expanded.
+pub(super) fn walk(absolute: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
     use std::collections::VecDeque;
     use std::path::Component;
     // Each component owned, so a link's text can be put in front of the rest.
@@ -17,6 +22,7 @@ pub(super) fn lexical_target(absolute: &Path) -> Option<PathBuf> {
     };
     let mut pending: VecDeque<PathBuf> = parts(absolute).into();
     let mut walked = PathBuf::new();
+    let mut through = Vec::new();
     let mut links = 0;
     while let Some(part) = pending.pop_front() {
         match part.components().next() {
@@ -26,6 +32,7 @@ pub(super) fn lexical_target(absolute: &Path) -> Option<PathBuf> {
             Some(Component::Normal(name)) => {
                 let next = walked.join(name);
                 let Ok(text) = std::fs::read_link(&next) else {
+                    through.push(next.clone());
                     walked = next;
                     continue;
                 };
@@ -50,5 +57,5 @@ pub(super) fn lexical_target(absolute: &Path) -> Option<PathBuf> {
             }
         }
     }
-    Some(walked)
+    Some((walked, through))
 }

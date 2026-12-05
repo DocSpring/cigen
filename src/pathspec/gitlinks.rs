@@ -4,56 +4,91 @@
 //! the gitlink itself, which hashes by its pin: a new pin reruns the job, which errs towards
 //! running, as matching more always does.
 
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use globset::GlobBuilder;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The submodules under `base_dir` (relative to it) that one of `globs` could match a path
-/// inside.
-pub(super) fn reached(base_dir: &Path, globs: &[String; 2]) -> Result<Vec<PathBuf>> {
-    Ok(pins(base_dir)?
-        .into_keys()
-        .filter(|link| {
-            let link = super::slash(link);
-            globs.iter().any(|glob| could_reach(glob, &link))
-        })
-        .collect())
+/// Whether a pattern's globs count the submodule at a path: [`reaches_inside`] for a pattern the
+/// user wrote, [`reaches_literally`] for one cigen adds.
+pub(super) type Reaches = fn(&[String; 2], &str) -> bool;
+
+/// Whether one of `globs` could match a path inside the submodule `link`, or the submodule
+/// itself.
+pub(super) fn reaches_inside(globs: &[String; 2], link: &str) -> bool {
+    globs.iter().any(|glob| could_reach(glob, link))
 }
 
-/// The submodules under `base_dir` that the glob's literal leading segments, before any glob
-/// character, reach inside: `web/package-lock.json` reaches the submodule `web`, and
-/// `**/package.json` reaches none. The patterns cigen adds count a submodule this way, so a
-/// module's lockfile inside a submodule counts its pin while `**/package.json` doesn't count
-/// every submodule's.
-pub(super) fn reached_literally(base_dir: &Path, globs: &[String; 2]) -> Result<Vec<PathBuf>> {
+/// Whether the glob's literal leading segments, before any glob character, reach inside the
+/// submodule `link`: `web/package-lock.json` reaches `web`, and `**/package.json` reaches
+/// nothing. The patterns cigen adds count a submodule this way, so a module's lockfile inside a
+/// submodule counts its pin while `**/package.json` doesn't count every submodule's.
+pub(super) fn reaches_literally(globs: &[String; 2], link: &str) -> bool {
     let literal: Vec<&str> = globs[0]
         .split('/')
         .filter(|segment| !segment.is_empty() && *segment != ".")
         .take_while(|segment| *segment != ".." && !segment.contains(['*', '?', '[', '{', '\\']))
         .collect();
+    let segments: Vec<&str> = link.split('/').collect();
+    segments.len() < literal.len() && literal.starts_with(&segments)
+}
+
+/// The submodules in the git checkout at `base_dir` (relative to it) that `globs` count.
+pub(super) fn reached(
+    base_dir: &Path,
+    globs: &[String; 2],
+    reaches: Reaches,
+) -> Result<Vec<PathBuf>> {
     Ok(pins(base_dir)?
         .into_keys()
-        .filter(|link| {
-            let link = super::slash(link);
-            let segments: Vec<&str> = link.split('/').collect();
-            segments.len() < literal.len() && literal.starts_with(&segments)
-        })
+        .filter(|link| reaches(globs, &super::slash(link)))
         .collect())
 }
 
-/// Every submodule under `base_dir` (relative to it), with the commit the index pins it to
-/// (`git ls-files -s`, mode 160000).
-pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
-    // Outside git, or without git, there are no submodules.
-    let Ok(output) = crate::git::command(base_dir)
-        .args(["ls-files", "-s", "-z"])
-        .output()
-    else {
-        return Ok(BTreeMap::new());
+/// Outside git there's no index to read a submodule's pin from, so a pattern that counts a
+/// submodule `.gitmodules` lists can't be hashed: matching nothing there would skip the job
+/// whatever the pin.
+pub(super) fn refuse_unpinned(
+    base_dir: &Path,
+    pattern: &str,
+    globs: &[String; 2],
+    reaches: Reaches,
+) -> Result<()> {
+    let Ok(text) = std::fs::read_to_string(base_dir.join(".gitmodules")) else {
+        return Ok(());
     };
+    if let Some(path) = gitmodules_paths(&text).find(|path| reaches(globs, path)) {
+        bail!(
+            "`{pattern}` reaches the submodule `{path}` that .gitmodules lists, but this isn't a git checkout, so cigen can't read the commit it's pinned to: hash it in a git checkout"
+        );
+    }
+    Ok(())
+}
+
+/// The `path = ...` values in a `.gitmodules` file.
+fn gitmodules_paths(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|line| {
+        let (key, value) = line.trim().split_once('=')?;
+        (key.trim() == "path").then(|| value.trim().trim_matches('"'))
+    })
+}
+
+/// Every submodule in the git checkout at `base_dir` (relative to it), with the commit the
+/// index pins it to (`git ls-files -s`, mode 160000). Outside git there are none; any other
+/// failure, git missing included, is an error, as for any glob.
+pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
+    let output = crate::git::command(base_dir)
+        .args(["ls-files", "-s", "-z"])
+        // Untranslated, so "not a git repository" can be recognised.
+        .env("LC_ALL", "C")
+        .output()
+        .context("running git ls-files -s to find submodules")?;
     if !output.status.success() {
-        return Ok(BTreeMap::new());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("not a git repository") {
+            return Ok(BTreeMap::new());
+        }
+        bail!("git ls-files -s failed: {}", stderr.trim());
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     Ok(stdout

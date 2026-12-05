@@ -45,7 +45,11 @@ reruns the job, and nothing inside the submodule counts, so editing its files wi
 hashes the same whether the submodule is checked out, left empty, or gone. A glob that reaches inside a submodule
 (`vendor/lib/**/*.c`, `vendor/lib/src/a.c`, `**/*.c`) counts the submodule's pin in the same way, since git lists
 nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts only
-when it's an input. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`.
+when it's an input. A link whose path goes into a submodule and out again (`e2e/assets/src/../../t.ts`) counts the file
+it ends at and the submodule's pin. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`.
+
+The pin is read from git, so outside a git checkout an input that reaches a path `.gitmodules` lists fails to hash,
+rather than hashing whatever is on disk there.
 
 A glob that can match anywhere (a leading `**`, or a name with no `/`, such as `README.md`, which cigen reads as
 `**/README.md`) also counts every submodule's pin, since a file it matches could be inside any of them: a new pin in any
@@ -115,7 +119,8 @@ On top of the job's `inputs`, a job's hash covers:
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
   `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A local action (`uses: ./path`) brings every
   file in its directory. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
-  submodule's pin, whether it's checked out or not.
+  submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
+  sits inside one.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -129,7 +134,9 @@ A command or service the job doesn't use isn't in its hash, so changing it doesn
 The patterns cigen adds (every `package.json`, a module's inputs and lockfiles) count a submodule only when they reach it
 by name. A pattern counts a submodule it matches, or one its leading path segments before any glob go inside:
 `node: { path: web }` with `web` a submodule counts `web`'s pin through `web/pnpm-lock.yaml`. `**/package.json` doesn't
-reach inside any submodule, so a new pin doesn't rerun every job.
+reach inside any submodule, so a new pin doesn't rerun every job. A module whose path is inside a submodule reads its
+lockfile from disk, so check submodules out before the hash step (`submodules: true` on the checkout); when they aren't,
+hashing fails, naming the module.
 
 ### Known gaps
 

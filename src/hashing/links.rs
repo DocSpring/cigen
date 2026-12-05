@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 mod lexical;
-use lexical::lexical_target;
+use lexical::{lexical_target, walk};
 
 /// What hashing links has learned about the repository, kept for the whole process.
 #[derive(Default)]
@@ -102,17 +102,46 @@ impl FileHasher {
             Target::Outside => hasher.update(b"outside\0"),
             Target::Unresolved => hasher.update(b"unresolved\0"),
         }
+        // A submodule the link's path goes through (`vendor/lib/src/../../../a`) counts by its
+        // pin, checked out or not: a new pin can change where the link leads.
+        let repo = self.repo(base)?;
+        let through: BTreeSet<PathBuf> = walk(absolute)
+            .map(|(_, through)| through)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|path| submodule_holding(repo, path.strip_prefix(&repo.root).ok()?))
+            .collect();
+        for path in through {
+            hasher.update(b"through\0");
+            hasher.update(slash(&path).as_bytes());
+            hasher.update([0u8]);
+            hasher.update(repo.pins[&path].as_bytes());
+        }
         Ok(hasher)
     }
 
     fn target(&mut self, base: &Path, absolute: &Path) -> Result<Target> {
         let repo = self.repo(base)?;
-        let Ok(resolved) = std::fs::canonicalize(absolute) else {
-            // A path inside a submodule that isn't checked out doesn't exist, but still names it.
-            return Ok(lexical_target(absolute)
-                .and_then(|path| Some(path.strip_prefix(&repo.root).ok()?.to_path_buf()))
-                .and_then(|inside| submodule_holding(repo, &inside))
-                .map_or(Target::Unresolved, Target::Submodule));
+        let resolved = match std::fs::canonicalize(absolute) {
+            Ok(resolved) => resolved,
+            Err(_) => {
+                // A link through a submodule that isn't checked out doesn't resolve, but its walk
+                // names where it goes: a path that exists (out again with `..`), or a path inside
+                // the submodule, which names the submodule.
+                let Some(lexical) = lexical_target(absolute) else {
+                    return Ok(Target::Unresolved);
+                };
+                match std::fs::canonicalize(&lexical) {
+                    Ok(resolved) => resolved,
+                    Err(_) => {
+                        return Ok(lexical
+                            .strip_prefix(&repo.root)
+                            .ok()
+                            .and_then(|inside| submodule_holding(repo, inside))
+                            .map_or(Target::Unresolved, Target::Submodule));
+                    }
+                }
+            }
         };
         let Ok(inside) = resolved.strip_prefix(&repo.root) else {
             return Ok(Target::Outside);
