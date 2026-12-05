@@ -149,6 +149,10 @@ mockci fails instead of guessing, so a test can't pass because something was sil
   `Simulator::stub_failing_action` (which fails after exporting the variables given, as an action whose setup breaks
   halfway does; `tests/planner_scenarios.rs` stubs `actions/cache/restore` failing, as a cache service that's down
   fails every lookup). A stub logs each input it got, after `${{ }}`, as `with.<name>: <value>`;
+- a local action (`uses: ./path` from the workspace, `uses: $/path` from a clone of the repository at the run's
+  commit) other than a composite one whose steps are `run` steps with `shell:` (and `name`, `env`) or other local
+  actions: inputs, `if:` and expressions other than `${{ github.action_path }}` are refused
+  (`crates/mockci/src/local_action.rs`);
 - running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
   branch patterns and glob cache paths, which it doesn't model yet.
 

@@ -101,8 +101,14 @@ On top of the job's `inputs`, a job's hash covers:
 - **Services** the job names.
 - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
-  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A local action (`uses: ./path`) brings every
-  file in its directory.
+  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`.
+- **Actions from the repository.** A local action, `uses: ./path` or `uses: $/path` (GitHub's self-repository form: the
+  workflow's own repository at the running commit), brings every file in its directory, and what its `action.yml`
+  names in turn: the local actions its steps use and the files they name. A `uses:` that might name something in the
+  repository but that cigen can't place makes the job run every time, with a warning: a directory that isn't in the
+  project, a path that leaves it, `$/` with a ref, an action that reaches out of its directory through its action path
+  (`${{ github.action_path }}/..`), or a form cigen doesn't know. Actions from other repositories (`owner/repo@ref`) and
+  `docker://` images are part of the job's config, by name.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.

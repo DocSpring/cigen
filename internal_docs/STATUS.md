@@ -173,7 +173,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
   `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
-  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
+  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action` or `uses: $/action` and what its action.yml names in turn, nested local actions included; a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -627,6 +627,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run in mockci: their hash
   step names the config id (`build/test`), not the generated name. `tests/install_cigen.rs` covers an install job in a
   subdirectory, which builds cigen and gets no skip flow.
+- `tests/local_actions.rs`: `uses: $/path` and `./path` actions and what they use in turn are inputs, a `uses:` cigen can't place gives a hash used once, remote actions keep a stable hash, and editing a `$/` action makes the job run in mockci.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.

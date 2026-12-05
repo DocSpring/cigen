@@ -7,8 +7,10 @@
 //! - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 //! - **Files its steps name**: any word in a step (a run command, an action's inputs) that is a
 //!   path to a file in the project, such as `sh scripts/test.sh` or
-//!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path`) brings every file
-//!   in its directory. Files those files mention are not followed.
+//!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path` or `$/path`)
+//!   brings every file in its directory and what its `action.yml` names, and a `uses:` cigen
+//!   can't place makes the job always run (see `named`). Files other files mention are not
+//!   followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
@@ -16,6 +18,7 @@
 //! - **Modules**: each module's resolved parameters and its steps for every provider, and the
 //!   files it contributes (see `crate::modules`).
 
+mod named;
 mod packages;
 
 use crate::schema::{CigenConfig, Job};
@@ -23,7 +26,7 @@ use anyhow::{Context, Result, bail};
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
@@ -125,14 +128,21 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.config.sort();
 
-    let mut files = BTreeSet::new();
+    let mut named = named::Named::new(project_root);
     let mut steps = vec![serde_json::to_value(&job.steps)?];
     for name in &commands {
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
     for value in &steps {
-        files_named(value, project_root, &mut files)?;
+        named.walk(value)?;
     }
+    derived.floating.extend(
+        named
+            .unhashable
+            .into_iter()
+            .map(crate::hashing::floating::FloatingPin::unhashable),
+    );
+    let mut files = named.files;
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         if project_root.join(pin).is_file() {
             files.insert((*pin).to_string());
@@ -174,58 +184,6 @@ fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
         }
         _ => {}
     }
-}
-
-/// Adds every file in the project that a string in `value` names.
-fn files_named(value: &Value, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
-    match value {
-        Value::String(text) => {
-            for word in words(text) {
-                let Some(relative) = project_path(word) else {
-                    continue;
-                };
-                let path = root.join(&relative);
-                if path.is_file() {
-                    files.insert(relative);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                files_named(item, root, files)?;
-            }
-        }
-        Value::Object(map) => {
-            local_action(map, root, files)?;
-            for item in map.values() {
-                files_named(item, root, files)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-/// `uses: ./path/to/action` depends on every file in the action's directory.
-fn local_action(map: &Map<String, Value>, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
-    let Some(Value::String(uses)) = map.get("uses") else {
-        return Ok(());
-    };
-    let Some(relative) = uses.strip_prefix("./").and_then(project_path) else {
-        return Ok(());
-    };
-    let dir = root.join(&relative);
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
-        let entry = entry?;
-        if entry.file_type().is_file() {
-            let path = entry.path().strip_prefix(root)?;
-            files.insert(path.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    Ok(())
 }
 
 /// The words of a step's text: split on whitespace, quotes and shell punctuation, so
