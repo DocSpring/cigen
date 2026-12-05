@@ -332,7 +332,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. GitHub: kache-action's `s3-*` inputs; the job names
     `write_environment` (`kache-write`, `null` for none) only on a push to `save_branch`, with `deployment: false`, so
     that environment's write keys replace the repository's read-only ones there alone, and `save-cache` (which turns S3
-    uploads off) follows the same condition; a module key the job's own `github:` sets is refused
+    uploads off) follows the same condition, with no `github-cache` or `cache-key-prefix` (kache-action uses no Actions
+    cache with a remote); a module key the job's own `github:` sets is refused
     (`Expansion::github_job`). CircleCI: a `KACHE_CONFIG` file with the remote, read-only (and
     `KACHE_REMOTE_READONLY=1`) off `save_branch`. No other remote stores, and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
@@ -946,8 +947,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
     `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
     is always `main`. The same holds for the kache module's remote on CircleCI: a branch that edits its own config can
-    drop the read-only setting, so only the bucket's policy, and write keys in a context restricted to `save_branch`,
-    stop it writing.
+    drop the read-only setting, so with write keys the bucket's policy is the only boundary. Restricting them to
+    `save_branch` with a context doesn't work: cigen attaches a job's contexts to every run, and a context restricted
+    to one branch fails every other branch's workflow as unauthorized.
 29. Resolved (PR #99): on CircleCI, a job with `parallelism` never recorded a pass, so it always ran: each container
     would save its own cache, and one container passing doesn't mean the job did.
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,

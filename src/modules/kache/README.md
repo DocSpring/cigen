@@ -88,17 +88,20 @@ Whoever can write the bucket decides what every build restores, and a poisoned c
   request's code) all get the read-only keys, and `save-cache` is false for them, which also turns S3 uploads off. The
   environment is named with `deployment: false`, so it creates no deployments; a name that comes to `''` names none, so
   its branch rules never stop another run. kache itself writes only on a push to a protected branch, so protect
-  `save_branch` (branch protection or a ruleset). A fork's pull request gets no secrets at all: kache warns and compiles
-  from the job's own store. With `write_environment: null` the job names no environment, and writes happen only where
-  the write keys are: use it if the repository's secrets are already read-only and writes come from elsewhere. The module
-  sets the job's `environment`, so a job whose `github:` sets one is refused.
+  `save_branch` (branch protection or a ruleset). With a remote, kache-action keeps no store in the Actions cache, so
+  the module leaves out `github-cache` and `cache-key-prefix`; a fork's pull request gets no secrets at all, so kache
+  warns and compiles cold. With `write_environment: null` the job names no environment and the repository's keys are
+  used everywhere: if they're read-only, every push to `save_branch` still tries to upload and warns when the bucket
+  refuses, which costs nothing else. The module sets the job's `environment`, so a job whose `github:` sets one is
+  refused.
 - **CircleCI**: once kache installs, the job writes the remote to `~/.config/cigen/kache.toml` and points
   `KACHE_CONFIG` at it (the kache daemon doesn't read `KACHE_S3_*`), outside the store so no cache saves it. On every
   branch but `save_branch` the file sets `remote_readonly` and the job sets `KACHE_REMOTE_READONLY=1`. The keys come from
-  the job's environment: put the write keys in a context restricted to `save_branch` (a context expression restriction
-  on `pipeline.git.branch`), and read-only keys in project variables. Without that, every branch has whatever keys it's
-  given, and a branch that edits its own config can drop the read-only setting (STATUS known problem 28): only the
-  bucket's policy stops it.
+  the job's environment (project variables or a context), and **on CircleCI the bucket's policy is the only boundary**:
+  cigen attaches a job's contexts to every run of it, and a context restricted to `save_branch` fails every other
+  branch's workflow as unauthorized, so the keys a job gets are every branch's keys. A branch that edits its own config
+  can drop the read-only setting (STATUS known problem 28). Give CircleCI read-only keys if only `save_branch` may write
+  (another writer, such as the GitHub side, fills the bucket), or accept that any branch can write.
 
 The remote is part of the job's hash, so changing the bucket, region, endpoint, prefix or environment reruns the job.
 It's never read to decide a skip.

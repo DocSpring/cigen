@@ -42,6 +42,9 @@ fn install(expansion: &Expansion) -> String {
 fn github_reads_with_the_repositorys_keys_and_writes_only_on_a_push_to_the_save_branch() {
     let expansion = kache(REMOTE).unwrap().expand("github").unwrap();
     let with = &setup(&expansion).with;
+    // kache-action uses no Actions cache with a remote, so the module doesn't pretend it does.
+    assert!(!with.contains_key("github-cache"), "{with:?}");
+    assert!(!with.contains_key("cache-key-prefix"), "{with:?}");
     assert_eq!(with["s3-bucket"], Value::from("build-cache"));
     assert_eq!(with["s3-region"], Value::from("auto"));
     assert_eq!(with["s3-prefix"], Value::from("artifacts"));
@@ -158,6 +161,9 @@ fn the_hash_covers_every_part_of_the_remote() {
 fn bad_remotes_are_errors_with_a_fix() {
     for (params, says) in [
         ("{ write_environment: w }", "needs `remote`"),
+        ("{ save_branch: refs/heads/main }", "without `refs/heads/`"),
+        ("{ save_branch: /main }", "must be a branch name"),
+        ("{ save_branch: release/ }", "must be a branch name"),
         (
             "{ remote: { bucket: b, endpoint: 'http://minio:9000' } }",
             "must start with `https://`",

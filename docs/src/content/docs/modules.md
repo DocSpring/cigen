@@ -338,11 +338,12 @@ With `remote`, kache also shares compiles through an S3-compatible bucket (S3, R
 - On GitHub, keep read-only keys in repository secrets, and write keys under the same names in a `kache-write`
   environment whose deployment branches are `save_branch`. The job names the environment only on a push to
   `save_branch` (with `deployment: false`, so no deployments), so no pull request, schedule, `pull_request_target` or
-  `workflow_run` gets the write keys. kache writes only on a protected branch's push, so protect `save_branch`. A
-  fork's pull request gets no keys and compiles from the job's own store.
-- On CircleCI, the job writes the remote to a kache config file, read-only on every branch but `save_branch`. Put the
-  write keys in a context restricted to `save_branch` (`pipeline.git.branch == "main"`). A branch that edits its own
-  config can still drop the read-only setting (known problem 28).
+  `workflow_run` gets the write keys. kache writes only on a protected branch's push, so protect `save_branch`. With a
+  remote, kache-action keeps no store in the Actions cache, so a fork's pull request, which gets no keys, compiles cold.
+- On CircleCI, the job writes the remote to a kache config file, read-only on every branch but `save_branch`. The keys
+  a job gets are every branch's keys: cigen attaches a job's contexts to every run, and a context restricted to one
+  branch fails the others' workflows. A branch that edits its own config can drop the read-only setting (known
+  problem 28), so give CircleCI read-only keys if only `save_branch` may write.
 
 Either way, the bucket's policy is the real boundary: only the write keys get `s3:PutObject`.
 

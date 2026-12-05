@@ -38,7 +38,6 @@ impl Kache {
     pub(super) fn github(&self) -> Expansion {
         let mut with = BTreeMap::new();
         with.insert("version".to_string(), Value::from(self.version.clone()));
-        with.insert("github-cache".to_string(), Value::from("true"));
         // With a remote, only a push to `save_branch` saves: the run the write keys reach.
         let trusted = if self.remote.is_some() {
             self.remote_writer()
@@ -69,10 +68,15 @@ impl Kache {
                 Value::from(format!("${{{{ secrets.{SECRET_KEY} }}}}")),
             );
         }
-        with.insert(
-            "cache-key-prefix".to_string(),
-            Value::from(format!("kache-{}", self.job)),
-        );
+        // kache-action keeps the store in the Actions cache only without a remote (at the pinned
+        // commit, `useGitHubCache` needs no `s3-bucket`), so with one these would do nothing.
+        if self.remote.is_none() {
+            with.insert("github-cache".to_string(), Value::from("true"));
+            with.insert(
+                "cache-key-prefix".to_string(),
+                Value::from(format!("kache-{}", self.job)),
+            );
+        }
         with.insert("pr-comment".to_string(), Value::from("false"));
         let mut setup = uses("Set up kache", ACTION, with);
         if let Step::Uses(step) = &mut setup {

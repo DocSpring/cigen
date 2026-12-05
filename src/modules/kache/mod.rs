@@ -126,6 +126,17 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     check_token("save_branch", &params.save_branch, "/")?;
+    // It's compared with `refs/heads/<save_branch>`, so a ref there would never match: the
+    // module would never save, and nothing would say so.
+    if params.save_branch.starts_with("refs/")
+        || params.save_branch.starts_with('/')
+        || params.save_branch.ends_with('/')
+    {
+        bail!(
+            "`save_branch: {}` must be a branch name, such as `main` or `release/1`, without `refs/heads/` or a leading or trailing `/`",
+            params.save_branch
+        );
+    }
     if let Some(remote) = &params.remote {
         check_remote(remote)?;
     }

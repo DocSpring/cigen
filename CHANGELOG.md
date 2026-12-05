@@ -294,8 +294,9 @@ Each release's section is its GitHub release notes.
   `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. Only `save_branch` writes: on GitHub, the job names the
   `kache-write` environment (`write_environment`), whose secrets hold the write keys, only on a push to `save_branch`,
   so pull requests, schedules, `pull_request_target` and `workflow_run` get the repository's read-only keys. On
-  CircleCI, every other branch reads only. A fork's pull request gets no keys and compiles without the remote, and a
-  change to the remote reruns the job.
+  CircleCI, every other branch reads only, and the bucket's policy is the only boundary. A fork's pull request gets
+  no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
+  `refs/heads/` prefix is refused.
 - The `ruby` module installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI, whose tag must
   be an exact version), runs a frozen `bundle install` and caches the gems, keyed by the Ruby that runs, the OS release,
   the Bundler groups and the lockfile. `without`, `with` and `only` set `BUNDLE_WITHOUT`, `BUNDLE_WITH` and

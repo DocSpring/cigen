@@ -16,22 +16,34 @@ const ACTION: &str = "kunobi-ninja/kache-action";
 const SETUP: &str = "Set up kache";
 
 fn job(remote: &str) -> String {
+    job_saving(remote, "main")
+}
+
+fn job_saving(remote: &str, save_branch: &str) -> String {
     format!(
-        "modules:\n  - rust\n  - kache: {{ remote: {remote} }}\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: cargo test\n"
+        "modules:\n  - rust\n  - kache: {{ save_branch: {save_branch}, remote: {remote} }}\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: cargo test\n"
     )
 }
 
 const REMOTE: &str = "{ bucket: build-cache, region: auto }";
 
 fn fixture() -> FixtureRepo {
+    fixture_saving("main")
+}
+
+fn fixture_saving(save_branch: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", "provider: github\n")
         .write(
             ".cigen/workflows/ci.yml",
             "github:\n  on:\n    push: {}\n    pull_request: {}\n    pull_request_target: {}\n    \
-             workflow_run: {}\n    schedule: [{ cron: '0 0 * * *' }]\n",
+             workflow_run: {}\n    workflow_dispatch: {}\n    merge_group: {}\n    issue_comment: {}\n    \
+             repository_dispatch: {}\n    schedule: [{ cron: '0 0 * * *' }]\n",
         )
-        .write(".cigen/workflows/ci/jobs/test.yml", &job(REMOTE))
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            &job_saving(REMOTE, save_branch),
+        )
         .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
         .write("Cargo.lock", "version = 4\n")
         .write("src/lib.rs", "pub fn one() {}\n")
@@ -79,49 +91,89 @@ fn reader() -> (Option<String>, String, String, String) {
     (None, "read-id".into(), "read-secret".into(), "false".into())
 }
 
+/// Every trigger against the generated condition, for `save_branch` the default branch and
+/// not: only a push to `save_branch` itself gets the write environment, its keys and
+/// `save-cache: true`. Names that contain `save_branch` don't, nor does a pull request whose head
+/// is named like it, nor any trigger that runs on its ref (from the #218 review's probe).
 #[test]
 fn only_a_push_to_the_save_branch_gets_the_write_keys() {
-    let repo = fixture();
-    let sha = repo.commit("initial");
-    let on = |name: &str, branch: &str| Event::OnBranch {
-        name: name.into(),
-        branch: branch.into(),
-        sha: sha.clone(),
-    };
-    let writer = (
-        Some("kache-write".to_string()),
-        "write-id".to_string(),
-        "write-secret".to_string(),
-        "true".to_string(),
-    );
-    for (event, expected) in [
-        (push(&sha), writer),
-        (
-            Event::Push {
-                branch: "feature".into(),
-                sha: sha.clone(),
-            },
-            reader(),
-        ),
-        (
-            Event::PullRequest {
-                number: 1,
-                head: "feature".into(),
-                base: "main".into(),
-                sha: sha.clone(),
-            },
-            reader(),
-        ),
-        // On `main`'s ref with its secrets, but can build a pull request's code.
-        (on("pull_request_target", "main"), reader()),
-        (on("workflow_run", "main"), reader()),
-        // Trusted for pass records, but kache writes only on a protected branch's push.
-        (on("schedule", "main"), reader()),
-    ] {
-        // A fresh simulator each time, so every run does the job's work.
-        let mut sim = kache_simulator(&repo);
-        let run = sim.run(WORKFLOW, &event).unwrap();
-        assert_eq!(credentials(&run), expected, "{event:?}\n{run}");
+    for save in ["main", "release"] {
+        let repo = fixture_saving(save);
+        let sha = repo.commit("initial");
+        let on = |name: &str, branch: &str| Event::OnBranch {
+            name: name.into(),
+            branch: branch.into(),
+            sha: sha.clone(),
+        };
+        let push = |branch: &str| Event::Push {
+            branch: branch.into(),
+            sha: sha.clone(),
+        };
+        let writer = (
+            Some("kache-write".to_string()),
+            "write-id".to_string(),
+            "write-secret".to_string(),
+            "true".to_string(),
+        );
+        let cases = [
+            (push(save), true),
+            (push(&format!("{save}-evil")), false),
+            (push(&format!("evil-{save}")), false),
+            (push(&format!("{save}/x")), false),
+            (push("main"), save == "main"),
+            (push("feature"), false),
+            (
+                Event::PullRequest {
+                    number: 3,
+                    head: save.into(),
+                    base: save.into(),
+                    sha: sha.clone(),
+                },
+                false,
+            ),
+            (
+                Event::PullRequestTarget {
+                    number: 4,
+                    head: "feature".into(),
+                    head_sha: sha.clone(),
+                    base: save.into(),
+                    branch: "main".into(),
+                    sha: sha.clone(),
+                },
+                false,
+            ),
+            // On `save_branch`'s ref with its secrets, but can build a pull request's code.
+            (on("pull_request_target", save), false),
+            (on("workflow_run", save), false),
+            (on("issue_comment", save), false),
+            (on("repository_dispatch", save), false),
+            (on("workflow_dispatch", save), false),
+            // Trusted for pass records, but kache writes only on a protected branch's push.
+            (on("schedule", save), false),
+            (
+                Event::MergeGroup {
+                    number: 5,
+                    base: save.into(),
+                    sha: sha.clone(),
+                },
+                false,
+            ),
+        ];
+        let mut writers = 0;
+        for (event, writes) in cases {
+            // A fresh simulator each time, so every run does the job's work.
+            let mut sim = kache_simulator(&repo);
+            let run = sim.run(WORKFLOW, &event).unwrap();
+            if !run.triggered {
+                // A trigger whose filters the event doesn't match never runs the job at all.
+                assert!(!writes, "{save}: {event:?} didn't run\n{run}");
+                continue;
+            }
+            let expected = if writes { writer.clone() } else { reader() };
+            assert_eq!(credentials(&run), expected, "{save}: {event:?}\n{run}");
+            writers += usize::from(writes);
+        }
+        assert!(writers >= 1, "{save}: no run wrote");
     }
 }
 

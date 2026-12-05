@@ -114,7 +114,7 @@ jobs:
         cigen hash \
           --job shared \
           --base-dir . \
-          --modules-digest 301c2060421f183d \
+          --modules-digest 60a59d5aebb94ce5 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
@@ -147,8 +147,6 @@ jobs:
     - name: Set up kache
       uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
       with:
-        cache-key-prefix: kache-shared
-        github-cache: 'true'
         pr-comment: 'false'
         s3-access-key-id: ${{ secrets.KACHE_S3_ACCESS_KEY }}
         s3-bucket: build-cache
