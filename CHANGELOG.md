@@ -4,6 +4,35 @@ Each release's section is its GitHub release notes.
 
 ## Unreleased
 
+### Skipping
+
+- The step that puts cigen on the runner adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` (where an
+  install job's cigen lands) to the repository's `.git/info/exclude`, so a job step that fails on untracked files
+  (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
+  the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
+  downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- `cigen generate` warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`) when a job has an `actions/download-artifact` step and a
+  job it needs, directly or through other jobs, checks its own pass in the job (`skip: in_job`, or a job the planner
+  leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
+  it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
+  unseen.
+
+### Commands
+
+- `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
+  ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
+  counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
+  replay leaves out for its `if:`, which the planner plans whatever that `if:` says about the push: replay takes such a job as never running, so
+  never passing, and the planner runs it and its needs on every push. Replay estimates for planner workflows drop to
+  match.
+- `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
+  holds on every push (`github.event_name != 'pull_request'`, `!github.event.pull_request.head.repo.fork`). Before, it
+  left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell (`github.actor`,
+  a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is read per instance,
+  with the instance's values filled in.
+
+## 0.2.1
+
 ### Upgrading
 
 - Under the planner (`skip: planner`, and every skipping CircleCI pipeline), a job hashes the Rust manifest its plan
@@ -44,6 +73,24 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- A step that uses an action from its own repository with GitHub's self-repository form, `uses: $/path`, now hashes the
+  action's files, as `uses: ./path` already did: before, editing such an action could skip the job. Both forms also hash
+  what the action's `action.yml` uses in turn (nested local actions and the files its steps name) and the symbolic links
+  in its directory, by what they reach. These make the job run every time, with a warning: a `uses:` cigen can't place
+  (a directory that isn't there, a path that leaves the project, `$/` with a ref, a form it doesn't know), a link out of
+  the repository or a dangling one, a JavaScript or Docker action's script or Dockerfile outside its directory, any use
+  of the action path but a literal file under it, in the `action.yml` or any file of the action (the path on its own, as
+  in `cd "$GITHUB_ACTION_PATH"`, a directory under it, another spelling of it, anything more in the same word, or a
+  `..`, `dirname`, a `%` or `#` expansion or an input anywhere in the action), a file of the action that finds its
+  own place (`$0`, `${0…}`, `BASH_SOURCE`, `BASH_ARGV0`) or holds a `..` path, and any file of the action that isn't a
+  UTF-8 shell script or a `Dockerfile` (Python, JavaScript, Ruby, PowerShell, a binary): a local action hashes only
+  when it's YAML and shell. A literal file under the action path counts only where a shell runs it (the command itself
+  with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`), only composite and Docker actions hash (a
+  Docker `entrypoint` only as `sh` or `bash`), and `caller`, `declare -F`, `/proc/` and `ps` count as finding a file's
+  own place. `uses: ./` now resolves from the
+  repository's root, as GitHub does, for a project in a subdirectory too. Paths a step computes at run time without
+  naming the action path, and absolute workspace paths, aren't followed (known problem 41).
+
 - A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
   `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
   stays the same, and the dependent used to skip on a stale result. Under `skip: in_job` it gets no skip flow, and
@@ -72,11 +119,6 @@ Each release's section is its GitHub release notes.
   time. `cigen replay` counts a job with an image tag as running on every commit, since no registry keeps a tag's
   past digests; `--assume-fixed-images` gives the upper bound. See
   [Skipping: moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
-- `cigen generate` warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`) when a job has an `actions/download-artifact` step and a
-  job it needs, directly or through other jobs, checks its own pass in the job (`skip: in_job`, or a job the planner
-  leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
-  it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
-  unseen.
 - A runner named by a nested matrix key (`runs-on: ${{ matrix.platform.runs-on }}`) is resolved per entry, in
   `cigen generate` and `cigen replay`, as `${{ matrix.os }}` already was. In `cigen replay` a run whose runner cigen
   can't resolve (any other expression) now always runs, under the release install too; it used to count as able to
@@ -234,17 +276,6 @@ Each release's section is its GitHub release notes.
   `code` (`unknown_key`, `unknown_need`, `config_not_found`…), its file and key path, the message and the fix.
   `cigen generate` takes `--format json` too, and prints the files it wrote and its warnings, each with a code. Text
   output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
-- `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
-  ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
-  counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
-  replay leaves out for its `if:`, which the planner plans whatever that `if:` says about the push: replay takes such a job as never running, so
-  never passing, and the planner runs it and its needs on every push. Replay estimates for planner workflows drop to
-  match.
-- `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
-  holds on every push (`github.event_name != 'pull_request'`, `!github.event.pull_request.head.repo.fork`). Before, it
-  left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell (`github.actor`,
-  a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is read per instance,
-  with the instance's values filled in.
 - `cigen check-toolchains <file> --hash <hash>` checks that the Rust toolchains a job installed are the manifests its hash covered,
   from the file `cigen hash --toolchains` writes; `cigen hash --rust-channels` (or `CIGEN_RUST_CHANNELS`) takes the
   manifests a planner resolved. See [`cigen check-toolchains`](https://cigen.dev/docs/cli/#cigen-check-toolchains).

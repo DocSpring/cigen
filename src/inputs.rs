@@ -7,8 +7,10 @@
 //! - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 //! - **Files its steps name**: any word in a step (a run command, an action's inputs) that is a
 //!   path to a file in the project, such as `sh scripts/test.sh` or
-//!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path`) brings every file
-//!   in its directory. Files those files mention are not followed.
+//!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path` or `$/path`)
+//!   brings every file in its directory and what its `action.yml` names, and a `uses:` cigen
+//!   can't place makes the job always run (see `named`). Files other files mention are not
+//!   followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
@@ -17,6 +19,7 @@
 //!   files it contributes (see `crate::modules`).
 
 mod images;
+mod named;
 mod packages;
 mod step_files;
 
@@ -29,9 +32,7 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 pub(crate) use step_files::project_path;
-#[cfg(test)]
 use step_files::words;
-use step_files::{Named, files_named};
 
 /// Toolchain version files, hashed into every job that has them in its project root.
 pub const TOOLCHAIN_PINS: &[&str] = &[
@@ -134,21 +135,27 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.config.sort();
 
-    let mut files = BTreeSet::new();
     let mut steps = vec![serde_json::to_value(&job.steps)?];
     for name in &commands {
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
-    let named = Named {
-        root: project_root,
-        submodules: crate::pathspec::submodule_pins(project_root)?
+    let mut named = named::Named::new(
+        project_root,
+        crate::pathspec::submodule_pins(project_root)?
             .into_keys()
             .map(|path| crate::pathspec::slash(&path))
             .collect(),
-    };
+    );
     for value in &steps {
-        files_named(value, &named, &mut files)?;
+        named.steps(value)?;
     }
+    derived.floating.extend(
+        named
+            .unhashable
+            .into_iter()
+            .map(crate::hashing::floating::FloatingPin::unhashable),
+    );
+    let mut files = named.files;
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         if project_root.join(pin).is_file() {
             files.insert((*pin).to_string());

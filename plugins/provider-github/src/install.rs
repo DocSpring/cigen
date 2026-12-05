@@ -8,14 +8,41 @@ use serde_yaml::{Mapping, Value};
 /// Where cigen writes the install script jobs share, from the repository's root.
 pub(crate) const INSTALL_SCRIPT: &str = ".github/cigen/install.sh";
 
+/// Where cigen writes the script that prepares the `cigen-bin` artifact, from the repository's
+/// root.
+pub(crate) const PREPARE_SCRIPT: &str = ".github/cigen/prepare.sh";
+
 /// The install script for `version`, as every job runs it, inline or from [`INSTALL_SCRIPT`].
 /// `CIGEN_RELEASE_URL` on the runner points it at a mirror of the GitHub releases (same layout:
-/// `<url>/v<version>/cigen-<target>.tar.gz` and its `.sha256`).
+/// `<url>/v<version>/cigen-<target>.tar.gz` and its `.sha256`). Every job that runs cigen runs
+/// this or [`prepare_script`] first, so both keep cigen's state out of `git status`
+/// (`cigen::plugin::state_exclude`), whether the job hashes its inputs or not.
 fn release_script(version: &str) -> String {
-    cigen::plugin::install::release_script(
-        version,
-        "${RUNNER_TEMP:-/tmp}/cigen",
-        r#"echo "$dir/bin" >> "$GITHUB_PATH""#,
+    format!(
+        "{}{}",
+        cigen::plugin::install::release_script(
+            version,
+            "${RUNNER_TEMP:-/tmp}/cigen",
+            r#"echo "$dir/bin" >> "$GITHUB_PATH""#,
+        ),
+        cigen::plugin::state_exclude::STATE_EXCLUDE
+    )
+}
+
+/// Makes the downloaded binaries executable and puts them on `PATH`.
+fn prepare_script() -> String {
+    format!(
+        "set -e\nchmod +x .cigen/bin/*\necho \"$PWD/.cigen/bin\" >> \"$GITHUB_PATH\"\n{}",
+        cigen::plugin::state_exclude::STATE_EXCLUDE
+    )
+}
+
+/// The file at [`PREPARE_SCRIPT`].
+pub(crate) fn prepare_script_file() -> String {
+    format!(
+        "{}{}",
+        header("Puts the cigen the install job built (the cigen-bin artifact) on PATH."),
+        prepare_script()
     )
 }
 
@@ -72,19 +99,18 @@ pub(crate) fn download_cigen_step() -> Mapping {
     step
 }
 
-/// Makes the downloaded binaries executable and puts them on `PATH`.
-pub(crate) fn prepare_cigen_step() -> Mapping {
+/// Makes the downloaded binaries executable and puts them on `PATH`, from `from`.
+pub(crate) fn prepare_cigen_step(from: StepScripts) -> Mapping {
     let mut step = Mapping::new();
     step.insert(
         Value::String("name".into()),
         Value::String("Prepare cigen binary".into()),
     );
-    step.insert(
-        Value::String("run".into()),
-        Value::String(
-            "set -e\nchmod +x .cigen/bin/*\necho \"$PWD/.cigen/bin\" >> \"$GITHUB_PATH\"\n".into(),
-        ),
-    );
+    let run = match from {
+        StepScripts::Shared => run_shared(PREPARE_SCRIPT, ""),
+        StepScripts::Inline => Value::String(prepare_script()),
+    };
+    step.insert(Value::String("run".into()), run);
     step
 }
 
