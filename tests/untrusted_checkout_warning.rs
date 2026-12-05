@@ -144,3 +144,30 @@ fn a_pass_store_doesnt_cover_another_workflows_markers() {
     assert!(stderr.contains("job `build` checks out"), "{stderr}");
     assert!(stderr.contains("(job `lint`,"), "{stderr}");
 }
+
+/// With `--format json`, the warning is data with a stable code, beside the files written.
+#[test]
+fn as_json_the_warning_has_its_code() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci.yml",
+            "github:\n  on: pull_request_target\n",
+        )
+        .write(".cigen/workflows/ci/jobs/build.yml", &checkout_step(HEAD));
+    let output = cigen()
+        .args(["generate", "--config", ".cigen", "--format", "json"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{report}");
+    assert_eq!(warnings[0]["code"], "untrusted_checkout", "{report}");
+    assert!(
+        warnings[0]["message"].as_str().unwrap().contains(HEAD),
+        "{report}"
+    );
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("warning:"));
+}

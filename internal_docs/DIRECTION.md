@@ -578,12 +578,109 @@ and why (the default, a module, a command word and where it is, something opaque
 Floating Rust channels are resolved at hash time, and scheduled runs never skip: built in PR #83 and described in
 STATUS.md and the skipping docs. What's left:
 
-- **Outside the hash, and documented:** the runner image (`ubuntu-latest`), floating container tags (`rust:latest`),
-  and tools a step installs without a version (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe.
+- **Outside the hash, and documented:** the runner image (`ubuntu-latest`) and tools a step installs without a version
+  (`cargo install cargo-fuzz`). Pinning them is what makes skipping safe. Floating container tags are next (below).
 
 A time bucket in the hash was rejected: a release inside the bucket false-skips until it ends. Refusing to skip any job
 with a floating pin can't false-skip either, but the rust module's default is `stable`, so most Rust jobs would never
 skip.
+
+#### Moving image tags (known problem 1)
+
+A job's `image` is hashed as the text of its definition, so when `rust:latest` or `postgres:17` moves to a new image,
+a job that passed on the old one skips on the new one: a false skip. The fix is the floating toolchains' design: resolve
+the tag to the digest the registry gives now, when hashing, and fail open.
+
+**Status.** Built in two PRs. The first resolves and hashes the digests, fails open, fills in GitHub matrix values,
+models replay and documents the window between the pull and the hash step; under the planner a tag that moves after the
+plan gives the job its own hash, so it runs. Next: running the image the hash names (the planner's outputs and
+CircleCI's `planned.yml` below), which closes that window.
+
+**What's resolved.** Every image reference a job runs in or beside, on either provider: a GitHub job's container (its
+`image` when it isn't a runner label, or `github: { container: }`), its services (the `services` module's and its own
+`github: { services: }`), and a CircleCI job's docker images (primary and services). Each becomes a
+`FloatingPin::image(reference)`, outside the modules digest like the other pins. Left as text:
+
+- a reference with a digest (`postgres:17@sha256:…`), which is exact already;
+- a runner label (`ubuntu-latest`): no registry has it. The runner's `ImageOS` and `ImageVersion` variables could be
+  hashed by the hash step; that's a separate item;
+- nothing else. A cigen `matrix:` substitutes its values before hashing, so its images are resolved. In a job that runs
+  GitHub's own matrix, `${{ matrix.<key> }}` in an image is filled in from the entry the hash step passes
+  (`--matrix`), and the result is resolved too. Any other expression in an image (`${{ vars.IMAGE }}`,
+  `${{ inputs.image }}`, `${{ env.IMAGE }}`) names a value cigen can't see, so the job always runs, with a warning.
+
+**The lookup** (OCI distribution spec 1.1, checked against Docker Hub and GHCR on 4 December 2026):
+
+1. Parse the reference the way Docker does. A first component with a `.` or `:`, or `localhost`, is the registry;
+   otherwise it's Docker Hub, at `registry-1.docker.io`, and a one-part name gets `library/`. No tag means `latest`.
+2. `HEAD https://<registry>/v2/<name>/manifests/<tag>`, with `Accept` listing the OCI image index, Docker's manifest
+   list, the OCI image manifest and Docker's v2 manifest. The digest is the `Docker-Content-Digest` header. For a
+   multi-platform image it's the index's digest, which changes when any platform's image does: a rerun can be
+   unneeded, never missed.
+3. A `401` carries `WWW-Authenticate: Bearer realm="…",service="…",scope="repository:<name>:pull"`. cigen gets an
+   anonymous token from `<realm>?service=<service>&scope=<scope>` (the JSON's `token`, or `access_token`) and repeats
+   the HEAD. Docker Hub's realm is `https://auth.docker.io/token` and GHCR's is `https://ghcr.io/token`; both gave
+   public images a token without credentials.
+4. `localhost` and `127.0.0.1` registries are reached over `http`, as Docker does, which is also how the tests run one.
+
+Docker Hub doesn't count a HEAD against its pull limit ("Using GET emulates a real pull and counts towards the limit.
+Using HEAD won't.", from [its usage page](https://docs.docker.com/docker-hub/usage/pulls/); the `ratelimit-remaining`
+header stayed at 100 after one). Each distinct reference is looked up once per process, with the short live timeout
+Node's index uses (5 seconds), so a job with services, or a plan of many jobs, makes one lookup per image.
+
+**Fail open.** A lookup that fails (no network, a timeout, a `404`, or a private image anonymous access can't read)
+hashes a value used once, so the job runs, with a warning that names the image and why. A private image can't skip
+until it's pinned by digest, and the warning says so. Later: credentials, such as `GITHUB_TOKEN` for GHCR images.
+
+**Running the image the hash names.** The hash only helps if the job runs that image:
+
+- **GitHub with `skip: planner`:** the plan resolves each planned job's images and writes them as outputs
+  (`image_<job>`, with one per service), and the job's `container.image` and service images read
+  `${{ needs.cigen_plan.outputs.image_<job> || '<reference>' }}`, so it runs the digest its plan hashed even if the
+  tag moves before the job starts. GitHub allows `needs` in `jobs.<id>.container` and `services` (its contexts
+  reference).
+- **GitHub with `skip: in_job`:** the runner pulls the container before any step, so the hash step resolves the tag
+  moments after the pull. If the tag moves in those seconds, the job runs on the old image and records a pass for the
+  new digest, and the next run on the new image can skip. skipping.md says so plainly. The first PR leaves this window
+  open under the planner too (pinning by digest closes it); the planner's outputs above, in the second PR, close it
+  there, and `skip: planner` becomes the fix skipping.md names.
+- **CircleCI:** the setup job's `cigen plan` resolves each planned job's images and writes each into `planned.yml` as
+  `<name>@sha256:<digest>`, which CircleCI accepts ("You can specify image versions using tags or digest", from its
+  configuration reference). The job then runs exactly the image it was hashed with. The `node` and `ruby` modules keep
+  refusing a moving tag on CircleCI: they check that the tag names an exact Node or Ruby version, which a digest
+  doesn't tell, and a digest-pinned image only has to match, as today.
+
+**Replay.** No registry keeps a tag's history: the OCI spec has none, and Docker Hub's tag API gives the current
+`digest`, `last_updated` and `tag_last_pushed`. So replay can't resolve a tag as of a commit's date, and its figures
+are published, so it doesn't guess in the direction that flatters cigen: by default a job whose image or service uses
+a moving tag counts as running on every commit, and a note names those jobs. `--assume-fixed-images` counts the tags as
+never changing instead, for an upper bound, and the note says that overstates skips. For a Docker Hub image whose
+`tag_last_pushed` falls inside the replayed range, the note says the tag moved at least once then.
+
+**Hashes change once.** Every job with a container image or service that isn't digest-pinned gets a new hash once on
+upgrading, and again each time its tag moves. CHANGELOG says so.
+
+**Tests first.**
+
+- Unit: reference parsing (Docker Hub short names, `library/`, a registry with a port, a digest, no tag), parsing the
+  `WWW-Authenticate` challenge, and the token's two JSON forms.
+- A fake registry on `127.0.0.1` (a `TcpListener`, as `tests/store_http.rs` uses) answers the challenge, the token and
+  the HEAD, and its digest can be changed. The mockci test, whose job runs in `127.0.0.1:<port>/app:latest`: the job
+  passes, then skips; the tag's digest moves and the next run runs; moving it back skips. With the registry stopped,
+  the job runs and warns. Hashing the reference as text again fails the test.
+- Planner: the planned job's container reads the digest its plan hashed, even after the tag moves between the plan and
+  the job.
+- CircleCI: `planned.yml` names the image by digest, and a moved tag reruns the job.
+- Replay: by default a job with an image tag runs on every commit and the note names it; with `--assume-fixed-images`
+  it skips, and the note says the estimate is high.
+- In a job that runs GitHub's own matrix, an image from `${{ matrix.image }}` resolves the entry's tag, and moving it
+  reruns that entry. An image from `${{ vars.IMAGE }}` always runs the job, with a warning.
+- Planner: the rendered container line is exactly `${{ needs.cigen_plan.outputs.image_<job> || '<reference>' }}`, two
+  braces a side.
+
+Docs: skipping.md's floating section (with the in-job window and `skip: planner` as its fix), STATUS known problem 1
+(the moving-tag sentence replaced by what's left: the in-job window, private images, and runner images such as
+`ubuntu-latest`, still unhashed; no renumbering), replay's caveats and `--assume-fixed-images`, and the CHANGELOG.
 
 #### Scheduled pipelines on CircleCI (known problem 31)
 
