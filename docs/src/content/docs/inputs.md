@@ -131,7 +131,7 @@ On top of the job's `inputs`, a job's hash covers:
   (`python3 .github/actions/x/main.sh`) or a `working-directory:` into the action; a `sh` or `bash` that isn't the
   system's (the action's own `bin/sh`, a `PATH=` before it), and aliases or functions named `sh`, `bash` or
   `source`. A shell script can also find its own place in ways no list of words covers. A Docker action's image is
-  hashed by its name: a Dockerfile `FROM` without a digest, or `image: docker://x:tag`, can change with no change to
+  hashed by its name: a Dockerfile `FROM` without a digest, or `image: docker://alpine:3`, can change with no change to
   the hash; pin a digest. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action.
   Anything else
   makes the job run: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an assignment, a write to
