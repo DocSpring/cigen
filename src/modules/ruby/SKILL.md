@@ -23,6 +23,8 @@ jobs:
   without the module, and use `version: preinstalled` for the image's Ruby.
 - The module runs `bundle install` with the lockfile frozen. Don't add an install step; set `install: false` and
   `cache: false` for a job that doesn't need gems.
+- Gems with native extensions that need system libraries: install those in a step of the job's own, then put
+  `- modules: [ruby]` after it, so `bundle install` runs once they're there.
 - Choose Bundler groups with `without: [development]`, `with: [optional_group]` or `only: [default, test]`, not by
   setting `BUNDLE_WITHOUT`, `BUNDLE_WITH` or `BUNDLE_ONLY` yourself. `only` can't be combined with the other two.
 - For a project that isn't at the repository root, set `path:` to the directory with its `Gemfile`.
