@@ -60,6 +60,28 @@ pub(crate) fn build_workflow_fragments(
         }
     }
 
+    // The scripts jobs share, each only when a step runs it, so a repository gets no file it
+    // doesn't use.
+    let install = match &context.install {
+        crate::context::Install::Release { version } => {
+            Some(crate::install::install_script_file(version))
+        }
+        crate::context::Install::Job(_) => None,
+    };
+    let shared = crate::scripts::shared_files(
+        fragments.iter().map(|fragment| fragment.content.as_str()),
+        install,
+    );
+    for (path, content) in shared {
+        fragments.push(Fragment {
+            path: path.to_string(),
+            content,
+            strategy: MergeStrategy::Replace as i32,
+            order: 0,
+            format: "text".to_string(),
+        });
+    }
+
     (fragments, diagnostics)
 }
 
