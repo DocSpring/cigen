@@ -59,6 +59,10 @@ Each release's section is its GitHub release notes.
   time. `cigen replay` counts a job with an image tag as running on every commit, since no registry keeps a tag's
   past digests; `--assume-fixed-images` gives the upper bound. See
   [Skipping: moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
+- A runner named by a nested matrix key (`runs-on: ${{ matrix.platform.runs-on }}`) is resolved per entry, in
+  `cigen generate` and `cigen replay`, as `${{ matrix.os }}` already was. In `cigen replay` a run whose runner cigen
+  can't resolve (any other expression) now always runs, under the release install too; it used to count as able to
+  skip.
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
@@ -176,10 +180,11 @@ Each release's section is its GitHub release notes.
 - On GitHub, the steps that install cigen, record a job's pass and install Node under `act` run scripts from files
   `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`), instead of
   each step holding the whole script: a workflow with many jobs had passed GitHub's 512,000-byte limit on a workflow
-  file, and GitHub didn't run it. Commit the files with the workflows. A job on Windows, or whose `checkout:` may not
-  hold the files, keeps the scripts inline.
+  file, and GitHub didn't run it. Commit the files with the workflows (and the `.github/cigen/.gitattributes` beside
+  them, which keeps their line endings LF). A job on Windows, or whose `checkout:` may not hold the files, keeps the
+  scripts inline. The install step passes its version to `install.sh`, which fails when it installs another.
 - `cigen generate` refuses a GitHub workflow over 512,000 bytes (`workflow_too_large`), which GitHub would never run, and warns
-  (`workflow_size`) at 90% of that.
+  (`workflow_size`) at 90% of that. The error points at the workflow's config (`.cigen/workflows/<name>`).
 - Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
   and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,
   `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from

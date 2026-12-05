@@ -122,5 +122,19 @@ pub(crate) fn shared_files<'a>(
             ),
         ));
     }
+    if !files.is_empty() {
+        // A Windows runner's checkout gives text files CRLF line endings by default, which `sh`
+        // refuses: these keep LF everywhere.
+        files.push((
+            GITATTRIBUTES,
+            format!(
+                "{}* text eol=lf\n",
+                header("Keeps these scripts' line endings LF in every checkout.")
+            ),
+        ));
+    }
     files
 }
+
+/// Keeps the shared scripts' line endings LF in every checkout.
+pub(crate) const GITATTRIBUTES: &str = ".github/cigen/.gitattributes";

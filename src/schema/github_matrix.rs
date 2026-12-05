@@ -2,26 +2,58 @@
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeSet;
 
-/// `labels` with `${{ matrix.<key> }}` filled in from `entry`.
+/// `labels` with each `${{ matrix.<key> }}` filled in from `entry`, a nested key included
+/// (`${{ matrix.platform.runs-on }}`). Any other expression (`${{ matrix.os || 'x' }}`), or a key
+/// the entry lacks or that holds a list or a map, stays as written, so the label stays one cigen
+/// can't resolve.
 pub(super) fn fill_matrix(labels: &[String], entry: &Mapping) -> Vec<String> {
     labels
         .iter()
-        .map(|label| {
-            let mut label = label.clone();
-            for (key, value) in entry {
-                let (Some(key), Some(value)) = (key.as_str(), value.as_str()) else {
-                    continue;
-                };
-                for form in [
-                    format!("${{{{ matrix.{key} }}}}"),
-                    format!("${{{{matrix.{key}}}}}"),
-                ] {
-                    label = label.replace(&form, value);
-                }
-            }
-            label
-        })
+        .map(|label| fill_label(label, entry))
         .collect()
+}
+
+fn fill_label(label: &str, entry: &Mapping) -> String {
+    let mut out = String::new();
+    let mut rest = label;
+    while let Some(start) = rest.find("${{") {
+        let Some(len) = rest[start..].find("}}") else {
+            break;
+        };
+        let end = start + len + 2;
+        out.push_str(&rest[..start]);
+        let inner = rest[start + 3..end - 2].trim();
+        match matrix_value(inner, entry) {
+            Some(value) => out.push_str(&value),
+            None => out.push_str(&rest[start..end]),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The scalar `matrix.<key>[.<key>...]` names in `entry`, as text.
+fn matrix_value(expression: &str, entry: &Mapping) -> Option<String> {
+    let path = expression.strip_prefix("matrix.")?;
+    let mut value: Option<&Value> = None;
+    for key in path.split('.') {
+        let named = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        if key.is_empty() || !key.chars().all(named) {
+            return None;
+        }
+        let map = match value {
+            None => entry,
+            Some(value) => value.as_mapping()?,
+        };
+        value = Some(map.get(key)?);
+    }
+    match value? {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
 }
 
 /// The entries of a GitHub matrix, as GitHub builds them: the combinations of its dimensions,
