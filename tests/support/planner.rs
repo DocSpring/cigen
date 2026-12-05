@@ -21,6 +21,16 @@ pub fn fixture_with(test_extra: &str, on: &str) -> FixtureRepo {
 /// The fixture with `test_extra` and `on`, and `jobs` (config text, indented as a job) added to
 /// the workflow.
 pub fn fixture_with_jobs(test_extra: &str, on: &str, jobs: &str) -> FixtureRepo {
+    fixture_with_top("", test_extra, on, jobs)
+}
+
+/// The fixture, its workflow keeping passes in the HTTP pass store at `url` (`pass_store:`).
+pub fn fixture_with_store(url: &str) -> FixtureRepo {
+    fixture_with_top(&format!("pass_store:\n  url: {url}\n"), "", "", "")
+}
+
+/// The fixture with `top` (top-level config keys) as well.
+pub fn fixture_with_top(top: &str, test_extra: &str, on: &str, jobs: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     let on = if on.is_empty() {
         String::new()
@@ -30,7 +40,7 @@ pub fn fixture_with_jobs(test_extra: &str, on: &str, jobs: &str) -> FixtureRepo 
     repo.write(
         ".cigen/config.yml",
         &format!(
-            "provider: github\nworkflows:\n  ci:\n    skip: planner\n{on}    jobs:\n      \
+            "provider: github\n{top}workflows:\n  ci:\n    skip: planner\n{on}    jobs:\n      \
              build:\n        image: rust:latest\n        inputs: ['src/**', 'Cargo.toml']\n        \
              steps:\n          - run: {{ name: Build, command: sh src/build.sh }}\n      \
              test:\n        image: rust:latest\n        needs: [build]\n        \
