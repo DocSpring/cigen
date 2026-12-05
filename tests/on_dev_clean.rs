@@ -185,7 +185,11 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
     expected.sort();
     assert_eq!(left, expected);
 
-    // A sync writes the owner: this machine and the worktree's path.
+    // A sync writes the owner: this machine and the worktree's path. The copy itself doesn't matter
+    // here, so a no-op `rsync` stands in (CI's container has none).
+    let rsync = bin.join("rsync");
+    fs::write(&rsync, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&rsync, fs::Permissions::from_mode(0o755)).unwrap();
     on_dev(&fresh, &home, &bin, &["sync"]);
     let owner = checkouts.join(format!("{machine}-fresh/.on-dev-owner"));
     let expected = format!("{machine}\n{}\n", fresh.display());
