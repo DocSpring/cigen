@@ -6,7 +6,9 @@ mod support;
 
 use cigen_mockci::{Event, Outcome};
 use support::fixture_repo::FixtureRepo;
-use support::planner::{PLANNED, break_planner, change, fixture, fixture_with, green, ran, run};
+use support::planner::{
+    PLANNED, break_planner, change, fixture, fixture_with, fixture_with_jobs, green, ran, run,
+};
 use support::skip::{push, simulator};
 
 #[test]
@@ -325,5 +327,54 @@ fn each_instance_of_a_cigen_matrix_job_is_planned_on_its_own() {
     green(&again);
     for job in ["lint-plain", "lint-mild"] {
         assert_eq!(again.job(job).result, Outcome::Skipped, "{again}");
+    }
+}
+
+/// A planned job with two needs. The decide step gets one `--needs` per edge, and 0.2.1 first
+/// refused a job named twice, so every planner with such a job failed (and ran everything).
+#[test]
+fn a_job_with_two_needs_is_planned_and_reruns_when_either_changes() {
+    let repo = fixture_with_jobs(
+        "",
+        "",
+        "      release:\n        image: rust:latest\n        needs: [test, docs]\n        \
+         inputs: ['release.sh']\n        steps:\n          - run: { name: Release, command: sh release.sh }\n",
+    );
+    repo.write("release.sh", "echo releasing\n");
+    let mut sim = simulator(&repo);
+    let released = |run: &cigen_mockci::RunReport| run.job("release").result == Outcome::Success;
+
+    let first = run(&mut sim, &push(&repo.commit("initial")));
+    green(&first);
+    assert_eq!(first.job("cigen_plan").result, Outcome::Success, "{first}");
+    assert!(released(&first), "{first}");
+
+    let sha = repo.rev("HEAD");
+    let second = run(&mut sim, &push(&sha));
+    green(&second);
+    assert_eq!(
+        second.job("cigen_plan").result,
+        Outcome::Success,
+        "{second}"
+    );
+    assert!(ran(&second).is_empty(), "{second}");
+    assert!(
+        !released(&second),
+        "it passed with the same inputs\n{second}"
+    );
+
+    // Each of its needs changed in turn: `release` hashes both, so it reruns each time.
+    for (file, contents) in [
+        ("docs/build.sh", "echo docs again\n"),
+        ("tests/test.sh", "echo testing again\n"),
+    ] {
+        let changed = run(&mut sim, &push(&change(&repo, file, contents)));
+        green(&changed);
+        assert_eq!(
+            changed.job("cigen_plan").result,
+            Outcome::Success,
+            "{changed}"
+        );
+        assert!(released(&changed), "{file} changed\n{changed}");
     }
 }
