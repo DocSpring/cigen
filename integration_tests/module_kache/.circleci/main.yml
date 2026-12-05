@@ -352,7 +352,7 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/release.json"; then
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/release.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/release")"; then
             circleci step halt
             exit 0
           fi
@@ -525,7 +525,7 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json"; then
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/test")"; then
             circleci step halt
             exit 0
           fi
