@@ -179,7 +179,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
 - **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
-  `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
+  `inputs`, the hashes of the jobs it `needs` as generated (transitively, so a changed build reruns the tests that need
+  it; a stage's `needs` included, from the job graph, `src/orchestrator/needs.rs`), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
@@ -335,7 +336,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -656,6 +657,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   job passes its needs through (a no-inputs job before it still stops the skip).
 - `tests/needs_always_run.rs`: in mockci, a job whose need has no inputs, directly or two levels up, runs on a commit
   that changes none of its inputs, under `skip: in_job` and under the planner.
+- `tests/stage_needs_hashed.rs`: a job in a stage that needs another stage gets a new `cigen hash` when a job in that
+  stage changes, and `cigen replay` reruns it on that commit.
 - `tests/matrix_instances.rs`: in mockci, each instance of a `matrix:` job with `rust: { toolchain: '${{ matrix.rust
 }}' }` installs its own toolchain and skips on its own; changing one entry's toolchain reruns only that entry; a
   step, an input or a module file reruns every entry; `cigen hash --matrix` takes only an entry the matrix lists.
@@ -902,6 +905,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
+39. Reserved for PR #169; its text replaces this line.
+40. Reserved for PR #180; its text replaces this line.
+41. Reserved for PR #169; its text replaces this line.
+42. Reserved for PR #179; its text replaces this line.
+43. Resolved (PR #192): a job in a workflow stage that needs another stage needed that stage's jobs in the generated
+    CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
+    skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
+    needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
 
 ## Next
 
