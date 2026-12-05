@@ -1,6 +1,7 @@
 //! Deserializing one part of the config (the top level, a command, a workflow's settings, a job)
 //! and reporting every unknown key in it, not only the first.
 
+use super::code::ErrorCode;
 use super::error::ConfigError;
 use super::layout::Document;
 use super::suggest;
@@ -41,7 +42,12 @@ pub fn parse_all<T: DeserializeOwned>(
         let explained = suggest::explain(&error.to_string());
         let mut path = at.to_vec();
         path.extend(explained.key.as_deref());
-        let report = document.error_at(&path, explained.message);
+        let code = if explained.key.is_some() {
+            ErrorCode::UnknownKey
+        } else {
+            ErrorCode::InvalidValue
+        };
+        let report = document.error_at(code, &path, explained.message);
         errors.push(match explained.suggestion {
             Some(suggestion) => report.suggest(suggestion),
             None => report,

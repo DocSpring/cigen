@@ -12,7 +12,7 @@ workflows:
   ci:
     jobs:
       test:
-        image: rust:latest
+        image: ubuntu-latest
         inputs: ['src/**']
         steps:
           - run: cargo test
@@ -118,7 +118,7 @@ fn sigterm_stops_the_replay_and_removes_its_worktree() {
     let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("cigen"))
         .args(["replay", "--last", "200", "--format", "json"])
         .current_dir(repo.path())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
@@ -137,9 +137,9 @@ fn sigterm_stops_the_replay_and_removes_its_worktree() {
         .status()
         .unwrap();
     let output = child.wait_with_output().unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("interrupted"), "{stderr}");
+    // Run with --format json, so the error is JSON on stdout.
+    let message = support::replay::error_message(&output);
+    assert!(message.contains("interrupted"), "{message}");
     assert_eq!(worktrees(&repo).len(), 1, "{:?}", worktrees(&repo));
 }
 

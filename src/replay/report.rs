@@ -40,6 +40,9 @@ pub struct Model {
     pub notes: Vec<String>,
     /// Floating toolchains resolve as of each commit's date; `false` with `--no-resolve`.
     pub resolve_channels: bool,
+    /// Image tags (`rust:latest`) count as never changing (`--assume-fixed-images`). By default
+    /// a job with one runs on every commit.
+    pub assume_fixed_images: bool,
     /// The floating toolchains met, as `<toolchain> <channel>` (`rust stable`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub floating_channels: Vec<String>,

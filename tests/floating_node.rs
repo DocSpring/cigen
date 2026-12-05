@@ -212,10 +212,9 @@ fn replay_without_the_release_index_fails_with_the_fix() {
         &["--last", "3"],
         &[("CIGEN_NODE_DIST_URL", env.as_str())],
     );
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Node's release index"), "{stderr}");
-    assert!(stderr.contains("--no-resolve"), "{stderr}");
+    let message = support::replay::error_message(&output);
+    assert!(message.contains("Node's release index"), "{message}");
+    assert!(message.contains("--no-resolve"), "{message}");
 }
 
 /// A version no release satisfies can't be installed, so the job runs and says why.

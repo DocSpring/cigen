@@ -88,7 +88,8 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             .expect
             .as_deref()
             .filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
-        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash) {
+        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &job_hash.image_tags)
+        {
             println!("{warning}");
         }
         // Before the hash, which a step reads last: the release the job's `setup-node` installs.
