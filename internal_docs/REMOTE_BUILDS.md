@@ -13,6 +13,7 @@ scripts/on-dev sh -c 'cargo test --lib modules::ruby; cargo test --test module_r
 scripts/on-dev fetch integration_tests     # copy paths back from the box after a refresh
 scripts/on-dev sync                        # only copy the checkout to every box
 scripts/on-dev clean                       # delete this checkout's copy and its target/ on every box
+scripts/on-dev clean --merged              # delete every finished or gone worktree's copy on every box
 ```
 
 One cargo test filter applies to every test binary it runs: `cargo test --lib modules::ruby --test module_ruby` runs no
@@ -68,7 +69,10 @@ hook runs cargo here as before.
 - A remote box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from
   rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
-- Each checkout's copy keeps its own `target/`: run `scripts/on-dev clean` when a worktree is merged.
+- Each checkout's copy keeps its own `target/`, which grows to 20-25 GB: run `scripts/on-dev clean` when a worktree
+  is merged. `scripts/on-dev clean --merged` deletes, on every box, the copies of this machine's worktrees that are
+  done (no uncommitted changes, at a commit `origin/main` holds; the main checkout's is kept) or gone (no worktree by
+  that name), except one a lease names or whose worktree a run holds the lock of.
 - Stopping a run (Ctrl-C, or `kill` with INT or TERM) withdraws its lease if it's still waiting, or releases it.
 - Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
   checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy
