@@ -33,8 +33,8 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 
 - `.circleci/config.yml`: a setup workflow that hashes each job and continues with the jobs that need to run, using the
   `circleci/continuation` orb (see [skipping on CircleCI](/docs/skipping/#on-circleci)). Enable dynamic config
-  ("setup workflows") in the project's settings. Its setup job runs end to end from 0.2.1 (unreleased, on `main`); in
-  0.2.0 it can't, so CircleCI jobs don't skip.
+  ("setup workflows") in the project's settings. Its setup job runs end to end from 0.2.1; in 0.2.0
+  it can't, so CircleCI jobs don't skip.
 - `.circleci/main.yml`: the jobs and workflows, with a shallow-checkout command, your commands, and each job's services
   as extra Docker images. From 0.2.1, each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are
   several), the one job to make a required check. Each job with `parallelism` and `inputs` gets a `cigen_record_<job>`

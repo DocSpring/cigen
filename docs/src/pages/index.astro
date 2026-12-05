@@ -167,7 +167,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
 
   <section class="modules wrap" aria-labelledby="modules-title">
     <div class="modules__head">
-      <p class="chip chip--soon"><span class="chip__dot" aria-hidden="true"></span>Started · rust, node and Playwright are built; services come in 0.2.1</p>
+      <p class="chip chip--soon"><span class="chip__dot" aria-hidden="true"></span>Started · rust, node, Playwright, services, ruby and kache are built</p>
       <h2 id="modules-title">Modules replace the setup you paste into every job</h2>
       <p>
         Toolchains, dependency caches, services and upload steps, pinned and tested once. Each module also adds the
@@ -199,22 +199,20 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li><code>cigen explain</code> and <code>expand</code> for agents</li>
           <li><code>cigen replay</code>: an estimate of what cigen would have skipped</li>
           <li>Skipping on GitHub Actions, with markers in its cache</li>
-          <li>Prebuilt binaries for Linux and macOS, with a one-line installer</li>
+          <li>Skipping on CircleCI, in a setup workflow</li>
+          <li>A planner for GitHub Actions, so skipped jobs never start a runner</li>
+          <li><code>cigen plan</code>: what the planner would run, on your machine</li>
+          <li>Prebuilt binaries for Linux, macOS and Windows, with a one-line installer</li>
           <li>Generated workflows install a checksum-checked cigen release</li>
           <li>Deterministic output</li>
-          <li>Modules for Rust, Node and Playwright</li>
+          <li>Modules for Rust, Node, Playwright, Ruby, services and kache</li>
         </ul>
       </div>
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
-          <li>0.2.1: skipping on CircleCI, in a setup workflow</li>
-          <li>0.2.1: a services module (Postgres, Redis, MySQL)</li>
-          <li>0.2.1: a kache module, which caches Rust compiles</li>
-          <li>0.2.1: a ruby module (Ruby, Bundler and the gem cache)</li>
-          <li>0.2.1: a planner for GitHub Actions, so skipped jobs never start a runner</li>
           <li>More modules: an S3-compatible store and caches</li>
-          <li>A preview of which jobs will run or skip, and why</li>
+          <li>A preview that reads past passes, so it says which jobs will skip</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
         </ul>
       </div>
