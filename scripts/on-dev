@@ -2,7 +2,7 @@
 # Runs a build, test or lint on a remote build box instead of this machine: cigen's target/ folders grow to tens of
 # GB, and a full test run needs more CPU than a laptop or a small agents machine has to spare.
 #
-#   scripts/on-dev task ci            fmt-check, clippy and test there; prettier-check here (it needs no build)
+#   scripts/on-dev task ci            clippy and test there; lint here (it needs no build)
 #   scripts/on-dev task test|clippy|fmt-check
 #   scripts/on-dev cargo test --test golden_fixtures
 #   scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures
@@ -155,7 +155,7 @@ lock() {
 if [ -n "${CIGEN_ON_DEV_INSIDE:-}" ]; then
   inside
   if [ "$CIGEN_ON_DEV_INSIDE" = task-ci ]; then
-    remote_run "cargo fmt --all --check && cargo clippy --all-targets --all-features --workspace -- -D warnings && cargo test --workspace"
+    remote_run "cargo clippy --all-targets --all-features --workspace -- -D warnings && cargo test --workspace"
   else
     remote_run "$CIGEN_ON_DEV_COMMAND"
   fi
@@ -184,16 +184,14 @@ case $1 in
     exit ;;
 esac
 
-# The command for the box. `task` isn't installed there, so the tasks that build are spelled out; prettier-check
-# needs no build and runs here, before the slot is taken.
+# The command for the box. `task` isn't installed there, so the tasks that build are spelled out; lint needs no build
+# and runs here, before the slot is taken.
 mode=command
 command=$(quote "$@")
 case "$1 ${2:-}" in
   "task ci")
-    if command -v task > /dev/null; then task prettier-check; else
-      COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm install --frozen-lockfile --ignore-scripts --silent
-      pnpm exec prettier --check '**/*.{yml,yaml,md}'
-    fi
+    sh "$dir/scripts/tool" typos
+    sh "$dir/scripts/tool" actionlint
     mode=task-ci ;;
   "task test") command="cargo test --workspace" ;;
   "task clippy") command="cargo clippy --all-targets --all-features --workspace -- -D warnings" ;;

@@ -1,14 +1,20 @@
 version: "3"
 
 tasks:
-  # Run all CI checks (same as what runs in CI)
+  # Run all CI checks (same as what runs in CI). Formatting isn't one: the commit hook formats staged files.
   ci:
     desc: Run all CI checks (linters + tests)
     cmds:
-      - task: fmt-check
-      - task: prettier-check
+      - task: lint
       - task: clippy
       - task: test
+
+  # Spelling and workflow lint, as the CI job `lint` does, with the versions scripts/tool pins.
+  lint:
+    desc: Check spelling (typos) and workflows (actionlint)
+    cmds:
+      - sh scripts/tool typos
+      - sh scripts/tool actionlint
 
   # Check code formatting
   fmt-check:
