@@ -41,8 +41,13 @@ pool <lease pool>
 <ssh host> <lease kind>
 ```
 
-- `<ssh host>` is a name `ssh` and `rsync` reach without a prompt (a `Host` in `~/.ssh/config`).
-- `<lease kind>` is the box's lease kind; its light kind is `<lease kind>-light`.
+- `<ssh host>` is a name `ssh` and `rsync` reach without a prompt (a `Host` in `~/.ssh/config`), or `local` for this
+  machine. A local run copies the checkout to `~/.cache/cigen-on-dev/checkouts/<machine>-<checkout>`, so the
+  worktree's own `target/` isn't shared and the copy's stays warm, and runs in a `systemd-run --user --scope` (no
+  scope where there's no systemd, as on macOS). With no pool line, `local <kind>` beside the remote boxes' lines takes
+  whichever is free first, this machine included.
+- `<lease kind>` is the box's lease kind; its light kind is `<lease kind>-light`. A box with no light kind takes its
+  light runs on its heavy kind.
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
 - The `pool` line is optional. With it, the slot comes from that pool, which picks a free box; when the pool hands out a
   box no line names, the script leaves that kind out and asks the pool again. Without it, the slot is any of the lines'
@@ -53,8 +58,8 @@ hook runs cargo here as before.
 
 ## Notes
 
-- The box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from rustup, so
-  the first run on a box can spend a minute installing it.
+- A remote box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from
+  rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
 - Each checkout's copy keeps its own `target/`: run `scripts/on-dev clean` when a worktree is merged.
 - A lease that answers "may not" means this session isn't allowed that pool or kind: ask whoever runs the boxes.
