@@ -16,7 +16,7 @@ Draft until 0.2.1 is tagged. Before publishing:
 cigen 0.2.1 is out. In the [0.2.0 release](/blog/cigen-0-2-0/), a skipped job still started a GitHub runner, and
 CircleCI jobs didn't skip at all. This one adds a planner that decides before any GitHub job starts, adds skipping on
 CircleCI and on Windows runners, fixes the false skip we warned about in 0.2.0's limits (a new Rust or Node release
-didn't rerun anything) and [five more](#five-false-skips-fixed) found since, and makes matrix entries skip one by one.
+didn't rerun anything) and [six more](#six-false-skips-fixed) found since, and makes matrix entries skip one by one.
 
 ```sh
 curl -fsSL https://cigen.dev/install.sh | sh
@@ -116,7 +116,7 @@ Changing a link's target reruns the job, even when the target is outside the job
 directory stopped `cigen hash` ("Is a directory"), so every job whose inputs included one failed (#97). A link that
 leaves the project or dangles now hashes instead of failing.
 
-## Five false skips fixed
+## Six false skips fixed
 
 **A job that needs a job without `inputs`.** Such a job, whether it needs it directly or through other jobs, now always
 runs, on GitHub, on CircleCI and in `cigen replay`. The job without inputs runs on every commit, so what it hands on can
@@ -145,6 +145,12 @@ with Python, Ruby, PowerShell or a binary among its files, makes the job run eve
 action cigen can't follow, such as a `uses:` it can't place, a link out of the repository, or a script that finds its
 own location or uses the action's path in a way cigen can't read. `uses: ./` now resolves from the repository's root, as
 GitHub does.
+
+**Submodules.** A glob that reaches inside a submodule (`vendor/lib/**/*.c`, `**/*.c`) matched nothing there, and a link
+into a submodule that wasn't checked out hashed the same whatever its pin, so moving the pin could skip the job. Both
+now count the submodule's pin, and so do a file a step names inside a submodule and a local action that is one. A glob
+that can match anywhere (a leading `**`, or a bare name such as `README.md`) counts every submodule's pin; anchor it
+with `/` to avoid that.
 
 ## The node module follows patches and local packages
 
