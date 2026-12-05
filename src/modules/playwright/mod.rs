@@ -112,6 +112,9 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
     let Ok(text) = std::fs::read_to_string(root.join(&package_json)) else {
+        if let Some(error) = super::in_unchecked_submodule(root, &path) {
+            return Err(error);
+        }
         bail!(
             "there's no `package.json` in `{path}`; set `path:` to the directory whose `package.json` depends on Playwright"
         );

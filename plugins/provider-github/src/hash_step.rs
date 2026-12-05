@@ -103,7 +103,11 @@ impl HashStep<'_> {
 }
 
 /// The command that checks the job's Rust toolchains are the ones its hash covered, for a job
-/// with modules (`cigen check-toolchains`): a shell condition, true when the job may record.
+/// with modules (`cigen check-toolchains`): a shell condition, true when the job may record. The
+/// step needs the job's hash in `JOB_HASH` (`JOB_HASH_ENV`), which the file must hold.
 pub(crate) fn toolchains_checked() -> String {
-    format!("cigen check-toolchains {TOOLCHAINS_FILE}")
+    format!("cigen check-toolchains {TOOLCHAINS_FILE} --hash \"${{JOB_HASH:-}}\"")
 }
+
+/// `JOB_HASH`'s value in a step after the hash step: the hash it computed.
+pub(crate) const JOB_HASH_ENV: &str = "${{ steps.compute_hash.outputs.job_hash }}";

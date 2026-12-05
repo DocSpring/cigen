@@ -150,6 +150,7 @@ steps:
 | --------------- | ------------------------------------------------------------------------------------------------------------ |
 | `provider`      | Required. `github`, `circleci`, or a list of both.                                                           |
 | `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                            |
+| `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).               |
 | `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                          |
 | `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                         |
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                |

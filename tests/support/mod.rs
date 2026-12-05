@@ -22,6 +22,7 @@ pub mod replay;
 pub mod ruby;
 pub mod rust_planned;
 pub mod skip;
+pub mod submodule;
 
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};
@@ -57,8 +58,6 @@ impl FakeRustup for cigen_mockci::Simulator {
     }
 }
 
-/// The local stand-in for the Rust dist server (`tests/fixtures/rust-dist`), so a floating
-/// toolchain resolves without the network and the same way every run.
 /// A fake `rustup` for mockci jobs that keeps what the real one keeps for `cigen
 /// check-toolchains`: for each channel on the dist server it installs from, the first 20 hex
 /// digits of the manifest's checksum, in `$RUSTUP_HOME/update-hashes/<channel>-<host>`. It
@@ -81,6 +80,8 @@ case "$*" in
 esac
 "#;
 
+/// The local stand-in for the Rust dist server (`tests/fixtures/rust-dist`), so a floating
+/// toolchain resolves without the network and the same way every run.
 pub fn rust_dist_url() -> String {
     format!(
         "file://{}",
