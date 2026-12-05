@@ -11,6 +11,8 @@ Each release's section is its GitHub release notes.
   (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
   the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
   downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
+  how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
 
 ### Install
 
