@@ -9,12 +9,9 @@ draft: true
 ---
 
 <!--
-Before publishing:
-- cigen replay must be released, so readers can run the method themselves.
-- Rerun the replay with the released build and update the table if anything moved.
-- Add average job durations from the Actions API (`--durations`) for a minutes figure, or leave minutes out.
-- The figures need #83 (floating toolchains) and #107 (a cigen `matrix:` job's commands and `if:` conditions get each
-  instance's values): release both before publishing, or say the figures need them.
+Checked on 5 December 2026 (UTC) with the released cigen 0.2.1, which has `cigen replay`, floating toolchains (#83) and
+per-instance matrix commands (#107): the replay figures are unchanged. Minutes are left out (see "No minutes" below).
+Stays a draft until publishing is approved.
 -->
 
 ripgrep is a command-line search tool written in Rust: a workspace of nine library crates plus the `rg` binary in
