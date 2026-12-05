@@ -745,8 +745,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
-  writes. `task ci` (`prettier-check`) and CI's `prettier` job check every other YAML and Markdown file with
-  `prettier --check`; the job uses the `node` module with the root `package.json`'s pinned pnpm.
+  writes. Formatting isn't a CI check: the commit hook formats staged files (rustfmt, prettier, biome) and fixes their
+  typos. CI's `lint` job (and `task lint`) checks spelling with typos (`_typos.toml` lists the words spelled so on
+  purpose) and the workflows with actionlint, and the docs build checks every link inside the built site, anchors
+  included, with lychee offline; `scripts/tool` pins all three.
 
 ## Known problems
 
