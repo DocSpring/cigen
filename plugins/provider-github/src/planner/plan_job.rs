@@ -11,10 +11,18 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
-    let mut steps = vec![Value::Mapping(build_checkout_step(
-        &JobDefinition::default(),
-    ))];
-    steps.extend(install_steps(planning, context, StepScripts::Shared)?);
+    // The checkout options every planned job sets that change its files, so the planner hashes
+    // the files the jobs will. A `filter` there may leave the shared scripts out.
+    let mut steps = vec![Value::Mapping(build_checkout_step(&JobDefinition {
+        checkout: planning.checkout.clone(),
+        ..JobDefinition::default()
+    }))];
+    let scripts = if crate::scripts::checkout_keeps_root(planning.checkout.keys()) {
+        StepScripts::Shared
+    } else {
+        StepScripts::Inline
+    };
+    steps.extend(install_steps(planning, context, scripts)?);
     steps.push(Value::Mapping(hashes_step(planning, context)));
     if context.pass_store.is_none() {
         for name in planning.planned.keys() {
@@ -34,14 +42,20 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
             Value::String(format!("${{{{ steps.hashes.outputs.hash_{name} }}}}")),
         );
     }
-    // The Node releases each planned job with modules hashed, which it installs.
+    // The Node releases each planned job with modules hashed, which it installs, and the
+    // manifests its Rust channels resolved to, which it hashes without fetching.
     for (name, job) in &planning.planned {
+        let mut names = Vec::new();
         if !job.modules_digest.is_empty() {
+            names.push(format!("node_releases_{name}"));
+        }
+        if planning.hashes_modules(job) {
+            names.push(format!("rust_channels_{name}"));
+        }
+        for output in names {
             outputs.insert(
-                Value::String(format!("node_releases_{name}")),
-                Value::String(format!(
-                    "${{{{ steps.hashes.outputs.node_releases_{name} }}}}"
-                )),
+                Value::String(output.clone()),
+                Value::String(format!("${{{{ steps.hashes.outputs.{output} }}}}")),
             );
         }
     }

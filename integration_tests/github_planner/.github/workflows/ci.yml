@@ -24,12 +24,13 @@ jobs:
       plan_web: ${{ steps.decide.outputs.plan_web }}
       hash_web: ${{ steps.hashes.outputs.hash_web }}
       node_releases_web: ${{ steps.hashes.outputs.node_releases_web }}
+      rust_channels_web: ${{ steps.hashes.outputs.rust_channels_web }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -127,7 +128,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -163,7 +164,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -226,7 +227,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -281,7 +282,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -321,7 +322,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -359,7 +360,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -395,7 +396,7 @@ jobs:
       uses: actions/checkout@v4
     - name: Install cigen 0.2.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -409,11 +410,13 @@ jobs:
           --modules-digest 843100b47a9f9abb \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_web }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_web }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_web }}
       shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
@@ -431,7 +434,9 @@ jobs:
       id: cigen_passed
       if: ${{ success() }}
       run: |
-        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
+          echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        fi
       shell: bash
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_web != 'skip' }}
     needs:

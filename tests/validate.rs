@@ -89,7 +89,7 @@ fn a_valid_config_passes() {
     assert!(success);
     assert_eq!(
         report,
-        serde_json::json!({ "valid": true, "config": ".cigen", "errors": [] })
+        serde_json::json!({ "valid": true, "config": ".cigen", "errors": [], "warnings": [] })
     );
 
     let output = support::cigen()

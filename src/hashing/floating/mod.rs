@@ -16,14 +16,19 @@ mod context;
 mod image;
 mod index;
 mod node;
+mod planned;
 mod replay;
 mod rust;
 
-pub use channel::{floating as floating_rust_channel, from_file as rust_channel_from_file};
+pub use channel::from_file as rust_channel_from_file;
 pub use context::{ImageContext, image_context, with_image_context};
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
+pub use planned::{
+    is_checksum, resolved_a_rust_channel_itself, take_resolved_rust_channels,
+    with_planned_rust_channels,
+};
 pub use replay::ReplayChannels;
 
 use anyhow::{Context, Result};
@@ -48,6 +53,10 @@ pub struct FloatingPin {
     /// (Node's: `node_release_<digest of the module's path>`). Not hashed.
     #[serde(skip)]
     pub output: Option<String>,
+    /// The host a Rust toolchain names (`stable-aarch64-apple-darwin`), whose toolchain rustup
+    /// installs, for `cigen check-toolchains`. Not hashed: the name it's in already is.
+    #[serde(skip)]
+    pub host: Option<String>,
 }
 
 /// The `toolchain` of a pin that stands for something the job depends on that cigen can't hash.
@@ -56,11 +65,22 @@ const UNHASHABLE: &str = "unhashable";
 pub const IMAGE: &str = "image";
 
 impl FloatingPin {
-    pub fn rust(channel: String) -> Self {
-        Self {
+    /// The floating Rust toolchain `spec` (`stable`, `1.80-aarch64-apple-darwin`), if it floats.
+    pub fn rust(spec: &str) -> Option<Self> {
+        let channel = channel::floating(spec)?;
+        Some(Self {
             toolchain: "rust".to_string(),
+            host: channel::host(spec),
             channel,
             output: None,
+        })
+    }
+
+    /// The name rustup knows the toolchain by: the channel, with its host when it names one.
+    pub fn rust_toolchain(&self) -> String {
+        match &self.host {
+            Some(host) => format!("{}-{host}", self.channel),
+            None => self.channel.clone(),
         }
     }
 
@@ -72,6 +92,7 @@ impl FloatingPin {
             toolchain: UNHASHABLE.to_string(),
             channel: reason,
             output: None,
+            host: None,
         }
     }
 
@@ -82,6 +103,7 @@ impl FloatingPin {
             toolchain: IMAGE.to_string(),
             channel: reference,
             output: None,
+            host: None,
         }
     }
 
@@ -91,6 +113,7 @@ impl FloatingPin {
             toolchain: "node".to_string(),
             channel: spec,
             output: Some(node_release_output(path)),
+            host: None,
         }
     }
 }
@@ -190,7 +213,7 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
         return image::resolve(channel, &source);
     }
     match source {
-        Source::Live => rust::live(channel),
+        Source::Live => planned::live_rust(channel),
         Source::AsOf { date, channels } => match channels.index() {
             Ok(index) => rust::as_of(channel, &date, index),
             Err(error) => unresolved(&rust::name(channel), error),
