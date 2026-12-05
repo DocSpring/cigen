@@ -73,10 +73,18 @@ What the code does today, checked against the code in December 2026. Where cigen
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs or with a need that has none, directly or through other jobs, jobs that run GitHub's own matrix, jobs whose checkout
-  options differ from its own, jobs with a run on a Windows runner or on a runner cigen can't resolve
+  gives other files than its own (`src/planning/checkout.rs`: options that don't change the files, such as
+  `persist-credentials` or a positive `fetch-depth`, never count; `lfs` and `filter` are shared by the
+  planner's checkout when every planned job sets the same literal values, and leave out the jobs that set any when
+  they don't; `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, `fetch-depth: 0`, `fetch-tags: true`,
+  `clean: false`, a shared option from an expression or an unknown option always leave a job out, since the planner
+  would hash another commit or tree than the job reads; `tests/planner_checkout_options.rs`; a job's hash doesn't cover
+  what's inside its submodules, since `git ls-files` doesn't recurse, so a job with `submodules` gets no skip flow at
+  all), jobs with a run on a Windows runner or on a runner cigen can't resolve
   (`src/planning/os.rs`, which `cigen plan` shares: a Windows checkout has CRLF text where the planner's has LF, so its
   hash would never match; they check their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows job needs
-  never skips. It also leaves out
+  never skips. When it can plan none of a workflow's jobs, the workflow gets no planner, and `cigen generate` and
+  `cigen validate` warn with each job's reason (`src/planning/warnings.rs`). It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
   its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
@@ -346,7 +354,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -366,7 +374,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     - The install script, the record step's script and act's Node step run from files `cigen generate` writes beside the
       workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
       each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
-      resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
+      resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
       planner's gate job get the scripts inline. A `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them;
       whether a Windows job could then use them is untested. The install step passes its version, and `install.sh`
       fails on another (`tests/workflow_size.rs`, `install.rs`'s tests). `cigen generate` refuses a workflow over
@@ -970,7 +978,16 @@ What the code does today, checked against the code in December 2026. Where cigen
 40. Background steps and parallel step groups aren't run end to end: mockci doesn't simulate them, so the `wait-all:`
     before the record step is checked only in generated YAML (`tests/github_step_groups.rs`).
 41. Reserved for PR #169; its text replaces this line.
-42. Reserved for PR #179; its text replaces this line.
+42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
+    or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
+    on the ref's old pass; `path`, `repository` and `github-server-url` (the hash read the workspace root, not the
+    checkout), `sparse-checkout` (the hash missed what the sparse set leaves out, `.cigen/` included) and `submodules`
+    (a commit that only moved a submodule's pin) did the same, and so did an `actions/checkout` step with those inputs
+    in the job's own steps. `src/checkout_options.rs` now lists those options, an unknown option and an expression in
+    any option that may change the files, once for both modes and for both places: such a job gets no skip flow
+    (`AlwaysRuns::CheckoutElsewhere`), every job that needs it always runs, the planner leaves it out with the same
+    reason, and `cigen explain` says it never skips (`tests/checkout_moves_the_tree.rs`, both modes: a checkout step's
+    `ref` that moves to a failing commit runs the job on an unrelated push).
 43. Resolved (PR #192): a job in a workflow stage that needs another stage needed that stage's jobs in the generated
     CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
     skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
