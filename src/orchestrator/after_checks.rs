@@ -31,7 +31,7 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
             let Some(after) = config.jobs.get(after_id) else {
                 continue;
             };
-            let producers = producers(config, dependent_id, after_id);
+            let producers = producers(config, provider, dependent_id, after_id);
             if provider == "circleci" {
                 for (approval, label) in producers.iter().skip(1) {
                     if crate::skip_flow::is_approval(&config.jobs[approval]) {
@@ -243,9 +243,14 @@ fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], label: &str) -> Optio
 
 /// The jobs whose uploads, saves, persists and approvals may be missing when `dependent_id` runs and `after_id`
 /// skips, each with how to name it: `after_id` itself, and every job it needs, directly or not,
-/// that the dependent doesn't make run through a consuming need of its own (or an approval in an
-/// `after`, which stays while its job runs).
-fn producers(config: &CigenConfig, dependent_id: &str, after_id: &str) -> Vec<(String, String)> {
+/// that the dependent doesn't make run through a consuming need of its own (or, on CircleCI, an
+/// approval in an `after`, which stays while its job runs).
+fn producers(
+    config: &CigenConfig,
+    provider: &str,
+    dependent_id: &str,
+    after_id: &str,
+) -> Vec<(String, String)> {
     let walk = |start: &str, consuming_only: bool| {
         let mut seen = BTreeSet::new();
         let mut queue = vec![start.to_string()];
@@ -254,17 +259,19 @@ fn producers(config: &CigenConfig, dependent_id: &str, after_id: &str) -> Vec<(S
                 continue;
             }
             if let Some(job) = config.jobs.get(&id) {
-                // An approval in `after` stays while its job runs (CircleCI's plan keeps it).
+                // On CircleCI, an approval in `after` stays while its job runs (the plan keeps
+                // it). Other providers have no approval jobs: a `circleci:` block means nothing.
                 queue.extend(
                     job.needs
                         .iter()
                         .filter(|need| {
                             !consuming_only
                                 || !job.after.contains(*need)
-                                || config
-                                    .jobs
-                                    .get(*need)
-                                    .is_some_and(crate::skip_flow::is_approval)
+                                || (provider == "circleci"
+                                    && config
+                                        .jobs
+                                        .get(*need)
+                                        .is_some_and(crate::skip_flow::is_approval))
                         })
                         .cloned(),
                 );

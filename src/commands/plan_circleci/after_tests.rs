@@ -127,3 +127,20 @@ fn an_approval_behind_a_chain_of_after_edges_stays_and_one_nothing_reaches_leave
     let all = plan(text, &passed, &Default::default(), &after(&[])).unwrap();
     assert!(all.dropped_approvals.contains("hold"), "{}", all.text);
 }
+
+/// The #226 r4 review's p01: `hold` <- `k` <- `m` <- `s`, `s` with `m` in its `after`, `m`
+/// passed and `k` not. `k` stays and waits on `hold`, but `s` no longer waits on `k`: it
+/// requires `hold` itself.
+#[test]
+fn an_approval_behind_a_staying_job_is_still_required() {
+    let text = "version: 2.1\njobs:\n  k: { docker: [{ image: cimg/base:current }], steps: [{ run: k }] }\n  \
+        m: { docker: [{ image: cimg/base:current }], steps: [{ run: m }] }\n  \
+        s: { docker: [{ image: cimg/base:current }], steps: [{ run: s }] }\n\
+        workflows:\n  ci:\n    jobs: [{ hold: { type: approval } }, { k: { requires: [hold] } }, { m: { requires: [k] } }, \
+        { s: { requires: [m] } }]\n";
+    let passed: BTreeSet<String> = ["m".to_string()].into();
+    let planned = plan(text, &passed, &Default::default(), &after(&[("s", "m")])).unwrap();
+    assert!(planned.skipped.contains("m"), "{}", planned.text);
+    assert_eq!(requires(&planned.text, "s"), ["hold"], "{}", planned.text);
+    assert_eq!(requires(&planned.text, "k"), ["hold"], "{}", planned.text);
+}

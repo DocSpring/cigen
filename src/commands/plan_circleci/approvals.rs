@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A backstop for a config `cigen generate` would refuse (`after_approval`: stale or edited by
-/// hand). An approval upstream of a job that stays, reached through jobs that leave (only an
-/// `after` edge lets a staying job reach one), stays too, and that job comes to require it
-/// directly: otherwise the job would run unapproved. Returns the requires each job gains.
+/// hand). An approval upstream of a job that stays, reached through a job that leaves (only an
+/// `after` edge lets a staying job reach one) and then through any jobs, stays too, and that
+/// job comes to require it directly: otherwise the job would run unapproved. Returns the requires each job gains.
 pub fn kept(
     names: &BTreeSet<String>,
     approvals: &BTreeSet<String>,
@@ -29,10 +29,10 @@ pub fn kept(
             if approvals.contains(id) {
                 gained.entry(job.clone()).or_default().insert(id.clone());
             }
-            // A job that stays keeps its own upstream.
-            if leaving.contains(id) {
-                queue.extend(requires_of.get(id).into_iter().flatten());
-            }
+            // On through jobs that stay too: one that waits on an approval no longer holds this
+            // job back once the leaving job between them is gone. Keeping more approvals than
+            // needed only waits for an approval that was coming anyway.
+            queue.extend(requires_of.get(id).into_iter().flatten());
         }
     }
     for approval in gained.values().flatten() {

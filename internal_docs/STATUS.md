@@ -171,10 +171,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   on a miss or whose `cache-hit` is read when the `after` job saves any cache; the `cigen_install` job; and on
   CircleCI `attach_workspace` against a `persist_to_workspace` in the `after` job or upstream of it (also among
   `producers`). On CircleCI it also refuses (`after_approval`) an approval among the `after` job's `producers`: the
-  continue plan would drop it with the `after` job, and the dependent would run unapproved. An approval in an `after`
-  counts as running with its job in that walk, since the plan keeps it. As a backstop for a config generate would
-  refuse (stale or edited by hand), the continue plan keeps any approval upstream of a staying job that it reaches
-  through leaving jobs, and adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`).
+  continue plan would drop it with the `after` job, and the dependent would run unapproved. On CircleCI only, an
+  approval in an `after` counts as running with its job in that walk, since the plan keeps it. As a backstop for a
+  config generate would refuse (stale or edited by hand), the continue plan keeps every approval upstream of a staying
+  job's leaving `requires` (through staying jobs too), and adds it to that job's `requires`
+  (`plan_circleci/approvals.rs`, `rewrite::add_requires`).
   Consumption it can't see (a reusable workflow's steps, an action's own cache or downloads, the API) is documented
   in `jobs.md`.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;

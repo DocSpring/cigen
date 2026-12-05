@@ -269,6 +269,21 @@ fn an_approval_upstream_of_the_after_job_is_refused() {
         "      build:\n        after: [hold]\n        steps:\n          - run: ./build\n      gate:\n",
     );
     assert_eq!(refusals_in(&a11, "circleci"), Vec::<String>::new());
+    // On GitHub a `circleci:` block makes nothing an approval, so `hold` in an `after` skips
+    // with `build` upstream of it (the #226 r4 review's b02).
+    let b02 = "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        steps:\n          \
+        - uses: actions/upload-artifact@v4\n            with: { name: dist, path: dist }\n      \
+        hold:\n        needs: [build]\n        circleci: { type: approval }\n        steps: [{ run: 'true' }]\n      \
+        migrate:\n        needs: [build]\n        steps: [{ run: ./migrate }]\n      \
+        deploy:\n        after: [hold, migrate]\n        steps:\n          - uses: actions/download-artifact@v4\n            \
+        with: { name: dist }\n";
+    let refusals = refusals_in(b02, "github");
+    assert!(
+        refusals.iter().any(|line| line.contains(
+            "job `deploy` has `hold` in its `after`, but downloads artifact `dist` and `build`, upstream of `hold`, uploads"
+        )),
+        "{refusals:#?}"
+    );
     assert_eq!(
         refusals_in(
             &workflow("gate", "").replace("provider: circleci", "provider: github"),
