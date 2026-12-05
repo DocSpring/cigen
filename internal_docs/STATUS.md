@@ -506,7 +506,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
   (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves
   `install.sh` at `https://cigen.dev/install.sh` (`docs/src/lib/install-script.mjs` copies it into the build), and
-  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with the next release after 0.2.0. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
+  `.gitattributes` keeps `*.sh` LF on Windows checkouts. Windows builds start with 0.2.1. v0.1.0 predates all of this; v0.2.0 is the first release with these assets.
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
@@ -897,8 +897,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 8. Resolved (PR #19, #22): the README and the docs site described old keys and features that don't exist.
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
-10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs cigen v0.2.0 with `install.sh`, so
-    it can't be built until v0.2.0 is released. With act's default image, jobs in a
+10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs the cigen release its Dockerfile's
+    `CIGEN_VERSION` names (0.2.0) with `install.sh`. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
     because the runner provides Node to container jobs.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
