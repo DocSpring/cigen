@@ -12,6 +12,11 @@ const START: i64 = 1_767_225_600; // 2026-01-01
 
 /// Three commits: c1 adds everything, c2 and c3 change only the README, so every job with
 /// `src/**` inputs could skip on c2 and c3.
+/// Each test job's image, pinned by digest: replay counts a job on an image tag as running
+/// on every commit.
+const IMAGE: &str =
+    "image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'";
+
 fn history(config: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write("cigen.yml", config)
@@ -27,7 +32,7 @@ fn history(config: &str) -> FixtureRepo {
 
 fn job(id: &str, extra: &str) -> String {
     format!(
-        "      {id}:\n        image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
+        "      {id}:\n        {IMAGE}\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
     )
 }
 
@@ -177,19 +182,97 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
     assert_eq!(counts(&report, "lint"), (1, 4));
 }
 
+/// Each entry of a GitHub matrix is a run. A Windows entry skips like the others: the install
+/// step installs cigen's Windows build (from 0.2.1), and a Windows job checks its own pass (#45).
 #[test]
-fn a_github_matrix_counts_its_entries_and_windows_entries_always_run() {
+fn a_github_matrix_counts_its_entries_and_windows_entries_skip_too() {
     let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
-    let jobs = job("test", strategy).replace("image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", "image: '${{ matrix.os }}'");
+    let jobs = job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'");
     let report = report(
         five_commits(&config("github", "", &jobs)).path(),
         &["--last", "5"],
+        &[("CIGEN_REPLAY_VERSION", "0.2.1")],
+    );
+    // Three entries a commit; on c2 to c5 every entry skips.
+    assert_eq!(counts(&report, "test"), (3, 12));
+    assert_eq!(report["jobs"]["test"]["entries"], 3);
+    assert!(!notes(&report).contains("Windows"), "{}", notes(&report));
+}
+
+/// Before 0.2.1 there's no Windows release: the release install step fails on Windows, so a
+/// Windows run never skips.
+#[test]
+fn without_a_windows_release_windows_runs_always_run() {
+    let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
+    let jobs = job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'");
+    let report = report(
+        five_commits(&config("github", "", &jobs)).path(),
+        &["--last", "5"],
+        &[("CIGEN_REPLAY_VERSION", "0.2.0")],
+    );
+    assert_eq!(counts(&report, "test"), (3 + 4, 8));
+    let notes = notes(&report);
+    assert!(
+        notes.contains("cigen 0.2.0 has no Windows release"),
+        "{notes}"
+    );
+}
+
+/// When cigen can't tell the install job's platform, only Linux runs can take its build; and a
+/// run on another architecture can't either.
+#[test]
+fn a_run_that_cant_run_the_install_jobs_build_always_runs() {
+    let unknown = job(
+        "build_cigen",
+        "        github:\n          runs-on: '${{ vars.BUILDER }}'\n",
+    ) + &job("lint", "").replace(IMAGE, "image: ubuntu-latest")
+        + &job("win", "").replace(IMAGE, "image: windows-latest");
+    let unknown_report = report(
+        five_commits(&install_job_config(&unknown)).path(),
+        &["--last", "5"],
         &[],
     );
-    // Three entries a commit; on c2 to c5 the Linux and macOS entries skip, Windows runs.
-    assert_eq!(counts(&report, "test"), (3 + 4, 8));
-    assert_eq!(report["jobs"]["test"]["entries"], 3);
-    assert!(notes(&report).contains("Windows"));
+    assert_eq!(counts(&unknown_report, "lint"), (1, 4));
+    assert_eq!(counts(&unknown_report, "win"), (5, 0));
+
+    let arm = job("build_cigen", "") + &job("arm", "").replace(IMAGE, "image: ubuntu-24.04-arm");
+    let report = report(
+        five_commits(&install_job_config(&arm)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    assert_eq!(counts(&report, "arm"), (5, 0));
+}
+
+fn install_job_config(jobs: &str) -> String {
+    config("github", "", jobs).replace(
+        "workflows:",
+        "cigen_install:\n  job: build_cigen\nworkflows:",
+    )
+}
+
+/// With `cigen_install: { job }`, a run on another OS than the install job can't run its cigen
+/// build, so it can't skip (`cigen generate` refuses such a job's inputs): replay counts it as
+/// always running and says why.
+#[test]
+fn with_an_install_job_a_run_on_another_os_always_runs() {
+    let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, windows-latest]\n";
+    let jobs = job("build_cigen", "")
+        + &job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'")
+        + &job("mac", "").replace(IMAGE, "image: macos-15");
+    let config = config("github", "", &jobs).replace(
+        "workflows:",
+        "cigen_install:\n  job: build_cigen\nworkflows:",
+    );
+    let report = report(five_commits(&config).path(), &["--last", "5"], &[]);
+    // The Linux entry runs once and skips four times; the Windows entry runs every time.
+    assert_eq!(counts(&report, "test"), (1 + 5, 4));
+    assert_eq!(counts(&report, "mac"), (5, 0));
+    let notes = notes(&report);
+    assert!(
+        notes.contains("can't run the cigen the `cigen_install` job builds"),
+        "{notes}"
+    );
 }
 
 #[test]

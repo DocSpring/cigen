@@ -70,7 +70,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
-  options differ from its own, and the `cigen_install` job; the planner runs every job those need. It also leaves out
+  options differ from its own, jobs with a run on a Windows runner or on a runner cigen can't resolve
+  (`src/planning/os.rs`, which `cigen plan` shares: a Windows checkout has CRLF text where the planner's has LF, so its
+  hash would never match; they check their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows job needs
+  never skips. It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
   its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
@@ -109,11 +112,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   `if:`, and every job that needs it, is left out and listed (`src/replay/runs.rs`). Each instance of a cigen
   `matrix:` job counts as a job of its own, hashed with its entry, a GitHub `strategy.matrix` job counts one run per entry
   (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
-  and a run on a Windows runner never skips (DocSpring/cigen#45). Each run's OS comes from `cigen::schema::runner_oses`:
-  a `container:` job, or one whose image is a container image, runs every matrix entry on Linux, so a job counted as
-  Linux here can be a Windows one on GitHub in three cases: `image: windows-latest` with a `container:`, `runs-on:
-  windows-latest` with a `container:` (both fail on GitHub, which runs container jobs only on Linux), and an image
-  with a tag or a registry such as `windows:ltsc2022`, which cigen reads as a container image. A config with no GitHub provider is refused with
+  and a run that can't run the cigen its skip steps would get never skips (`runs::CigenSource`, with
+  `cigen::schema::can_run_build`): with `cigen_install: { job }` a run on another OS or architecture than the install
+  job, or every run but a Linux one when cigen can't tell the install job's platform; with the release install, a
+  Windows run when the release replay models (`CIGEN_REPLAY_VERSION`, else its own version) is older than
+  `FIRST_WINDOWS_RELEASE` (0.2.1). Windows runs otherwise skip like any other (#45). A `.gitattributes` change doesn't
+  rerun a Windows job in replay, though on a runner it can change the bytes checked out. A `container:` job, or one whose image
+  is a container image, runs every matrix entry on Linux, so a run counted as Linux here can be a Windows one on GitHub
+  in three cases: `image: windows-latest` with a `container:`, `runs-on: windows-latest` with a `container:` (both fail
+  on GitHub, which runs container jobs only on Linux), and an image with a tag or a registry such as
+  `windows:ltsc2022`, which cigen reads as a container image. A config with no GitHub provider is refused with
   `--config` and left out per commit (replay models only GitHub workflows). A job it can't hash at a commit counts as ran there and is
   listed with the commit. It assumes every run passed and one push per commit, models no pull requests, and its notes
   say which way each assumption moves the number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a
@@ -319,7 +327,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
     on GitHub (`expand_for` in `src/modules/expand/github.rs`), for Windows runners, whose default shell is PowerShell
     (#45: on Windows the install step installs the `pc-windows-msvc` release, Arm from a `uname -s` ending in
-    `-ARM64`; replay still counts Windows runs as always running), except in a container job
+    `-ARM64`, and the planner leaves Windows jobs to check their own pass), except in a container job
     (`Job::runs_in_github_container`, also deciding the provider's `container:`), whose steps run with the container's
     `sh`, as `shell: bash` fails in an image without bash. A job with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
@@ -432,7 +440,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff. It also checks that generation is
   deterministic and that split and inline configs generate the same files.
 - `tests/skip_scenarios.rs`: end-to-end skip tests. Each generates a GitHub workflow for a throwaway repository, runs
-  it in mockci (`crates/mockci`, a GitHub Actions and CircleCI simulator with cache models; see [MOCK_CI.md](MOCK_CI.md)), changes
+  it in mockci (`crates/mockci`, a GitHub Actions and CircleCI simulator with cache models, whose checkout on a
+  `windows-*` runner has CRLF text from `core.autocrlf=true`; see [MOCK_CI.md](MOCK_CI.md)), changes
   the repository or the clock, and runs it again: an unchanged tree skips, a changed input or job definition runs (so
   does any key of a step), a failure records no pass, a pass expires after 7 idle days, a pull request reuses `main`'s passes but `main` can't
   reuse the pull request's.
@@ -496,6 +505,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/cigen_store_plan.rs`: the same through the `cigen` binary with a job's environment: `main`'s recorded pass
   skips on `main` and pull requests, a pull request's never on `main`, untrusted events and tokenless runs record
   nothing, every failure mode plans the job to run within the deadline, and every failed record still exits 0.
+- `tests/planner_cancel_scenarios.rs`: a cancelled `skip: planner` run, with the Actions cache and with `pass_store`:
+  a cancelled planner runs no job and leaves no pass; a job cancelled while working, or at the step that marks it
+  passed, has no pass and its dependent ends `cancelled`, never skipped; the gate fails on every cancel; "re-run all
+  jobs" and the next run run what didn't finish and skip what did.
+- `tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs`: the generated `pass_store`
+  workflow in mockci against the reference store: `main`'s passes skip `main` and pull requests until an input changes,
+  a pull request's never skip `main`, every store failure (down, slow, garbage, wrong key, 500, OIDC down) runs every
+  job with the gate green, a full store records nothing, a failed job fails the gate and isn't recorded, a job without
+  its `cigen_passed` or hash isn't recorded, nor one that fails after marking itself passed, a `workflow_run` skips
+  on `main`'s pass but never records, and a fork reads a public repository's trusted passes tokenlessly, runs
+  everything for a private one, and never asks for a token or records.
 - `tests/github_pass_store.rs`: `pass_store:` changes no job's hash or definition; without it the planner uses the
   Actions cache and nothing names a store; with it the planner looks up with `--store-url`, `--generation` and every
   job's `--hash`, and no cache step, and the gate records with `cigen record` (`continue-on-error`) before the check
@@ -604,9 +624,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   runs, each cigen `matrix:` instance skips on its own, a workflow behind a path filter or cigen's default trigger on another branch is left
   out unless named, a job it can't hash at one commit counts as ran there, a job with inputs at some commits isn't
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
-  entries always run; one from an expression counts as one and says so), a container job counts every entry of its
-  matrix (and a matrix with no entries none), and a job with an `if:` and the jobs that
-  need it are left out.
+  entries skip too; one from an expression counts as one and says so), without a Windows release (before 0.2.1) Windows
+  runs always run, with an install job a run on another OS or architecture, or any but a Linux run when the install
+  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no entries none), and a job with an `if:`
+  and the jobs that need it are left out.
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against

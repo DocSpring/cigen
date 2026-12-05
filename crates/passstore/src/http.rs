@@ -61,11 +61,12 @@ impl Request {
             .map(|(_, value)| value)
     }
 
-    /// The token of an `Authorization: Bearer <token>` header (the scheme in any case).
+    /// Whether the request has header `name` (lowercase), whatever its value.
     pub fn has_header(&self, name: &str) -> bool {
         self.headers.contains_key(name)
     }
 
+    /// The token of an `Authorization: Bearer <token>` header (the scheme in any case).
     pub fn bearer(&self) -> Option<&str> {
         let value = self.headers.get("authorization")?;
         let (scheme, token) = value.split_once(' ')?;

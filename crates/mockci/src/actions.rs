@@ -146,7 +146,14 @@ pub(crate) fn required<'a>(with: &'a BTreeMap<String, String>, key: &str) -> Res
 fn checkout(ctx: &JobContext) -> Result<ActionResult> {
     let repo = ctx.sim.repo.to_string_lossy().into_owned();
     let workspace = ctx.workspace.to_string_lossy().into_owned();
-    crate::git::run(&["clone", "--quiet", &repo, &workspace], &ctx.sim.repo)?;
+    // GitHub's Windows images set `core.autocrlf=true` system-wide (Git for Windows' default),
+    // so text files check out with CRLF there unless `.gitattributes` says otherwise.
+    let mut clone = vec!["clone", "--quiet"];
+    if ctx.runner_os == "Windows" {
+        clone.extend(["--config", "core.autocrlf=true"]);
+    }
+    clone.extend([repo.as_str(), workspace.as_str()]);
+    crate::git::run(&clone, &ctx.sim.repo)?;
     crate::git::run(
         &["checkout", "--quiet", "--detach", ctx.event.sha()],
         &ctx.workspace,

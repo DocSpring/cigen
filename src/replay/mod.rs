@@ -91,9 +91,10 @@ pub fn replay(options: &Options) -> Result<Report> {
         other_providers: false,
         left_out_jobs: BTreeMap::new(),
         unlisted_matrix: BTreeSet::new(),
-        windows: false,
         image_jobs: BTreeMap::new(),
         image_tags_run: options.resolve_channels && !options.assume_fixed_images,
+        no_cigen: false,
+        no_windows_release: None,
     };
     let mut results = Vec::with_capacity(commits.len());
     let floating = std::rc::Rc::new(if options.assume_fixed_images {
@@ -240,12 +241,21 @@ fn notes(state: &State, floating: Option<String>, images: Option<String>) -> Vec
             jobs.join(", ")
         ));
     }
-    if state.windows {
+    if state.no_cigen {
         notes.push(
-            "jobs and matrix entries on Windows runners always run: no cigen release has Windows \
-             builds for the install step yet (DocSpring/cigen#45)."
+            "jobs and matrix entries on another OS or architecture than the `cigen_install` job \
+             always run: they can't run the cigen the `cigen_install` job builds, and `cigen \
+             generate` refuses their `inputs`."
                 .to_string(),
         );
+    }
+    if let Some(version) = &state.no_windows_release {
+        notes.push(format!(
+            "Windows jobs and matrix entries always run: the release install step installs the \
+             cigen that generated the workflow, and cigen {version} has no Windows release (the \
+             first is {}). Set CIGEN_REPLAY_VERSION to model another release.",
+            runs::FIRST_WINDOWS_RELEASE
+        ));
     }
     notes
 }
