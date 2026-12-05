@@ -1,0 +1,48 @@
+//! Steps cigen adds to a job of its own: the wait before recording a pass, a planned job's
+//! passed marker, and the `shell:` every run step it writes carries.
+
+use crate::hash_step::toolchains_checked;
+use crate::planner::PASSED;
+use serde_yaml::{Mapping, Value};
+
+/// `wait-all`, before a job records its pass: it fails if any background step failed.
+pub(super) fn wait_for_background_steps() -> Mapping {
+    let mut step = Mapping::new();
+    step.insert(
+        "name".into(),
+        "Wait for background steps before recording the pass".into(),
+    );
+    step.insert("wait-all".into(), Value::Null);
+    step
+}
+
+/// A planned job's last step: sets `cigen_passed=true` only when every step before it succeeded.
+/// A job with modules also needs the Rust toolchains it installed to be the ones its hash
+/// covered (`cigen check-toolchains`); when they aren't, the gate records nothing for it and it
+/// runs again next time, and the job keeps its result.
+pub(super) fn passed_step(modules: bool) -> Mapping {
+    let mark = format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n");
+    let script = if modules {
+        format!("if {}; then\n  {mark}fi\n", toolchains_checked())
+    } else {
+        mark
+    };
+    let mut step = Mapping::new();
+    step.insert("name".into(), "Mark the job passed".into());
+    step.insert("id".into(), PASSED.into());
+    step.insert("if".into(), "${{ success() }}".into());
+    step.insert("run".into(), Value::String(script));
+    step
+}
+
+/// `step` with `shell:` if it's a run step and there is one. GitHub runs a step without
+/// `shell:` with PowerShell on Windows runners (Git Bash is `bash` there), and bash already on
+/// Linux and macOS, so every step cigen writes says `shell: bash`, except in a container job.
+pub(super) fn with_shell(shell: Option<&str>, mut step: Mapping) -> Mapping {
+    if let Some(shell) = shell
+        && step.contains_key("run")
+    {
+        step.insert(Value::String("shell".into()), Value::String(shell.into()));
+    }
+    step
+}
