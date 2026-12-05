@@ -30,6 +30,9 @@ pub(super) struct JobHasher<'a, 'f> {
     github_entry: Option<serde_json::Map<String, serde_json::Value>>,
     /// The image tags (not digests) of every job hashed so far, the needed jobs' included.
     image_tags: std::collections::BTreeSet<String>,
+    /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
+    /// worked out on first use.
+    generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -44,6 +47,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             pipeline: &super::pipeline::NONE,
             github_entry: None,
             image_tags: Default::default(),
+            generated_needs: None,
         }
     }
 
@@ -118,6 +122,19 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         needs::check_chain(&self.chain, job_id)?;
         self.chain.push(job_id.to_string());
         Ok(())
+    }
+
+    /// The jobs `job_id` needs as generated: its own `needs`, resolved, and the jobs its stage
+    /// brings in.
+    fn needs_of(&mut self, job_id: &str) -> Result<Vec<String>> {
+        if self.generated_needs.is_none() {
+            self.generated_needs = Some(crate::orchestrator::generated_needs(self.config)?);
+        }
+        let generated = self.generated_needs.as_ref().expect("just worked out");
+        Ok(generated
+            .get(job_id)
+            .map(|needs| needs.iter().cloned().collect())
+            .unwrap_or_default())
     }
 
     fn compute(
@@ -228,9 +245,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
         let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
 
-        // The jobs it needs, each by its whole hash (see `needs`).
+        // The jobs it needs as generated, its stage's included, each by its whole hash.
+        let job_needs = self.needs_of(job_id)?;
         let mut needs = Vec::new();
-        needs::hash_needs(job_id, &job.needs, &mut hasher, &mut |need| {
+        needs::hash_needs(job_id, &job_needs, &mut hasher, &mut |need| {
             let digest = self.digest(need)?;
             needs.push(NeededJob {
                 job: need.to_string(),
