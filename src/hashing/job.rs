@@ -43,6 +43,10 @@ pub struct JobHash {
     /// (`node_release_<digest>` → `22.12.0`).
     #[serde(skip)]
     pub release_outputs: std::collections::BTreeMap<String, String>,
+    /// The image references that name a tag (`rust:latest`), not a digest, that the job and the
+    /// jobs it needs run in or beside: their digests were resolved, and can move.
+    #[serde(skip)]
+    pub image_tags: Vec<String>,
 }
 
 /// One entry of a job's `inputs`.
@@ -151,8 +155,16 @@ pub fn hash_job(
         }
         _ => config,
     };
+    // A GitHub matrix entry fills in `${{ matrix.<key> }}` in the job's images.
+    let github_entry = match matrix_entry {
+        Some(entry) if !cigen_matrix => serde_json::from_str::<serde_json::Value>(entry)
+            .ok()
+            .and_then(|value| value.as_object().cloned()),
+        _ => None,
+    };
     let (digest, mut explained) = JobHasher::new(config, base_dir, files)
         .with_pipeline_values(pipeline)
+        .with_github_matrix_entry(github_entry)
         .explain(job_id, modules_digest)?;
     explained.runs_matrix |= cigen_matrix;
     if let Some(entry) = matrix_entry {

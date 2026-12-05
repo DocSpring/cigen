@@ -12,18 +12,24 @@
 //!   with `--no-resolve` (`Source::Fixed`).
 
 mod channel;
+mod context;
+mod image;
 mod index;
 mod node;
+mod replay;
 mod rust;
 
 pub use channel::{floating as floating_rust_channel, from_file as rust_channel_from_file};
+pub use context::{ImageContext, image_context, with_image_context};
+pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
+pub use replay::ReplayChannels;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
-use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -46,6 +52,8 @@ pub struct FloatingPin {
 
 /// The `toolchain` of a pin that stands for something the job depends on that cigen can't hash.
 const UNHASHABLE: &str = "unhashable";
+/// The `toolchain` of a container image's pin.
+pub const IMAGE: &str = "image";
 
 impl FloatingPin {
     pub fn rust(channel: String) -> Self {
@@ -63,6 +71,16 @@ impl FloatingPin {
         Self {
             toolchain: UNHASHABLE.to_string(),
             channel: reason,
+            output: None,
+        }
+    }
+
+    /// A container image the job runs in or beside (`rust:latest`), resolved to the digest its
+    /// tag points to. A digest-pinned reference resolves to itself.
+    pub fn image(reference: String) -> Self {
+        Self {
+            toolchain: IMAGE.to_string(),
+            channel: reference,
             output: None,
         }
     }
@@ -85,59 +103,6 @@ pub struct Resolution {
     /// The exact Node release a loose Node version resolved to (`22.12.0`), which the job must
     /// install: its generated `setup-node` reads it from the hash step's output.
     pub release: Option<String>,
-}
-
-/// What one replay knows about floating pins: Rust's manifest index and Node's release index,
-/// each fetched the first time a commit needs it, and every pin it met.
-#[derive(Default)]
-pub struct ReplayChannels {
-    index: OnceCell<std::result::Result<ManifestIndex, String>>,
-    node_index: OnceCell<std::result::Result<NodeIndex, String>>,
-    seen: RefCell<BTreeSet<String>>,
-}
-
-impl ReplayChannels {
-    /// Why fetching a release list failed, if one was needed and did: which list, and the
-    /// error.
-    pub fn error(&self) -> Option<String> {
-        let failed =
-            |list: &str, error: Option<&String>| error.map(|error| format!("{list} ({error})"));
-        failed(
-            "Rust's release list",
-            self.index.get().and_then(|index| index.as_ref().err()),
-        )
-        .or_else(|| {
-            failed(
-                "Node's release index",
-                self.node_index.get().and_then(|index| index.as_ref().err()),
-            )
-        })
-    }
-
-    /// The channels met, as `<toolchain> <channel>`.
-    pub fn seen(&self) -> Vec<String> {
-        self.seen.borrow().iter().cloned().collect()
-    }
-
-    fn index(&self) -> std::result::Result<&ManifestIndex, &str> {
-        self.index
-            .get_or_init(|| rust::fetch_index().map_err(|error| format!("{error:#}")))
-            .as_ref()
-            .map_err(String::as_str)
-    }
-
-    pub(super) fn node_index(&self) -> std::result::Result<&NodeIndex, &str> {
-        self.node_index
-            .get_or_init(|| node::fetch_index(INDEX_TIMEOUT).map_err(|error| format!("{error:#}")))
-            .as_ref()
-            .map_err(String::as_str)
-    }
-
-    fn meet(&self, pin: &FloatingPin) {
-        self.seen
-            .borrow_mut()
-            .insert(format!("{} {}", pin.toolchain, pin.channel));
-    }
 }
 
 /// How floating pins are resolved on this thread.
@@ -220,6 +185,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     } = pin;
     if toolchain == "node" {
         return node::resolve(channel, &source);
+    }
+    if toolchain == IMAGE {
+        return image::resolve(channel, &source);
     }
     match source {
         Source::Live => rust::live(channel),

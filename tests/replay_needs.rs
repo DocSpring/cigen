@@ -12,12 +12,12 @@ workflows:
   ci:
     jobs:
       build:
-        image: rust:latest
+        image: ubuntu-latest
         inputs: ['src/**']
         steps:
           - run: cargo build
       deploy:
-        image: rust:latest
+        image: ubuntu-latest
         needs: [build]
         inputs: ['deploy/**']
         steps:

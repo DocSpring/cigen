@@ -1,0 +1,146 @@
+//! The registry lookup (OCI distribution spec 1.1): a manifest `HEAD`, and on a `401` an
+//! anonymous token from the Bearer challenge's realm and a second `HEAD`.
+
+use super::super::TIMEOUT;
+use super::reference::ImageRef;
+use anyhow::{Context, Result, bail};
+use std::collections::BTreeMap;
+
+/// What a manifest HEAD accepts: a multi-platform image's index (OCI, or Docker's manifest list),
+/// or a single image's manifest. A multi-platform tag resolves to its index's digest, which
+/// changes when any platform's image does.
+const ACCEPT: &str = "application/vnd.oci.image.index.v1+json, \
+                      application/vnd.docker.distribution.manifest.list.v2+json, \
+                      application/vnd.oci.image.manifest.v1+json, \
+                      application/vnd.docker.distribution.manifest.v2+json";
+
+/// A `WWW-Authenticate: Bearer` challenge's parameters (`realm`, `service`, `scope`), or `None`
+/// for any other scheme. A value is quoted, and may hold commas (`scope="repository:a:pull,push"`).
+pub(super) fn bearer_challenge(header: &str) -> Option<BTreeMap<String, String>> {
+    let (scheme, rest) = header.trim().split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let mut params = BTreeMap::new();
+    let mut chars = rest.chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| *c == ',' || c.is_whitespace()) {
+            chars.next();
+        }
+        let key: String = std::iter::from_fn(|| chars.next_if(|c| *c != '=')).collect();
+        if key.is_empty() || chars.next() != Some('=') {
+            break;
+        }
+        let value: String = if chars.peek() == Some(&'"') {
+            chars.next();
+            let mut value = String::new();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => value.extend(chars.next()),
+                    '"' => break,
+                    c => value.push(c),
+                }
+            }
+            value
+        } else {
+            std::iter::from_fn(|| chars.next_if(|c| *c != ',')).collect()
+        };
+        params.insert(key.trim().to_ascii_lowercase(), value);
+    }
+    params.contains_key("realm").then_some(params)
+}
+
+/// The token in a token service's answer: `token`, or OAuth's `access_token`.
+pub(super) fn token_from(json: &str) -> Result<String> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).context("the token service's answer isn't JSON")?;
+    ["token", "access_token"]
+        .iter()
+        .find_map(|key| value.get(key).and_then(|token| token.as_str()))
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .context("the token service's answer has no token")
+}
+
+/// The digest `image`'s tag points to now. Over IPv4 first: many hosts, CI runners among them,
+/// have an IPv6 route that drops traffic, and a connection over it would use up the whole
+/// timeout before an IPv4 address got a turn. Only if IPv4 can't connect is it tried again
+/// over any address.
+pub(super) fn lookup(image: &ImageRef) -> Result<String> {
+    match lookup_over(image, ureq::config::IpFamily::Ipv4Only) {
+        Err(error) if unreachable(&error) => lookup_over(image, ureq::config::IpFamily::Any)
+            .with_context(|| format!("over IPv4 too: {error:#}")),
+        result => result,
+    }
+}
+
+/// The error is a connection that couldn't be made (no address, refused, timed out), not an
+/// answer from the registry.
+fn unreachable(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<ureq::Error>(),
+            Some(ureq::Error::Io(_) | ureq::Error::Timeout(_) | ureq::Error::HostNotFound)
+        )
+    })
+}
+
+fn lookup_over(image: &ImageRef, family: ureq::config::IpFamily) -> Result<String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        .http_status_as_error(false)
+        .ip_family(family)
+        .build()
+        .into();
+    let url = format!(
+        "{}/v2/{}/manifests/{}",
+        image.base_url(),
+        image.name,
+        image.tag
+    );
+    let head = |token: Option<&str>| {
+        let mut request = agent.head(&url).header("Accept", ACCEPT);
+        if let Some(token) = token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        request.call().with_context(|| format!("asking {url}"))
+    };
+    let mut response = head(None)?;
+    if response.status() == 401 {
+        let challenge = response
+            .headers()
+            .get("www-authenticate")
+            .and_then(|value| value.to_str().ok())
+            .and_then(bearer_challenge)
+            .context("the registry wants credentials, which cigen doesn't send")?;
+        let mut request = agent.get(&challenge["realm"]);
+        for key in ["service", "scope"] {
+            if let Some(value) = challenge.get(key) {
+                request = request.query(key, value);
+            }
+        }
+        let mut answer = request
+            .call()
+            .with_context(|| format!("asking {} for a token", challenge["realm"]))?;
+        if answer.status() != 200 {
+            bail!(
+                "the registry gives no anonymous token ({}): the image may be private",
+                answer.status()
+            );
+        }
+        let token = token_from(&answer.body_mut().read_to_string()?)?;
+        response = head(Some(&token))?;
+    }
+    match response.status().as_u16() {
+        200 => response
+            .headers()
+            .get("docker-content-digest")
+            .and_then(|value| value.to_str().ok())
+            .filter(|digest| digest.contains(':'))
+            .map(str::to_string)
+            .context("the registry's answer has no Docker-Content-Digest"),
+        401 | 403 => bail!("the registry refused an anonymous lookup: the image may be private"),
+        404 => bail!("the registry has no such image or tag"),
+        status => bail!("the registry answered {status}"),
+    }
+}

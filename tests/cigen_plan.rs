@@ -295,6 +295,7 @@ fn plans_hash_file_has_the_checksum_of_the_one_the_job_writes() {
         .arg("-c")
         .arg(r#"set -eu; JOB_HASH=$("$CIGEN" hash --job build | tr -d '\r'); printf '%s' "$JOB_HASH" > job_hash"#)
         .env("CIGEN", &cigen_bin)
+        .env("CIGEN_IMAGE_DIGESTS", support::image_digests_url())
         .status()
         .unwrap();
     assert!(status.success());

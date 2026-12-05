@@ -39,13 +39,29 @@ pub(super) fn planned_release_warnings(
 
 /// The `::warning::` annotation for a job whose hash differs from the planner's, if it does.
 /// The job records under its own hash either way, so a planner bug can't record a wrong pass.
-pub(super) fn expect_warning(job_id: &str, expect: Option<&str>, hash: &str) -> Option<String> {
+/// A job that runs in an image by tag resolved its digest again, and the tag may have moved
+/// since the plan: that's no bug.
+pub(super) fn expect_warning(
+    job_id: &str,
+    expect: Option<&str>,
+    hash: &str,
+    image_tags: &[String],
+) -> Option<String> {
     let expect = expect.filter(|expect| !expect.is_empty())?;
     (expect != hash).then(|| {
+        let why = if image_tags.is_empty() {
+            "This is a cigen bug: please report it.".to_string()
+        } else {
+            format!(
+                "Its image tags ({}) may have moved to a new image since the plan; if none did, \
+                 this is a cigen bug: please report it.",
+                image_tags.join(", ")
+            )
+        };
         format!(
             "::warning title=cigen hash differs from the plan::job `{job_id}` hashed to {hash}, \
-             but the planner computed {expect}. This is a cigen bug: please report it. The job \
-             ran, and records its pass under {hash}."
+             but the planner computed {expect}. {why} The job ran, and records its pass under \
+             {hash}."
         )
     })
 }
@@ -81,12 +97,28 @@ mod tests {
 
     #[test]
     fn only_a_different_planned_hash_warns() {
-        assert_eq!(expect_warning("test", None, "abc"), None);
-        assert_eq!(expect_warning("test", Some(""), "abc"), None, "no plan");
-        assert_eq!(expect_warning("test", Some("abc"), "abc"), None);
-        let warning = expect_warning("test", Some("def"), "abc").unwrap();
+        assert_eq!(expect_warning("test", None, "abc", &[]), None);
+        assert_eq!(
+            expect_warning("test", Some(""), "abc", &[]),
+            None,
+            "no plan"
+        );
+        assert_eq!(expect_warning("test", Some("abc"), "abc", &[]), None);
+        let warning = expect_warning("test", Some("def"), "abc", &[]).unwrap();
         assert!(warning.starts_with("::warning title="), "{warning}");
         assert!(warning.contains("job `test` hashed to abc"), "{warning}");
         assert!(warning.contains("planner computed def"), "{warning}");
+        assert!(warning.contains("This is a cigen bug"), "{warning}");
+    }
+
+    #[test]
+    fn a_job_in_an_image_tag_says_the_tag_may_have_moved() {
+        let tags = ["rust:latest".to_string()];
+        let warning = expect_warning("test", Some("def"), "abc", &tags).unwrap();
+        assert!(
+            warning.contains("Its image tags (rust:latest) may have moved"),
+            "{warning}"
+        );
+        assert!(warning.contains("records its pass under abc"), "{warning}");
     }
 }
