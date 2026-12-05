@@ -1,0 +1,8 @@
+# Sourced by the git hooks lefthook installs (`rc` in lefthook.yml), before they look for lefthook. When their search
+# finds nothing, they print "Can't find lefthook in PATH" and let the commit through unchecked: in a checkout with no
+# lefthook anywhere (a new worktree without node_modules), point them at scripts/lefthook-missing instead, which fails
+# the commit and says how to fix it.
+if [ -z "${LEFTHOOK_BIN:-}" ] && ! command -v lefthook > /dev/null 2>&1 && [ ! -e node_modules/lefthook ]; then
+  LEFTHOOK_BIN="$PWD/scripts/lefthook-missing"
+  export LEFTHOOK_BIN
+fi
