@@ -16,10 +16,12 @@ jobs:
 
 ## Parameters
 
-| Parameter     | Default                               | Meaning                                                            |
-| ------------- | ------------------------------------- | ------------------------------------------------------------------ |
-| `version`     | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                   |
-| `save_branch` | `main`                                | the only branch that saves the kache store; other branches read it |
+| Parameter           | Default                                            | Meaning                                                                                                                                                         |
+| ------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`)              | a kache release, such as `2.5.0`                                                                                                                                |
+| `save_branch`       | `main`                                             | the only branch that saves the kache store; other branches read it                                                                                              |
+| `remote`            | none: the store is kept in the CI provider's cache | an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`) |
+| `write_environment` | `kache-write`, when `remote` is set                | GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none                                               |
 
 The module installs the release it pins, never "latest", so a job runs the same kache on every commit. A new cigen
 version may pin a newer release, and `version:` picks another one.
@@ -53,6 +55,54 @@ The CircleCI download is checked against SHA-256 checksums the module pins for i
 archive is the one the module was written against. With another `version:`, the module can only check the `.sha256`
 from the same release, which proves the download is complete but not where it came from.
 
+## An S3-compatible remote
+
+With `remote`, kache also reads and writes compiles in a bucket (AWS S3, Cloudflare R2, MinIO, or another S3-compatible
+store), so jobs and branches share them. Nothing in `remote` is secret: the keys come from the CI provider's secrets,
+named as kache names them, `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY`.
+
+```yaml
+jobs:
+  test:
+    modules:
+      - rust
+      - kache:
+          remote:
+            bucket: build-cache
+            region: auto
+            endpoint: https://<account>.r2.cloudflarestorage.com
+    inputs: ['src/**']
+    steps:
+      - run: cargo test
+```
+
+Whoever can write the bucket decides what every build restores, and a poisoned cache is a false green. So only
+`save_branch` writes, and the bucket's policy is what enforces it: give the writing keys `s3:GetObject` and
+`s3:PutObject`, and every other key `s3:GetObject` only.
+
+- **GitHub Actions**: kache-action gets the `s3-*` inputs and the two secrets. Store **read-only** keys as repository
+  secrets, and **write** keys under the same names in an environment (`kache-write`, or `write_environment`) whose
+  deployment branches are `save_branch` only. The job names that environment only on a push to `save_branch`, so its
+  secrets replace the repository's there and nowhere else. A pull request, another branch, a schedule, and
+  `pull_request_target` and `workflow_run` (which run on the default branch's ref with its secrets, but can build a pull
+  request's code) all get the read-only keys, and `save-cache` is false for them, which also turns S3 uploads off. The
+  environment is named with `deployment: false`, so it creates no deployments; a name that comes to `''` names none, so
+  its branch rules never stop another run. kache itself writes only on a push to a protected branch, so protect
+  `save_branch` (branch protection or a ruleset). A fork's pull request gets no secrets at all: kache warns and compiles
+  from the job's own store. With `write_environment: null` the job names no environment, and writes happen only where
+  the write keys are: use it if the repository's secrets are already read-only and writes come from elsewhere. The module
+  sets the job's `environment`, so a job whose `github:` sets one is refused.
+- **CircleCI**: once kache installs, the job writes the remote to `~/.config/cigen/kache.toml` and points
+  `KACHE_CONFIG` at it (the kache daemon doesn't read `KACHE_S3_*`), outside the store so no cache saves it. On every
+  branch but `save_branch` the file sets `remote_readonly` and the job sets `KACHE_REMOTE_READONLY=1`. The keys come from
+  the job's environment: put the write keys in a context restricted to `save_branch` (a context expression restriction
+  on `pipeline.git.branch`), and read-only keys in project variables. Without that, every branch has whatever keys it's
+  given, and a branch that edits its own config can drop the read-only setting (STATUS known problem 28): only the
+  bucket's policy stops it.
+
+The remote is part of the job's hash, so changing the bucket, region, endpoint, prefix or environment reruns the job.
+It's never read to decide a skip.
+
 ## A cache never decides a skip
 
 `cigen hash` decides whether the job runs before kache is installed, and the store is never an input, so nothing in it
@@ -70,7 +120,7 @@ are in the steps the module adds, which are in the hash too, so a new version re
   `Cargo.lock`, and a cache key is written once. So `save_branch` saves a job's store once per `Cargo.lock`: later runs
   restore that store, and what they compile isn't saved until `Cargo.lock` changes. The store gets staler, which costs
   compile time, never a wrong result. CircleCI saves under the revision, so it refreshes on every `save_branch` build.
-- Remote stores (S3-compatible, GCS, OCI), C and C++ compiles, and Windows runners.
+- Remote stores other than S3-compatible ones (GCS, OCI), C and C++ compiles, and Windows runners.
 
 ## Pinned actions
 

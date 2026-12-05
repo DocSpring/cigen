@@ -290,6 +290,12 @@ Each release's section is its GitHub release notes.
   the store is in the Actions cache on GitHub and in CircleCI's cache, one per job, saved only on `save_branch` (on
   GitHub, only under a trigger that runs its own ref's code). The CircleCI download is checked against pinned
   checksums. A setup that fails compiles without kache, and a change to the version or a `.kache.toml` reruns the job.
+- The `kache` module's `remote` shares compiles through an S3-compatible bucket (S3, R2, MinIO), with keys from the
+  `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. Only `save_branch` writes: on GitHub, the job names the
+  `kache-write` environment (`write_environment`), whose secrets hold the write keys, only on a push to `save_branch`,
+  so pull requests, schedules, `pull_request_target` and `workflow_run` get the repository's read-only keys. On
+  CircleCI, every other branch reads only. A fork's pull request gets no keys and compiles without the remote, and a
+  change to the remote reruns the job.
 - The `ruby` module installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI, whose tag must
   be an exact version), runs a frozen `bundle install` and caches the gems, keyed by the Ruby that runs, the OS release,
   the Bundler groups and the lockfile. `without`, `with` and `only` set `BUNDLE_WITHOUT`, `BUNDLE_WITH` and
