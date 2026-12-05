@@ -225,7 +225,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   works in a checkout owned by another user, as in CI container jobs.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
   Before a provider sees the config, each module expands into ordinary steps around the job's own (after the checkout
-  and the skip check, and after the job's steps for CircleCI's `save_cache`). Loading the config checks every job's modules
+  and the skip check, and after the job's steps for CircleCI's `save_cache`). A `- modules: [names]` or
+  `- modules: all` step in the job's own `steps:` (`Step::Modules`, `src/schema/placement.rs`) puts those modules'
+  steps there instead (`expand_jobs`); `CigenConfig::validate` refuses one that names a module the job doesn't list,
+  places one twice, sits in a job with no modules or in a command, or would run a module before one it `requires`
+  (`module_placement`). Where the markers are goes into the job's hash (its steps) and the modules digest; a job with
+  none digests as before. Loading the config checks every job's modules
   against the registry and the project, so an unknown module or parameter, a module's own complaint (no `Cargo.toml`
   in `path`), a module listed twice or before a module it `requires` is a config error with the job's file, the key
   path and the fix, which `cigen validate` reports with the rest. The check expands each module for every configured
@@ -677,6 +682,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
   planned; only a trusted trigger on `save_branch` saves the store (never `pull_request_target`, `issue_comment` or
   `workflow_run` on `main`); and two jobs save under different keys.
+- `tests/module_placement.rs`: on GitHub and CircleCI, a job step before `- modules: [ruby]` runs before the ruby
+  module's install, the skip check runs before both, a skipped job runs neither (on CircleCI the planner leaves it
+  out), and moving the marker reruns the job.
 - `tests/module_ruby.rs`: a job using the `ruby` module installs only when it runs (with `without` reaching later
   steps), reruns in mockci when `Gemfile`, the lockfile, a version file, `.tool-versions`, `.bundle/config`, a gemspec,
   a path gem's gemspec or a Bundler file above `path` changes, restores the gems it saved on GitHub, and saves them

@@ -167,6 +167,11 @@ Each release's section is its GitHub release notes.
 
 ### Config
 
+- A `- modules:` step in a job's `steps:` puts its modules' steps there (`- modules: [ruby]`, or `- modules: all`), so a
+  job can run a step of its own first, such as installing a native library before `bundle install`. Modules no marker
+  names keep their place before the job's steps, and a job without one generates as before. `cigen validate` refuses a
+  marker that names a module the job doesn't list, places one twice, or would run a module before one it needs
+  (`module_placement`).
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
   connections, and sets the variables a job connects with (`PGHOST`, `REDIS_URL`, `DATABASE_URL` and the rest; MySQL
   gets `~/.my.cnf`). A version or image change reruns the job.
