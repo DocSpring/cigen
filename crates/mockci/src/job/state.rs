@@ -40,8 +40,11 @@ pub(super) struct State {
 pub(super) struct StepGroups(Vec<u32>);
 
 impl StepGroups {
+    /// Keeps `group` when a process the step left running is still in it. A group that emptied
+    /// can have its id given to an unrelated process group later, which the job mustn't kill.
     pub(super) fn add(&mut self, group: Option<u32>) {
-        self.0.extend(group);
+        self.0
+            .extend(group.filter(|group| crate::shell::signal_group(*group, "0")));
     }
 }
 
@@ -161,5 +164,40 @@ impl State {
                 ]),
             );
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::StepGroups;
+    use std::process::Command;
+
+    /// A group whose processes are all gone isn't kept: its id may be reused by the time the job
+    /// ends. One with a process left is, and dies with the job.
+    #[test]
+    fn only_a_group_with_a_process_left_is_kept() {
+        let spawn = |script: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            let mut child = command.spawn().unwrap();
+            child.wait().unwrap();
+            child.id()
+        };
+        let mut groups = StepGroups::default();
+        groups.add(Some(spawn("true")));
+        assert!(groups.0.is_empty());
+        let left = spawn("sleep 300 >/dev/null 2>&1 &");
+        groups.add(Some(left));
+        assert_eq!(groups.0, [left]);
+        drop(groups);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while crate::shell::signal_group(left, "0") && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            !crate::shell::signal_group(left, "0"),
+            "the group outlived the job"
+        );
     }
 }
