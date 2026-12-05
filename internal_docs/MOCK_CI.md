@@ -72,8 +72,12 @@ what GitHub would do with it.
   whose ref and cache scope are that branch's; branch filters on those are an error, and `github.event` is empty.
 - **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
   the step names one; a `ref` that doesn't exist fails the step. A second checkout in the same job fetches and checks
-  out with `--force`, then cleans, as the action's `clean: true` does. Its inputs are checked: `ref`, and
-  `fetch-depth`, which is ignored (mockci clones the whole history).
+  out with `--force`, then cleans, as the action's `clean: true` does. `sparse-checkout` checks out only its
+  patterns (cone mode, which keeps every file at the root, unless `sparse-checkout-cone-mode: false`), and a later
+  checkout without it gets every file again. Its inputs are checked: `ref`, the sparse-checkout options, and
+  `fetch-depth` (mockci clones the whole history), `fetch-tags`, `persist-credentials`, `clean`, `lfs`, `submodules`,
+  `filter`, `show-progress`, `set-safe-directory` and `token`, which are ignored. `path` and `repository` are
+  refused.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
