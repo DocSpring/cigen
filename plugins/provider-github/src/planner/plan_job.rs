@@ -84,7 +84,7 @@ pub(super) fn install_steps(
     Ok(match (&context.install, planning.install_job) {
         (_, Some(_)) => vec![
             Value::Mapping(download_cigen_step()),
-            Value::Mapping(prepare_cigen_step()),
+            Value::Mapping(prepare_cigen_step(from)),
         ],
         (Install::Release { version }, None) => {
             vec![Value::Mapping(install_release_step(version, from))]
