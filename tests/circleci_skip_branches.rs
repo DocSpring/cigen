@@ -29,6 +29,7 @@ fn simulator() -> (FixtureRepo, Simulator, String) {
     let sha = repo.commit("initial");
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     (repo, sim, sha)
 }
 

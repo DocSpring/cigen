@@ -14,7 +14,7 @@ pub mod report;
 mod store_env;
 mod validate;
 
-pub use expand::{ExpandArgs, expand_command};
+pub use expand::{DocumentFormat, ExpandArgs, expand_command};
 pub use explain::{ExplainArgs, explain_command};
 pub use generate::generate_command;
 pub use hash::{HashArgs, hash_command};

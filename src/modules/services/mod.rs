@@ -1,5 +1,6 @@
 //! The `services` module: Postgres, Redis and MySQL as service containers with health checks,
 //! and the variables a job connects to them with.
+mod database_url;
 mod expand;
 mod kinds;
 #[cfg(test)]
@@ -10,6 +11,7 @@ use anyhow::{Context as _, Result, bail};
 use kinds::{KINDS, Kind};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 const SERVICE: &str = "a version (the official image's tag), or `{ version | image, name, env }`";
 
@@ -102,31 +104,11 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     Ok(Box::new(Services {
-        services,
         has_image: !is_runner_label(context.image),
-        database_url: database_url(params.get("database_url")).context("`database_url`")?,
+        database_url: database_url::database_url(params.get("database_url"), &services)
+            .context("`database_url`")?,
+        services,
     }))
-}
-
-/// The variable `database_url` names: `DATABASE_URL` when it's left out, none for `false`.
-fn database_url(value: Option<&Value>) -> Result<Option<String>> {
-    match value {
-        None => Ok(Some("DATABASE_URL".to_string())),
-        Some(Value::Bool(false)) => Ok(None),
-        Some(Value::String(name))
-            if name
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
-        {
-            Ok(Some(name.clone()))
-        }
-        Some(other) => bail!(
-            "must be an environment variable name (`DATABASE_URL`, `TEST_DATABASE_URL`) or `false` for none, not `{}`",
-            serde_yaml::to_string(other).unwrap_or_default().trim()
-        ),
-    }
 }
 
 fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {
@@ -280,6 +262,20 @@ impl Module for Services {
 
     fn inputs(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Each service's image, resolved to the digest its tag points to, so a job reruns when
+    /// `postgres:17` moves to a new image.
+    fn floating(
+        &self,
+        _root: &Path,
+        _providers: &[String],
+    ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        Ok(self
+            .services
+            .iter()
+            .map(|service| crate::hashing::floating::FloatingPin::image(service.image.clone()))
+            .collect())
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {

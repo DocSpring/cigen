@@ -240,7 +240,8 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 
 `cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
 `tests/mockci_reruns.rs` and `tests/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
-`tests/planner_scenarios.rs` runs the generated planner (`skip: planner`) and its gate.
+`tests/planner_scenarios.rs` runs the generated planner (`skip: planner`) and its gate, and
+`tests/planner_cancel_scenarios.rs` cancels it, its jobs and their passes (cache and store) part way.
 `tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/` tests the store
 over HTTP (`protocol.rs` scopes, `tokens.rs` grants and tokens, `failures.rs` modes and request limits).
 `tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs` run the workflow cigen generates with
@@ -255,7 +256,8 @@ put back, four of the scenarios fail.
 ## Not modelled yet
 
 The read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
-(`[self-hosted, windows]` is an error), cache size limits, concurrency groups, reusable workflows, and
+(`[self-hosted, windows]` is an error), cache size limits, concurrency groups (mockci runs one run at a time; a `cancel-in-progress` is `cancel_during` on
+the run it cancels), reusable workflows, and
 running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's

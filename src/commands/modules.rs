@@ -22,6 +22,14 @@ pub enum ModulesCommand {
     },
 }
 
+impl ModulesCommand {
+    pub fn format(&self) -> OutputFormat {
+        match self {
+            ModulesCommand::List { format } | ModulesCommand::Show { format, .. } => *format,
+        }
+    }
+}
+
 pub fn modules_command(command: ModulesCommand) -> Result<()> {
     match command {
         ModulesCommand::List { format } => {
@@ -35,7 +43,17 @@ pub fn modules_command(command: ModulesCommand) -> Result<()> {
             }
         }
         ModulesCommand::Show { name, format } => {
-            let module = ModuleInfo::of(cigen::modules::spec(&name)?, true);
+            let spec = match cigen::modules::find(&name) {
+                Ok(spec) => spec,
+                // As JSON, the problem keeps its code and suggestion; as text, it reads as before.
+                Err(problem) if format == OutputFormat::Json => {
+                    let mut error = cigen::config::ConfigError::new(problem.code, problem.message);
+                    error.suggestion = problem.suggestion;
+                    return Err(error.into());
+                }
+                Err(problem) => anyhow::bail!("{problem}"),
+            };
+            let module = ModuleInfo::of(spec, true);
             match format {
                 OutputFormat::Json => print_json(&module),
                 OutputFormat::Text => {
@@ -50,20 +68,12 @@ pub fn modules_command(command: ModulesCommand) -> Result<()> {
 fn render_list(modules: &[ModuleInfo]) -> String {
     let mut out = String::new();
     for module in modules {
-        out.push_str(&format!(
-            "{}: {}
-",
-            module.name, module.summary
-        ));
-        out.push_str(&format!(
-            "  {}
-",
-            facts(module)
-        ));
         let names: Vec<&str> = module.parameters.iter().map(|p| p.name).collect();
         out.push_str(&format!(
-            "  parameters: {}
-",
+            "{}: {}\n  {}\n  parameters: {}\n",
+            module.name,
+            module.summary,
+            facts(module),
             names.join(", ")
         ));
     }
@@ -85,11 +95,7 @@ fn facts(module: &ModuleInfo) -> String {
 
 fn render_show(module: &ModuleInfo) -> String {
     let mut out = format!(
-        "Module `{}`: {}
-  {}
-
-Parameters:
-",
+        "Module `{}`: {}\n  {}\n\nParameters:\n",
         module.name,
         module.summary,
         facts(module)

@@ -1,6 +1,7 @@
 /// Job dependency graph and orchestration
 mod convert;
 mod dag;
+mod diagnostics;
 mod job_names;
 pub mod matrix;
 mod matrix_commands;

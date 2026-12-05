@@ -48,3 +48,7 @@ flamegraph.svg
 
 # Renamify workspace
 .renamify/
+
+# scripts/on-dev: the build boxes, and the one the last run used
+.dev-host
+.dev-host-last
