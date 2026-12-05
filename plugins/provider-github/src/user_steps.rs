@@ -37,6 +37,12 @@ pub(crate) fn render_steps(
             StepType::Custom(custom) => {
                 let invocation: Value = serde_yaml::from_str(&custom.yaml)
                     .with_context(|| format!("{}: invalid YAML", label()))?;
+                if let Some(step) =
+                    github_step_group(&invocation, context, stack).with_context(label)?
+                {
+                    rendered.push(step);
+                    continue;
+                }
                 let (name, given) = parse_invocation(&invocation).with_context(label)?;
                 rendered.extend(
                     inline_command(&name, &given, context, stack)
@@ -46,6 +52,65 @@ pub(crate) fn render_steps(
         }
     }
     Ok(rendered)
+}
+
+/// GitHub's own steps that run or wait for other steps: `parallel:` (a group of steps run at
+/// once), `wait:`, `wait-all:` and `cancel:` (on `background: true` steps). The steps of a
+/// `parallel:` group are rendered exactly as a job's top-level steps are (cigen's `run: { name,
+/// command }` form, commands, `shell:`), so what GitHub gets is its own syntax; the other keys
+/// pass through as written. The steps are hashed like any other, since a job's hash covers its
+/// steps.
+pub(crate) const STEP_GROUP_KEYS: &[&str] = &["parallel", "wait", "wait-all", "cancel"];
+
+fn is_step_group(step: &Value) -> bool {
+    step.as_mapping()
+        .is_some_and(|step| STEP_GROUP_KEYS.iter().any(|key| step.contains_key(*key)))
+}
+
+fn github_step_group(
+    step: &Value,
+    context: &Context,
+    stack: &mut Vec<String>,
+) -> Result<Option<Mapping>> {
+    let Value::Mapping(mapping) = step else {
+        return Ok(None);
+    };
+    if !is_step_group(step) {
+        return Ok(None);
+    }
+    let mut group = mapping.clone();
+    if let Some(steps) = mapping.get("parallel") {
+        let Some(steps) = steps.as_sequence().filter(|steps| !steps.is_empty()) else {
+            bail!("`parallel:` must be a list of steps (GitHub's step groups)");
+        };
+        let mut parsed = Vec::new();
+        for (index, inner) in steps.iter().enumerate() {
+            let label = || format!("step {} of `parallel:`", index + 1);
+            if is_step_group(inner) {
+                bail!(
+                    "{}: a `parallel:` group can't hold another step group (`parallel:`, `wait:`, `wait-all:` or `cancel:`)",
+                    label()
+                );
+            }
+            let step: cigen::schema::Step =
+                serde_yaml::from_value(inner.clone()).with_context(label)?;
+            parsed.push(cigen::orchestrator::step_to_proto(&step));
+        }
+        let rendered = render_steps(&parsed, context, stack).context("in `parallel:`")?;
+        group.insert(
+            Value::String("parallel".into()),
+            Value::Sequence(rendered.into_iter().map(Value::Mapping).collect()),
+        );
+    }
+    Ok(Some(group))
+}
+
+/// The steps of `steps`, with those of each `parallel:` group in its place: what runs.
+pub(crate) fn flat_steps(steps: &[Mapping]) -> impl Iterator<Item = &Mapping> {
+    steps.iter().flat_map(|step| match step.get("parallel") {
+        Some(Value::Sequence(group)) => group.iter().filter_map(Value::as_mapping).collect(),
+        _ => vec![step],
+    })
 }
 
 /// `- setup_db` or `- setup_db: { name: test }`.

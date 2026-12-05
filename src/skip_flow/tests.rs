@@ -42,6 +42,17 @@ fn a_job_with_no_inputs_always_runs() {
 }
 
 #[test]
+fn a_job_that_calls_a_reusable_workflow_always_runs() {
+    let mut caller = job(&[]);
+    caller.github = Some(serde_yaml::from_str("uses: ./.github/workflows/fuzz.yml").unwrap());
+    let config = config(vec![("fuzzing", caller)]);
+    assert_eq!(
+        skip_flow(&config, "fuzzing", "github"),
+        Err(AlwaysRuns::ReusableCaller)
+    );
+}
+
+#[test]
 fn the_install_job_always_runs() {
     let mut config = config(vec![("build_cigen", job(&["src/**"]))]);
     config.cigen_install = CigenInstall::Job("build_cigen".into());
