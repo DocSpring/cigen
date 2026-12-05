@@ -12,7 +12,7 @@ mod rules;
 
 use crate::services::{self, Service};
 use crate::yaml::{check_keys, optional_bool, optional_scalar, scalar, string_map};
-use rules::{JOB_KEYS, STEP_KEYS, WORKFLOW_KEYS, check_runner_label};
+use rules::{JOB_KEYS, STEP_KEYS, WORKFLOW_KEYS, runner_labels};
 
 #[derive(Debug, Clone)]
 pub struct Workflow {
@@ -146,19 +146,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     let has_matrix = map
         .get("strategy")
         .is_some_and(|strategy| strategy.get("matrix").is_some());
-    let runs_on = match map.get("runs-on").context("job has no `runs-on`")? {
-        Yaml::Sequence(labels) => labels
-            .iter()
-            .map(|label| scalar(label).context("in `runs-on`"))
-            .collect::<Result<Vec<_>>>()?,
-        label => vec![scalar(label).context("in `runs-on`")?],
-    };
-    if runs_on.is_empty() {
-        bail!("`runs-on` names no runner label");
-    }
-    for label in &runs_on {
-        check_runner_label(label)?;
-    }
+    let runs_on = runner_labels(map.get("runs-on").context("job has no `runs-on`")?)?;
     let container = match map.get("container") {
         None => None,
         Some(Yaml::Mapping(container)) => optional_scalar(container, "image")?,
@@ -251,78 +239,4 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const MINIMAL: &str =
-        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n    - run: echo hi\n";
-
-    #[test]
-    fn parses_a_minimal_workflow() {
-        let workflow = parse(MINIMAL).unwrap();
-        assert_eq!(workflow.jobs["a"].steps[0].display_name(), "Run echo hi");
-    }
-
-    #[test]
-    fn rejects_unknown_keys() {
-        let text = MINIMAL.replace("    steps:", "    enviroment: x\n    steps:");
-        let error = format!("{:#}", parse(&text).unwrap_err());
-        assert!(error.contains("unknown job key `enviroment`"), "{error}");
-    }
-
-    #[test]
-    fn rejects_a_container_image_as_a_runner() {
-        let text = MINIMAL.replace("ubuntu-latest", "ubuntu:latest");
-        assert!(format!("{:#}", parse(&text).unwrap_err()).contains("container image"));
-    }
-
-    #[test]
-    fn runs_on_takes_one_label_or_a_list() {
-        let workflow = parse(MINIMAL).unwrap();
-        assert_eq!(workflow.jobs["a"].runs_on, ["ubuntu-latest"]);
-        let text = MINIMAL.replace("ubuntu-latest", "[self-hosted, linux]");
-        let job = &parse(&text).unwrap().jobs["a"];
-        assert_eq!(job.runs_on, ["self-hosted", "linux"]);
-        assert_eq!(job.runner_os(), "Linux");
-        let text = MINIMAL.replace("ubuntu-latest", "[self-hosted, Windows]");
-        assert_eq!(parse(&text).unwrap().jobs["a"].runner_os(), "Windows");
-        for bad in ["[]", "[self-hosted, 'ubuntu:24.04']"] {
-            let text = MINIMAL.replace("ubuntu-latest", bad);
-            assert!(parse(&text).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn checks_timeout_minutes() {
-        for (value, accepted) in [
-            ("30", true),
-            ("1.5", true),
-            ("'${{ inputs.minutes }}'", true),
-            ("banana", false),
-            ("0", false),
-            ("-5", false),
-            ("[1]", false),
-        ] {
-            let text = MINIMAL.replace(
-                "    steps:",
-                &format!("    timeout-minutes: {value}\n    steps:"),
-            );
-            assert_eq!(parse(&text).is_ok(), accepted, "timeout-minutes: {value}");
-            let text = MINIMAL.replace(
-                "    - run: echo hi",
-                &format!("    - run: echo hi\n      timeout-minutes: {value}"),
-            );
-            assert_eq!(
-                parse(&text).is_ok(),
-                accepted,
-                "step timeout-minutes: {value}"
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_needs_on_a_missing_job() {
-        let text = MINIMAL.replace("    steps:", "    needs: [b]\n    steps:");
-        assert!(format!("{:#}", parse(&text).unwrap_err()).contains("doesn't exist"));
-    }
-}
+mod tests;

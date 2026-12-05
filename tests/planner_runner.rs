@@ -1,10 +1,13 @@
 //! `planner: { runs_on }` end to end in mockci: the planner and the gate run on the runner the
-//! config names, and plan as on `ubuntu-latest`. A planner whose runner sees the files
-//! differently can't skip a job on a pass it never recorded: the job hashes itself again and
-//! records under its own hash, so a plan that differs from it only makes the job run.
+//! config names, and plan as on `ubuntu-latest`. A planner that sees more files or different
+//! bytes than a job can't skip it on a pass it never recorded: the job hashes itself again and
+//! records under its own hash, so a plan that differs from it only makes the job run. One that
+//! sees fewer could skip a changed job, so a planner off Linux plans every job to run.
 
 mod support;
 
+use cigen_mockci::Outcome;
+use support::fixture_repo::FixtureRepo;
 use support::planner::{PLANNED, break_planner, fixture_with_top, green, ran, run};
 use support::skip::{WORKFLOW, push, simulator};
 
@@ -85,4 +88,78 @@ fn a_plan_that_differs_from_the_jobs_own_hash_makes_them_run_every_time() {
             "{attempt}\n{report}"
         );
     }
+}
+
+/// The planner's own runner, as generated with `LABEL`, and the same job moved to a macOS runner,
+/// as a label that doesn't name its OS (`self-hosted`, a larger runner's own name) could.
+const LINUX_PLANNER: &str = "  cigen_plan:\n    runs-on: blacksmith-4vcpu-ubuntu-2404\n";
+const MACOS_PLANNER: &str = "  cigen_plan:\n    runs-on: macos-15\n";
+
+/// A planner that finds itself on a runner that isn't Linux plans every job to run, and says why.
+#[test]
+fn a_planner_on_a_runner_that_isnt_linux_runs_every_job() {
+    let repo = fixture_with_top(LABEL, "", "", "");
+    let mut sim = simulator(&repo);
+    let sha = break_planner(&repo, LINUX_PLANNER, MACOS_PLANNER);
+    for attempt in ["first", "again"] {
+        let report = run(&mut sim, &push(&sha));
+        assert_eq!(ran(&report), PLANNED, "{attempt}\n{report}");
+        assert_eq!(
+            report.job("cigen_gate").result,
+            Outcome::Success,
+            "{attempt}\n{report}"
+        );
+        assert!(
+            report
+                .job("cigen_plan")
+                .steps
+                .iter()
+                .any(|step| step.log.contains("the planner runs on macOS")),
+            "{attempt}\n{report}"
+        );
+    }
+}
+
+/// What `git checkout` leaves on macOS's case-insensitive filesystem when two tracked paths differ
+/// only in case: one file, the last checked out, so both paths read its bytes.
+const CASE_INSENSITIVE_CHECKOUT: &str = "    - name: A case-insensitive checkout\n      \
+    run: cp src/build.sh src/Build.sh\n    - name: Hash the planned jobs\n";
+
+/// A planner that sees fewer files than the job could skip a job whose inputs changed: on macOS
+/// `src/Build.sh` and `src/build.sh` check out as one file. The planner's refusal to plan off
+/// Linux keeps the job running, so the broken file fails it and the gate.
+#[test]
+fn a_planner_that_sees_fewer_files_than_the_job_never_skips_it() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: github\n{LABEL}workflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+             build:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+             steps:\n          - run: {{ name: Build, command: sh src/Build.sh }}\n"
+        ),
+    )
+    .write("src/build.sh", "echo building\n")
+    .write("src/Build.sh", "echo building\n")
+    .generate();
+    break_planner(&repo, LINUX_PLANNER, MACOS_PLANNER);
+    let sha = break_planner(
+        &repo,
+        "    - name: Hash the planned jobs\n",
+        CASE_INSENSITIVE_CHECKOUT,
+    );
+    let mut sim = simulator(&repo);
+    let first = run(&mut sim, &push(&sha));
+    assert_eq!(first.job("build").result, Outcome::Success, "{first}");
+    assert_eq!(first.job("cigen_gate").result, Outcome::Success, "{first}");
+
+    repo.write("src/Build.sh", "echo broken\nexit 1\n");
+    let sha = repo.commit("break Build.sh");
+    let second = run(&mut sim, &push(&sha));
+    assert_eq!(second.job("build").result, Outcome::Failure, "{second}");
+    assert_eq!(
+        second.job("cigen_gate").result,
+        Outcome::Failure,
+        "{second}"
+    );
 }

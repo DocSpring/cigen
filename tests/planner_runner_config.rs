@@ -57,7 +57,6 @@ fn a_runner_label_or_labels_at_either_level_are_valid() {
     for top in [
         "planner:\n  runs_on: ubuntu-24.04-arm\n",
         "planner:\n  runs_on: [self-hosted, linux]\n",
-        "planner:\n  runs_on: macos-15\n",
     ] {
         assert_eq!(
             validate(&config(top, "planner", "")),
@@ -74,6 +73,8 @@ fn a_runner_the_planner_cant_hash_on_is_refused() {
     let cases = [
         ("windows-latest", "Windows"),
         ("[self-hosted, Windows]", "Windows"),
+        ("macos-15", "macOS"),
+        ("[self-hosted, macOS]", "macOS"),
         ("'${{ vars.RUNNER }}'", "expression"),
         ("ubuntu:24.04", "container image"),
     ];
@@ -98,13 +99,17 @@ fn a_runner_the_planner_cant_hash_on_is_refused() {
 
 #[test]
 fn a_planner_setting_nothing_uses_is_refused() {
-    let (ok, errors) = validate(&config("planner:\n  runs_on: macos-15\n", "in_job", ""));
+    let (ok, errors) = validate(&config(
+        "planner:\n  runs_on: ubuntu-24.04-arm\n",
+        "in_job",
+        "",
+    ));
     assert!(!ok);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].0, "unused_planner");
     assert_eq!(errors[0].1, "planner");
 
-    let workflow = "    planner:\n      runs_on: macos-15\n";
+    let workflow = "    planner:\n      runs_on: ubuntu-24.04-arm\n";
     let (ok, errors) = validate(&config("", "in_job", workflow));
     assert!(!ok);
     assert_eq!(errors.len(), 1, "{errors:?}");

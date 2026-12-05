@@ -625,7 +625,7 @@
       "type": "object",
       "properties": {
         "runs_on": {
-          "description": "The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one\nlabel (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a\nself-hosted runner must all have (`[self-hosted, linux]`). A Linux or macOS runner with\nbash; the default is `ubuntu-latest`.",
+          "description": "The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one\nlabel (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a\nself-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is\n`ubuntu-latest`.",
           "$ref": "#/$defs/RunnerLabels"
         }
       },

@@ -253,12 +253,18 @@ workflows:
           - run: cargo audit
 ```
 
-The jobs keep their own runners. The planner's runner needs bash, git and network access to download cigen, so it must
-be Linux or macOS: cigen refuses a Windows label (its checkout's CRLF text would hash differently from the jobs'), an
-expression (cigen can't tell which runner it picks) and a container image. Each job hashes itself again and records
-its pass under its own hash, so a planner that sees the files differently can only make jobs run, never skip one.
+The jobs keep their own runners. The planner's runner must be Linux, with bash, git and network access to download
+cigen. Each job hashes itself again and records its pass under its own hash, so a planner that sees more files than the
+job, or different bytes, only makes the job run. A planner that sees fewer files could skip a job whose inputs changed:
+macOS's default filesystem ignores case, so two tracked paths that differ only in case check out there as one file. So
+cigen refuses a macOS or Windows label (a Windows checkout's text is CRLF too), an expression (cigen can't tell which
+runner it picks), a container image, and `runs_on: { group: … }` (runner groups aren't supported). A label can't prove
+the OS, so the planner also checks the runner it's on: anywhere but Linux it warns and plans every job to run.
+
 Changing the runner can make every job run once, when the new runner saves cache entries under another compression
-method.
+method. The same goes for a list of self-hosted labels that matches machines with different compression tools (zstd on
+some, gzip on others): a marker the gate saved on one never matches the planner's lookup on another, so jobs run that
+could have skipped. That costs time, never a false skip.
 
 On GitHub's free plan for organizations, hosted jobs wait in a queue the organization's other runs share, and every
 planned workflow waits for its planner before any job starts. On a busy organization that adds the queue's wait to

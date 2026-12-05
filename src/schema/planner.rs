@@ -14,8 +14,8 @@ pub const DEFAULT_PLANNER_RUNNER: &str = "ubuntu-latest";
 pub struct PlannerConfig {
     /// The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one
     /// label (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a
-    /// self-hosted runner must all have (`[self-hosted, linux]`). A Linux or macOS runner with
-    /// bash; the default is `ubuntu-latest`.
+    /// self-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is
+    /// `ubuntu-latest`.
     pub runs_on: RunnerLabels,
 }
 

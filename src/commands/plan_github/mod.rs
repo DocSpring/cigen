@@ -14,6 +14,7 @@
 //! whose output is missing runs.
 
 mod decide;
+mod linux_only;
 mod outputs;
 mod store;
 
@@ -163,6 +164,15 @@ fn hashes(
         .collect();
     if let Some(name) = entries.keys().next() {
         bail!("`--github-matrix {name}=...` names no `--github-job`");
+    }
+    if let Some(os) = linux_only::refused_os() {
+        println!(
+            "::warning title=cigen plan::the planner runs on {os}, where its checkout can hold fewer files than a Linux job's (a case-insensitive filesystem, CRLF text), so every job runs: give `planner: {{ runs_on }}` a Linux runner"
+        );
+        return Ok(jobs
+            .into_iter()
+            .map(|(name, _, _)| (format!("hash_{name}"), super::plan::unplanned()))
+            .collect());
     }
     let mut hashes = job_hashes(
         base_dir,

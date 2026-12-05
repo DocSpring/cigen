@@ -74,8 +74,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   that succeeded and output `cigen_passed=true` (a failed job with job-level `continue-on-error` reports `success`),
   under the hash the job output, on the recording triggers only. With several planned workflows each gate is
   `cigen_gate_<workflow>`. The planner and the gate run on `ubuntu-latest`, or on the runner a workflow's
-  `planner: { runs_on }` names, else the top-level one's (`src/config/planner_runner.rs` refuses Windows labels,
-  expressions and container images, and a `planner:` nothing uses). The gate saves rather
+  `planner: { runs_on }` names, else the top-level one's (`src/config/planner_runner.rs` refuses macOS and Windows
+  labels, expressions and container images, and a `planner:` nothing uses). The planner must be Linux: one that sees
+  fewer files than a job (macOS's case-insensitive checkout) could skip a changed job, so `cigen plan --github-hashes`
+  on a runner whose `RUNNER_OS` isn't Linux warns and gives every job a hash no pass has (`plan_github/linux_only.rs`). The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs or with a need that has none, directly or through other jobs, jobs that run GitHub's own matrix, jobs whose checkout

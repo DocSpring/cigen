@@ -75,7 +75,7 @@ error_codes! {
     UnusedPassStore,
     /// `skip: planner` where there's no planner (no GitHub provider, or a workflow without one)
     NoPlanner,
-    /// A `planner: { runs_on }` the planner can't run on (Windows, an expression, an image)
+    /// A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image)
     InvalidPlannerRunner,
     /// A `planner:` no workflow uses
     UnusedPlanner,

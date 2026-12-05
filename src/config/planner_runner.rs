@@ -1,8 +1,11 @@
-//! `planner: { runs_on: … }`: the runner the planner and the gate share. The planner hashes
-//! each planned job, and the job hashes itself again and records its pass under its own hash,
-//! so a planner that sees the files differently only makes jobs run, never skip. Still, a
-//! runner whose checkout differs (Windows' CRLF text) would make every planned job run every
-//! time, and one an expression picks can't be checked at all: both are refused.
+//! `planner: { runs_on: … }`: the runner the planner and the gate share. The planner must be
+//! Linux. Each job hashes itself again and records its pass under its own hash, so a planner
+//! that sees more files than the job, or different bytes, only makes it run. But a planner
+//! that sees fewer can skip a job whose inputs changed: on macOS's case-insensitive filesystem
+//! two paths that differ only in case check out as one file. So Windows and macOS labels are
+//! refused, and so is a runner an expression picks, which can't be checked at all. A label
+//! can't prove the OS (`self-hosted`, a larger runner's own name), so the planner also refuses
+//! to plan skips on a runner that isn't Linux (`cigen plan --github-hashes`).
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -65,7 +68,12 @@ fn check_labels(planner: &PlannerConfig, at: &[&str]) -> Option<ConfigError> {
         } else if label.to_ascii_lowercase().starts_with("windows") {
             (
                 format!("`{label}` is a Windows runner: the planner's scripts are bash, and a Windows checkout's CRLF text would hash differently from the jobs'"),
-                "Run the planner on a Linux or macOS runner: the jobs it plans may still run on Windows.",
+                "Run the planner on a Linux runner: the jobs it plans may still run on Windows.",
+            )
+        } else if label.to_ascii_lowercase().starts_with("macos") {
+            (
+                format!("`{label}` is a macOS runner: its case-insensitive filesystem checks two paths that differ only in case out as one file, so the planner could see fewer files than a job and skip it when one changed"),
+                "Run the planner on a Linux runner: the jobs it plans may still run on macOS.",
             )
         } else {
             return None;
