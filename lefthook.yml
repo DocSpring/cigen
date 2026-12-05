@@ -1,6 +1,9 @@
 # Lefthook configuration for cigen
 # https://github.com/evilmartians/lefthook
 
+# Makes the hook fail, not skip, in a checkout without lefthook (a worktree without node_modules).
+rc: scripts/lefthook-rc
+
 pre-commit:
   jobs:
     - name: trim-trailing-whitespace
