@@ -23,11 +23,14 @@ jobs:
   without the module, and use `version: preinstalled` for the image's Ruby.
 - The module runs `bundle install` with the lockfile frozen. Don't add an install step; set `install: false` and
   `cache: false` for a job that doesn't need gems.
-- Leave groups out with `without: [development]`, not by setting `BUNDLE_WITHOUT` yourself.
+- Gems with native extensions that need system libraries: install those in a step of the job's own, then put
+  `- modules: [ruby]` after it, so `bundle install` runs once they're there.
+- Choose Bundler groups with `without: [development]`, `with: [optional_group]` or `only: [default, test]`, not by
+  setting `BUNDLE_WITHOUT`, `BUNDLE_WITH` or `BUNDLE_ONLY` yourself. `only` can't be combined with the other two.
 - For a project that isn't at the repository root, set `path:` to the directory with its `Gemfile`.
 - Don't add `Gemfile`, `Gemfile.lock` or `.ruby-version` to `inputs`: the module adds them. Declare the job's sources.
 - Don't write `uses: ruby/setup-ruby` or a gem cache beside the module: it caches the gems itself, and saves them only
   where another branch or an untrusted trigger can't write them.
 
-Parameters: `version`, `install`, `cache`, `without`, `path`, `save_branch`. An unknown parameter is an error that names the closest
-one.
+Parameters: `version`, `install`, `cache`, `without`, `with`, `only`, `path`, `save_branch`. An unknown parameter is an
+error that names the closest one.

@@ -11,6 +11,7 @@ mod job;
 pub mod json;
 mod module_use;
 mod pass_store;
+pub mod placement;
 mod platform;
 mod runner_os;
 mod step;

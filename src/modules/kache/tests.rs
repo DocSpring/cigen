@@ -17,7 +17,7 @@ fn step<'a>(steps: &'a [Step], name: &str) -> &'a Step {
             Step::Uses(uses) => uses.name.as_deref() == Some(name),
             Step::RestoreCache { restore_cache } => restore_cache.name.as_deref() == Some(name),
             Step::SaveCache { save_cache } => save_cache.name.as_deref() == Some(name),
-            Step::Custom(_) => false,
+            Step::Custom(_) | Step::Modules { .. } => false,
         })
         .unwrap_or_else(|| panic!("no step `{name}`"))
 }
