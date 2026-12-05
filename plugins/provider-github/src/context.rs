@@ -15,6 +15,7 @@ pub(crate) enum Install {
     Job(String),
 }
 
+#[derive(Clone)]
 pub(crate) struct Context<'a> {
     pub(crate) commands: &'a BTreeMap<String, CommandDefinition>,
     /// Top-level `services`, by name.
@@ -26,6 +27,9 @@ pub(crate) struct Context<'a> {
     /// What generated `cigen` commands append to find the config (empty for the default names).
     pub(crate) config_flag: String,
     pub(crate) install: Install,
+    /// The workflow being rendered sets `defaults.run.working-directory` (itself, or through
+    /// the top-level `github:` block). Set per workflow.
+    pub(crate) workflow_working_directory: bool,
     /// The HTTP pass-record store `skip: planner` workflows use, if the config names one; the
     /// GitHub Actions cache otherwise.
     pub(crate) pass_store: Option<PassStore>,
@@ -72,6 +76,7 @@ impl<'a> Context<'a> {
             config_file: schema.config_file.clone(),
             config_flag: config_flag(&schema.config_file)?,
             install: install(schema, core_version)?,
+            workflow_working_directory: false,
             pass_store: (!schema.pass_store_url.is_empty()).then(|| PassStore {
                 url: schema.pass_store_url.clone(),
                 generation: schema.pass_store_generation,

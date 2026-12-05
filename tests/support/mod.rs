@@ -19,6 +19,7 @@ pub mod release;
 pub mod replay;
 pub mod ruby;
 pub mod skip;
+pub mod working_directory;
 
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};

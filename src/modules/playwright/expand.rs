@@ -172,10 +172,14 @@ impl Playwright {
 /// Removes the apt configuration (always, so a self-hosted runner isn't left with it), then
 /// keeps only the `.deb` files of packages installed at exactly that version, and counts them.
 /// Runs after `SUDO` is set.
-const PRUNE_SCRIPT: &str = r#"$SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+///
+/// `env $SUDO …`, not `$SUDO …`: a command word that expands could be `cd` as far as cigen's
+/// working-directory check can tell, which would make every job using the module always run.
+/// `env` runs a program, never a builtin, so the check passes. Keep the `env`.
+const PRUNE_SCRIPT: &str = r#"env $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
 debs="$HOME/.cache/playwright-debs"
 mkdir -p "$debs"
-$SUDO chown -R "$(id -u):$(id -g)" "$debs"
+env $SUDO chown -R "$(id -u):$(id -g)" "$debs"
 rm -rf "$debs/partial" "$debs/lock"
 count=0
 for deb in "$debs"/*.deb; do

@@ -36,7 +36,9 @@ pub(crate) fn build_jobs_mapping(
     let planning = Planning::new(jobs, install_job, gate)?;
     let mut mapping = Mapping::new();
     if let Some(planning) = &planning {
-        mapping.insert(PLAN_JOB.into(), Value::Mapping(planning.plan_job(context)?));
+        let mut plan = planning.plan_job(context)?;
+        pin_steps(&mut plan, context);
+        mapping.insert(PLAN_JOB.into(), Value::Mapping(plan));
     }
     for job in jobs {
         let rendered = render_job(
@@ -48,12 +50,24 @@ pub(crate) fn build_jobs_mapping(
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     if let Some(planning) = &planning {
-        mapping.insert(
-            planning.gate_name().into(),
-            Value::Mapping(planning.gate_job(context)?),
-        );
+        let mut gate = planning.gate_job(context)?;
+        pin_steps(&mut gate, context);
+        mapping.insert(planning.gate_name().into(), Value::Mapping(gate));
     }
     Ok(mapping)
+}
+
+/// Starts every `run:` step of the planner or the gate (all of them cigen's) in the workspace
+/// root, when the workflow sets a default working directory.
+fn pin_steps(job: &mut Mapping, context: &Context) {
+    if !context.workflow_working_directory {
+        return;
+    }
+    if let Some(Value::Sequence(steps)) = job.get_mut("steps") {
+        for step in steps.iter_mut().filter_map(Value::as_mapping_mut) {
+            crate::working_directory::pin_to_workspace(step);
+        }
+    }
 }
 
 /// Renders `job`. `cigen_from` is the install job it takes cigen from and waits for
@@ -169,6 +183,11 @@ pub(crate) fn render_job(
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 
     let mut steps: Vec<Value> = Vec::new();
+    // Steps cigen generates start in the workspace root when a default working directory would
+    // move them (`working_directory.rs`); the user's steps, kept apart here, don't.
+    let pin =
+        context.workflow_working_directory || crate::working_directory::sets_default(&job_map);
+    let mut user_range = 0..0;
 
     // PHASE 1: Minimal setup for skip check (checkout + cigen binary)
     let checkout_step = build_checkout_step(job);
@@ -235,12 +254,14 @@ pub(crate) fn render_job(
     });
 
     // PHASE 4: User-defined steps (only if not skipped)
+    user_range.start = steps.len();
     for mut rendered in user_steps {
         if let Some(condition) = skip_condition {
             apply_step_condition(&mut rendered, condition);
         }
         steps.push(Value::Mapping(rendered));
     }
+    user_range.end = steps.len();
 
     if background && (skip_flow.is_some() || planned) {
         steps.push(Value::Mapping(wait_for_background_steps()));
@@ -258,6 +279,15 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, passed_step())));
     }
 
+    if pin {
+        for (index, step) in steps.iter_mut().enumerate() {
+            if let Value::Mapping(step) = step
+                && !user_range.contains(&index)
+            {
+                crate::working_directory::pin_to_workspace(step);
+            }
+        }
+    }
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
     if let Some(planning) = planning {
         if planned {

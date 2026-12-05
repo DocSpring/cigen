@@ -21,7 +21,8 @@ what GitHub would do with it.
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
   values or an array's items, then a property of each item that has it).
 - **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, `continue-on-error` on steps and jobs,
-  `defaults.run.shell`. A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
+  `defaults.run`'s `shell` and `working-directory` (the workflow's, then the job's key by key, then a step's own
+  `working-directory`; any other key is an error). A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
   say ("a failure or skip applies to all jobs in the dependency chain from the point of failure or skip onwards";
   "`failure()` returns true if any ancestor job fails"): a job with no status function is skipped when any ancestor,
   not only a job it needs directly, failed or was skipped, even if the jobs between succeeded under `always()`. A job
