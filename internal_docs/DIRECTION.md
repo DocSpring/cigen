@@ -585,6 +585,93 @@ A time bucket in the hash was rejected: a release inside the bucket false-skips 
 with a floating pin can't false-skip either, but the rust module's default is `stable`, so most Rust jobs would never
 skip.
 
+#### Resolving a Rust channel once per pipeline (known problem 31)
+
+Every `cigen hash` that meets a floating Rust channel fetches `dist/channel-rust-<channel>.toml.sha256` from
+`static.rust-lang.org` (5 seconds, once per process). Under the planner that's the plan job and then each job's own
+hash step, so:
+
+- **A runner that can't reach the dist server runs every Rust job, every time.** A self-hosted runner without that
+  egress, or a short outage, gives each job a hash used once, with a warning. The plan job usually runs on a
+  GitHub-hosted runner that can reach it; the jobs often don't.
+- **A release between the plan and the job gives the job a different hash from its plan.** The job records under
+  its own hash, so it's not a false skip, but `cigen hash --expect` calls the difference "a cigen bug": it excuses
+  moved image tags only.
+- **One fetch per job** where one per pipeline would do.
+
+The `node` module already has the fix: the plan passes each job the releases it resolved (`node_releases_<name>`,
+`cigen hash --node-releases`), and the job hashes those. Rust channels take the same path.
+
+**Proposal.**
+
+- **GitHub with `skip: planner`:** the plan writes `rust_channels_<name>` beside `node_releases_<name>` for each
+  planned job that has a floating channel: a JSON object of channel → the sha256 it hashed
+  (`{"stable":"3f…"}`). The job's hash step passes it as `CIGEN_RUST_CHANNELS`, and `cigen hash` hashes those
+  checksums without fetching. A channel the plan didn't pass, or a value that isn't 64 hex digits, is resolved by the
+  job itself, with a warning, as a bad Node release is today.
+- **CircleCI:** the setup job's `cigen plan` writes `CIGEN_RUST_CHANNELS` into each planned job's `environment` in
+  `planned.yml`. The generated hash command doesn't change. An unplanned pipeline (`skip_cache`, or a schedule once
+  that lands) has no such variable, so its jobs resolve their own, as now.
+- **The in-job flow (`skip: in_job`)** has no plan, so it keeps fetching. skipping.md names its two ways out: the
+  planner, or a mirror of the dist server in `CIGEN_RUST_DIST_URL`, which already exists.
+- **`--expect`:** a channel the job resolved itself (none was passed, or the value was bad) is a reason a hash can
+  differ from its plan, like a moved image tag, so the warning names it instead of calling it a bug.
+
+**Why this can't false-skip.** The job hashes the manifest its plan saw, then installs the toolchain itself
+(`rustup toolchain install`, then `rustup update` on the channel). If a release ships in between, the job tests the
+new toolchain and records the pass under the old manifest's hash. The next plan resolves the new manifest, finds no
+pass under it, and runs the job: a later plan resolves the manifest the job installed or a newer one, never the older
+one, so the only cost is that rerun. A planner value is trusted as it is for Node: it comes from the
+same workflow run, and a job that disagrees with it can only rerun, never skip.
+
+**The other direction: the job tests an older toolchain than it hashed.** This one is open today too. The job's
+rustup can read a stale manifest (a CDN or a mirror that lags, or a toolchain already on a self-hosted runner that
+`rustup update` fails to move, which it reports only as a warning), test the old toolchain, and record the pass under
+the new manifest's hash. Every later plan would then skip on a toolchain nobody tested. So before recording, the job
+checks that the toolchain it used is the one it hashed:
+
+- rustup keeps, for each toolchain it installs or updates, the sha256 of the channel manifest it downloaded:
+  `$RUSTUP_HOME/update-hashes/<channel>-<host>` (`~/.rustup` by default) holds its first 20 hex digits. Checked on
+  5 December 2026 with rustup 1.29.3: `update-hashes/stable-x86_64-unknown-linux-gnu` held `5b7037aed7436905b9c8`, and
+  `dist/2026-11-27/channel-rust-stable.toml.sha256` was `5b7037aed7436905b9c8ebc5…`. The manifest rustup stores in the
+  toolchain (`lib/rustlib/multirust-channel-manifest.toml`) is written back out by rustup, not kept as
+  downloaded, so its sha256 matches nothing on the server and can't be used.
+- The hash step writes the checksum it hashed for each channel as an output. The job's record step compares each with
+  its `update-hashes` file (the host from `rustup show`'s "Default host"). On a mismatch, or no file, it records
+  nothing and warns, naming the channel and both checksums, so the next run reruns the job. The job's own result
+  doesn't change.
+- The same check runs in the in-job flow and on CircleCI: it's in the record step, not the plan.
+
+**Rejected.**
+
+- Falling back to the last checksum that resolved (kept in the pass store) when the fetch fails: if a release shipped
+  while the dist server was unreachable, every job would skip on the old toolchain's passes.
+- Hashing `rustc --version` after installing: the skip check runs before any of the job's steps, and installing first
+  costs the time the skip saves.
+- Refusing to skip a job with a floating channel: the rust module defaults to `stable`, so most Rust jobs would never
+  skip (as "Floating toolchains" above says).
+
+**Tests first.**
+
+- mockci, GitHub, `skip: planner`: the plan resolves `stable` from a `file://` dist (`CIGEN_RUST_DIST_URL`), and the
+  job's environment points at a missing one. The job hashes the plan's checksum, matches the plan's hash, passes,
+  and the next push skips it. Publishing a new `stable` manifest reruns it. Making the job fetch again fails the test.
+- The same on CircleCI through `planned.yml`'s `environment`.
+- A malformed planned checksum: the job resolves the channel itself and warns. With its dist unreachable too, it
+  runs.
+- A release between the plan and the job: the job records under the plan's hash, and `--expect` doesn't warn.
+- The in-job flow is unchanged: an unreachable dist runs the job and warns.
+- A stale toolchain: the dist serves manifest B to the hash and A to the job's rustup (a fake rustup's `update-hashes`
+  holding A's checksum). The job passes, nothing is recorded, a warning names both checksums, and the next push runs
+  it. Then rustup gets B, the job passes and records, and the push after skips. On GitHub with the planner, in the
+  in-job flow, and on CircleCI. Removing the check fails the test.
+- The rendered outputs and env lines are exact, with GitHub's expression braces checked.
+
+**Docs.** skipping.md's floating section (the planner passes Rust channels too; runners without access use the planner
+or a mirror; a job whose rustup installed a different manifest from the one it hashed records no pass), STATUS
+known problem 31 (what's left: the in-job flow, toolchains a step installs, replay's release
+list; no renumbering), cli.md for `CIGEN_RUST_CHANNELS`, and the CHANGELOG.
+
 #### Moving image tags (known problem 1)
 
 A job's `image` is hashed as the text of its definition, so when `rust:latest` or `postgres:17` moves to a new image,
