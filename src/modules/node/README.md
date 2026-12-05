@@ -107,9 +107,9 @@ the folder of the file that names it.
   root, which may be any folder above the manifest, so the patch is looked for in each. Yarn's built-in patches
   (`builtin<compat/...>`) come with Yarn.
 - **Local tarballs and directories:** a `file:` tarball, or every tracked file in a `file:` directory (npm's bare
-  `./lib` and `../lib` are `file:` too; a bare spec is a path only when it starts with `./`, `../`, `/` or `~/`, as
-  npm reads it, so a tilde range such as `~1.2.3` is a registry range). pnpm and Yarn copy a `file:` directory in and
-  npm links it; either way the job uses every file in it.
+  `./lib` and `../lib` are `file:` too; a bare spec is a path when it starts with `.` (`.lib/pkg`, and `.` for the
+  manifest's own folder), `/`, `~/` or a drive (`C:`), as npm reads it, so a tilde range such as `~1.2.3` is a registry
+  range). pnpm and Yarn copy a `file:` directory in and npm links it; either way the job uses every file in it.
 - **Linked packages:** a `link:` or `portal:` package's `package.json`. Its source is the job's `inputs`, as a workspace
   package's is, and its own lockfile and `patches/` aren't hashed, since the install that links it doesn't read them.
 - **Yarn's `exec:` scripts**, which build a package.

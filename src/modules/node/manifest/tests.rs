@@ -87,6 +87,9 @@ fn a_reference_outside_the_project_is_an_error() {
         "link:/opt/lib",
         "~/lib",
         "file:$HOME/x",
+        "C:/x",
+        "c:x",
+        "file:D:/lib",
     ] {
         let dir = project(&[(
             "package.json",

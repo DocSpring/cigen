@@ -37,17 +37,24 @@ pub(super) fn locals(spec: &str) -> Result<Vec<Local>, String> {
         Local::Linked(path(rest))
     } else if let Some(rest) = spec.strip_prefix("exec:") {
         Local::File(path(rest))
-    } else if ["./", "../", "/", "~/"]
-        .iter()
-        .any(|prefix| spec.starts_with(prefix))
-    {
-        // npm reads a bare path as `file:`. `/` and `~/` are outside the project: `resolve`
-        // says so. Only `~/` is a path (npm-package-arg's `~[/]`): `~1.2.3` is a tilde range.
+    } else if is_bare_path(spec) {
+        // npm reads a bare path as `file:`. `/`, `~/` and a drive are outside the project:
+        // `resolve` says so.
         Local::Copied(spec.to_string())
     } else {
         return Ok(Vec::new());
     };
     Ok(vec![local])
+}
+
+/// Whether npm reads `spec` as a path: npm-package-arg's `/^(?:[.]|~[/]|[/]|[a-zA-Z]:)/`. Any
+/// spec starting with `.` (`.`, `./lib`, `.lib/x`), `~/` (only: `~1.2.3` is a tilde range), `/`,
+/// or a drive letter and `:` (`C:/x`).
+fn is_bare_path(spec: &str) -> bool {
+    let bytes = spec.as_bytes();
+    spec.starts_with(['.', '/'])
+        || spec.starts_with("~/")
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
 }
 
 /// `patch:<source>#<patch>&<patch>::<params>`, where Yarn percent-encodes the source and each
