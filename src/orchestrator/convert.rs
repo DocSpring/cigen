@@ -293,6 +293,11 @@ fn step_to_proto(step: &schema::Step) -> Step {
                     .collect(),
             })),
         },
+        schema::Step::Modules { .. } => {
+            unreachable!(
+                "`expand_jobs` replaces every `- modules:` step, and validation refuses the rest"
+            )
+        }
         schema::Step::Custom(value) => {
             let kind = step_kind(value);
             Step {

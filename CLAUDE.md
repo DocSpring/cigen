@@ -53,10 +53,22 @@ passes.
 
 ## Validation before committing
 
-1. Run the core command for what you changed (`cargo fmt --all --check`, `cargo clippy --all-targets --all-features
---workspace -- -D warnings`, `cargo test --workspace`).
-2. Run `task ci` and make sure it passes with no warnings.
+1. Run the core command for what you changed (`cargo clippy --all-targets --all-features --workspace -- -D warnings`,
+   `cargo test --workspace`).
+2. Run `task ci` (lint, clippy and test) and make sure it passes with no warnings.
 3. If you changed CI config or generated workflows, run the affected job with `act` (below) before pushing.
+
+Formatting is never a CI check: the commit hook formats staged files (rustfmt for Rust, prettier for YAML and
+Markdown, biome through ultracite for JS, JSON and CSS), fixes their typos (`typos -w`) and stages the result. CI's
+`lint` job checks spelling (typos) and workflows (actionlint); the docs build checks the site's links offline
+(lychee). `scripts/tool` pins typos, actionlint and lychee, so the hook and CI run the same versions. biome and
+prettier stay until the JS lint and format move to oxlint and oxfmt.
+
+## Builds on a remote box
+
+With a `.dev-host` (gitignored), run builds and tests as `scripts/on-dev <command>`, such as `scripts/on-dev task ci`
+or `scripts/on-dev cargo test --test golden_fixtures`, and the commit hook builds there too. See
+[internal_docs/REMOTE_BUILDS.md](internal_docs/REMOTE_BUILDS.md).
 
 ## Working with `act`
 
@@ -67,7 +79,7 @@ passes.
   ```bash
   mkdir -p tmp/artifacts
   timeout 600 act --artifact-server-path tmp/artifacts --pull=false --action-offline-mode \
-    --container-architecture linux/arm64 -j fmt
+    --container-architecture linux/arm64 -j lint
   ```
 
 - Remove `tmp/artifacts` between runs so stale artifacts don't mask problems. Rebuild the runner image when

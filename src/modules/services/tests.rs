@@ -204,3 +204,5 @@ fn mistakes_fail_with_a_fix() {
     // A whole number is a tag as it is.
     assert!(services("{redis: 7}", "").is_ok());
 }
+
+mod database_url;

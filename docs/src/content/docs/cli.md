@@ -124,8 +124,12 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `unknown_module`           | A module that isn't in the registry                                       |
 | `unknown_module_parameter` | A module parameter the module doesn't take                                |
 | `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong |
+| `module_placement`         | A `- modules:` step that can't place its modules                          |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`           |
 | `error`                    | Any other failure                                                         |
+
+`module_placement` is for a `- modules:` step that parses but can't be placed. One that doesn't parse
+(`- modules: node`, or `modules: all` beside another key) is an `invalid_value` at the job.
 
 ## `cigen generate`
 
