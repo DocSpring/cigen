@@ -166,7 +166,8 @@ pub struct LeftOut {
 
 /// Jobs that don't run on a push to `branch` as far as replay can tell, with why: those whose
 /// `github:` block has an `if:` that's false on a push or that replay can't tell
-/// ([`super::push_condition`]), and every job that needs one of them, directly or not.
+/// ([`super::push_condition`]), and every job that needs one of them, directly or not, as
+/// generated (a job in a stage that needs theirs too).
 pub fn left_out_jobs(config: &CigenConfig, branch: Option<&str>) -> BTreeMap<String, LeftOut> {
     let mut left_out: BTreeMap<String, LeftOut> = config
         .jobs
@@ -188,15 +189,31 @@ pub fn left_out_jobs(config: &CigenConfig, branch: Option<&str>) -> BTreeMap<Str
             Some((id.clone(), LeftOut { reason, never }))
         })
         .collect();
+    // The needs as generated, a stage's included; as written if the job graph doesn't build
+    // (generating fails then too).
+    let needs: BTreeMap<String, Vec<String>> = crate::orchestrator::generated_needs(config)
+        .map(|needs| {
+            needs
+                .into_iter()
+                .map(|(id, needs)| (id, needs.into_iter().collect()))
+                .collect()
+        })
+        .unwrap_or_else(|_| {
+            config
+                .jobs
+                .iter()
+                .map(|(id, job)| (id.clone(), job.needs.clone()))
+                .collect()
+        });
     loop {
         let more: Vec<(String, LeftOut)> = config
             .jobs
-            .iter()
-            .filter(|(id, _)| !left_out.contains_key(*id))
-            .filter_map(|(id, job)| {
-                let need = job.needs.iter().find(|need| left_out.contains_key(*need))?;
-                let never = job
-                    .needs
+            .keys()
+            .filter(|id| !left_out.contains_key(*id))
+            .filter_map(|id| {
+                let job_needs = needs.get(id)?;
+                let need = job_needs.iter().find(|need| left_out.contains_key(*need))?;
+                let never = job_needs
                     .iter()
                     .any(|need| left_out.get(need).is_some_and(|out| out.never));
                 let reason = format!("it needs `{need}`, which is left out");

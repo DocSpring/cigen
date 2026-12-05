@@ -186,7 +186,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
 - **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
-  `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
+  `inputs`, the hashes of the jobs it `needs` as generated (transitively, so a changed build reruns the tests that need
+  it; a stage's `needs` included, from the job graph, `src/orchestrator/needs.rs`), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
@@ -232,7 +233,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   works in a checkout owned by another user, as in CI container jobs.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
   Before a provider sees the config, each module expands into ordinary steps around the job's own (after the checkout
-  and the skip check, and after the job's steps for CircleCI's `save_cache`). Loading the config checks every job's modules
+  and the skip check, and after the job's steps for CircleCI's `save_cache`). A `- modules: [names]` or
+  `- modules: all` step in the job's own `steps:` (`Step::Modules`, `src/schema/placement.rs`) puts those modules'
+  steps there instead (`expand_jobs`); `CigenConfig::validate` refuses one that names a module the job doesn't list,
+  places one twice, sits in a job with no modules or in a command, or would run a module before one it `requires`
+  (`module_placement`). Where the markers are goes into the job's hash (its steps) and the modules digest; a job with
+  none digests as before. Loading the config checks every job's modules
   against the registry and the project, so an unknown module or parameter, a module's own complaint (no `Cargo.toml`
   in `path`), a module listed twice or before a module it `requires` is a config error with the job's file, the key
   path and the fix, which `cigen validate` reports with the rest. The check expands each module for every configured
@@ -337,7 +343,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -652,6 +658,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   needs, directly or two levels up, that skips its own steps (`skip: in_job`), and not under `skip: planner` unless the
   planner leaves that job out (a GitHub `strategy.matrix`, a Windows runner, `if: always()`); the action's name in any
   case.
+- `tests/replay_left_out_stages.rs`: a job in a stage that needs the stage of a job left out for its `if:` is left
+  out too.
 - `tests/replay_planner_closure.rs`: under `skip: planner`, replay runs a job when a job that needs it runs, for a job
   in a subdirectory and one in a stage, and when a job it leaves out for its `if:` needs it (every push for an `if:`
   false on a push, when its pass misses for one it can't tell).
@@ -667,6 +675,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   job passes its needs through (a no-inputs job before it still stops the skip).
 - `tests/needs_always_run.rs`: in mockci, a job whose need has no inputs, directly or two levels up, runs on a commit
   that changes none of its inputs, under `skip: in_job` and under the planner.
+- `tests/stage_needs_hashed.rs`: a job in a stage that needs another stage gets a new `cigen hash` when a job in that
+  stage changes, and `cigen replay` reruns it on that commit.
 - `tests/matrix_instances.rs`: in mockci, each instance of a `matrix:` job with `rust: { toolchain: '${{ matrix.rust
 }}' }` installs its own toolchain and skips on its own; changing one entry's toolchain reruns only that entry; a
   step, an input or a module file reruns every entry; `cigen hash --matrix` takes only an entry the matrix lists.
@@ -706,6 +716,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
   planned; only a trusted trigger on `save_branch` saves the store (never `pull_request_target`, `issue_comment` or
   `workflow_run` on `main`); and two jobs save under different keys.
+- `tests/module_placement.rs`: on GitHub and CircleCI, a job step before `- modules: [ruby]` runs before the ruby
+  module's install, the skip check runs before both, a skipped job runs neither (on CircleCI the planner leaves it
+  out), and moving the marker reruns the job.
 - `tests/module_ruby.rs`: a job using the `ruby` module installs only when it runs (with `without` reaching later
   steps), reruns in mockci when `Gemfile`, the lockfile, a version file, `.tool-versions`, `.bundle/config`, a gemspec,
   a path gem's gemspec or a Bundler file above `path` changes, restores the gems it saved on GitHub, and saves them
@@ -753,8 +766,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
-  writes. `task ci` (`prettier-check`) and CI's `prettier` job check every other YAML and Markdown file with
-  `prettier --check`; the job uses the `node` module with the root `package.json`'s pinned pnpm.
+  writes. Formatting isn't a CI check: the commit hook formats staged files (rustfmt, prettier, biome) and fixes their
+  typos. CI's `lint` job (and `task lint`) checks spelling with typos (`_typos.toml` lists the words spelled so on
+  purpose) and the workflows with actionlint, and the docs build checks every link inside the built site, anchors
+  included, with lychee offline; `scripts/tool` pins all three.
 
 ## Known problems
 
@@ -908,6 +923,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
+39. Reserved for PR #169; its text replaces this line.
+40. Reserved for PR #180; its text replaces this line.
+41. Reserved for PR #169; its text replaces this line.
+42. Reserved for PR #179; its text replaces this line.
+43. Resolved (PR #192): a job in a workflow stage that needs another stage needed that stage's jobs in the generated
+    CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
+    skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
+    needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
 
 ## Next
 

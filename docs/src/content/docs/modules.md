@@ -49,6 +49,41 @@ workflows:
 A module's steps go after the checkout and the skip check, before the job's own steps. A module that saves a cache
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
+### Where module steps go
+
+To run a step of the job's own first, such as installing a native library a build needs, put a `- modules:` step where
+the modules' steps should go:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules: [rust]
+        inputs: ['src/**']
+        steps:
+          - run: sudo apt-get install -y libpq-dev
+          - modules: [rust]
+          - run: cargo test
+```
+
+`- modules: [rust]` places the modules named, in the order `modules:` lists them; `- modules: all` places every module
+the job lists. A module no `- modules:` step names keeps its place before the job's own steps. Steps a module adds after
+the job (a `save_cache`) stay at the end. The checkout and the skip check still come first, so a job that skips runs
+none of its steps, on either side of the marker.
+
+Where the marker is changes what the job runs, so moving it reruns the job. `cigen validate` refuses a marker that names
+a module the job doesn't list, places a module twice, is in a job with no modules or in a command's steps, or would run
+a module before one it needs (`playwright` before `node`, including a `playwright` left unplaced, so first, while `node`
+is placed later). A `- modules:` step has no other keys, so a CircleCI command named `modules` needs another name.
+
+A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which
+waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before the steps that use them: with
+`- modules: all` last, setup-node, setup-ruby and the services wait run after the job's own steps.
+
 Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
 the job's file and the fix. From 0.2.1 (unreleased, on `main`), it expands each module for every provider the config

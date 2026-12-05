@@ -6,7 +6,7 @@ use super::report::{CommitResult, HashError, JobTotals};
 use super::{planner, runs, triggers};
 use crate::hashing::{FileHasher, hash_job};
 use crate::schema::CigenConfig;
-use crate::skip_flow::{AlwaysRuns, skip_flow};
+use crate::skip_flow::{AlwaysRuns, SkipFlows};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -74,6 +74,7 @@ pub(super) fn replay_commit(
     let version = runs::modeled_version();
     let source = runs::CigenSource::of(config, &version);
     let mut pending = Vec::new();
+    let skip_flows = SkipFlows::new(config);
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or("ci");
         state.seen_workflows.insert(workflow.to_string());
@@ -109,7 +110,7 @@ pub(super) fn replay_commit(
             }
             continue;
         }
-        let eligible = skip_flow(config, id, "github");
+        let eligible = skip_flows.of(id, "github");
         // A cigen `matrix:` job is one job per instance, each hashed with its entry, as CI does.
         let instances = runs::instances(config, id).unwrap_or_else(|error| {
             result.hash_errors.push(HashError {

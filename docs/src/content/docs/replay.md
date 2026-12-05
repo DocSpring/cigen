@@ -112,7 +112,7 @@ Replay reads it as GitHub would on a push: `github.event_name` is `push`, `githu
 branch, `github.base_ref` and `github.head_ref` are empty, `github.event.pull_request` is null, the push didn't create
 or delete the branch, and the jobs before it passed. So `github.event_name != 'pull_request'` and
 `!github.event.pull_request.head.repo.fork` count. A condition that's false on a push (pull requests only, tags only) is
-left out, with every job that needs it, and so is one that depends on what replay can't tell: who pushed
+left out, with every job that needs it (a job in a stage that needs its stage included), and so is one that depends on what replay can't tell: who pushed
 (`github.actor`), a job's outputs, `vars`, the commit message. They're listed the same way, each with why
 (`left_out_jobs` in JSON). Replay takes every push as an update to a branch that exists, so `github.event.created` and
 `github.event.deleted` are false. An `if:` with text around a `${{ }}` (`${{ github.event_name }} == 'push'`) is a
