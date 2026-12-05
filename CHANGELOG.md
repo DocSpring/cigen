@@ -7,7 +7,9 @@ Each release's section is its GitHub release notes.
 ### Upgrading
 
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
-  (`file:/opt/lib`, `link:~/lib`): cigen can't hash it. Move it into the project.
+  (`file:/opt/lib`, `link:~/lib`, `C:/lib`): cigen can't hash it. Move it into the project. A bare spec is a path when
+  it starts with `.`, `/`, `~/` or a drive, as npm reads it: a tilde range (`~1.2.3`) stays a registry range, and
+  `.lib/pkg` is a local package whose files rerun the job.
 - A job that uses the `rust` module with a floating toolchain (`stable`, the default, or `beta`, `nightly`, `1.80`) now
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
 - A job whose `node` module has a loose Node version (`22`, `lts/*`, an `engines.node` range) on GitHub now hashes the
@@ -24,8 +26,22 @@ Each release's section is its GitHub release notes.
   runs on, because a job's hash covers its modules' steps for every provider the config names: the run steps modules
   add on GitHub now say `shell: bash` (except in a container job), and the `node` module's `setup-node` now reads the
   release the hash step resolved.
+- A job that runs in or beside a container image named by a tag (`rust:latest`, `postgres:17`) now hashes the digest
+  the tag points to, so its hash changes once on upgrading and again each time the tag moves to a new image. Its hash
+  step needs to reach the image's registry: a private image, or a runner with no network, runs the job every time,
+  with a warning. Pin such an image by digest to let its job skip.
 
 ### Skipping
+
+- A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
+  `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
+  registry which digest a tag points to now (an anonymous manifest `HEAD`, which Docker Hub doesn't count as a pull),
+  so a new image under the same tag reruns the job (known problem 1). An image pinned by digest isn't looked up. An
+  image from `${{ matrix.<key> }}` is filled in from the job's matrix entry, and one from a CircleCI pipeline value
+  (`postgres:<< pipeline.parameters.pg >>`) from the value the job uses; any other expression runs the job every
+  time. `cigen replay` counts a job with an image tag as running on every commit, since no registry keeps a tag's
+  past digests; `--assume-fixed-images` gives the upper bound. See
+  [Skipping: moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
@@ -146,6 +162,10 @@ Each release's section is its GitHub release notes.
 - `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
   providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
   Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).
+- Every command run with `--format json` prints its errors as JSON on stdout (`{"errors": [...]}`), each with a stable
+  `code` (`unknown_key`, `unknown_need`, `config_not_found`…), its file and key path, the message and the fix.
+  `cigen generate` takes `--format json` too, and prints the files it wrote and its warnings, each with a code. Text
+  output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
 
 ### Config
 

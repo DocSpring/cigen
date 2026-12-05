@@ -1,7 +1,7 @@
 //! A job's input glob with a `\` that matches no files is refused when the config loads, with
 //! the project at hand: `src\*.rs` or `docs\[guide]` is almost always a Windows path, and as glob
 //! escapes they match nothing, so the job would skip whatever changed (`pathspec::check_matched`).
-use super::ConfigError;
+use super::{ConfigError, ErrorCode};
 use crate::schema::CigenConfig;
 use std::path::Path;
 
@@ -16,13 +16,15 @@ pub(super) fn check(config: &CigenConfig, project_dir: &Path) -> Vec<ConfigError
             };
             for pattern in patterns.iter().filter(|pattern| pattern.contains('\\')) {
                 if let Err(error) = crate::pathspec::list_files(project_dir, pattern) {
-                    errors.push(ConfigError::new(format!("{error:#}")).at(&[
-                        "workflows",
-                        workflow,
-                        "jobs",
-                        id,
-                        "inputs",
-                    ]));
+                    errors.push(
+                        ConfigError::new(ErrorCode::InvalidInput, format!("{error:#}")).at(&[
+                            "workflows",
+                            workflow,
+                            "jobs",
+                            id,
+                            "inputs",
+                        ]),
+                    );
                 }
             }
         }
