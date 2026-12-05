@@ -304,6 +304,17 @@ file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with
 - Each channel is fetched once per `cigen hash`, with a 5-second timeout.
 - If the fetch fails, the hash step prints a warning and uses a value no other run has, so the job runs: an unreachable
   dist server can only cost a rerun, never a false skip.
+- Under the [planner](#the-planner), only the plan fetches. It hands each job the manifest each channel resolved to
+  (`rust_channels_<job>` on GitHub, `CIGEN_RUST_CHANNELS` in the job's `environment` on CircleCI), and the job hashes
+  that, so a runner that can't reach the dist server still skips, and a release while the run waits doesn't change the
+  job's hash. A channel the plan didn't hand it, the job resolves itself, with a warning.
+- Before a job records its pass, `cigen check-toolchains` checks that the toolchain rustup installed is the one its hash
+  covered: rustup keeps the start of the sha256 of each channel manifest it installs from
+  (`$RUSTUP_HOME/update-hashes/<channel>-<host>`). If they differ (a mirror or CDN that lags, or a toolchain already on
+  a self-hosted runner that `rustup update` didn't move), or rustup kept none, or a step removed the record of what the
+  job hashed, the job records nothing, with a warning,
+  and runs again next time. Its own result doesn't change. On CircleCI, a job with `parallelism` records through a
+  separate job that doesn't install the toolchain, so its pass isn't checked.
 - `cigen explain` shows what each channel resolved to, under the inputs it hashed. It resolves the same way as
   `cigen hash`, so the two give the same hash.
 - [`cigen replay`](/docs/replay/) resolves each channel as of each commit's date instead.
@@ -428,11 +439,10 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 - **A skipped job still starts, without the planner.** By default, skipping happens step by step inside a running job,
   so it still takes a runner and a checkout. [`skip: planner`](#the-planner) avoids that, at the cost of one small job
   on the critical path (checkout, install and hashing) before any job starts.
-- **A floating toolchain can move between the plan and the job.** The planner and each job resolve a
-  [floating channel](#floating-toolchains) when each hashes. If a release comes out between the two, the job's hash
-  differs from the plan: it prints the `--expect` warning, runs, and records under its own hash, so the next run plans
-  from the new release. The same happens when one of the two can't reach the dist server. A skip reflects the channel
-  as it was when the planner ran.
+- **A skip reflects a floating toolchain as it was when the planner ran.** A planned job hashes the Rust manifest and
+  the Node release its plan resolved, so a release while the run waits doesn't change its hash. If a Rust release
+  ships before the job installs its toolchain, the job tests the new one, records nothing (the toolchain check), and the
+  next plan, which sees the new release, runs it again.
 - **A matrix job always runs under the planner.** A job that runs GitHub's own matrix has one plan output, but each of
   its entries has its own hash, so the planner leaves it out and each entry checks its own pass in the job.
 - **The install step needs its version's release.** It downloads the release whose version generated the workflow
@@ -458,7 +468,8 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 - **Under `act`**, the restore step is turned off, so every job runs.
 - **Floating channels need the network.** The hash step fetches a floating Rust channel's checksum from
   `static.rust-lang.org`, and Node's release index from `nodejs.org`. Without access to them, every job that uses one
-  runs.
+  runs. Under the planner only the plan job needs that access; without the planner, point `CIGEN_RUST_DIST_URL` at a
+  mirror the jobs can reach.
 
 ## On CircleCI
 
