@@ -337,7 +337,11 @@ skip-when-a-need-failed rule.
   job with the gate green, and over quota records nothing; a failed job fails the gate and has no pass; a job without
   its `cigen_passed` or hash isn't recorded; a fork reads a public repository's trusted passes without a token, runs
   everything for a private one, and never asks for a token or records.
-- Still to come: a cancelled planner or job.
+- Built (`tests/planner_cancel_scenarios.rs`, with the Actions cache and with `pass_store`): a cancelled planner runs
+  no job and leaves no pass; a cancelled job, even one cancelled after its work at the step that marks it passed, has no
+  pass, and the job that needs it ends `cancelled`, never skipped; the gate fails on every cancel; and "re-run all jobs"
+  or the next run runs whatever didn't finish and skips what did. Concurrency groups (`cancel-in-progress`) aren't
+  modelled: mockci runs one run at a time, and what one does to the run it cancels is `cancel_during`.
 
 ## Config: one schema, two layouts
 
@@ -936,9 +940,11 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    Done: in `cigen_install: job` mode a job on another OS or architecture than the install job
    (`cigen::schema::can_run_build`, which replay shares), or on a runner cigen can't resolve, takes no cigen from it,
    and such a job with `inputs` is a generate error; when cigen can't tell the install job's platform, only Linux jobs
-   may have `inputs`. It can skip once it has a Windows cigen to hash with: a
-   Windows build in the install job, or the release install. Still to do: replay stops counting Windows runs as always
-   running, and the docs lose their Windows caveats (skipping.md, setup.md, the case studies, STATUS known problems).
+   may have `inputs`. It can skip once it has a Windows cigen to hash with: a Windows build in the install job, or the
+   release install from 0.2.1, the first release with Windows builds. Then the planner leaves Windows jobs out (CRLF),
+   replay counts Windows runs as skipping like any other (except a run that can't run the install job's build, and
+   every Windows run when the cigen it models has no Windows release), and the docs lose their Windows caveats. Done.
+   The case studies and the 0.2.1 post are marketing's to rerun, after the 0.2.1 version bump.
 
 ## Pipeline values on CircleCI
 

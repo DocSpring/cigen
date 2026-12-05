@@ -23,7 +23,7 @@ cigen replay --last 100 --format json   # the same, as data
 3. Picks the workflows that run on every push to the replayed branch, reading each workflow's `on` (see
    [triggers](#triggers)).
 4. Leaves out jobs with an `if:` and the jobs that need them, and counts a job that can't skip in generated CI as
-   **ran**: one with no `inputs`, the `cigen_install` job, and a run on a Windows runner.
+   **ran**: one with no `inputs`, the `cigen_install` job, and a run that can't run the `cigen_install` job's build.
 5. Hashes every other job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
    everything cigen [derives](/docs/inputs/#derived-inputs): lockfiles, toolchain pins, files the steps name, the files
    its modules contribute, the job's definition, and the hashes of the jobs it `needs`. So a job reruns when a job it
@@ -131,9 +131,17 @@ Everything the estimate assumes, and which way each assumption moves the number:
   counted, so it counts as one run per commit, and the output names it.
 - **A cigen `matrix:` job is one job per instance** (`test-1_80`, `test-1_81`), as generated, each hashed with its
   entry as its hash step does.
-- **A job or matrix entry on a Windows runner always runs**: no cigen release has Windows builds for the install step
-  yet. A runner counts as Windows when any of its `runs-on` labels starts with `windows`
-  (`windows-latest`, or `[self-hosted, windows]`).
+- **A job or matrix entry on Windows skips like any other, from 0.2.1.** The install step installs the release that
+  generated the workflow, and 0.2.1 is the first with Windows builds. When the release replay models is older, every
+  Windows run always runs, and the output says so. Replay models its own version; set `CIGEN_REPLAY_VERSION` (`0.2.1`)
+  to model another. With
+  [`cigen_install: { job }`](/docs/skipping/#installing-cigen-on-the-runner), a run on another OS or architecture than
+  the install job (or on a runner cigen can't resolve) always runs, as it can't run that job's build, and when cigen
+  can't tell the install job's own platform, every run but a Linux one does. A runner's platform comes from its labels
+  (`windows-latest`, `macos-15`, `ubuntu-24.04-arm`, or `windows` among a self-hosted runner's labels).
+- **A change to `.gitattributes` doesn't rerun Windows jobs.** On a Windows runner it can change the bytes checked out
+  (line endings), and so the hash, but replay hashes each commit's files as one Linux checkout and only counts
+  `.gitattributes` where a job's inputs name it. Replay **overstates** the skips of Windows jobs at such commits.
 - **A job cigen can't hash at a commit counts as ran there**, as CI's hash step would fail and record no pass. The
   output lists each one with its commit (`hash_errors` in JSON).
 - **A floating Rust channel resolves as of each commit's date** (UTC): `stable` at a commit of 3 March is the latest
