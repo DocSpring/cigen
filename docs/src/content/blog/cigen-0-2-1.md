@@ -4,14 +4,7 @@ description:
   A skipped GitHub job no longer needs a runner, CircleCI jobs skip, and a new Rust or Node release reruns the jobs that
   use it. What's in cigen 0.2.1, and what still doesn't work.
 published: 2026-12-05
-draft: true
 ---
-
-<!--
-Draft until 0.2.1 is tagged. Before publishing:
-- mockci changes (#101, #112) are test-harness only and stay out of the post.
-- Check every link and the install line against the released docs, and set `published` to the release date.
--->
 
 cigen 0.2.1 is out. In the [0.2.0 release](/blog/cigen-0-2-0/), a skipped job still started a GitHub runner, and
 CircleCI jobs didn't skip at all. This one adds a planner that decides before any GitHub job starts, adds skipping on
