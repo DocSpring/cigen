@@ -888,6 +888,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
+39. Reserved for PR #169; its text replaces this line.
+40. Reserved for PR #180; its text replaces this line.
+41. Reserved for PR #169; its text replaces this line.
+42. Reserved for PR #179; its text replaces this line.
+43. Resolved (PR #192): a job in a workflow stage that needs another stage needed that stage's jobs in the generated
+    CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
+    skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
+    needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
 
 ## Next
 
