@@ -4,10 +4,11 @@
 //! cancelled, and records the passes. With more than one planned workflow, each gate is named
 //! `cigen_gate_<workflow>`, so each workflow has its own required check.
 //!
-//! The planner and the gate both run on `ubuntu-latest`, so the pass markers are saved and
-//! looked up from the same kind of runner. The Actions cache's version hashes the compression
-//! method (zstd where the runner has it, gzip where it doesn't), so a marker saved from a
-//! container without zstd would never match the planner's lookup.
+//! The planner and the gate both run on the workflow's `planner: { runs_on }` (`ubuntu-latest`
+//! by default), so the pass markers are saved and looked up from the same kind of runner. The
+//! Actions cache's version hashes the compression method (zstd where the runner has it, gzip
+//! where it doesn't), so a marker saved from a container without zstd would never match the
+//! planner's lookup.
 mod condition;
 mod gate;
 mod graph;
@@ -146,6 +147,11 @@ impl<'a> Planning<'a> {
 
     pub(crate) fn gate_name(&self) -> &str {
         &self.gate
+    }
+
+    /// The workflow the plan is for: every job's.
+    pub(crate) fn workflow(&self) -> &str {
+        self.jobs.first().map_or("", |job| job.workflow.as_str())
     }
 
     pub(crate) fn plan_job(&self, context: &Context) -> Result<Mapping> {

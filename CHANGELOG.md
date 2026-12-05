@@ -106,6 +106,10 @@ Each release's section is its GitHub release notes.
   editing those files never reran the job. cigen looks for its provider plugins with the platform's executable suffix,
   `cigen-provider-github.exe` on Windows.
 
+- `planner: { runs_on }`, at the top level or on a workflow, runs a `skip: planner` workflow's planner and gate on
+  another runner than `ubuntu-latest`: one label, or the labels a self-hosted runner must all have. A planner on the
+  free plan's shared hosted queue adds its wait to every run of a busy organization. cigen refuses a Windows label, an
+  expression and a container image, and a `planner:` no workflow uses. Configs without it generate exactly as before.
 - `pass_store: { url, generation }` keeps a `skip: planner` workflow's passes in an HTTP pass-record store instead of
   the GitHub Actions cache: the planner looks every job up in one request and the gate records the jobs that passed
   (`cigen record`), both signed in with the run's OIDC token, so the store decides each pass's scope and a pull request

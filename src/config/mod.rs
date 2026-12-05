@@ -9,6 +9,7 @@ mod lower;
 mod matrix_values;
 mod modules;
 mod parse;
+mod planner_runner;
 mod services;
 mod skip_mode;
 pub(crate) mod suggest;

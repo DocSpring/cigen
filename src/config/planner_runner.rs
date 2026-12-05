@@ -1,0 +1,94 @@
+//! `planner: { runs_on: … }`: the runner the planner and the gate share. The planner hashes
+//! each planned job, and the job hashes itself again and records its pass under its own hash,
+//! so a planner that sees the files differently only makes jobs run, never skip. Still, a
+//! runner whose checkout differs (Windows' CRLF text) would make every planned job run every
+//! time, and one an expression picks can't be checked at all: both are refused.
+
+use super::code::ErrorCode;
+use super::error::ConfigError;
+use crate::schema::{CigenConfig, PlannerConfig, SkipMode};
+
+pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    let github = config.providers.iter().any(|provider| provider == "github");
+    if let Some(planner) = &config.planner {
+        errors.extend(check_labels(planner, &["planner", "runs_on"]));
+        let planned = config.workflows.values().any(|workflow| {
+            workflow.skip_mode() == SkipMode::Planner && workflow.planner.is_none()
+        });
+        if !planned || !github {
+            errors.push(
+                ConfigError::new(ErrorCode::UnusedPlanner, "no workflow uses the top-level `planner:`")
+                    .at(&["planner"])
+                    .suggest("Only GitHub Actions workflows with `skip: planner` and no `planner:` of their own use it: set `skip: planner` on a workflow, or remove `planner:`."),
+            );
+        }
+    }
+    for (name, workflow) in &config.workflows {
+        let Some(planner) = &workflow.planner else {
+            continue;
+        };
+        errors.extend(check_labels(
+            planner,
+            &["workflows", name, "planner", "runs_on"],
+        ));
+        if workflow.skip_mode() != SkipMode::Planner {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::UnusedPlanner,
+                    format!("workflow `{name}` sets `planner:` but has no planner"),
+                )
+                .at(&["workflows", name, "planner"])
+                .suggest(format!(
+                    "Set `skip: planner` on workflow `{name}`, or remove its `planner:`."
+                )),
+            );
+        }
+    }
+    errors
+}
+
+/// The first label the planner can't run on, as one error at `at`.
+fn check_labels(planner: &PlannerConfig, at: &[&str]) -> Option<ConfigError> {
+    planner.runs_on.0.iter().find_map(|label| {
+        let label = label.trim();
+        let (message, fix) = if label.contains("${{") {
+            (
+                format!("`{label}` is an expression: cigen can't tell which runner it picks, so it can't check the planner can hash there"),
+                "Name the runner's label itself (`ubuntu-24.04-arm`, a larger or self-hosted runner's labels).",
+            )
+        } else if label.contains([':', '/']) {
+            (
+                format!("`{label}` looks like a container image, not a runner label: the planner runs on the runner itself"),
+                "Name a runner label (`ubuntu-latest`, a larger or self-hosted runner's labels).",
+            )
+        } else if label.to_ascii_lowercase().starts_with("windows") {
+            (
+                format!("`{label}` is a Windows runner: the planner's scripts are bash, and a Windows checkout's CRLF text would hash differently from the jobs'"),
+                "Run the planner on a Linux or macOS runner: the jobs it plans may still run on Windows.",
+            )
+        } else {
+            return None;
+        };
+        Some(
+            ConfigError::new(ErrorCode::InvalidPlannerRunner, message)
+                .at(at)
+                .suggest(fix),
+        )
+    })
+}
+
+impl CigenConfig {
+    /// The runner labels of workflow `name`'s planner and gate: its own `planner:`, else the
+    /// top-level one, else `ubuntu-latest`.
+    pub fn planner_runs_on(&self, name: &str) -> Vec<String> {
+        self.workflows
+            .get(name)
+            .and_then(|workflow| workflow.planner.as_ref())
+            .or(self.planner.as_ref())
+            .map_or_else(
+                || vec![crate::schema::DEFAULT_PLANNER_RUNNER.to_string()],
+                |planner| planner.runs_on.0.clone(),
+            )
+    }
+}

@@ -39,6 +39,9 @@ pub struct CigenConfig {
     /// An HTTP pass-record store for `skip: planner` workflows, if the config names one
     pub pass_store: Option<super::PassStoreConfig>,
 
+    /// The planner's and the gate's settings for every `skip: planner` workflow without its own
+    pub planner: Option<super::PlannerConfig>,
+
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,
 

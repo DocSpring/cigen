@@ -56,6 +56,11 @@ pub struct ConfigDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass_store: Option<super::PassStoreConfig>,
 
+    /// The planner's and the gate's settings for every `skip: planner` workflow, which a
+    /// workflow's own `planner:` replaces: `{ runs_on: <label or labels> }`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<super::PlannerConfig>,
+
     /// Top-level keys passed untouched to GitHub Actions
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]

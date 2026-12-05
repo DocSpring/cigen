@@ -27,7 +27,8 @@ pub struct Job {
     pub id: String,
     /// The job's `name:`, which names its check run. Expressions in it aren't evaluated.
     pub name: Option<String>,
-    pub runs_on: String,
+    /// Its runner labels: one, or the list a self-hosted runner must all have.
+    pub runs_on: Vec<String>,
     pub container: Option<String>,
     pub needs: Vec<String>,
     pub condition: Option<String>,
@@ -145,8 +146,19 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     let has_matrix = map
         .get("strategy")
         .is_some_and(|strategy| strategy.get("matrix").is_some());
-    let runs_on = optional_scalar(map, "runs-on")?.context("job has no `runs-on`")?;
-    check_runner_label(&runs_on)?;
+    let runs_on = match map.get("runs-on").context("job has no `runs-on`")? {
+        Yaml::Sequence(labels) => labels
+            .iter()
+            .map(|label| scalar(label).context("in `runs-on`"))
+            .collect::<Result<Vec<_>>>()?,
+        label => vec![scalar(label).context("in `runs-on`")?],
+    };
+    if runs_on.is_empty() {
+        bail!("`runs-on` names no runner label");
+    }
+    for label in &runs_on {
+        check_runner_label(label)?;
+    }
     let container = match map.get("container") {
         None => None,
         Some(Yaml::Mapping(container)) => optional_scalar(container, "image")?,
@@ -262,6 +274,22 @@ mod tests {
     fn rejects_a_container_image_as_a_runner() {
         let text = MINIMAL.replace("ubuntu-latest", "ubuntu:latest");
         assert!(format!("{:#}", parse(&text).unwrap_err()).contains("container image"));
+    }
+
+    #[test]
+    fn runs_on_takes_one_label_or_a_list() {
+        let workflow = parse(MINIMAL).unwrap();
+        assert_eq!(workflow.jobs["a"].runs_on, ["ubuntu-latest"]);
+        let text = MINIMAL.replace("ubuntu-latest", "[self-hosted, linux]");
+        let job = &parse(&text).unwrap().jobs["a"];
+        assert_eq!(job.runs_on, ["self-hosted", "linux"]);
+        assert_eq!(job.runner_os(), "Linux");
+        let text = MINIMAL.replace("ubuntu-latest", "[self-hosted, Windows]");
+        assert_eq!(parse(&text).unwrap().jobs["a"].runner_os(), "Windows");
+        for bad in ["[]", "[self-hosted, 'ubuntu:24.04']"] {
+            let text = MINIMAL.replace("ubuntu-latest", bad);
+            assert!(parse(&text).is_err(), "{bad}");
+        }
     }
 
     #[test]

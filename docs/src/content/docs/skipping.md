@@ -216,10 +216,53 @@ so update the required checks with it.
 
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
-zstd would never match the planner's lookup on `ubuntu-latest`, so the planner and the gate both run there. Nothing in
-a job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets, except on Windows:
+zstd would never match the planner's lookup, so the planner and the gate both run on the same runner. Nothing in a
+job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets, except on Windows:
 GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and cigen hashes the files the job builds
 from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
+
+#### The planner's runner
+
+The planner and the gate run on `ubuntu-latest` unless `planner: { runs_on }` names another runner: one label, or the
+list of labels a self-hosted runner must all have. At the top level it applies to every `skip: planner` workflow; a
+workflow's own `planner:` replaces it.
+
+```yaml
+# cigen.yml
+provider: github
+planner:
+  runs_on: ubuntu-24.04-arm
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      test:
+        image: rust:latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+  nightly:
+    skip: planner
+    planner:
+      runs_on: [self-hosted, linux]
+    jobs:
+      audit:
+        image: rust:latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo audit
+```
+
+The jobs keep their own runners. The planner's runner needs bash, git and network access to download cigen, so it must
+be Linux or macOS: cigen refuses a Windows label (its checkout's CRLF text would hash differently from the jobs'), an
+expression (cigen can't tell which runner it picks) and a container image. Each job hashes itself again and records
+its pass under its own hash, so a planner that sees the files differently can only make jobs run, never skip one.
+Changing the runner can make every job run once, when the new runner saves cache entries under another compression
+method.
+
+On GitHub's free plan for organizations, hosted jobs wait in a queue the organization's other runs share, and every
+planned workflow waits for its planner before any job starts. On a busy organization that adds the queue's wait to
+every run, unless the planner runs elsewhere: a larger, third-party or self-hosted runner.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
 never starts leaves its outputs empty, and every job runs, while the gate still checks them. (A planner that times out
