@@ -259,7 +259,7 @@ still judges the jobs alone. There's no hosted store yet: VisualCI's is planned,
 ### Jobs the planner leaves out
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
-they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that run GitHub's own matrix
+they have `inputs`): jobs with `skip: in_job`, jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
 (`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), jobs on a Windows runner
 (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the `cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
@@ -395,12 +395,22 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 
 - An unchanged tree skips.
 - A changed input, or a changed job definition, runs.
+- A job that needs a job without `inputs`, directly or through other jobs, runs on every commit.
 - A failed job records no pass, so the next run tries again.
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
+
+## Jobs that need a job without inputs
+
+A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
+needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own
+`inputs` look. `cigen plan --local` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
+`inputs` to let both skip. A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it
+only builds the cigen the other jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
+hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## Limits today
 
