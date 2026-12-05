@@ -28,6 +28,17 @@ what GitHub would do with it.
   with job-level `continue-on-error` that fails gives its dependents `needs.<job>.result == 'success'` (and `failure()`
   false), and the run concludes `success`, while its check run says `failure` (`JobReport::check_conclusion`). Observed
   in https://github.com/DocSpring/cigen/actions/runs/47341914933.
+- **Background steps and step groups** (`src/job/background.rs`): a step with `background: true` (or an expression
+  that is true when it starts), and `wait:`, `wait-all:`, `cancel:` and `parallel:`, as GitHub's workflow syntax
+  documents them. A background step's result reaches the job only at a `wait` or `wait-all` that includes it: its
+  outputs and `steps.<id>` context, its `GITHUB_ENV` and `GITHUB_PATH`, and its failure, which fails that wait step
+  (unless the background step has `continue-on-error`). An implicit `wait-all` runs before the post steps, so a
+  background failure nothing waited for still fails the job. `parallel:` runs its steps as background steps, then
+  waits for them; its own report is named `Run <n> steps in parallel`. `cancel:` marks a background step cancelled
+  and drops its result. A step group refuses `if:`, and a `parallel:` can't hold another group. mockci runs a
+  background step to completion when it starts and holds its result back, so the order of what the job sees is
+  GitHub's, but a background step that never exits (a server with no end) hangs the run, and `cancel:` stops
+  nothing that's still running. `tests/mockci_background_steps.rs` covers each rule.
 - **Cancelling a run:** `Simulator::cancel_during(job, step)` cancels the run while that step runs, modelling what
   GitHub did with the same workflow in https://github.com/DocSpring/cigen/actions/runs/47341295798
   (`tests/mockci_cancel.rs` replays it). The running step ends `cancelled`; the job's later steps run only with

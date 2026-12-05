@@ -44,6 +44,7 @@ pub(super) const STEP_KEYS: &[&str] = &[
     "continue-on-error",
     "working-directory",
     "timeout-minutes",
+    "background",
 ];
 
 /// GitHub-hosted, larger and third-party runner labels never contain `:` or `/`; a value

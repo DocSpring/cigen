@@ -478,7 +478,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   dependents, fails the gate and records only the jobs that passed; a time-out hidden by job-level `continue-on-error`
   passes the gate but is never recorded; a planner that times out runs everything green; two planned workflows name their gates. `tests/mockci_cancel.rs`
   replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow, and
-  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows.
+  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows. `tests/mockci_background_steps.rs`: mockci's background steps and step groups (`background:`, `wait:`,
+  `wait-all:`, `cancel:`, `parallel:`), whose results reach the job only at a wait.
   `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
   `tests/plan_local.rs` runs each golden fixture's generated `cigen_plan` steps (and those of configs with a job that

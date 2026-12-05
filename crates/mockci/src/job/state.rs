@@ -7,7 +7,7 @@ use crate::expr::{Scope, Status, Value};
 use crate::report::{Outcome, StepReport};
 use crate::services::{self, Service};
 use crate::workflow::Step;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct State {
     /// Variables every runner sets in the process environment. Not in the `env` context.
@@ -27,6 +27,10 @@ pub(super) struct State {
     pub(super) services: BTreeMap<String, Service>,
     /// `runner.os`, from the job's runner label.
     pub(super) runner_os: &'static str,
+    /// Background steps that finished, whose results wait for a `wait` or `wait-all`.
+    pub(super) pending: Vec<super::background::Pending>,
+    /// The ids of background steps already waited for or cancelled.
+    pub(super) settled: BTreeSet<String>,
 }
 
 impl State {
@@ -106,6 +110,24 @@ impl State {
         log: String,
         outputs: BTreeMap<String, String>,
     ) {
+        self.context(step, outcome, conclusion, &outputs);
+        self.reports.push(StepReport {
+            name,
+            id: step.id.clone(),
+            outcome,
+            conclusion,
+            log,
+        });
+    }
+
+    /// Sets `steps.<id>` for `step`, if it has an id.
+    pub(super) fn context(
+        &mut self,
+        step: &Step,
+        outcome: Outcome,
+        conclusion: Outcome,
+        outputs: &BTreeMap<String, String>,
+    ) {
         if let Some(id) = &step.id {
             let outputs = outputs
                 .iter()
@@ -119,12 +141,5 @@ impl State {
                 ]),
             );
         }
-        self.reports.push(StepReport {
-            name,
-            id: step.id.clone(),
-            outcome,
-            conclusion,
-            log,
-        });
     }
 }

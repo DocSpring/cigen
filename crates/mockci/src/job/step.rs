@@ -1,0 +1,150 @@
+//! Runs one run or uses step, in the foreground or the background.
+
+use super::state::State;
+use super::{JobContext, background, interrupt};
+use crate::actions;
+use crate::expr::{self, Value};
+use crate::report::Outcome;
+use crate::shell;
+use crate::workflow::{Job, Step};
+use anyhow::{Result, bail};
+use std::collections::BTreeMap;
+
+/// What a step left when it finished: applied to the job at once, or, for a background step,
+/// at the `wait` that includes it.
+pub(super) struct Ran {
+    pub(super) success: bool,
+    pub(super) log: String,
+    pub(super) outputs: BTreeMap<String, String>,
+    pub(super) env: BTreeMap<String, String>,
+    pub(super) path: Vec<String>,
+}
+
+/// Runs `step`, a run or uses step: in the foreground, or in the background when its
+/// `background:` says so or `in_group` (a step of a `parallel:` group).
+pub(crate) fn run_or_start(
+    ctx: &JobContext,
+    job: &Job,
+    step: &Step,
+    github: &Value,
+    needs: &Value,
+    state: &mut State,
+    in_group: bool,
+) -> Result<()> {
+    let name = step.display_name();
+    let scope = state.scope(ctx, github, needs, &BTreeMap::new());
+    if !expr::evaluate_condition(step.condition.as_deref(), &scope)? {
+        state.record(
+            step,
+            name,
+            Outcome::Skipped,
+            Outcome::Skipped,
+            String::new(),
+            BTreeMap::new(),
+        );
+        return Ok(());
+    }
+    // Only a step that starts can be stopped: one its `if` skips never runs, and the run then
+    // fails, saying the interruption never happened.
+    if let Some((_, kind)) = ctx
+        .interrupt
+        .filter(|(at, _)| !state.cancelled && *at == name)
+    {
+        interrupt::interrupt(job, step, name, kind, state);
+        return Ok(());
+    }
+    let step_env = step
+        .env
+        .iter()
+        .map(|(k, v)| Ok((k.clone(), expr::interpolate(v, &scope)?)))
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let scope = state.scope(ctx, github, needs, &step_env);
+    let name = expr::interpolate(&name, &scope)?;
+    let in_background = in_group
+        || match &step.background {
+            Some(text) => expr::interpolate(text, &scope)?.trim() == "true",
+            None => false,
+        };
+    let ran = execute(ctx, job, step, &name, &scope, step_env, state)?;
+    if in_background {
+        background::start(step, name, ran, state);
+    } else {
+        finish(step, name, ran, state);
+    }
+    Ok(())
+}
+
+/// Runs a run or uses step's work.
+fn execute(
+    ctx: &JobContext,
+    job: &Job,
+    step: &Step,
+    name: &str,
+    scope: &expr::Scope,
+    step_env: BTreeMap<String, String>,
+    state: &mut State,
+) -> Result<Ran> {
+    if let Some(uses) = &step.uses {
+        let with = step
+            .with
+            .iter()
+            .map(|(k, v)| Ok((k.clone(), expr::interpolate(v, scope)?)))
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        let result = actions::run(uses, &with, ctx)?;
+        if let Some(post) = result.post {
+            state.posts.push((name.to_string(), post));
+        }
+        return Ok(Ran {
+            success: result.success,
+            log: result.log,
+            outputs: result.outputs,
+            env: result.env,
+            path: Vec::new(),
+        });
+    }
+    let script = expr::interpolate(step.run.as_deref().unwrap_or_default(), scope)?;
+    let mut env = state.defaults.clone();
+    env.extend(state.env.clone());
+    env.extend(step_env);
+    let cwd = match &step.working_directory {
+        Some(dir) => ctx.workspace.join(expr::interpolate(dir, scope)?),
+        None => ctx.workspace.clone(),
+    };
+    let shell = step.shell.as_deref().or(job.shell.as_deref());
+    if shell.is_none() && job.runner_os() == "Windows" {
+        // GitHub runs it with PowerShell there, which mockci can't.
+        bail!(
+            "step `{name}` of job `{}` has no `shell:` on a Windows runner, where GitHub runs it with PowerShell; mockci runs only `shell: bash` (Git Bash) there",
+            job.id
+        );
+    }
+    let result = shell::run(&script, shell, &cwd, &env, &state.path, &ctx.temp)?;
+    Ok(Ran {
+        success: result.success,
+        log: result.log,
+        outputs: result.outputs,
+        env: result.env,
+        path: result.path,
+    })
+}
+
+/// Applies a finished step's result to the job: its environment, `PATH` and outputs, and its
+/// failure unless `continue-on-error` says otherwise.
+fn finish(step: &Step, name: String, ran: Ran, state: &mut State) {
+    state.env.extend(ran.env);
+    state.path.extend(ran.path);
+    let outcome = if ran.success {
+        Outcome::Success
+    } else {
+        Outcome::Failure
+    };
+    let conclusion = if !ran.success && step.continue_on_error {
+        Outcome::Success
+    } else {
+        outcome
+    };
+    if conclusion == Outcome::Failure {
+        state.failed = true;
+    }
+    state.record(step, name, outcome, conclusion, ran.log, ran.outputs);
+}
