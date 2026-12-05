@@ -11,15 +11,40 @@ pub(super) fn matches(filter: &Mapping, entry: &Mapping) -> bool {
         .all(|(key, value)| leaves_match(value, lookup(entry, key)))
 }
 
-/// `entry[key]`, ignoring case as GitHub's contexts do.
+/// `entry[key]`, ignoring case as GitHub's contexts do (a key that isn't a string by its text).
 pub(super) fn lookup<'a>(entry: &'a Mapping, key: &Value) -> Option<&'a Value> {
     entry.get(key).or_else(|| {
-        let key = key.as_str()?;
+        let key = folded(key)?;
         entry
             .iter()
-            .find(|(k, _)| k.as_str().is_some_and(|k| k.eq_ignore_ascii_case(key)))
+            .find(|(k, _)| folded(k).as_ref() == Some(&key))
             .map(|(_, v)| v)
     })
+}
+
+/// A key as GitHub tells keys apart: its text (`1:` and `'1':` alike), case folded (Unicode, as
+/// .NET's `OrdinalIgnoreCase` compares). `None` for a key that is a map or a list.
+pub(super) fn folded(key: &Value) -> Option<String> {
+    let text = match key {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Null => String::new(),
+        _ => return None,
+    };
+    Some(text.to_lowercase())
+}
+
+/// Sets `key` in `entry`, replacing a key that is the same ignoring case and keeping its
+/// casing, as GitHub's case-insensitive dictionaries do.
+pub(super) fn insert(entry: &mut Mapping, key: &Value, value: &Value) {
+    let existing = folded(key).and_then(|name| {
+        entry
+            .keys()
+            .find(|k| folded(k).as_ref() == Some(&name))
+            .cloned()
+    });
+    entry.insert(existing.unwrap_or_else(|| key.clone()), value.clone());
 }
 
 fn leaves_match(filter: &Value, value: Option<&Value>) -> bool {
@@ -43,7 +68,7 @@ fn leaves_match(filter: &Value, value: Option<&Value>) -> bool {
 /// never equals a literal.
 fn equals(literal: &Value, value: &Value) -> bool {
     match (literal, value) {
-        (Value::String(a), Value::String(b)) => a.eq_ignore_ascii_case(b),
+        (Value::String(a), Value::String(b)) => a.to_lowercase() == b.to_lowercase(),
         (Value::Null, Value::Null) => true,
         (Value::Bool(a), Value::Bool(b)) => a == b,
         (_, Value::Mapping(_) | Value::Sequence(_)) => false,

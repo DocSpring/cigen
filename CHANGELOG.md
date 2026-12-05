@@ -6,6 +6,11 @@ Each release's section is its GitHub release notes.
 
 ### Upgrading
 
+- Under the planner (`skip: planner`, and every skipping CircleCI pipeline), a job hashes the Rust manifest its plan
+  resolved for each floating channel instead of fetching it: a runner that can't reach `static.rust-lang.org` now skips,
+  and a release while the run waits no longer makes the job's hash differ from its plan. Before recording a pass, a
+  module job now runs `cigen check-toolchains`, and records nothing if rustup installed a different manifest from the one
+  its hash covered. Regenerate the CI config to get both: the hash and record steps change, the hashes don't.
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
   (`file:/opt/lib`, `link:~/lib`, `C:/lib`): cigen can't hash it. Move it into the project. A bare spec is a path when
   it starts with `.`, `/`, `~/` or a drive, as npm reads it: a tilde range (`~1.2.3`) stays a registry range, and
@@ -45,6 +50,18 @@ Each release's section is its GitHub release notes.
   does a CircleCI approval job, which the rule looks through to the jobs before it.
   Give the needed job `inputs` to let both skip again.
 
+- A job whose `checkout:` (or an `actions/checkout` step in its steps, its name in any case) sets `ref`, `path`, `repository`,
+  `github-server-url`, `sparse-checkout`, `submodules` or an option cigen doesn't know, or sets an option that may change
+  its files from an expression, now always runs, and so does every job that needs it. Its hash read the ref's files, or
+  not all of this commit's files, so a commit that changed the job, or only moved a submodule's pin, could skip on an
+  old pass, under `skip: in_job` as well as the planner. `cigen explain` says such a job never skips.
+- Under `skip: planner`, a job's `checkout:` options keep it out of the plan only when the planner can't stand in for
+  its checkout. `persist-credentials`, `token`, the `ssh-*` options and the defaults written out (a positive
+  `fetch-depth`, `fetch-tags: false`, `clean: true`) no longer make it run on every commit. `lfs` and
+  `filter` are shared by the planner's own checkout when every planned job sets the same literal values. `ref`,
+  `sparse-checkout`, `fetch-depth: 0`, `fetch-tags: true`, `clean: false`, `github-server-url` and a shared option set
+  from an expression still leave a job out, with a reason for each. When the planner can plan none of a workflow's
+  jobs, `cigen generate` and `cigen validate` warn (`nothing_planned`) and give each job's reason.
 - A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
   `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
   registry which digest a tag points to now (an anonymous manifest `HEAD`, which Docker Hub doesn't count as a pull),
@@ -64,7 +81,7 @@ Each release's section is its GitHub release notes.
   `cigen_install: { job }`, the job took the Linux build. It now counts as a runner cigen can't resolve, so with
   `inputs` under an install job it's a generate error. A matrix `exclude` or `include` now matches as GitHub's does,
   leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out; an include that matches adds
-  only its keys that aren't the matrix's own dimensions.
+  only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
@@ -201,6 +218,9 @@ Each release's section is its GitHub release notes.
   `code` (`unknown_key`, `unknown_need`, `config_not_found`…), its file and key path, the message and the fix.
   `cigen generate` takes `--format json` too, and prints the files it wrote and its warnings, each with a code. Text
   output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
+- `cigen check-toolchains <file>` checks that the Rust toolchains a job installed are the manifests its hash covered,
+  from the file `cigen hash --toolchains` writes; `cigen hash --rust-channels` (or `CIGEN_RUST_CHANNELS`) takes the
+  manifests a planner resolved. See [`cigen check-toolchains`](https://cigen.dev/docs/cli/#cigen-check-toolchains).
 
 ### Config
 

@@ -200,3 +200,18 @@ fn a_partly_matching_include_keeps_the_entrys_runner() {
     );
     assert_eq!(counts(&built, "test"), (5, 0));
 }
+
+/// Two includes adding the runner key in different case (`R`, then `r`): GitHub keeps one key,
+/// the first's casing, with the later value, so the run is on Windows and never skips with an
+/// install job that builds on Linux.
+#[test]
+fn an_include_key_in_another_case_replaces_the_earlier_value() {
+    let strategy = "        github:\n          runs-on: ${{ matrix.R }}\n          strategy:\n            matrix:\n              os: [a]\n              include: [{ R: ubuntu-latest }, { r: windows-latest }]\n";
+    let jobs = job("build_cigen", "") + &job("test", strategy);
+    let built = report(
+        five_commits(&install_job_config(&jobs)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    assert_eq!(counts(&built, "test"), (5, 0));
+}

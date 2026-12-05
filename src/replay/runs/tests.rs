@@ -54,6 +54,23 @@ fn an_include_only_adds_keys_and_tells_dimensions_ignoring_case() {
         Some(&serde_yaml::from_str("[self-hosted, windows]").unwrap())
     );
     assert_eq!(partial[0].get("extra").and_then(|v| v.as_str()), Some("x"));
+    // Two includes adding the same key in different case: the later value wins, under the
+    // first key's casing, as GitHub's case-insensitive dictionary keeps it.
+    let cased = entries("{ os: [a], include: [{ R: ubuntu-latest }, { r: windows-latest }] }");
+    assert_eq!(cased.len(), 1);
+    assert_eq!(cased[0].len(), 2, "{cased:?}");
+    assert_eq!(
+        cased[0].get("R").and_then(|v| v.as_str()),
+        Some("windows-latest")
+    );
+    // A key that isn't a string is told by its text: `1:` is a dimension.
+    assert_eq!(count("{ 1: [a], include: [{ 1: b }] }"), Some(2));
+    // Case is folded beyond ASCII.
+    assert_eq!(count("{ ös: [x], include: [{ ÖS: y }] }"), Some(2));
+    assert_eq!(
+        count("{ os: [Ärger, b], exclude: [{ os: ärger }] }"),
+        Some(1)
+    );
     // `OS` is the `os` dimension, so a value that doesn't match makes an entry of its own.
     assert_eq!(
         count("{ os: [ubuntu-latest], include: [{ OS: windows-latest }] }"),

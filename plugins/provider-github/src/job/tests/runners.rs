@@ -183,3 +183,19 @@ fn a_partly_matching_include_keeps_a_windows_runner() {
         "{error}"
     );
 }
+
+/// Two includes adding the runner key in different case: the later value wins under the first
+/// key, as GitHub keeps it, so the job runs on Windows and can't take the Linux build.
+#[test]
+fn an_include_key_in_another_case_keeps_the_later_runner() {
+    let strategy = (
+        "strategy",
+        "matrix:\n  os: [a]\n  include: [{ R: ubuntu-latest }, { r: windows-latest }]",
+    );
+    let extra = [strategy, ("runs-on", "${{ matrix.R }}")];
+    let error = with_linux_builder(job_mode_job("cross", "", &extra, true)).unwrap_err();
+    assert!(
+        error.contains("job 'cross' runs on Windows and checks its inputs"),
+        "{error}"
+    );
+}
