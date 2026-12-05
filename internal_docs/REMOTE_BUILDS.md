@@ -70,9 +70,12 @@ hook runs cargo here as before.
   rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
 - Each checkout's copy keeps its own `target/`, which grows to 20-25 GB: run `scripts/on-dev clean` when a worktree
-  is merged. `scripts/on-dev clean --merged` deletes, on every box, the copies of this machine's worktrees that are
-  done (no uncommitted changes, at a commit `origin/main` holds; the main checkout's is kept) or gone (no worktree by
-  that name), except one a lease names or whose worktree a run holds the lock of.
+  is merged. Each copy's `.on-dev-owner` names the machine and the worktree it came from, and
+  `scripts/on-dev clean --merged` deletes, on every box, this machine's copies of worktrees that are gone (no checkout
+  at that path any more) or done: no uncommitted changes, merged into their repository's `origin/main` but not at its
+  tip (a worktree just branched keeps its warm copy), and never a main checkout. A copy a lease names, or whose
+  worktree a run holds the lock of, stays. So does a copy with no owner (made before owners): it's listed with its
+  size, to delete by hand.
 - Stopping a run (Ctrl-C, or `kill` with INT or TERM) withdraws its lease if it's still waiting, or releases it.
 - Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
   checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy

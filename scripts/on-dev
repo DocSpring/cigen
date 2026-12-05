@@ -32,7 +32,8 @@ usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -gt 0 ] || usage
 
 dir=$(git rev-parse --show-toplevel)
-name="$(hostname -s 2> /dev/null || hostname)-$(basename "$dir")"
+machine=$(hostname -s 2> /dev/null || hostname)
+name="$machine-$(basename "$dir")"
 config=${CIGEN_DEV_HOST:-$(grep -v '^[[:space:]]*\(#\|$\)' "$dir/.dev-host" 2> /dev/null || true)}
 [ -n "$config" ] || die "no build box: write .dev-host at the checkout's root (internal_docs/REMOTE_BUILDS.md), or run \`$*\` on this machine"
 pool=$(printf '%s\n' "$config" | awk '$1 == "pool" {print $2; exit}')
@@ -90,6 +91,8 @@ sync() {
   # would then skip recompiling the file. Never .git (a worktree's .git is a file that points at this machine).
   rsync -rlpD --checksum --delete-after --filter=':- .gitignore' --exclude=.git --exclude=node_modules \
     "$dir/" "$at$copy/"
+  # Whose copy it is, for `clean --merged`: this machine, and the worktree's path (after rsync, which deletes it).
+  on "printf '%s\\n' $(quote "$machine" "$dir") > '$copy/.on-dev-owner'"
 }
 
 # Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own, in a
@@ -163,44 +166,6 @@ if [ -n "${CIGEN_ON_DEV_INSIDE:-}" ]; then
   exit
 fi
 
-# `clean --merged`: on every box, the copies of this machine's worktrees of the repository that are done (clean, and
-# at a commit origin/main holds, the main checkout aside) or gone (no worktree by that name), unless a lease names
-# the copy (a run waiting or going) or a run from the worktree holds its lock.
-prune_merged() {
-  machine="$(hostname -s 2> /dev/null || hostname)-"
-  git fetch -q origin main 2> /dev/null || true
-  leases=$(fleetlayer lease list 2> /dev/null || true)
-  keep=$(git worktree list --porcelain | awk '$1 == "worktree" {sub(/^worktree /, ""); print}' | sed 1d |
-    while IFS= read -r tree; do
-      copy_name=$machine$(basename "$tree")
-      if git merge-base --is-ancestor "$(git -C "$tree" rev-parse HEAD)" origin/main 2> /dev/null &&
-        [ -z "$(git -C "$tree" status --porcelain 2> /dev/null)" ] &&
-        ! held "$(git -C "$tree" rev-parse --absolute-git-dir)/on-dev-locks"; then
-        continue
-      fi
-      printf '%s\n' "$copy_name"
-    done
-    printf '%s\n' "$machine$(basename "$(git worktree list --porcelain | sed -n '1s/^worktree //p')")")
-  for host in $(printf '%s\n' "$boxes" | awk '{print $1}'); do
-    place
-    for copy_name in $(on "ls -1 '$root/checkouts' 2> /dev/null"); do
-      case $copy_name in "$machine"*) ;; *) continue ;; esac
-      printf '%s\n' "$keep" | grep -qxF "$copy_name" && continue
-      printf '%s\n' "$leases" | grep -qF "($copy_name)" && continue
-      echo "scripts/on-dev: removing $copy_name on $host"
-      on "rm -rf '$root/checkouts/$copy_name' '$root/tmp/$copy_name'"
-    done
-  done
-}
-
-# Whether a live process holds a lock in the directory `$1` (`lock` below).
-held() {
-  for pid_file in "$1"/*/pid; do
-    [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2> /dev/null && return 0
-  done
-  return 1
-}
-
 # Commands that need no slot.
 first_box() { printf '%s\n' "$boxes" | sed -n 1p | awk '{print $1}'; }
 case $1 in
@@ -209,6 +174,7 @@ case $1 in
     exit ;;
   clean)
     if [ "${2:-}" = --merged ]; then
+      . "$(dirname "$0")/on-dev-clean"
       prune_merged
       exit
     fi
