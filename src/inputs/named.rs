@@ -195,7 +195,7 @@ impl<'a> Named<'a> {
             return Ok(());
         }
         let runs = metadata.get("runs").cloned().unwrap_or_default();
-        if let Some(why) = action::runs_outside(&runs) {
+        if let Some(why) = action::runs_unhashable(&runs) {
             self.cannot(uses, why);
             return Ok(());
         }

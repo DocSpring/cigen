@@ -1,4 +1,4 @@
-use super::{escapes, file_escapes, runs_outside};
+use super::{escapes, file_escapes, runs_unhashable};
 use std::fs;
 
 /// An action directory holding the files the cases name, and a directory `sub`.
@@ -90,7 +90,7 @@ fn a_literal_file_under_the_action_path_is_hashed() {
         "run: sh '${{ github.action_path }}/a/b.sh'; sh $GITHUB_ACTION_PATH/c.sh && sh $GITHUB_ACTION_PATH/d",
         // Without the action path, a step's paths are the workspace's, which cigen reads.
         "run: sh ../shared.sh ${{ inputs.x }}",
-        "run: echo ... a..b {1..3} $GITHUB_ACTION_PATH/x",
+        "run: echo ... a..b {1..3}; sh $GITHUB_ACTION_PATH/x",
         "run: sh ${{ GITHUB.Action_Path }}/run.sh",
     ] {
         let dir = action_dir();
@@ -131,12 +131,19 @@ fn a_file_that_computes_a_path_escapes() {
         "require('../../shared')",
         "import x from '../x.js'",
         "fs.readFileSync(__filename)",
+        // Read by another program, the file may be anything to it.
+        "cat \"$GITHUB_ACTION_PATH/a.txt\"",
+        // The shell's own place, from the eleventh review.
+        "f() { set -- $(caller 0); echo \"$3\"; }",
+        "me=$(tr '\\0' '\\n' < /proc/$$/cmdline)",
+        "shopt -s extdebug; set -- $(declare -F f)",
+        "me=$(ps -o args= -p $$)",
     ] {
         assert!(file_escapes(text, dir.path()), "{text}");
     }
     for text in [
         "echo hi",
-        "cat \"$GITHUB_ACTION_PATH/a.txt\"",
+        ". \"$GITHUB_ACTION_PATH/a.txt\"",
         "const x = [...a]; for i in {1..3}; do :; done",
         "require('./lib')",
     ] {
@@ -145,27 +152,72 @@ fn a_file_that_computes_a_path_escapes() {
 }
 
 #[test]
-fn a_script_or_dockerfile_outside_the_directory_escapes() {
+fn only_composite_and_docker_actions_with_files_inside_hash() {
     let runs = |yaml: &str| {
         serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(yaml).unwrap()).unwrap()
     };
     for yaml in [
+        "{using: node20, main: dist/index.js, pre: ./setup.js}",
+        "{using: node24, main: index.sh}",
         "{using: node20, main: ../../../shared/index.js}",
-        "{using: node20, main: dist/index.js, post: ../post.js}",
-        "{using: node20, main: dist/../../x.js}",
         "{using: docker, image: ../../../shared/Dockerfile}",
         "{using: docker, image: /etc/Dockerfile}",
-        "{using: node20, main: .}",
-        "{using: node20, main: [x]}",
+        "{using: docker, image: Dockerfile, entrypoint: python3}",
+        "{using: docker, image: Dockerfile, pre-entrypoint: /x/m.sh}",
+        "{using: docker, image: Dockerfile, post-entrypoint: [sh]}",
+        "{using: deno, main: x.ts}",
+        "{main: x.sh}",
+        "x",
     ] {
-        assert!(runs_outside(&runs(yaml)).is_some(), "{yaml}");
+        assert!(runs_unhashable(&runs(yaml)).is_some(), "{yaml}");
     }
     for yaml in [
-        "{using: node20, main: dist/index.js, pre: ./setup.js}",
         "{using: docker, image: Dockerfile}",
-        "{using: docker, image: 'docker://alpine:3'}",
+        "{using: docker, image: Dockerfile, entrypoint: /bin/bash, args: [-c, x]}",
+        "{using: docker, image: 'docker://alpine:3', entrypoint: sh}",
         "{using: composite, steps: []}",
     ] {
-        assert!(runs_outside(&runs(yaml)).is_none(), "{yaml}");
+        assert!(runs_unhashable(&runs(yaml)).is_none(), "{yaml}");
+    }
+    let node = runs_unhashable(&runs("{using: node20, main: x.sh}"));
+    assert!(
+        node.is_some_and(|why| why.contains("JavaScript")),
+        "{node:?}"
+    );
+}
+
+/// A literal file under the action path counts only where a shell runs it.
+#[test]
+fn a_literal_file_counts_only_where_a_shell_runs_it() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("run.sh"), "echo hi\n").unwrap();
+    std::fs::write(dir.path().join("tool"), "#!/usr/bin/env bash\necho\n").unwrap();
+    std::fs::write(dir.path().join("py"), "#!/usr/bin/env python3\nprint(1)\n").unwrap();
+    let uses = |text: &str| file_escapes(text, dir.path());
+    for text in [
+        "sh $GITHUB_ACTION_PATH/run.sh",
+        "bash -eu \"$GITHUB_ACTION_PATH/run.sh\"",
+        "/bin/bash $GITHUB_ACTION_PATH/run.sh",
+        "X=1 . ${GITHUB_ACTION_PATH}/run.sh",
+        "echo a; source $GITHUB_ACTION_PATH/run.sh",
+        "$GITHUB_ACTION_PATH/tool && if $GITHUB_ACTION_PATH/tool; then exec $GITHUB_ACTION_PATH/tool; fi",
+    ] {
+        assert!(!uses(text), "{text}");
+    }
+    for text in [
+        "python3 $GITHUB_ACTION_PATH/run.sh",
+        "node $GITHUB_ACTION_PATH/run.sh",
+        "ruby $GITHUB_ACTION_PATH/run.sh",
+        "cat $GITHUB_ACTION_PATH/run.sh",
+        "bash -c $GITHUB_ACTION_PATH/run.sh",
+        "sh -s $GITHUB_ACTION_PATH/run.sh",
+        "sh x $GITHUB_ACTION_PATH/run.sh",
+        // `source` takes no options: `-e` is what it runs, and the file only its argument.
+        "source -e $GITHUB_ACTION_PATH/run.sh",
+        // The command itself is read by the interpreter its first line names.
+        "$GITHUB_ACTION_PATH/run.sh",
+        "$GITHUB_ACTION_PATH/py",
+    ] {
+        assert!(uses(text), "{text}");
     }
 }

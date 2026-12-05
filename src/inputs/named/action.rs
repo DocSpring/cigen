@@ -1,7 +1,8 @@
 //! What an action may reach outside its own directory, which cigen doesn't follow: any use of
-//! the action path but a literal file under it, in its metadata or any of its files, a path a
-//! file computes (`..`, `__dirname`, `$0`), and a JavaScript or Docker action whose script or
-//! Dockerfile lies outside the directory. Each makes the job unhashable.
+//! the action path but a literal file under it that a shell runs, in its metadata or any of its
+//! files, a path a file computes (`..`, `$0`, `caller`), any action but a composite or Docker
+//! one, a Docker entrypoint other than a shell, and a Dockerfile outside the directory. Each
+//! makes the job unhashable.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -32,11 +33,17 @@ static COMPUTED: Lazy<Regex> = Lazy::new(|| {
 });
 
 /// What finds a file's own place, which a file in the action may build a path from: the shell's
-/// `$0` (and `${0…}` in any form), `BASH_SOURCE` and `BASH_ARGV0`, and Node's `__dirname`,
-/// `__filename` and `import.meta` (a shell script may still run them).
+/// `$0` (and `${0…}` in any form), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F` (a
+/// function's file, under `extdebug` or `bash --debugger`), `/proc/` (`/proc/$$/cmdline`) and
+/// `ps` (its own arguments), and Node's `__dirname`, `__filename` and `import.meta` (a shell
+/// script may still run them).
+/// The shell can find its place in more ways than any list of tokens holds (STATUS, known
+/// problem 41).
 static OWN_PLACE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"__dirname|__filename|import\.meta|\$0\b|\$\{0|BASH_SOURCE|BASH_ARGV0")
-        .expect("a valid regex")
+    Regex::new(
+        r"__dirname|__filename|import\.meta|\$0\b|\$\{0|BASH_SOURCE|BASH_ARGV0|\bcaller\b|declare\s+-[A-Za-z]*F|/proc/|\bps\b",
+    )
+    .expect("a valid regex")
 });
 
 /// A POSIX shell script by its first line: `#!/bin/sh`, `#!/usr/bin/env bash` and the like.
@@ -86,8 +93,15 @@ fn uses_its_path(text: &str, dir: &Path) -> bool {
     }
     let literal = PLAIN
         .find_iter(text)
-        .filter_map(|found| literal_file(text, found.start(), found.end()))
-        .filter(|path| inside(path) && dir.join(path).is_file())
+        .filter_map(|found| {
+            Some((
+                found.start(),
+                literal_file(text, found.start(), found.end())?,
+            ))
+        })
+        .filter(|&(at, path)| {
+            inside(path) && dir.join(path).is_file() && position::run_as_shell(text, at, path, dir)
+        })
         .count();
     COMPUTED.is_match(text) || literal != MENTION.find_iter(text).count()
 }
@@ -148,13 +162,37 @@ fn collect(value: &Value, out: &mut String) {
     }
 }
 
-/// Why a JavaScript or Docker action's `runs` reaches outside its directory: the runner joins
-/// `main`, `pre`, `post` and a Dockerfile `image` to the action directory without bounding them,
-/// and builds a Dockerfile with its own directory as the context.
-pub(super) fn runs_outside(runs: &Value) -> Option<&'static str> {
+/// Why an action's `runs` makes it unhashable. Only a composite or Docker action hashes: a
+/// JavaScript action's files are read by Node, whatever their names. A Docker action's
+/// `entrypoint` must be a shell, or left to the image, and the runner joins a Dockerfile `image`
+/// to the action directory without bounding it (and builds it with that directory as the
+/// context).
+pub(super) fn runs_unhashable(runs: &Value) -> Option<&'static str> {
     let Value::Object(runs) = runs else {
-        return None;
+        return Some("has no `runs` mapping");
     };
+    match runs.get("using").and_then(Value::as_str) {
+        Some("composite") => {}
+        Some("docker") => {
+            for key in ["entrypoint", "pre-entrypoint", "post-entrypoint"] {
+                let shell =
+                    |entrypoint: &str| matches!(entrypoint.rsplit('/').next(), Some("sh" | "bash"));
+                if runs
+                    .get(key)
+                    .is_some_and(|value| !value.as_str().is_some_and(shell))
+                {
+                    return Some(
+                        "sets a Docker entrypoint other than `sh` or `bash`, which may read its \
+                         files as another language",
+                    );
+                }
+            }
+        }
+        Some(using) if using.starts_with("node") => {
+            return Some("is a JavaScript action, whose files Node reads whatever their names");
+        }
+        _ => return Some("isn't a composite or Docker action"),
+    }
     for key in ["main", "pre", "post", "image"] {
         let Some(path) = runs.get(key) else {
             continue;
@@ -185,6 +223,8 @@ fn inside(path: &str) -> bool {
     }
     depth > 0
 }
+
+mod position;
 
 #[cfg(test)]
 mod tests;

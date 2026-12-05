@@ -723,7 +723,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   using `__dirname`) are unhashable. `tests/local_action_allowlist.rs`, the fifth's: a Python, Node, Ruby or PowerShell
   file, a node20 action (`module.filename`, `require.main`, a bare `require`), a UTF-16, Latin-1 or binary file, a
   shell script using `${0%/*}`, `${0:-}` or `BASH_ARGV0`, and `$GITHUB_ACTION_PATH//etc/hostname` are unhashable; a
-  shell-only action hashes and an edit to its script changes the hash.
+  shell-only action hashes and an edit to its script changes the hash. `tests/local_action_interpreters.rs`, the
+  sixth's: a Python, Node or Ruby body in a `.sh` or `sh`-shebang file run by `python3`, `node` or `ruby`, a node20
+  action whose `main` is `index.sh` or a `sh`-shebang `main` (and one requiring a module above the action), a Docker
+  `entrypoint: python3`, and bash finding its own file through `caller`, `/proc/$$/cmdline`, `declare -F` (under
+  `extdebug` or `--debugger`) or `ps` are unhashable; the same action run by `bash` still hashes.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -982,9 +986,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     with no `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion or input anywhere in the `action.yml`, the
     job is unhashable (`src/inputs/named/action.rs`). A local action hashes only when it's YAML and POSIX shell: any
     file besides its `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a
-    `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`,
-    `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript, Python or PowerShell action
-    always runs; no setting vouches for one. A path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`,
+    `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`,
+    `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript,
+    Python or PowerShell action always runs; no setting vouches for one. What runs a file decides its language, not its
+    name: a literal file under the action path counts only as the command itself with a `sh` or `bash` shebang, or after
+    `sh`, `bash`, `source` or `.` (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a
+    Docker `entrypoint` only as `sh` or `bash`. The shell can find its own place in ways a list of words can't fully
+    cover, and a script that does so may false-skip.
+    A path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`,
     `env | grep`) isn't seen.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
@@ -1000,6 +1009,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
     skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
     needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
+44. A local Docker action is hashed by its files, not by the image they name: a Dockerfile `FROM` without a digest, or
+    `image: docker://x:tag`, can start running a new image with no change to the hash, as a moving ref can for a remote
+    action (39). Pin the image by digest to make an upgrade change the hash.
 
 ## Next
 

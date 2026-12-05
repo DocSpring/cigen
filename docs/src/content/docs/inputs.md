@@ -113,15 +113,23 @@ On top of the job's `inputs`, a job's hash covers:
   mention of the action path, in its `action.yml` or any text file in its directory, must be `${{ github.action_path }}`
   (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a word (or just inside a quote),
   followed by `/` and a literal relative path that ends the word and names a file in the action
-  (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory. Nothing in the `action.yml` of an action that
+  (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory, and a shell must run that file: as the command
+  itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`. After anything else
+  (`python3 "$GITHUB_ACTION_PATH/main.sh"`, `cat`) cigen can't tell how it's read, and the job always runs.
+  Nothing in the `action.yml` of an action that
   names its action path may be a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}` expansion or
   an `inputs.` reference. A local action hashes only when it's YAML and POSIX shell: every file besides its
   `action.yml` must be a shell script (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in
-  UTF-8, with none of those, nor `$0` in any form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `__dirname`, `__filename`
-  or `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a binary, a README, text that isn't UTF-8)
-  makes the job always run, since it may find its own place in ways cigen can't check; so does every JavaScript
-  action. There's no setting to vouch for such an action: keep its logic in shell, or use a remote action pinned to a
-  commit SHA. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action. Anything else
+  UTF-8, with none of those, nor `$0` in any form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`,
+  `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a
+  binary, a README, text that isn't UTF-8) makes the job always run, since it may find its own place in ways cigen
+  can't check. Only a composite or Docker action hashes, so every JavaScript action always runs, and a Docker action's
+  `entrypoint` must be `sh` or `bash`, or left to the image. There's no setting to vouch for any other action: keep its
+  logic in shell, or use a remote action pinned to a commit SHA. A shell script can still find its own place in ways
+  no list of words covers, and one that does may skip when a file it reaches changed. A Docker action's image is
+  hashed by its name: a Dockerfile `FROM` without a digest, or `image: docker://x:tag`, can change with no change to
+  the hash; pin a digest. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action.
+  Anything else
   makes the job run: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an assignment, a write to
   `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling
   (`github['action_path']`, one inside a longer expression), or anything more in the same word. A `uses:` counts only as
