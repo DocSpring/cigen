@@ -315,10 +315,12 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter     | Default                               | Meaning                                                            |
-| ------------- | ------------------------------------- | ------------------------------------------------------------------ |
-| `version`     | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                   |
-| `save_branch` | `main`                                | the only branch that saves the kache store; other branches read it |
+| Parameter           | Default                               | Meaning                                                                                                                           |
+| ------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                  |
+| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                |
+| `remote`            | none                                  | an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`) |
+| `write_environment` | `kache-write`, with `remote`          | GitHub: the environment holding the bucket's write keys; `null` names none                                                        |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
 saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
@@ -330,9 +332,35 @@ own config can still write under `save_branch`'s key
 keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
 
+With `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The keys are the
+`KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets, never config. Only `save_branch` writes:
+
+- On GitHub, keep read-only keys in repository secrets, and write keys under the same names in a `kache-write`
+  environment whose deployment branches are `save_branch`. The job names the environment only on a push to
+  `save_branch` (with `deployment: false`, so no deployments), so no pull request, schedule, `pull_request_target` or
+  `workflow_run` gets the write keys. kache writes only on a protected branch's push, so protect `save_branch`. With a
+  remote, kache-action keeps no store in the Actions cache, so a fork's pull request, which gets no keys, compiles cold.
+- On CircleCI, the job writes the remote to a kache config file, read-only on every branch but `save_branch`. The keys
+  a job gets are every branch's keys: cigen attaches a job's contexts to every run, and a context restricted to one
+  branch fails the others' workflows. A branch that edits its own config can drop the read-only setting (known
+  problem 28), so give CircleCI read-only keys if only `save_branch` may write.
+
+Either way, the bucket's policy is the real boundary: only the write keys get `s3:PutObject`.
+
+```yaml
+# fragment
+modules:
+  - rust
+  - kache:
+      remote:
+        bucket: build-cache
+        region: auto
+        endpoint: https://<account>.r2.cloudflarestorage.com
+```
+
 The store never decides a skip: `cigen hash` runs before kache is installed, and the store isn't an input. Every
-`.kache.toml` is, and so is the version, so a new release reruns the jobs that use it. Remote stores and Windows runners
-aren't supported yet. Its full reference is
+`.kache.toml` is, and so are the version and the remote, so changing them reruns the jobs that use it. Other remote
+stores (GCS, OCI) and Windows runners aren't supported yet. Its full reference is
 [`src/modules/kache/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/kache/README.md).
 
 ## The `ruby` module
