@@ -178,7 +178,11 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
             Ok(index) => (index, None),
             Err(error) => {
                 let resolution = unresolved(&name, error);
-                eprintln!("warning: {}", resolution.described);
+                crate::report::warn(
+                    "unresolved_version",
+                    resolution.described.clone(),
+                    format!("warning: {}", resolution.described),
+                );
                 return resolution;
             }
         },
@@ -202,7 +206,11 @@ pub(super) fn resolve(spec: &str, source: &Source) -> Resolution {
         None => {
             let resolution = unresolved(&name, &format!("no Node release{when} satisfies it"));
             if date.is_none() {
-                eprintln!("warning: {}", resolution.described);
+                crate::report::warn(
+                    "unresolved_version",
+                    resolution.described.clone(),
+                    format!("warning: {}", resolution.described),
+                );
             }
             resolution
         }
