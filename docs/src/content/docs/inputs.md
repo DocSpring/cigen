@@ -118,10 +118,49 @@ On top of the job's `inputs`, a job's hash covers:
 - **Services** the job names.
 - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
-  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A local action (`uses: ./path`) brings every
-  file in its directory. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
-  submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
-  sits inside one.
+  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A path inside a submodule
+  (`sh tools/check.sh`, with `tools` a submodule) counts the submodule's pin, whether it's checked out or not, and so
+  does a local action that is a submodule (`uses: ./tools`) or sits inside one.
+- **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
+  own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
+  symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
+  `action.yml` names in turn: the local actions its steps use and the files they name. A directory with a `Dockerfile`
+  and no `action.yml` is hashed whole. These make the job run every time, with a warning: a directory that isn't in the
+  project, a path that leaves it, `$/` with a ref, a link that leads out of the repository or is dangling, a JavaScript
+  or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory, a form cigen doesn't
+  know, any use of the action path but a literal file under it, and a file in the action that computes a path. Every
+  mention of the action path, in its `action.yml` or any text file in its directory, must be `${{ github.action_path }}`
+  (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a word (or just inside a quote),
+  followed by `/` and a literal relative path that ends the word and names a file in the action
+  (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory, and a shell must run that file: as the command
+  itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`. After anything else
+  (`python3 "$GITHUB_ACTION_PATH/main.sh"`, `cat`) cigen can't tell how it's read, and the job always runs.
+  Nothing in the `action.yml` of an action that
+  names its action path may be a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}` expansion or
+  an `inputs.` reference. A local action hashes only when it's YAML and POSIX shell: every file besides its
+  `action.yml` must be a shell script (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in
+  UTF-8, with none of those, nor `$0` in any form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`,
+  `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a
+  binary, a README, text that isn't UTF-8) makes the job always run, since it may find its own place in ways cigen
+  can't check. Only a composite or Docker action hashes, so every JavaScript action always runs, and a Docker action's
+  `entrypoint` must be `sh` or `bash`, or left to the image. There's no setting to vouch for any other action: keep its
+  logic in shell, or use a remote action pinned to a commit SHA. Some routes still skip when a file they reach
+  changed: a step's `shell:` other than bash or sh (`python {0}`); a backslash-continued line, a backtick, or a `(` or
+  `{` inside a word before the action path; a path to the action's files from the workspace
+  (`python3 .github/actions/x/main.sh`) or a `working-directory:` into the action; a `sh` or `bash` that isn't the
+  system's (the action's own `bin/sh`, a `PATH=` before it), and aliases or functions named `sh`, `bash` or
+  `source`. A shell script can also find its own place in ways no list of words covers. A Docker action's image is
+  hashed by its name: a Dockerfile `FROM` without a digest, or `image: docker://alpine:3`, can change with no change to
+  the hash; pin a digest. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action.
+  Anything else
+  makes the job run: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an assignment, a write to
+  `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling
+  (`github['action_path']`, one inside a longer expression), or anything more in the same word. A `uses:` counts only as
+  a step's own key, not inside `with:` or `env:`. Paths a step computes at run time without naming the action path (from
+  a variable, an input or a command's output), and absolute workspace paths (`$GITHUB_WORKSPACE/...`, or
+  `/github/workspace` in a Docker action), aren't followed: the job is hashed without what they reach. Actions from
+  other repositories (`owner/repo@ref`) and `docker://` images are part of the job's config, by name only: a moving ref
+  such as `@v4` or `@main` that starts pointing at new code doesn't rerun the job.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -154,6 +193,33 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   [`matrix:`](/docs/jobs/#matrix) for one toolchain per entry.
 - Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too. Modules will narrow this
   per toolchain.
+
+## Unclaimed files
+
+[`cigen unclaimed`](/docs/cli/#cigen-unclaimed) lists the tracked files no job's hash reads, so you can spot an input a
+job is missing before it skips on a stale pass. Some files are meant to be unclaimed: a README, docs no job builds, the
+generated CI config. List them under the top-level `unclaimed`, as globs matched like `inputs`, and the command leaves
+them out. A file a job reads stays claimed whatever `unclaimed` says, and `unclaimed` changes no hash.
+
+```yaml
+# cigen.yml
+provider: github
+
+unclaimed:
+  - README.md
+  - docs/
+  - .github/
+
+workflows:
+  ci:
+    jobs:
+      test:
+        inputs: ['src/**']
+        steps:
+          - run: make test
+```
+
+An entry must be a glob: an empty one, an input group (`@name`) or a Windows path (`docs\guide`) is an error.
 
 ## See a job's hash
 

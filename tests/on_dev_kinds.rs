@@ -23,12 +23,21 @@ fn isolated(command: &mut Command) -> &mut Command {
 
 /// The kinds a run of `scripts/on-dev true` asks for, with `.dev-host` text `config`.
 fn kinds(config: &str, seed: usize) -> Vec<String> {
+    kinds_with(config, seed, "", "heavy")
+}
+
+/// The same, with `listing` as what `fleetlayer lease list` prints, for a run of `class`.
+fn kinds_with(config: &str, seed: usize, listing: &str, class: &str) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
     let fake = dir.path().join("fleetlayer");
     let args = dir.path().join("args");
     fs::write(
         &fake,
-        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display()),
+        format!(
+            "#!/bin/sh\nif [ \"$1 $2\" = 'lease list' ]; then printf '%s' '{listing}'; exit; fi\n\
+             printf '%s\\n' \"$@\" > '{}'\n",
+            args.display()
+        ),
     )
     .unwrap();
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
@@ -53,6 +62,7 @@ fn kinds(config: &str, seed: usize) -> Vec<String> {
         .env("PATH", path)
         .env("CIGEN_DEV_HOST", config)
         .env("CIGEN_ON_DEV_SEED", seed.to_string())
+        .env("CIGEN_ON_DEV_CLASS", class)
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -103,12 +113,59 @@ fn five_lines_or_fewer_are_all_asked_for() {
     assert_eq!(kinds(five, 3).len(), 5);
 }
 
-/// With a pool, this machine's own slots come first and then the pool, so they're used while
-/// the pool's boxes are busy; the other lines are the pool's to pick.
+/// Fleetlayer takes a pool only on its own, never in an `--or` list of kinds. Beside a `local`
+/// line the pool is left out and the lines' kinds are asked for, this machine's first, so its
+/// own slots get used; without one the pool is asked alone.
 #[test]
-fn a_pool_comes_after_this_machines_own_kinds() {
-    let config = format!("pool shared\n{SIX}");
-    assert_eq!(kinds(&config, 0), ["mine", "shared"]);
-    assert_eq!(kinds(&format!("{SIX}pool shared\n"), 3), ["mine", "shared"]);
+fn a_pool_is_asked_alone_and_only_without_a_local_line() {
+    for config in [format!("pool shared\n{SIX}"), format!("{SIX}pool shared\n")] {
+        for seed in 0..3 {
+            let asked = kinds(&config, seed);
+            assert_eq!(asked, kinds(SIX, seed), "{config}");
+            assert!(!asked.contains(&"shared".to_string()), "{asked:?}");
+        }
+    }
     assert_eq!(kinds("pool shared\nb1 k1\nb2 k2\n", 0), ["shared"]);
+}
+
+/// With more than five lines, the four others asked for are those with the most slots free
+/// now, so a run never waits on four full boxes while another is empty.
+#[test]
+fn the_kinds_with_the_most_free_slots_are_asked_for() {
+    let listing = "k1: 2 of 2 slots held\nk2: 2 of 2 slots held\nk3: 2 of 2 slots held\n\
+                   k4: 2 of 2 slots held\nk5: 0 of 2 slots held\nmine: 2 of 2 slots held\n";
+    for seed in 0..10 {
+        let asked = kinds_with(SIX, seed, listing, "heavy");
+        assert_eq!(asked.len(), 5, "{asked:?}");
+        assert_eq!(asked[0], "mine", "{asked:?}");
+        assert_eq!(asked[1], "k5", "{asked:?}");
+    }
+    // The most free first; a tie goes by the moving order, so every full box still gets asked.
+    let listing = "k1: 0 of 2 slots held\nk2: 1 of 2 slots held\nk3: 2 of 2 slots held\n\
+                   k4: 2 of 2 slots held\nk5: 1 of 2 slots held\n";
+    let mut last = Vec::new();
+    for seed in 0..4 {
+        let asked = kinds_with(SIX, seed, listing, "heavy");
+        assert_eq!(asked[1], "k1", "{asked:?}");
+        let mut middle = asked[2..4].to_vec();
+        middle.sort();
+        assert_eq!(middle, ["k2", "k5"], "{asked:?}");
+        last.push(asked[4].clone());
+    }
+    last.sort();
+    last.dedup();
+    assert_eq!(last, ["k3", "k4"]);
+}
+
+/// A light run counts a box's light slots, where it has a light kind.
+#[test]
+fn a_light_run_counts_light_slots() {
+    let listing = "k1: 0 of 2 slots held\nk2: 0 of 2 slots held\nk3: 0 of 2 slots held\n\
+                   k4: 0 of 2 slots held\nk5: 2 of 2 slots held\nk1-light: 1 of 1 slots held\n\
+                   k2-light: 1 of 1 slots held\nk3-light: 1 of 1 slots held\n\
+                   k4-light: 1 of 1 slots held\nk5-light: 0 of 1 slots held\n";
+    for seed in 0..4 {
+        let asked = kinds_with(SIX, seed, listing, "light");
+        assert_eq!(asked[1], "k5", "{asked:?}");
+    }
 }

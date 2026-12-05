@@ -22,6 +22,7 @@ mod interrupt;
 mod job;
 mod job_env;
 mod job_if;
+mod local_action;
 mod oidc;
 mod permissions;
 mod report;

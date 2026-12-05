@@ -83,6 +83,14 @@
       "additionalProperties": true,
       "default": {}
     },
+    "unclaimed": {
+      "description": "Globs of tracked files no job needs as an input, on purpose (a README, docs, generated\nCI config): `cigen unclaimed` doesn't report them. Hashes don't change with it.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "workflows": {
       "description": "Workflows, by name",
       "type": "object",
