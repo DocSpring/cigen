@@ -1,0 +1,119 @@
+//! The toolchain check against a step that tampers with what it reads: the toolchains file
+//! rewritten for another hash on every path that records (GitHub in-job and planned, CircleCI),
+//! one parallel container left on an older toolchain, and a job whose id makes its gate markers
+//! share a directory with another job's toolchain copies.
+
+mod support;
+
+use cigen_mockci::{Outcome, Simulator};
+use support::rust_planned::*;
+use support::skip::{WORKFLOW, push};
+
+/// A step that writes `payload` to the toolchains file at `path` (a shell word).
+fn overwrite(path: &str, payload: &str) -> String {
+    let payload = payload.replace('"', "\\\"");
+    format!(
+        "          - run:\n              name: Overwrite\n              \
+         command: \"printf '%s' '{payload}' > {path}\"\n"
+    )
+}
+
+/// A well-formed record saying "no Rust channel", of another job's hash.
+const OTHER_HASH: &str = r#"{"hash":"0","toolchains":{}}"#;
+const GITHUB_FILE: &str = "\\\"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\\\"";
+const CIRCLECI_FILE: &str = "\\\"${TMPDIR:-/tmp}/cigen/toolchains/test.json\\\"";
+
+#[test]
+fn github_planned_a_toolchains_file_for_another_hash_records_nothing() {
+    // The dist server has moved on from what rustup installs: only an unchecked record skips.
+    let (new, old) = (dist(SHA_B), dist(SHA_A));
+    let repo = project_with("github", PLANNER, "", &overwrite(GITHUB_FILE, OTHER_HASH));
+    let mut sim = simulator(&repo, new.path(), old.path());
+    let sha = repo.commit("initial");
+    assert!(planned_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
+    let second = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(planned_ran(&second), "{second}");
+}
+
+#[test]
+fn circleci_a_toolchains_file_for_another_hash_records_nothing() {
+    let (new, old) = (dist(SHA_B), dist(SHA_A));
+    let repo = project_with("circleci", "", "", &overwrite(CIRCLECI_FILE, OTHER_HASH));
+    let mut sim = simulator(&repo, new.path(), old.path());
+    let sha = repo.commit("initial");
+    let run = |sim: &mut Simulator| support::circleci::run(sim, "main", &sha);
+    assert!(circleci_ran(&run(&mut sim)));
+    let second = run(&mut sim);
+    assert!(circleci_ran(&second), "{second}");
+}
+
+/// The CircleCI step above writes the file the check reads: a forged record of the right hash
+/// that names no channel lets a job on the older toolchain record. If the path were wrong, the
+/// test above would pass for the wrong reason.
+#[test]
+fn circleci_the_overwritten_file_is_the_one_the_check_reads() {
+    let (new, old) = (dist(SHA_B), dist(SHA_A));
+    let forge = "          - run:\n              name: Forge\n              \
+         command: \"printf '{\\\"hash\\\":\\\"%s\\\",\\\"toolchains\\\":{}}' \
+         \\\"$(cat ${TMPDIR:-/tmp}/cigen/hashes/test)\\\" > ${TMPDIR:-/tmp}/cigen/toolchains/test.json\"\n";
+    let repo = project_with("circleci", "", "", forge);
+    let mut sim = simulator(&repo, new.path(), old.path());
+    let sha = repo.commit("initial");
+    let run = |sim: &mut Simulator| support::circleci::run(sim, "main", &sha);
+    assert!(circleci_ran(&run(&mut sim)));
+    let second = run(&mut sim);
+    assert!(!circleci_ran(&second), "{second}");
+}
+
+const PARALLEL: &str = "        circleci:\n          parallelism: 2\n";
+
+#[test]
+fn circleci_one_parallel_container_on_an_older_toolchain_records_nothing() {
+    let (new, old) = (dist(SHA_B), dist(SHA_A));
+    for node in [0, 1] {
+        // Every container installs what the job hashed; then one of them goes back to the older.
+        let step = format!(
+            "          - run:\n              name: Older toolchain on container {node}\n              \
+             command: '[ \"${{CIRCLE_NODE_INDEX:-0}}\" != {node} ] || \
+             FAKE_RUSTUP_DIST=file://{} rustup update stable'\n",
+            old.path().display()
+        );
+        let repo = project_with("circleci", "", PARALLEL, &step);
+        let mut sim = simulator(&repo, new.path(), new.path());
+        let sha = repo.commit("initial");
+        let run = |sim: &mut Simulator| support::circleci::run(sim, "main", &sha);
+
+        let first = run(&mut sim);
+        assert!(circleci_ran(&first), "{first}");
+        let recorder = support::circleci::log(&first, "cigen_record_test");
+        assert!(recorder.contains(UNCHECKED), "container {node}\n{first}");
+        let second = run(&mut sim);
+        assert!(circleci_ran(&second), "container {node}\n{second}");
+    }
+}
+
+#[test]
+fn circleci_a_job_named_like_another_jobs_toolchain_copies_still_needs_its_own_markers() {
+    // `test.toolchains` fails, so it leaves no marker. `test`'s containers hand their toolchains
+    // to its recorder in the workspace the gate reads, and they mustn't pass for its markers.
+    // Two things keep them apart: the job is generated as `test_toolchains` (a provider's job
+    // name has no `.`), and the copies sit in `test/`'s own directory, which the gate counts
+    // only at its top.
+    let failing = "      test.toolchains:\n        image: cimg/base:current\n        \
+                   steps:\n          - run: { name: Fail, command: exit 1 }\n";
+    let repo = project_with("circleci", "", PARALLEL, failing);
+    let server = dist(SHA_A);
+    let mut sim = simulator(&repo, server.path(), server.path());
+    let sha = repo.commit("initial");
+    let report = support::circleci::run(&mut sim, "main", &sha);
+    assert_eq!(
+        report.job("test_toolchains").result,
+        Outcome::Failure,
+        "{report}"
+    );
+    assert_eq!(
+        report.job("cigen_gate").result,
+        Outcome::Failure,
+        "{report}"
+    );
+}
