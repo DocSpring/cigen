@@ -117,6 +117,21 @@ workflows:
           - run: cargo test
 ```
 
+The install job's build runs only on its own OS and architecture. A job on another one (Windows or macOS, or an Arm
+runner, when the install job runs on Linux x64), or one whose runner is an expression cigen can't resolve (`runs-on:
+${{ inputs.runner }}`), neither waits for the install job nor downloads its artifact, and it can't have `inputs`:
+`cigen generate` refuses them, since its hash step would run that build. A GitHub matrix whose entries pick the runner
+(`${{ matrix.os }}`) counts each entry. Run such a job on every commit, or leave out `cigen_install` so every job
+installs the release for its own runner.
+
+cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted
+runner's labels); any other runner, a runner group without `labels:` included, counts as Linux. It reads the
+architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
+older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
+A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the install
+job's own platform (its runner is an expression, or a matrix over several), only Linux jobs may take its build:
+`cigen generate` refuses `inputs` on any other job.
+
 ## The planner
 
 From 0.2.1 (unreleased, on `main`), a workflow with `skip: planner` decides which jobs run before any of them starts,
@@ -180,7 +195,9 @@ so update the required checks with it.
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
 zstd would never match the planner's lookup on `ubuntu-latest`, so the planner and the gate both run there. Nothing in
-a job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets.
+a job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets, except on Windows:
+GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and cigen hashes the files the job builds
+from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
 never starts leaves its outputs empty, and every job runs, while the gate still checks them. (A planner that times out
@@ -226,10 +243,14 @@ still judges the jobs alone. There's no hosted store yet: VisualCI's is planned,
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
 they have `inputs`): jobs with `skip: in_job`, jobs without `inputs`, jobs that run GitHub's own matrix
-(`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), and the `cigen_install` job.
+(`github: { strategy }`), jobs with `checkout` options (the planner's checkout has none), jobs on a Windows runner
+(their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the `cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
 that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
-[`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip.
+[`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip. That doesn't help a Windows job: whatever
+it needs (a Linux build job that feeds a Windows test job, say) runs on every commit, while the Windows job itself
+still skips when its inputs are unchanged. To let such a build job skip, give it `skip: in_job`: it then starts on
+every commit but checks its own pass and stops early on a hit.
 
 A job whose `if:` calls `always()`, `failure()` or `cancelled()` decides for itself what its needs' results mean, so
 the planner leaves it out and its `if:` alone, and doesn't run the jobs it needs for it: a notify job with
@@ -277,7 +298,9 @@ job.
   a newer one ships while the run waits. When the version couldn't be resolved, the job runs and setup-node gets the
   version as written, with `check-latest: true` so it doesn't settle for an older Node in the runner's tool cache, as
   it does in a job with no hash step. The output is named by the module's `path`, not its version, so a version changed
-  in `.nvmrc` or `engines.node` without regenerating still installs the release the hash names.
+  in `.nvmrc` or `engines.node` without regenerating still installs the release the hash names. With a version file,
+  setup-node gets `node-version-file` only when the output is empty, and always `check-latest: true`, since the file
+  can hold a loose version by the time the job runs.
 - `CIGEN_NODE_DIST_URL` points at a mirror with an `index.json` in the same format.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.
