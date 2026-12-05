@@ -39,6 +39,12 @@ Each release's section is its GitHub release notes.
   no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
   `refs/heads/` prefix is refused.
 
+### Docs
+
+- Blog posts, comparisons and case studies on [cigen.dev](https://cigen.dev) are served as Markdown too (add `.md` to
+  a page's address), as docs pages already were, and `/llms.txt` lists them. The docs build now fails when a page has
+  no Markdown copy.
+
 ## 0.2.1
 
 ### Upgrading
