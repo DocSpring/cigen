@@ -37,6 +37,9 @@ Each release's section is its GitHub release notes.
   the planner runs it with a reason that names the job without inputs. A need on the `cigen_install` job doesn't count, nor
   does a CircleCI approval job, which the rule looks through to the jobs before it.
   Give the needed job `inputs` to let both skip again.
+- A job in a workflow stage that needs another stage now hashes that stage's jobs, as it already needed them in the
+  generated CI: before, its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job
+  left it skipping on a stale result, in CI and in `cigen replay`. Such a job gets a new hash once.
 
 - A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
   `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
