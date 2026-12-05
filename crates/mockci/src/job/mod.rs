@@ -187,7 +187,14 @@ fn run_step(
             .iter()
             .map(|(k, v)| Ok((k.clone(), expr::interpolate(v, &scope)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let result = actions::run(uses, &with, ctx)?;
+        let result = if crate::local_action::is_local(uses) {
+            let mut env = state.defaults.clone();
+            env.extend(state.env.clone());
+            env.extend(step_env.clone());
+            crate::local_action::run(uses, &with, ctx, &env, &state.path)?
+        } else {
+            actions::run(uses, &with, ctx)?
+        };
         state.env.extend(result.env);
         if let Some(post) = result.post {
             state.posts.push((name.clone(), post));

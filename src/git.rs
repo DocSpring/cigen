@@ -49,7 +49,7 @@ const LOCAL_ENV_VARS: &[&str] = &[
 
 /// The nearest directory at or above `dir` that holds `.git` (a directory, or a file in a
 /// linked worktree), with symlinks resolved as git resolves them.
-fn repository_root(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn repository_root(dir: &Path) -> Option<PathBuf> {
     let dir = std::fs::canonicalize(dir).ok()?;
     dir.ancestors()
         .find(|candidate| candidate.join(".git").exists())
