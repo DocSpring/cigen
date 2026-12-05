@@ -125,6 +125,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `unknown_module_parameter` | A module parameter the module doesn't take                                |
 | `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong |
 | `module_placement`         | A `- modules:` step that can't place its modules                          |
+| `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs       |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`           |
 | `error`                    | Any other failure                                                         |
 
@@ -153,9 +154,11 @@ generating again changes nothing.
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
 With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
-warnings, each with a stable code. Today the one warning is `untrusted_checkout`: a workflow that keeps passes in the
-GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (see
-[skipping](/docs/skipping/)). Providers report errors only. A failure prints [errors as JSON](#errors-as-json).
+warnings, each with a stable code: `untrusted_checkout`, a workflow that keeps passes in the GitHub Actions cache and
+checks out a pull request's code on a trigger that runs untrusted code (see [skipping](/docs/skipping/)), and
+`workflow_size`, a GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file
+([skipping](/docs/skipping/#installing-cigen-on-the-runner)); a workflow over the limit fails generation. Providers
+report errors only. A failure prints [errors as JSON](#errors-as-json).
 
 ```json
 {

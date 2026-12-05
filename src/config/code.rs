@@ -84,6 +84,8 @@ error_codes! {
     /// A `- modules:` step that can't place its modules (one the job doesn't list, one placed
     /// twice, one before a module it needs, or a marker outside a job's own steps)
     ModulePlacement,
+    /// A generated GitHub workflow file over the 512,000 bytes GitHub runs
+    WorkflowTooLarge,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -139,6 +141,7 @@ mod tests {
         "unknown_module_parameter",
         "invalid_module",
         "module_placement",
+        "workflow_too_large",
         "provider_error",
         "error",
     ];
