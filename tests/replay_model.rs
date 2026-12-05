@@ -27,7 +27,7 @@ fn history(config: &str) -> FixtureRepo {
 
 fn job(id: &str, extra: &str) -> String {
     format!(
-        "      {id}:\n        image: ubuntu-latest\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
+        "      {id}:\n        image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
     )
 }
 
@@ -180,7 +180,7 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
 #[test]
 fn a_github_matrix_counts_its_entries_and_windows_entries_always_run() {
     let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
-    let jobs = job("test", strategy).replace("image: ubuntu-latest", "image: '${{ matrix.os }}'");
+    let jobs = job("test", strategy).replace("image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'", "image: '${{ matrix.os }}'");
     let report = report(
         five_commits(&config("github", "", &jobs)).path(),
         &["--last", "5"],
@@ -195,7 +195,7 @@ fn a_github_matrix_counts_its_entries_and_windows_entries_always_run() {
 #[test]
 fn a_container_job_counts_every_entry_of_its_matrix() {
     let matrix = "        github:\n          strategy:\n            matrix:\n              rust: [stable, beta, nightly]\n";
-    let container = "        github:\n          container: rust:latest\n          strategy:\n            matrix:\n              rust: [stable, beta]\n";
+    let container = "        github:\n          container: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n          strategy:\n            matrix:\n              rust: [stable, beta]\n";
     let empty = "        github:\n          strategy:\n            matrix: {}\n";
     let jobs = job("image", matrix) + &job("container", container) + &job("empty", empty);
     let report = report(
@@ -203,7 +203,7 @@ fn a_container_job_counts_every_entry_of_its_matrix() {
         &["--last", "5"],
         &[],
     );
-    // A container image (`image: rust:latest`) or a `container:` runs every entry on Linux.
+    // A container image (`image: rust:latest@sha256:…`) or a `container:` runs every entry on Linux.
     assert_eq!(report["jobs"]["image"]["entries"], 3);
     assert_eq!(counts(&report, "image"), (3, 12));
     assert_eq!(report["jobs"]["container"]["entries"], 2);
