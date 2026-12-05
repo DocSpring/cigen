@@ -152,6 +152,13 @@ Each release's section is its GitHub release notes.
 
 ### Install
 
+- On GitHub, the steps that install cigen, record a job's pass and install Node under `act` run scripts from files
+  `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`), instead of
+  each step holding the whole script: a workflow with many jobs had passed GitHub's 512,000-byte limit on a workflow
+  file, and GitHub didn't run it. Commit the files with the workflows. A job on Windows, or whose `checkout:` may not
+  hold the files, keeps the scripts inline.
+- `cigen generate` refuses a GitHub workflow over 512,000 bytes, which GitHub would never run, and warns
+  (`workflow_size`) at 90% of that.
 - Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`
   and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,
   `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from

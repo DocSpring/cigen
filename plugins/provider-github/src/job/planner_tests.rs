@@ -42,32 +42,56 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
     assert!(!text.contains("hash_winjob_x"), "{text}");
     assert!(!text.contains("Record winjob_x"), "{text}");
 
-    // Apart from its runner, its name and its install step's script (inline on Windows, where
-    // the checkout gives the shared script CRLF line endings), the Windows job is the in-job one.
+    // Apart from its runner, its name and the scripts its install, act Node and record steps
+    // run (inline on Windows, where the checkout gives the shared files CRLF line endings), the
+    // Windows job is the in-job one.
+    const SCRIPT_STEPS: [&str; 3] = [
+        "Install cigen 9.9.9",
+        "Prepare Node runtime for actions",
+        "Record job completion",
+    ];
     let rendered = |id: &str| {
         let mut job = mapping.get(id).and_then(Value::as_mapping).unwrap().clone();
         job.remove("runs-on");
         let Some(Value::Sequence(steps)) = job.get_mut("steps") else {
             panic!("no steps")
         };
-        let install = steps
-            .iter_mut()
-            .find(|step| step["name"].as_str() == Some("Install cigen 9.9.9"))
-            .unwrap();
-        let run = install["run"].as_str().unwrap().to_string();
-        install["run"] = Value::String("INSTALL".into());
-        (serde_yaml::to_string(&job).unwrap().replace(id, "JOB"), run)
+        let mut runs = Vec::new();
+        for name in SCRIPT_STEPS {
+            let step = steps
+                .iter_mut()
+                .find(|step| step["name"].as_str() == Some(name))
+                .unwrap_or_else(|| panic!("no step `{name}`"));
+            runs.push(step["run"].as_str().unwrap().replace(id, "JOB"));
+            step["run"] = Value::String("SCRIPT".into());
+        }
+        (
+            serde_yaml::to_string(&job).unwrap().replace(id, "JOB"),
+            runs,
+        )
     };
-    let (windows, windows_install) = rendered("winjob_x");
-    let (linux, linux_install) = rendered("ownjob_x");
+    let (windows, windows_runs) = rendered("winjob_x");
+    let (linux, linux_runs) = rendered("ownjob_x");
     assert_eq!(windows, linux);
     assert!(
-        windows_install.contains("version=9.9.9\n"),
-        "{windows_install}"
+        windows_runs[0].contains("version=9.9.9\n"),
+        "{windows_runs:?}"
+    );
+    assert!(
+        windows_runs[1].contains("apt-get install"),
+        "{windows_runs:?}"
+    );
+    assert!(
+        windows_runs[2].contains("MARKER=.cigen/skip-cache/JOB/$HASH"),
+        "{windows_runs:?}"
     );
     assert_eq!(
-        linux_install,
-        "sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\"\n"
+        linux_runs,
+        [
+            "sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\"\n",
+            "sh \"$GITHUB_WORKSPACE/.github/cigen/act-node.sh\"\n",
+            "sh \"$GITHUB_WORKSPACE/.github/cigen/record.sh\" JOB\n",
+        ]
     );
 
     let plan = serde_yaml::to_string(mapping.get(PLAN_JOB).unwrap()).unwrap();
