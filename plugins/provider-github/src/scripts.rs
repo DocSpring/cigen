@@ -19,6 +19,11 @@ pub(crate) enum StepScripts {
 /// `pull_request_target`).
 const CHECKOUT_MOVES_FILES: &[&str] = &["ref", "repository", "path", "sparse-checkout", "filter"];
 
+/// Whether a checkout with these options keeps this generation's files at the workspace's root.
+pub(crate) fn checkout_keeps_root<'a>(mut options: impl Iterator<Item = &'a String>) -> bool {
+    options.all(|key| !CHECKOUT_MOVES_FILES.contains(&key.as_str()))
+}
+
 /// Where `job` finds the scripts: the shared files, unless it runs on Windows (or a runner cigen
 /// can't resolve), where the checkout gives text CRLF line endings that `sh` refuses, or its
 /// checkout options may leave the files out or put another commit's in.
@@ -30,11 +35,7 @@ pub(crate) fn step_scripts(job: &JobDefinition) -> StepScripts {
                 .as_ref()
                 .is_some_and(|platform| platform.os != cigen::schema::RunnerOs::Windows)
         });
-    let checkout_keeps_root = job
-        .checkout
-        .keys()
-        .all(|key| !CHECKOUT_MOVES_FILES.contains(&key.as_str()));
-    if not_windows && checkout_keeps_root {
+    if not_windows && checkout_keeps_root(job.checkout.keys()) {
         StepScripts::Shared
     } else {
         StepScripts::Inline
