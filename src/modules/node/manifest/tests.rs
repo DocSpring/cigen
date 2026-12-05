@@ -87,6 +87,9 @@ fn a_reference_outside_the_project_is_an_error() {
         "link:/opt/lib",
         "~/lib",
         "file:$HOME/x",
+        "C:/x",
+        "c:x",
+        "file:D:/lib",
     ] {
         let dir = project(&[(
             "package.json",
@@ -98,6 +101,21 @@ fn a_reference_outside_the_project_is_an_error() {
                 && error.contains("dependencies.x"),
             "{spec}: {error}"
         );
+    }
+}
+
+/// npm reads only `~/` as a path (the home directory); `~1.2.3` is a tilde range from the
+/// registry, which adds no input and is no error.
+#[test]
+fn a_tilde_range_is_a_registry_range_not_a_path() {
+    for spec in ["~1.2.3", "~22.3.0", "~1.2", "~", "^1.0.0 || ~2.1.0"] {
+        let dir = project(&[(
+            "package.json",
+            &format!(r#"{{ "dependencies": {{ "x": "{spec}" }} }}"#),
+        )]);
+        let inputs =
+            manifest_inputs(dir.path(), ".").unwrap_or_else(|error| panic!("{spec}: {error:#}"));
+        assert!(inputs.patterns.is_empty(), "{spec}: {:?}", inputs.patterns);
     }
 }
 

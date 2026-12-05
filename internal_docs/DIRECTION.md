@@ -237,13 +237,17 @@ pull request's to use. Scoping has to be enforced by the store:
 - **Only triggers that run their own ref's code record:** `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Every other trigger (`pull_request_target`, `workflow_run`, `issue_comment`, `check_run`,
   `deployment_status`, `repository_dispatch`, …) runs a workflow from a trusted branch on input it doesn't control,
-  such as a pull request a `/test` comment checks out. Its ref is usually the default branch (the base branch for
-  `pull_request_target`), so if it could record, its passes would land in a scope trusted runs read. Every store needs
+  such as a pull request a `/test` comment checks out. Its ref is usually the default branch (always, for
+  `pull_request_target`, since GitHub's change of 8 December 2025), so if it could record, its passes would land in a scope trusted runs read. Every store needs
   this, not only the HTTP one: under the GitHub Actions cache, an `issue_comment` run on `main` saves into the default
   branch's scope, which every pull request and push reads. So the generated save or record step runs only when
   `github.event_name` is one of the five; under any other trigger a job may skip but never records. The HTTP store also
   refuses such records itself (403), whatever the client does. Today's in-job flow checks it (STATUS known problem 27,
-  resolved).
+  resolved). Under the GitHub Actions cache that guard covers only cigen's own steps: if any workflow runs a pull
+  request's code under one of those triggers, that code runs in the default branch's cache scope and can save a pass
+  key there itself (cache poisoning), so the cache store can't be trusted in that repository; only the HTTP store,
+  whose server checks the event, holds (STATUS known problem 37). `cigen generate` warns about the shape it can see in
+  its own workflows.
 - **Forced reruns.** "Re-run all jobs" reruns the planner with `github.run_attempt > 1`, and the planner then plans
   every job to run. "Re-run failed jobs" doesn't rerun the planner, which succeeded, so its outputs carry over, and only
   the failed jobs (which have no pass) run again. A `workflow_dispatch` input `cigen_force` plans every job to run.
@@ -325,9 +329,11 @@ skip-when-a-need-failed rule.
 - Built: the reference store (`crates/passstore`) with down, slow, garbage, wrong-key, error and quota modes, and OIDC
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
 - Built: fork pull requests (no secrets, no OIDC token; `Simulator::fork_pull_requests`) and the store's tokenless
-  read of a public repository's trusted passes. Still to come: a fork's read-only `GITHUB_TOKEN`, the fork-specific
-  behaviour of `pull_request_target` (the base branch's workflow, with secrets, checking out the fork's head), and
-  environments with deployment-branch rules.
+  read of a public repository's trusted passes. Built: `pull_request_target` for a fork's pull request
+  (`Event::PullRequestTarget`: the default branch's workflow, with secrets and an OIDC token, and `actions/checkout`
+  building the fork's head when a step asks for it), and `tests/pass_store_pull_request_target.rs`: the fork's code
+  mints a token with the job's request and records `main`'s key, and the store refuses it (403), so `main`'s next push
+  still runs. Still to come: a fork's read-only `GITHUB_TOKEN`, and environments with deployment-branch rules.
 - Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
   fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
@@ -1136,6 +1142,52 @@ check (sc-8527).
 - An unset value variable makes the job run, in the job's own hash step and in the setup job's plan.
 - A job using `pipeline.git.branch` that passed on `main` runs on a feature branch, which looks up `main`'s pass.
 - `pipeline.number` keeps the job always running.
+
+## Hardening the generated workflows (after 0.2.1)
+
+zizmor, run on cigen's own generated workflows, finds what every user's generated workflows have too: actions named
+by a moving tag (`actions/checkout@v4`), checkouts that leave the job's token in `.git/config`, jobs with no
+`permissions:`, and images named by a moving tag. Modules already pin their actions to commits (`src/modules/steps.rs`
+and each module's constants); the provider's own steps don't. Each change below rewrites every golden file, so each is
+its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that shrinks as each one lands.
+
+### Actions pinned to commits
+
+- One table in the GitHub provider names every action cigen writes itself (checkout, the skip cache's restore and
+  save, the artifact steps the install job uses): the full commit SHA, with the release tag beside it
+  (`actions/checkout@<sha> # <tag>` in the generated output, written as a YAML comment). Modules keep their own pins
+  and move into the same table, so one place lists every action cigen emits.
+- Renovate (or Dependabot) keeps the table current, from the tag in the comment, with a 7-day cooldown
+  (`minimumReleaseAge`, or Dependabot's `cooldown`), so a release that's withdrawn within a week never lands.
+- A test generates every fixture and fails on any `uses:` cigen wrote that isn't a full commit SHA. A user's own
+  `uses:` stays as written: cigen doesn't rewrite them, and zizmor on the user's side reports them.
+- Users update pins by upgrading cigen: a cigen release carries the table it was tested with.
+
+### Checkouts that don't keep the token
+
+- The checkouts cigen writes set `persist-credentials: false`, so later steps (and anything they run) can't push with
+  the job's token from `.git/config`.
+- A job that pushes turns it back on through its existing checkout options (`checkout: { persist-credentials: true }`),
+  which cigen passes through. This depends on how providers' PR #179 classifies checkout options: a
+  `persist-credentials` the user sets is the user's, and the default cigen adds is cigen's.
+
+### Least privilege, for cigen's own jobs only
+
+- cigen's own jobs (the planner, the gate, the install job, the steps the skip cache needs) get exactly the
+  permissions they use: `contents: read`, `actions: read` with an install job, `actions: write` where the GitHub cache
+  saves a pass, `id-token: write` for a pass store that checks the run's OIDC token. `store_permissions` already does
+  this for the planner and the gate.
+- A user's job is never changed silently. A job with no `permissions:` inherits the repository's default, and adding a
+  block takes away every permission it doesn't list, which would break deploys, release uploads and pull request
+  comments. cigen passes the user's `permissions:` through as written. Least privilege for users' jobs comes only as an
+  opt-in setting (or a warning on a job with no block), never as a default.
+
+### Images pinned by digest where cigen picks them
+
+- An image cigen chooses itself (CircleCI's setup job runs `cimg/base:<tag>`) is pinned by digest, in the same table,
+  kept current the same way.
+- A user's own images stay as written. Their digests are already hashed into the job's key (PR #163), so a moved tag
+  reruns the job; pinning them is the user's choice, which zizmor on their side reports.
 
 ## Order of work
 

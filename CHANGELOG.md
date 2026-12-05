@@ -7,7 +7,9 @@ Each release's section is its GitHub release notes.
 ### Upgrading
 
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
-  (`file:/opt/lib`, `link:~/lib`): cigen can't hash it. Move it into the project.
+  (`file:/opt/lib`, `link:~/lib`, `C:/lib`): cigen can't hash it. Move it into the project. A bare spec is a path when
+  it starts with `.`, `/`, `~/` or a drive, as npm reads it: a tilde range (`~1.2.3`) stays a registry range, and
+  `.lib/pkg` is a local package whose files rerun the job.
 - A job that uses the `rust` module with a floating toolchain (`stable`, the default, or `beta`, `nightly`, `1.80`) now
   hashes what that channel points to, so its hash changes once on upgrading and again with each Rust release.
 - A job whose `node` module has a loose Node version (`22`, `lts/*`, an `engines.node` range) on GitHub now hashes the
@@ -30,6 +32,13 @@ Each release's section is its GitHub release notes.
   with a warning. Pin such an image by digest to let its job skip.
 
 ### Skipping
+
+- A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
+  `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
+  stays the same, and the dependent used to skip on a stale result. Under `skip: in_job` it gets no skip flow, and
+  the planner runs it with a reason that names the job without inputs. A need on the `cigen_install` job doesn't count, nor
+  does a CircleCI approval job, which the rule looks through to the jobs before it.
+  Give the needed job `inputs` to let both skip again.
 
 - A job's container images resolve to digests when it hashes: its `image:`, a `github:` block's `container` and
   `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
@@ -140,6 +149,10 @@ Each release's section is its GitHub release notes.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
   never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
+- `cigen generate` warns when a workflow on `pull_request_target`, `issue_comment`, `workflow_run` or another trigger
+  that doesn't record checks out the pull request's code (an `actions/checkout` or `checkout:` `ref` naming its head or
+  a `refs/pull/` ref) while any job keeps its passes in the GitHub Actions cache: that code runs in the default
+  branch's cache scope and can save a pass `main` would skip on. An HTTP pass store refuses passes from those triggers.
 - On GitHub Actions, each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job
   is hashed as that instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes
   each of its instances, so it reruns when any one of them does. Instances used to run on every commit.
@@ -172,6 +185,11 @@ Each release's section is its GitHub release notes.
   names keep their place before the job's steps, and a job without one generates as before. `cigen validate` refuses a
   marker that names a module the job doesn't list, places one twice, or would run a module before one it needs
   (`module_placement`).
+- A cigen `matrix:` value that is a whole value where GitHub's workflow schema reads a boolean or a number (the job's
+  `continue-on-error`, `timeout-minutes`, `strategy.fail-fast`, `strategy.max-parallel`,
+  `concurrency.cancel-in-progress` and `environment.deployment`, and a step's `continue-on-error`, `timeout-minutes`,
+  `background` and `wait-all`) keeps its YAML type: `continue-on-error: ${{ matrix.xfail }}` generates
+  `continue-on-error: false`, where it used to generate `'false'`, which GitHub refuses as an invalid workflow file.
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
   connections, and sets the variables a job connects with (`PGHOST`, `REDIS_URL`, `DATABASE_URL` and the rest; MySQL
   gets `~/.my.cnf`). A version or image change reruns the job.

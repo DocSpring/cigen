@@ -3,6 +3,10 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+/// The code of the warning about a workflow that runs untrusted code where it keeps passes
+/// (`cigen::untrusted_checkout`).
+const UNTRUSTED_CHECKOUT: &str = "untrusted_checkout";
+
 /// What `--format json` prints when generation succeeds.
 #[derive(Serialize)]
 struct Generated {
@@ -36,6 +40,13 @@ pub fn generate_command(
     let config = cigen::config::load(&config_path)?;
 
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
+    for warning in cigen::untrusted_checkout::warnings(&config) {
+        cigen::report::warn(
+            UNTRUSTED_CHECKOUT,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
 
     // Determine plugin directory (where provider binaries are)
     let plugin_dir = determine_plugin_dir();

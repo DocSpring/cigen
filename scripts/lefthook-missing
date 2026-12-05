@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for lefthook when a checkout has none (see scripts/lefthook-rc): the hook fails instead of skipping.
+echo "The git hook can't run its checks: lefthook isn't installed in this checkout." >&2
+echo "Run \`pnpm install --frozen-lockfile\` here (each worktree needs its own node_modules), then try again." >&2
+exit 1
