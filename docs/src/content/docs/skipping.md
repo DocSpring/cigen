@@ -149,11 +149,14 @@ The install job's build runs only on its own OS and architecture. A job on anoth
 runner, when the install job runs on Linux x64), or one whose runner is an expression cigen can't resolve (`runs-on:
 ${{ inputs.runner }}`), neither waits for the install job nor downloads its artifact, and it can't have `inputs`:
 `cigen generate` refuses them, since its hash step would run that build. A GitHub matrix whose entries pick the runner
-(`${{ matrix.os }}`) counts each entry. Run such a job on every commit, or leave out `cigen_install` so every job
-installs the release for its own runner.
+(`${{ matrix.os }}`) counts each entry, filled in from the entry's value: a nested key
+(`${{ matrix.platform.runs-on }}`), a key in any case (`matrix.OS`) or indexed (`matrix['os']`), and a list of labels
+as the value. A runner group whose name is an expression and that has no `labels:` (`group: ${{ vars.GROUP }}`) can't
+be resolved either, nor can a matrix value that is a map. Run such a job on every commit, or leave out `cigen_install`
+so every job installs the release for its own runner.
 
 cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted
-runner's labels); any other runner, a runner group without `labels:` included, counts as Linux. It reads the
+runner's labels); any other runner, a named runner group without `labels:` included, counts as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
 A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the install
