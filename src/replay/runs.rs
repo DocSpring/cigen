@@ -7,9 +7,9 @@
 //! - A job whose `github:` block has an `if:`, and every job that needs it, is left out: replay
 //!   can't evaluate the condition, and many (pull requests only, tags only) never hold on a push.
 
-use crate::schema::{CigenConfig, Job};
-use serde_yaml::{Mapping, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::schema::{CigenConfig, Job, RunnerOs, matrix_entries, runner_oses};
+use serde_yaml::Value;
+use std::collections::BTreeMap;
 
 /// A job's runs on one push: `count` in all, `windows` of them on Windows runners.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,136 +23,24 @@ pub struct Entries {
 /// The runs of `job` on one push: one, or one per entry of its GitHub `strategy.matrix`.
 pub fn entries(job: &Job) -> Entries {
     let block = job.github.as_ref();
-    let runner = match block.and_then(|b| b.get("runs-on")) {
-        Some(runs_on) => labels(runs_on),
-        None => vec![job.image.clone()],
-    };
-    let runner = runner.as_slice();
-    let matrix = block
-        .and_then(|b| b.get("strategy"))
-        .and_then(|s| s.get("matrix"));
-    let Some(matrix) = matrix else {
-        return Entries {
-            count: 1,
-            windows: u64::from(is_windows(runner, &Mapping::new())),
-            listed: true,
-        };
-    };
-    match matrix_entries(matrix) {
-        Some(list) => Entries {
-            count: list.len() as u64,
-            windows: list.iter().filter(|e| is_windows(runner, e)).count() as u64,
-            listed: true,
-        },
-        None => Entries {
-            count: 1,
-            windows: u64::from(is_windows(runner, &Mapping::new())),
-            listed: false,
-        },
-    }
-}
-
-/// The entries of a GitHub matrix, as GitHub builds them: the combinations of its dimensions,
-/// minus `exclude`, with each `include` merged into every combination whose original values it
-/// doesn't overwrite, or added as an entry of its own. `None` when any part is an expression.
-fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
-    let matrix = matrix.as_mapping()?;
-    let mut dims: Vec<(Value, Vec<Value>)> = Vec::new();
-    for (key, values) in matrix {
-        if matches!(key.as_str(), Some("include" | "exclude")) {
-            continue;
-        }
-        dims.push((key.clone(), values.as_sequence()?.clone()));
-    }
-    let list = |key: &str| -> Option<Vec<Mapping>> {
-        match matrix.get(key) {
-            None => Some(Vec::new()),
-            Some(Value::Sequence(items)) => items.iter().map(|i| i.as_mapping().cloned()).collect(),
-            Some(_) => None,
-        }
-    };
-    let (include, exclude) = (list("include")?, list("exclude")?);
-
-    let mut combos: Vec<Mapping> = if dims.is_empty() {
-        Vec::new()
-    } else {
-        vec![Mapping::new()]
-    };
-    for (key, values) in &dims {
-        combos = combos
-            .iter()
-            .flat_map(|combo| {
-                values.iter().map(move |value| {
-                    let mut next = combo.clone();
-                    next.insert(key.clone(), value.clone());
-                    next
-                })
-            })
-            .collect();
-    }
-    combos.retain(|combo| {
-        !exclude
-            .iter()
-            .any(|ex| ex.iter().all(|(k, v)| combo.get(k) == Some(v)))
-    });
-    let original: BTreeSet<String> = dims
+    let strategy = block.and_then(|b| b.get("strategy"));
+    let oses = runner_oses(
+        block.and_then(|b| b.get("runs-on")),
+        &job.image,
+        block.is_some_and(|b| b.contains_key("container")),
+        strategy,
+    );
+    let windows = oses
         .iter()
-        .filter_map(|(key, _)| key.as_str().map(str::to_string))
-        .collect();
-    let base = combos.len();
-    for entry in &include {
-        let mut merged = false;
-        for combo in combos.iter_mut().take(base) {
-            let keeps_originals = entry.iter().all(|(k, v)| {
-                !k.as_str().is_some_and(|k| original.contains(k)) || combo.get(k) == Some(v)
-            });
-            if keeps_originals {
-                for (k, v) in entry {
-                    combo.insert(k.clone(), v.clone());
-                }
-                merged = true;
-            }
-        }
-        if !merged {
-            combos.push(entry.clone());
-        }
+        .filter(|os| **os == Some(RunnerOs::Windows))
+        .count() as u64;
+    let matrix = strategy.and_then(|s| s.get("matrix"));
+    let listed = matrix.is_none_or(|matrix| matrix_entries(matrix).is_some());
+    Entries {
+        count: if listed { oses.len() as u64 } else { 1 },
+        windows,
+        listed,
     }
-    Some(combos)
-}
-
-/// The labels of a `runs-on`: a label, a list of them (`[self-hosted, windows]`), or a mapping
-/// with `labels:` (and maybe `group:`).
-fn labels(runs_on: &Value) -> Vec<String> {
-    match runs_on {
-        Value::String(label) => vec![label.clone()],
-        Value::Sequence(items) => items
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect(),
-        Value::Mapping(map) => map.get("labels").map(labels).unwrap_or_default(),
-        _ => Vec::new(),
-    }
-}
-
-/// Whether any of the runner's labels, with `${{ matrix.<key> }}` filled in from `entry`, names
-/// a Windows runner (`windows-latest`, or `windows` among a self-hosted runner's labels).
-fn is_windows(runner: &[String], entry: &Mapping) -> bool {
-    runner.iter().any(|label| {
-        let mut label = label.clone();
-        for (key, value) in entry {
-            let (Some(key), Some(value)) = (key.as_str(), value.as_str()) else {
-                continue;
-            };
-            for form in [
-                format!("${{{{ matrix.{key} }}}}"),
-                format!("${{{{matrix.{key}}}}}"),
-            ] {
-                label = label.replace(&form, value);
-            }
-        }
-        label.trim().to_ascii_lowercase().starts_with("windows")
-    })
 }
 
 /// One job as the core generates it: a job as written, or one instance of a cigen `matrix:` job.
@@ -233,8 +121,9 @@ pub fn left_out_jobs(config: &CigenConfig) -> BTreeMap<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{entries, matrix_entries};
+    use super::entries;
     use crate::schema::Job;
+    use crate::schema::matrix_entries;
 
     fn job(github: &str) -> Job {
         let text = format!("image: '${{{{ matrix.os }}}}'\ngithub:\n{github}");

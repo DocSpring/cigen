@@ -17,13 +17,22 @@ Each release's section is its GitHub release notes.
   on a Node it never ran on. A digest-pinned image only has to match.
 - The `rust` module refuses a `rust-toolchain.toml` (or `rust-toolchain`) that names no `channel`: rustup would use the
   runner's default toolchain, which moves. Add `channel = "stable"` (or a version) under `[toolchain]`.
-- In a config with the `github` provider, every job that uses a module gets a new hash once, whichever provider it runs
-  on: the run steps modules add on GitHub now say `shell: bash` (except in a container job), and a job's hash covers
-  its modules' steps for every provider the config names.
-- A job that uses the `node` module gets a new hash once, on CircleCI too: its generated `setup-node` now reads the
-  release the hash step resolved, and a job's hash covers its modules' steps for every provider the config names.
+- Every job that uses a module gets a new hash once, on any provider: the modules digest a generated config passes to
+  `cigen hash` now covers only the steps the modules generate, not their parameters, so it changes, with a warning to
+  regenerate, only when regenerating would change the CI config. Editing `.nvmrc` no longer warns.
+- In a config with the `github` provider, a job that uses a module gets a new hash once more, whichever provider it
+  runs on, because a job's hash covers its modules' steps for every provider the config names: the run steps modules
+  add on GitHub now say `shell: bash` (except in a container job), and the `node` module's `setup-node` now reads the
+  release the hash step resolved.
 
 ### Skipping
+
+- In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
+  resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
+  Windows runners check text files out with CRLF, so the planner, hashing LF text on Linux, never matched the job's
+  hash: the job would never have skipped, and warned "cigen hash differs from the plan" on every run. As for any job
+  the planner leaves out, every job a Windows job needs now runs on every commit: a Linux build job that feeds a
+  Windows test job never skips under the planner (give it `skip: in_job` to let it check its own pass).
 
 - The generated install step installs cigen's Windows build under Git Bash, MSYS2's 64-bit shells (`UCRT64`,
   `CLANG64`, `CLANGARM64`) or Cygwin: Arm when `uname -s` ends in `-ARM64` (Git Bash runs as x64 there) or names
@@ -32,6 +41,13 @@ Each release's section is its GitHub release notes.
 
 - The install step's checksum check fails when the `.sha256` file is empty or isn't 64 characters long. Before, an
   empty `.sha256` matched a sha tool that printed nothing.
+
+- With `cigen_install: { job: ... }` on GitHub, a job on another OS or architecture than the install job (Windows,
+  macOS or an Arm runner, when it builds on Linux x64; each entry of a matrix that picks the runner counts), or whose
+  runner is an expression cigen can't resolve, no longer waits for the install job or downloads its `cigen-bin`
+  artifact, which it couldn't run (#45). It starts at once. Giving such a job `inputs` is a generate error, since its
+  hash step would run that build: run it on every commit, or remove `cigen_install` so every job installs the cigen
+  release for its own runner. When cigen can't tell the install job's own platform, only Linux jobs may have `inputs`.
 
 - On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
   outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
@@ -76,6 +92,8 @@ Each release's section is its GitHub release notes.
   of each commit's date. `actions/setup-node` installs the release the hash step resolved (from nodejs.org when its own
   manifest doesn't list it yet), and a planned job installs the release its plan hashed, so a job runs on the Node its
   hash names. When the version couldn't be resolved, setup-node gets it as written, with `check-latest: true`.
+  With a version file, setup-node gets `node-version-file` only then, so it no longer warns that it got both, and
+  always gets `check-latest: true`, since the file can hold a loose version by the time the job runs.
 - With a toolchain file, the `rust` module's install step also runs `rustup update` on the file's channel:
   `rustup toolchain install` kept an older `stable` the runner image already had, so the job built with a release older
   than the one its hash covered.
@@ -139,6 +157,12 @@ Each release's section is its GitHub release notes.
   and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,
   `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from
   `uname -s`, because Git Bash runs emulated as x64 there.
+
+### Commands
+
+- `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
+  providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
+  Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).
 
 ### Config
 

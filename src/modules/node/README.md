@@ -43,8 +43,9 @@ jobs:
   job (`skip: planner`) gets the planner's release through `cigen hash --node-releases`, so it installs the release its
   plan hashed. When the version couldn't be resolved, or the job has no hash step, `setup-node` gets the version as
   written (or the version file) with `check-latest: true`, so it doesn't take an older Node from the runner's tool
-  cache. A version cigen can't resolve (`lts/-1`, `stable`) is an error. `preinstalled` is the runner's Node, outside
-  the hash.
+  cache. A version file gets `check-latest: true` whatever it says, since it can hold a loose version by the time the
+  job runs, and goes to `setup-node` only when the hash step's output is empty. A version cigen can't resolve (`lts/-1`,
+  `stable`) is an error. `preinstalled` is the runner's Node, outside the hash.
 - On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image tagged with an exact version the pin
   takes in (`cimg/node:22.12.0` for `22`), never a tag that moves (`cimg/node:22`, `node:lts`). A digest pins the
   image, so its tag only has to match. The image is in the hash, so a new tag reruns the job.

@@ -45,7 +45,7 @@ jobs:
         cigen plan --github-hashes \
           --github-job clippy:clippy \
           --github-job fmt:fmt \
-          --github-job prettier:prettier=05ebf72e7edfcf19 \
+          --github-job prettier:prettier=4458b1b8b0480dc9 \
           --github-job test:test
       shell: bash
     - name: Look up clippy
@@ -111,8 +111,7 @@ jobs:
           --needs fmt=build_cigen \
           --needs prettier=build_cigen \
           --needs self_check=build_cigen \
-          --needs test=build_cigen \
-          --needs windows=build_cigen
+          --needs test=build_cigen
       shell: bash
   build_cigen:
     runs-on: ubuntu-latest
@@ -293,7 +292,7 @@ jobs:
         cigen hash \
           --job prettier \
           --base-dir . \
-          --modules-digest 05ebf72e7edfcf19 \
+          --modules-digest 4458b1b8b0480dc9 \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --output job_hash \
@@ -435,31 +434,9 @@ jobs:
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
   windows:
     runs-on: windows-latest
-    needs:
-    - build_cigen
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Download cigen binary
-      uses: actions/download-artifact@v4
-      with:
-        name: cigen-bin
-        path: .cigen/bin
-    - name: Prepare cigen binary
-      run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
-      shell: bash
-    - name: Prepare Node runtime for actions
-      if: ${{ env.ACT == 'true' }}
-      run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
-      shell: bash
     - name: Install protobuf compiler
       run: |
         set -euo pipefail

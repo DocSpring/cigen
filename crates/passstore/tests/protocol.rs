@@ -218,3 +218,25 @@ fn a_tokenless_lookup_reads_a_public_repositorys_trusted_passes_only() {
         401
     );
 }
+
+/// The repository comes from the token: a body naming another repository's id reads nothing of
+/// that repository's, even where a tokenless read of it would.
+#[test]
+fn a_tokens_repository_wins_over_the_body() {
+    let store = store();
+    store.set_default_branch(2, "main");
+    let other = token(&store, &claims(2, "push", "refs/heads/main"), "cigen");
+    assert_eq!(record(&store, &other, KEY), 201);
+    store.set_public(2);
+
+    let mine = token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
+    let body = json!({ "keys": [KEY], "repository_id": 2 }).to_string();
+    let (status, answer) = send(store.url(), "POST", "/v1/lookup", &mine, &body);
+    assert_eq!(status, 200, "{answer}");
+    let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(
+        answer["passed"],
+        json!([]),
+        "repository 2's pass leaked to repository 1"
+    );
+}
