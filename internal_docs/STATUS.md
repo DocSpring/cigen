@@ -384,6 +384,21 @@ What the code does today, checked against the code in December 2026. Where cigen
       block sets wins (the whole value, not a deep merge).
     - Any step it can't render (a CircleCI step such as `restore_cache`, or a name that isn't a command) is an error
       that names the job and step.
+    - A job whose `github:` block has `uses:` calls a reusable workflow (`job/caller.rs`): only its `github:` keys and
+      `needs`, no `runs-on`, checkout or steps. The config check (`src/schema/github_job.rs`) refuses steps, inputs and
+      the other keys only a job with steps has, and `github:` keys GitHub doesn't allow on a calling job. The reusable
+      workflow's file isn't hashed, so a caller always runs (`AlwaysRuns::ReusableCaller` in `src/skip_flow.rs`), and
+      so does every job that needs one, directly or through other jobs (`NeedAlwaysRuns`); the planner never plans
+      them, and names the caller in the reason. A caller whose `if` decides itself (`failure()`, `always()`) keeps it
+      as written, and its needs keep their skip.
+    - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
+      (`job/container.rs`), with or without a `runs-on` of the job's own; a different `image` there is a config error.
+    - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.
+      The steps of a `parallel:` group are rendered as a job's top-level steps are (cigen's `run: { name, command }`,
+      commands); a group inside a group is an error. A `background:` from an expression counts as a background step.
+      A skip condition goes on each step of a `parallel:` group and on no wait or cancel step (GitHub refuses `if:`
+      there). A job with a background step gets a `wait-all:` step before it records its pass, since a background
+      step's failure fails the job only at a wait. mockci doesn't simulate step groups or background steps.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
@@ -932,7 +947,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     at. A moving ref (a branch such as `@main`, or a tag such as `@v4` that's moved to each release) can start running
     new code while the job's hash stays the same, so the job keeps skipping. Pin actions to a full commit SHA to make an
     upgrade change the hash.
-40. Reserved for PR #180; its text replaces this line.
+40. Background steps and parallel step groups aren't run end to end: mockci doesn't simulate them, so the `wait-all:`
+    before the record step is checked only in generated YAML (`tests/github_step_groups.rs`).
 41. Paths an action or a step computes at run time (from variables, inputs or command output) without naming the action
     path, and absolute workspace paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't
     followed; the job is hashed without what they reach. A local action's own action path is the exception: unless every

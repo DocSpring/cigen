@@ -6,6 +6,7 @@ use crate::config::suggest::closest;
 use crate::config::{ConfigError, ErrorCode};
 
 use super::command::CommandDefinition;
+use super::github_job::{container_image_conflict, reusable_caller_errors};
 use super::install::CigenInstall;
 use super::job::Job;
 use super::workflow::{WorkflowConditionKind, WorkflowConfig};
@@ -112,6 +113,11 @@ impl CigenConfig {
                     .suggest("Use one: put every dimension in `matrix:`, or every one in `github: { strategy: { matrix } }`."),
                 );
             }
+        }
+
+        for (job_id, job) in &self.jobs {
+            errors.extend(reusable_caller_errors(job_id, job));
+            errors.extend(container_image_conflict(job_id, job));
         }
 
         let providers = self.get_providers();
