@@ -72,6 +72,14 @@ The `.sha256` comes from the same release as the archive, so this catches a corr
 release someone replaced.
 Set `CIGEN_RELEASE_URL` on the runner to download from a mirror with the same layout as the GitHub releases.
 
+The script lives in one file that `cigen generate` writes beside the workflows, `.github/cigen/install.sh`, and each job's
+install step runs it from the checkout (`sh "$GITHUB_WORKSPACE/.github/cigen/install.sh"`), so a workflow with many
+jobs stays under GitHub's 500 KB limit on a workflow file. Commit it with the workflows; `cigen generate` rewrites it, so
+a hand edit doesn't survive. A job whose checkout may not hold that file, or holds another commit's, has the script in
+the step instead: a job on Windows (or a runner cigen can't resolve), where text checks out with CRLF line endings that
+`sh` refuses, a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
+planner's gate job, which checks nothing out.
+
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds it:
 
 ```yaml

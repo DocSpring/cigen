@@ -5,6 +5,7 @@ use crate::hash_step::compute_hash_step;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::planner::{PASSED, PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
+use crate::scripts::step_scripts;
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
 use crate::skip::{Matrix, build_skip_flow};
@@ -130,11 +131,14 @@ pub(crate) fn render_job(
     } else {
         Matrix::None
     };
+    // Where its steps find cigen's scripts: the shared files, or inline.
+    let scripts = step_scripts(job);
     let skip_flow = if !job.skip_flow || planned {
         None
     } else {
         Some(build_skip_flow(
             &job.id,
+            scripts,
             &job.config_id,
             &context.config_flag,
             &job.modules_digest,
@@ -167,7 +171,7 @@ pub(crate) fn render_job(
     {
         steps.push(Value::Mapping(with_shell(
             shell,
-            install_release_step(version),
+            install_release_step(version, scripts),
         )));
     }
 
@@ -202,7 +206,7 @@ pub(crate) fn render_job(
     // PHASE 3: Dependencies (only if not skipped)
     // Node runtime for actions (only when needed and not skipped)
     if needs_node_runtime {
-        let mut node_step = install_node_runtime_step();
+        let mut node_step = install_node_runtime_step(scripts);
         if let Some(condition) = skip_condition {
             apply_condition(&mut node_step, condition);
         }

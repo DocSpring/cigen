@@ -244,6 +244,8 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
                 "GITHUB_PATH",
                 temp.path().join("path").display().to_string(),
             ),
+            // The step runs the shared script from the checkout.
+            ("GITHUB_WORKSPACE", unix(repo.path())),
         ],
     )
     .expect("bash was found above");

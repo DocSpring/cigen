@@ -64,7 +64,8 @@ fn passed(name: &str) -> String {
 fn store_steps(planning: &Planning, context: &Context, store: &PassStore) -> Result<Vec<Value>> {
     let condition = recording_event();
     let mut steps = Vec::new();
-    for step in install_steps(planning, context)? {
+    // No checkout here, so no shared script: the gate installs from the inline one.
+    for step in install_steps(planning, context, crate::scripts::StepScripts::Inline)? {
         let Value::Mapping(mut step) = step else {
             continue;
         };

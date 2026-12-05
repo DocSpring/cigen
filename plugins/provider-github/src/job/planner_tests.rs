@@ -42,13 +42,33 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
     assert!(!text.contains("hash_winjob_x"), "{text}");
     assert!(!text.contains("Record winjob_x"), "{text}");
 
-    // Apart from its runner and name, the Windows job is the in-job one.
+    // Apart from its runner, its name and its install step's script (inline on Windows, where
+    // the checkout gives the shared script CRLF line endings), the Windows job is the in-job one.
     let rendered = |id: &str| {
         let mut job = mapping.get(id).and_then(Value::as_mapping).unwrap().clone();
         job.remove("runs-on");
-        serde_yaml::to_string(&job).unwrap().replace(id, "JOB")
+        let Some(Value::Sequence(steps)) = job.get_mut("steps") else {
+            panic!("no steps")
+        };
+        let install = steps
+            .iter_mut()
+            .find(|step| step["name"].as_str() == Some("Install cigen 9.9.9"))
+            .unwrap();
+        let run = install["run"].as_str().unwrap().to_string();
+        install["run"] = Value::String("INSTALL".into());
+        (serde_yaml::to_string(&job).unwrap().replace(id, "JOB"), run)
     };
-    assert_eq!(rendered("winjob_x"), rendered("ownjob_x"));
+    let (windows, windows_install) = rendered("winjob_x");
+    let (linux, linux_install) = rendered("ownjob_x");
+    assert_eq!(windows, linux);
+    assert!(
+        windows_install.contains("version=9.9.9\n"),
+        "{windows_install}"
+    );
+    assert_eq!(
+        linux_install,
+        "sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\"\n"
+    );
 
     let plan = serde_yaml::to_string(mapping.get(PLAN_JOB).unwrap()).unwrap();
     assert!(plan.contains("--github-job lint"), "{plan}");
