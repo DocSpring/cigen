@@ -1,7 +1,7 @@
 //! Hashing files: the per-file digest (with an in-memory and an optional on-disk cache), and
 //! listing the files a pattern matches.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -54,6 +54,13 @@ impl FileHasher {
 
         let metadata = fs::metadata(absolute)
             .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?;
+        if metadata.is_dir() {
+            // `git ls-files` lists a submodule as one entry, its gitlink, whether or not it's
+            // checked out: the submodule is hashed by the commit it's pinned to.
+            let digest = gitlink_digest(&base_of(absolute, relative), relative)?;
+            self.cache.insert(relative.to_path_buf(), digest.clone());
+            return Ok(digest);
+        }
 
         if let Some(cache) = &self.persistent
             && let Some(bytes) = cache.lookup(relative, &metadata)?
@@ -87,6 +94,34 @@ pub(super) fn content_digest(absolute: &Path) -> Result<Vec<u8>> {
         }
         hasher.update(&buffer[..read]);
     }
+    Ok(hasher.finalize().to_vec())
+}
+
+/// The digest of the submodule at `relative`: the commit the index pins it to (`git ls-files
+/// -s`, mode 160000), so changing the pin reruns the job, and nothing inside it counts. A
+/// directory that isn't a submodule fails, saying so.
+fn gitlink_digest(base: &Path, relative: &Path) -> Result<Vec<u8>> {
+    let path = crate::pathspec::slash(relative);
+    let output = crate::git::command(base)
+        .args(["ls-files", "-s", "-z", "--"])
+        .arg(format!(":(literal){path}"))
+        .output()
+        .with_context(|| format!("running git ls-files -s for `{path}`"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let pinned = stdout.split('\0').find_map(|entry| {
+        let (fields, name) = entry.split_once('\t')?;
+        let mut fields = fields.split(' ');
+        let (mode, sha) = (fields.next()?, fields.next()?);
+        (name == path && mode == "160000").then(|| sha.to_string())
+    });
+    let Some(sha) = pinned else {
+        bail!(
+            "`{path}` is a directory, not a file or a submodule git knows: an input can name only files"
+        );
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(b"gitlink\0");
+    hasher.update(sha.as_bytes());
     Ok(hasher.finalize().to_vec())
 }
 

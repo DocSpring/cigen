@@ -161,6 +161,9 @@ Each release's section is its GitHub release notes.
   directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
   (#97).
 
+- A git submodule under a job's input glob hashes by the commit it's pinned to, so pinning another commit reruns the
+  job. It used to fail `cigen hash` with "Is a directory", checked out or not.
+
 ### Install
 
 - Releases have Windows builds, `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, each a `.tar.gz` of `cigen.exe`

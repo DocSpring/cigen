@@ -40,6 +40,10 @@ that leaves the repository, or points at nothing, counts by where it points. A l
 ignored file, say) reads it from disk, which errs towards rerunning; a link to a directory counts the files git tracks
 under it.
 
+A git submodule under an input glob counts by the commit it's pinned to, as git tracks it: pinning another commit
+reruns the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It
+hashes the same whether the submodule is checked out or not.
+
 The rules are gitignore's, which err towards matching more files: a glob that matches too little would skip a job whose
 inputs changed.
 
