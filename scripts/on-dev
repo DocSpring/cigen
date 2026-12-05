@@ -111,7 +111,34 @@ inside() {
   mem=${3:-24G}
   [ "$class" = light ] && mem=${4:-8G}
   printf '%s\n' "$host" > "$dir/.dev-host-last"
+  lock
   sync
+}
+
+# Runs from one checkout share its copy on a box: one at a time there, from the copy to the end of the command, or one
+# run's rsync rewrites the files another is building. All of a checkout's runs start on this machine, so the lock is
+# here, in the checkout's own git directory: a directory holding the owner's process ID, taken over when that process
+# is gone.
+lock() {
+  locks=$(git -C "$dir" rev-parse --absolute-git-dir)/on-dev-locks
+  held=$locks/$host
+  mkdir -p "$locks"
+  waited=
+  until mkdir "$held" 2> /dev/null; do
+    owner=$(cat "$held/pid" 2> /dev/null || true)
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2> /dev/null; then
+      rm -rf "$held"
+      continue
+    fi
+    if [ -z "$waited" ]; then
+      echo "scripts/on-dev: waiting for another run from this checkout on $host to finish (process ${owner:-starting})" >&2
+      waited=1
+    fi
+    sleep 2
+  done
+  echo $$ > "$held/pid"
+  trap 'rm -rf "$held"' EXIT
+  trap 'exit 130' INT TERM
 }
 
 if [ -n "${CIGEN_ON_DEV_INSIDE:-}" ]; then

@@ -62,4 +62,7 @@ hook runs cargo here as before.
   rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
 - Each checkout's copy keeps its own `target/`: run `scripts/on-dev clean` when a worktree is merged.
+- Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
+  checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy
+  and test may wait on each other there.
 - A lease that answers "may not" means this session isn't allowed that pool or kind: ask whoever runs the boxes.
