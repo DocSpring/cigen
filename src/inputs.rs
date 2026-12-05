@@ -134,8 +134,15 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     for name in &commands {
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
+    let named = Named {
+        root: project_root,
+        submodules: crate::pathspec::submodule_pins(project_root)?
+            .into_keys()
+            .map(|path| crate::pathspec::slash(&path))
+            .collect(),
+    };
     for value in &steps {
-        files_named(value, project_root, &mut files)?;
+        files_named(value, &named, &mut files)?;
     }
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         if project_root.join(pin).is_file() {
@@ -181,28 +188,48 @@ fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
 }
 
 /// Adds every file in the project that a string in `value` names.
-fn files_named(value: &Value, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
+/// Where step paths are looked up: the project, and its submodules (relative to it).
+struct Named<'a> {
+    root: &'a Path,
+    submodules: Vec<String>,
+}
+
+impl Named<'_> {
+    /// The submodule `relative` is inside, if any.
+    fn submodule_holding(&self, relative: &str) -> Option<&String> {
+        self.submodules.iter().find(|submodule| {
+            relative
+                .strip_prefix(submodule.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+}
+
+fn files_named(value: &Value, named: &Named, files: &mut BTreeSet<String>) -> Result<()> {
     match value {
         Value::String(text) => {
             for word in words(text) {
                 let Some(relative) = project_path(word) else {
                     continue;
                 };
-                let path = root.join(&relative);
-                if path.is_file() {
+                // A file inside a submodule counts by the submodule's pin, as git tracks it,
+                // whether the submodule is checked out or not (generated CI doesn't check it out).
+                if let Some(submodule) = named.submodule_holding(&relative) {
+                    files.insert(submodule.clone());
+                } else if named.root.join(&relative).is_file() {
                     files.insert(relative);
                 }
             }
         }
         Value::Array(items) => {
             for item in items {
-                files_named(item, root, files)?;
+                files_named(item, named, files)?;
             }
         }
         Value::Object(map) => {
-            local_action(map, root, files)?;
+            local_action(map, named.root, files)?;
             for item in map.values() {
-                files_named(item, root, files)?;
+                files_named(item, named, files)?;
             }
         }
         _ => {}

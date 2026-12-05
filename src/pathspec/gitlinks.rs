@@ -4,7 +4,7 @@
 //! the gitlink itself, which hashes by its pin: a new pin reruns the job, which errs towards
 //! running, as matching more always does.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use globset::GlobBuilder;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,13 +21,40 @@ pub(super) fn reached(base_dir: &Path, globs: &[String; 2]) -> Result<Vec<PathBu
         .collect())
 }
 
+/// The submodules under `base_dir` that the glob's literal leading segments, before any glob
+/// character, reach inside: `web/package-lock.json` reaches the submodule `web`, and
+/// `**/package.json` reaches none. The patterns cigen adds count a submodule this way, so a
+/// module's lockfile inside a submodule counts its pin while `**/package.json` doesn't count
+/// every submodule's.
+pub(super) fn reached_literally(base_dir: &Path, globs: &[String; 2]) -> Result<Vec<PathBuf>> {
+    let literal: Vec<&str> = globs[0]
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .take_while(|segment| *segment != ".." && !segment.contains(['*', '?', '[', '{', '\\']))
+        .collect();
+    Ok(pins(base_dir)?
+        .into_keys()
+        .filter(|link| {
+            let link = super::slash(link);
+            let segments: Vec<&str> = link.split('/').collect();
+            segments.len() < literal.len() && literal.starts_with(&segments)
+        })
+        .collect())
+}
+
 /// Every submodule under `base_dir` (relative to it), with the commit the index pins it to
 /// (`git ls-files -s`, mode 160000).
 pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
-    let output = crate::git::command(base_dir)
+    // Outside git, or without git, there are no submodules.
+    let Ok(output) = crate::git::command(base_dir)
         .args(["ls-files", "-s", "-z"])
         .output()
-        .context("running git ls-files -s to find submodules")?;
+    else {
+        return Ok(BTreeMap::new());
+    };
+    if !output.status.success() {
+        return Ok(BTreeMap::new());
+    }
     let stdout = String::from_utf8_lossy(&output.stdout);
     Ok(stdout
         .split('\0')

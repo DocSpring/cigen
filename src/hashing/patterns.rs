@@ -2,7 +2,7 @@
 
 use super::files::FileHasher;
 use super::job::{PatternFiles, Submodule};
-use crate::pathspec::{list_files, list_inputs, submodule_pins};
+use crate::pathspec::{list_derived, list_inputs, submodule_pins};
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -13,9 +13,10 @@ use std::path::{Path, PathBuf};
 pub(super) enum Reach {
     /// Every submodule it could match a path inside, by its pin: a pattern the user wrote.
     IntoSubmodules,
-    /// Only a submodule it matches itself: a pattern cigen adds (`**/package.json`, a module's
-    /// lockfiles), which would otherwise rerun every job on any pin move.
-    Files,
+    /// Only a submodule it matches, or that its literal leading segments reach inside: a
+    /// pattern cigen adds (`**/package.json`, a module's lockfiles), which would otherwise rerun
+    /// every job on any pin move.
+    Literal,
 }
 
 /// Pattern digests, each pattern listed and hashed once per run.
@@ -40,7 +41,7 @@ impl PatternHasher {
         }
         let matched = match reach {
             Reach::IntoSubmodules => list_inputs(base_dir, pattern)?,
-            Reach::Files => list_files(base_dir, pattern)?,
+            Reach::Literal => list_derived(base_dir, pattern)?,
         };
         let mut aggregate = Sha256::new();
         if matched.is_empty() {

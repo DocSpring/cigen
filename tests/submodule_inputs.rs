@@ -11,8 +11,12 @@ use std::path::Path;
 use support::fixture_repo::FixtureRepo;
 
 fn config(input: &str) -> String {
+    config_running(input, "make e2e")
+}
+
+fn config_running(input: &str, run: &str) -> String {
     format!(
-        "provider: github\nworkflows:\n  ci:\n    jobs:\n      e2e:\n        image: ubuntu-latest\n        inputs: [\"{input}\"]\n        steps:\n          - run: make e2e\n"
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      e2e:\n        image: ubuntu-latest\n        inputs: [\"{input}\"]\n        steps:\n          - run: {run}\n"
     )
 }
 
@@ -33,12 +37,16 @@ fn hash(dir: &Path) -> String {
 /// A repository with `e2e/t.ts` and the submodule `e2e/assets` (holding `a.txt` and
 /// `src/a.c`), hashing `input`, and the submodule's own repository, to add commits to.
 fn with_submodule(input: &str) -> (FixtureRepo, FixtureRepo) {
+    with_submodule_config(&config(input))
+}
+
+/// [`with_submodule`] with the whole config.
+fn with_submodule_config(config: &str) -> (FixtureRepo, FixtureRepo) {
     let sub = FixtureRepo::new();
     sub.write("a.txt", "a").write("src/a.c", "int a;");
     sub.commit("a");
     let repo = FixtureRepo::new();
-    repo.write("cigen.yml", &config(input))
-        .write("e2e/t.ts", "t");
+    repo.write("cigen.yml", config).write("e2e/t.ts", "t");
     let url = sub.path().to_string_lossy().into_owned();
     repo.git_output(&[
         "-c",
@@ -119,32 +127,104 @@ fn a_link_to_a_directory_holding_a_submodule_counts_its_pin() {
 #[cfg(unix)]
 #[test]
 fn a_link_into_a_submodule_counts_its_pin() {
-    for target in ["e2e/assets/src", "e2e/assets/src/a.c"] {
-        let (repo, sub) = with_submodule("/inlink");
-        std::os::unix::fs::symlink(target, repo.path().join("inlink")).unwrap();
+    // Each case: the links to make, as (link, target), and the last is the input. The last case
+    // is a chain: `l2` goes through `l1`, whose target is missing when deinitialised.
+    let cases: [&[(&str, &str)]; 3] = [
+        &[("inlink", "e2e/assets/src")],
+        &[("inlink", "e2e/assets/src/a.c")],
+        &[("l1", "e2e/assets/src"), ("l2", "l1/a.c")],
+    ];
+    for links in cases {
+        let input = format!("/{}", links.last().unwrap().0);
+        let (repo, sub) = with_submodule(&input);
+        for (link, target) in links {
+            std::os::unix::fs::symlink(target, repo.path().join(link)).unwrap();
+        }
         repo.commit("link");
-        let checked_out = hash(repo.path());
-        deinit(&repo);
-        assert_eq!(hash(repo.path()), checked_out, "{target}: deinitialised");
-
-        repo.git_output(&[
-            "-c",
-            "protocol.file.allow=always",
-            "submodule",
-            "update",
-            "--init",
-            "--quiet",
-        ]);
-        pin_a_new_commit(&repo, &sub);
-        let pinned = hash(repo.path());
-        assert_ne!(pinned, checked_out, "{target}: a new pin");
-        deinit(&repo);
-        assert_eq!(
-            hash(repo.path()),
-            pinned,
-            "{target}: a new pin, deinitialised"
-        );
+        same_checked_out_or_not_and_changes_with_the_pin(&repo, &sub, &format!("{links:?}"));
     }
+}
+
+/// The hash is the same with the submodule deinitialised, and changes when a new commit is
+/// pinned, checked out or not.
+fn same_checked_out_or_not_and_changes_with_the_pin(
+    repo: &FixtureRepo,
+    sub: &FixtureRepo,
+    case: &str,
+) {
+    let checked_out = hash(repo.path());
+    deinit(repo);
+    assert_eq!(hash(repo.path()), checked_out, "{case}: deinitialised");
+
+    repo.git_output(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "update",
+        "--init",
+        "--quiet",
+    ]);
+    pin_a_new_commit(repo, sub);
+    let pinned = hash(repo.path());
+    assert_ne!(pinned, checked_out, "{case}: a new pin");
+    deinit(repo);
+    assert_eq!(
+        hash(repo.path()),
+        pinned,
+        "{case}: a new pin, deinitialised"
+    );
+}
+
+/// A file a step names inside a submodule counts by its pin, checked out or not.
+#[test]
+fn a_file_a_step_names_inside_a_submodule_counts_its_pin() {
+    let (repo, sub) = with_submodule_config(&config_running("/e2e/t.ts", "sh e2e/assets/a.txt"));
+    same_checked_out_or_not_and_changes_with_the_pin(&repo, &sub, "a step names e2e/assets/a.txt");
+}
+
+/// A module's lockfile inside a submodule (`node: { path: web }`, with `web` a submodule)
+/// counts its pin: the pattern's literal leading segments reach inside it.
+#[test]
+fn a_module_lockfile_inside_a_submodule_counts_its_pin() {
+    let sub = FixtureRepo::new();
+    sub.write("package.json", "{\"packageManager\": \"pnpm@9.15.0\"}\n")
+        .write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    sub.commit("a");
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      e2e:\n        image: ubuntu-latest\n        \
+         inputs: [\"/e2e/t.ts\"]\n        modules:\n          - node: { path: web }\n        \
+         steps:\n          - run: make e2e\n",
+    )
+    .write(".nvmrc", "22\n")
+    .write("e2e/t.ts", "t");
+    let url = sub.path().to_string_lossy().into_owned();
+    repo.git_output(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "--quiet",
+        &url,
+        "web",
+    ]);
+    repo.commit("init");
+    let before = hash(repo.path());
+
+    sub.write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n# bumped\n");
+    sub.commit("bump");
+    repo.git_output(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "update",
+        "--quiet",
+        "--remote",
+        "web",
+    ]);
+    repo.commit("pin the bump");
+    assert_ne!(hash(repo.path()), before);
 }
 
 fn deinit(repo: &FixtureRepo) {

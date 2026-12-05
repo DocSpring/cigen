@@ -4,7 +4,7 @@
 //! change to one of them must make it run too.
 
 use super::files::FileHasher;
-use super::job::{DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
+use super::job::{DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
 use super::needs;
 use super::patterns::Reach;
 use super::pipeline::PipelineValues;
@@ -14,6 +14,8 @@ use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+mod declared;
 
 pub(super) struct JobHasher<'a, 'f> {
     pub config: &'a CigenConfig,
@@ -176,7 +178,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         for pattern in &derived.patterns {
             let (digest, found) =
                 self.patterns
-                    .hash(pattern, Reach::Files, base_dir, self.files)?;
+                    .hash(pattern, Reach::Literal, base_dir, self.files)?;
             hasher.update(b"\0module-input\0");
             hasher.update(pattern.as_bytes());
             hasher.update([0u8]);
@@ -268,65 +270,5 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             image_tags: self.image_tags.iter().cloned().collect(),
         };
         Ok((digest, explained))
-    }
-
-    /// Hashes the job's `inputs` in order, returning each with the files it matched.
-    fn declared_inputs(
-        &mut self,
-        job_id: &str,
-        entries: &[String],
-        hasher: &mut Sha256,
-    ) -> Result<Vec<DeclaredInput>> {
-        let mut declared = Vec::new();
-        for entry in entries {
-            let (tag, name, digest, matched) = match entry.strip_prefix('@') {
-                Some(group) => {
-                    let mut list = self
-                        .config
-                        .input_group_patterns(group)
-                        .with_context(|| format!("Job '{job_id}' uses `@{group}`"))?;
-                    list.sort();
-                    let mut group_hasher = Sha256::new();
-                    group_hasher.update(group.as_bytes());
-                    group_hasher.update([0u8]);
-                    if list.is_empty() {
-                        group_hasher.update(b"empty-group");
-                    }
-                    let mut matched = Vec::new();
-                    for pattern in &list {
-                        let (digest, found) = self.patterns.hash(
-                            pattern,
-                            Reach::IntoSubmodules,
-                            self.base_dir,
-                            self.files,
-                        )?;
-                        group_hasher.update(pattern.as_bytes());
-                        group_hasher.update([0u8]);
-                        group_hasher.update(&digest);
-                        matched.push(found);
-                    }
-                    ("group", group, group_hasher.finalize().to_vec(), matched)
-                }
-                None => {
-                    let (digest, found) = self.patterns.hash(
-                        entry,
-                        Reach::IntoSubmodules,
-                        self.base_dir,
-                        self.files,
-                    )?;
-                    ("pattern", entry.as_str(), digest, vec![found])
-                }
-            };
-            hasher.update(tag.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(name.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(&digest);
-            declared.push(DeclaredInput {
-                entry: entry.clone(),
-                patterns: matched,
-            });
-        }
-        Ok(declared)
     }
 }

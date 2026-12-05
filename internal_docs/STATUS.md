@@ -219,9 +219,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   submodule lists its gitlink too (`pathspec::list_inputs`, `src/pathspec/gitlinks.rs`, after dropping empty and `.`
   segments, and any `..` counts as reaching; only for patterns the user wrote, so a leading `**` or a bare name
   cigen widens to `**/x` counts every submodule's pin, while the patterns cigen adds, `**/package.json` and modules'
-  inputs, count only a gitlink they match: `hashing::patterns::Reach`). A link to a directory holding one hashes it the
+  inputs, count a gitlink they match or that their literal leading segments reach inside, `web/pnpm-lock.yaml` for
+  `web`: `hashing::patterns::Reach`, `pathspec::list_derived`). A file a step names inside a submodule counts its
+  gitlink (`files_named` in `src/inputs.rs`). A link to a directory holding one hashes it the
   same way, and a link whose target is a submodule or inside one hashes by its pin, checked out or not, lexically when
-  the target doesn't exist (`src/hashing/links.rs`). `cigen explain` lists each counted submodule as `submodule <path>
+  the target doesn't exist, walking a chain of links one component at a time (`src/hashing/links/lexical.rs`). `cigen explain` lists each counted submodule as `submodule <path>
 at <pin>`, apart from a pattern's files.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
@@ -620,7 +622,9 @@ at <pin>`, apart from a pattern's files.
   hash, an edit inside it doesn't), the same checked out, deinitialised or with its directory gone; a glob reaching
   inside it (`e2e/assets/**/*.c`, `e2e/assets/src/a.c`, `**/*.c`, `..` and `//` spellings), a link to a directory
   holding it, and a link to a directory or file inside it change with its pin, and a link into it hashes the same
-  checked out or not; `**/package.json`, which cigen adds, doesn't count it; `explain` lists it by its pin.
+  checked out or not, a chain of two links included; `**/package.json`, which cigen adds, doesn't count it, while a
+  node module's lockfile inside it does; a file a step names inside it counts its pin, checked out or not; `explain`
+  lists it by its pin.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other

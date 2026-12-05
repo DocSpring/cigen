@@ -49,8 +49,8 @@ when it's an input. `cigen explain` lists each submodule an input counts as `sub
 
 A glob that can match anywhere (a leading `**`, or a name with no `/`, such as `README.md`, which cigen reads as
 `**/README.md`) also counts every submodule's pin, since a file it matches could be inside any of them: a new pin in any
-submodule reruns the job. Anchor it with `/` (`/README.md`) to avoid that. The patterns cigen adds to every job itself
-(`**/package.json`, a module's lockfiles) count a submodule only when they match its path, never what's inside it.
+submodule reruns the job. Anchor it with `/` (`/README.md`) to avoid that. The patterns cigen adds itself count a
+submodule differently ([derived inputs](#derived-inputs)).
 
 The rules are gitignore's, which err towards matching more files: a glob that matches too little would skip a job whose
 inputs changed.
@@ -114,7 +114,8 @@ On top of the job's `inputs`, a job's hash covers:
 - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
   `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A local action (`uses: ./path`) brings every
-  file in its directory.
+  file in its directory. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
+  submodule's pin, whether it's checked out or not.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -124,6 +125,11 @@ On top of the job's `inputs`, a job's hash covers:
   cigen can't tell which job runs a package manager, or in which package.
 
 A command or service the job doesn't use isn't in its hash, so changing it doesn't rerun the job.
+
+The patterns cigen adds (every `package.json`, a module's inputs and lockfiles) count a submodule only when they reach it
+by name. A pattern counts a submodule it matches, or one its leading path segments before any glob go inside:
+`node: { path: web }` with `web` a submodule counts `web`'s pin through `web/pnpm-lock.yaml`. `**/package.json` doesn't
+reach inside any submodule, so a new pin doesn't rerun every job.
 
 ### Known gaps
 

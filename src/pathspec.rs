@@ -25,21 +25,31 @@ use std::path::{Path, PathBuf};
 
 /// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
 pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, false)
+    list(base_dir, pattern, None)
 }
 
 /// What hashing `pattern` reads: [`list_files`], and every submodule the pattern could match a
 /// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]).
 pub fn list_inputs(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, true)
+    list(base_dir, pattern, Some(gitlinks::reached))
 }
 
-fn list(base_dir: &Path, pattern: &str, with_gitlinks: bool) -> Result<Vec<PathBuf>> {
+/// What hashing a pattern cigen adds itself reads (`**/package.json`, a module's lockfile):
+/// [`list_files`], and each submodule its literal leading segments reach inside
+/// ([`gitlinks`]), so a pattern that could match anywhere doesn't count every submodule's pin.
+pub fn list_derived(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
+    list(base_dir, pattern, Some(gitlinks::reached_literally))
+}
+
+/// Which submodules a pattern reaches inside, from its globs.
+type Reached = fn(&Path, &[String; 2]) -> Result<Vec<PathBuf>>;
+
+fn list(base_dir: &Path, pattern: &str, reached: Option<Reached>) -> Result<Vec<PathBuf>> {
     let globs = globs(pattern)?;
     let mut files = match tracked_files(base_dir, pattern, &globs)? {
         Some(mut files) => {
-            if with_gitlinks {
-                files.extend(gitlinks::reached(base_dir, &globs)?);
+            if let Some(reached) = reached {
+                files.extend(reached(base_dir, &globs)?);
             }
             files
         }

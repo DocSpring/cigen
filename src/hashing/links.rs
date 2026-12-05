@@ -24,6 +24,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+mod lexical;
+use lexical::lexical_target;
+
 /// What hashing links has learned about the repository, kept for the whole process.
 #[derive(Default)]
 pub(super) struct Links {
@@ -241,30 +244,6 @@ fn submodule_holding(repo: &Repo, inside: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// Where the link at `absolute` points when that doesn't exist: each link in the chain read
-/// against its own resolved directory, `..` taken lexically. `None` past 40 links (a loop).
-fn lexical_target(absolute: &Path) -> Option<PathBuf> {
-    let mut path = absolute.to_path_buf();
-    for _ in 0..40 {
-        let Ok(text) = std::fs::read_link(&path) else {
-            return Some(resolve_existing(&path));
-        };
-        let dir = std::fs::canonicalize(path.parent()?).ok()?;
-        let mut next = PathBuf::new();
-        for part in dir.join(text).components() {
-            match part {
-                std::path::Component::CurDir => {}
-                std::path::Component::ParentDir => {
-                    next.pop();
-                }
-                other => next.push(other),
-            }
-        }
-        path = next;
-    }
-    None
-}
-
 /// A link's text as git records it. On Windows a link's target comes back with `\`, which git
 /// stores as `/`; elsewhere a `\` is part of a name.
 fn link_text(text: &Path) -> String {
@@ -274,16 +253,4 @@ fn link_text(text: &Path) -> String {
     } else {
         text.into_owned()
     }
-}
-
-/// `path` with its longest part that exists resolved (links in its directories followed), and
-/// the rest as written.
-fn resolve_existing(path: &Path) -> PathBuf {
-    for existing in path.ancestors().skip(1) {
-        if let Ok(resolved) = std::fs::canonicalize(existing) {
-            let rest = path.strip_prefix(existing).expect("an ancestor");
-            return resolved.join(rest);
-        }
-    }
-    path.to_path_buf()
 }

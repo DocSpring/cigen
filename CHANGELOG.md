@@ -166,7 +166,9 @@ Each release's section is its GitHub release notes.
   link to a path inside one: before, the glob matched nothing there, and the link hashed the same whatever the pin
   when the submodule wasn't checked out, so the job skipped. A glob that can match anywhere (a leading `**`, or a bare
   name such as `README.md`) counts every submodule's pin, so a new pin reruns that job; anchor it with `/` to avoid
-  that. The patterns cigen adds itself (`**/package.json`, a module's lockfiles) don't reach inside submodules.
+  that. The patterns cigen adds itself reach inside a submodule only by name (`node: { path: web }` with `web` a
+  submodule counts its pin; `**/package.json` doesn't). A link chain into a submodule that isn't checked out, and a
+  file a step names inside a submodule, count its pin too: before, both were dropped when it wasn't checked out.
 
 ### Install
 
