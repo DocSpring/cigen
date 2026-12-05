@@ -147,6 +147,10 @@ Each release's section is its GitHub release notes.
 - On GitHub Actions, a job records its pass only under `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Under any other trigger (`issue_comment`, `pull_request_target`, `workflow_run`) it may skip on a pass but
   never saves one. The skip cache is restored with `actions/cache/restore` and saved with `actions/cache/save`.
+- `cigen generate` warns when a workflow on `pull_request_target`, `issue_comment`, `workflow_run` or another trigger
+  that doesn't record checks out the pull request's code (an `actions/checkout` or `checkout:` `ref` naming its head or
+  a `refs/pull/` ref) while any job keeps its passes in the GitHub Actions cache: that code runs in the default
+  branch's cache scope and can save a pass `main` would skip on. An HTTP pass store refuses passes from those triggers.
 - On GitHub Actions, each instance of a cigen `matrix:` job skips on its own: its hash step passes its entry, and the job
   is hashed as that instance runs it, so changing one entry reruns only that entry. A job that needs a matrix job hashes
   each of its instances, so it reruns when any one of them does. Instances used to run on every commit.

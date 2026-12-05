@@ -58,9 +58,21 @@ what GitHub would do with it.
   what it would on a runner.
 - **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
-  and whose branch filters match its base branch, as a pull request's do. Any other trigger is `Event::OnBranch`
-  (`issue_comment`, `schedule`, `pull_request_target`, …), run from a branch you name, whose ref and cache scope are that
-  branch's; branch filters on those are an error.
+  and whose branch filters match its base branch, as a pull request's do. `Event::PullRequestTarget` runs as GitHub
+  has run `pull_request_target` since 8 December 2025
+  ([changelog](https://github.blog/changelog/2025-11-07-actions-pull_request_target-and-environment-branch-protections-changes/)): from the default branch (the event's `branch` and `sha`: the
+  workflow file, `GITHUB_REF`, `GITHUB_SHA`, the cache scope and what a plain checkout gets), whatever the pull
+  request's base, with secrets and OIDC tokens even for a fork's pull request. Its branch filters match the base;
+  `github.head_ref`, `github.base_ref` and `github.event.pull_request` (`number`, `head.ref`, `head.sha`, `base.ref`)
+  describe the pull request, so a step can build its head with `ref: ${{ github.event.pull_request.head.sha }}`. Any
+  other trigger is `Event::OnBranch` (`issue_comment`, `schedule`, `workflow_run`, …), run from a branch you name,
+  whose ref and cache scope are that branch's; branch filters on those are an error, and `github.event` is empty.
+- **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
+  the step names one; a `ref` that doesn't exist fails the step. A second checkout in the same job fetches and checks
+  out with `--force`, then cleans, as the action's `clean: true` does. Its inputs are checked: `ref`, and
+  `fetch-depth` (mockci clones the whole history), `fetch-tags`, `persist-credentials`, `clean`, `lfs`, `submodules`,
+  `filter`, `show-progress`, `set-safe-directory` and `token`, which are ignored. `path`, `repository` and the
+  sparse-checkout options are refused.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
@@ -94,7 +106,8 @@ what GitHub would do with it.
 - **Fork pull requests:** after `Simulator::fork_pull_requests(true)`, `pull_request` runs come from a fork, as GitHub
   runs them for a contributor without write access: `secrets.*` is empty and no job gets an OIDC token request, even
   with `id-token: write`. Pushes and other events are unchanged; as on GitHub, `pull_request_target` and `workflow_run`
-  for a fork's pull request keep secrets and tokens, since they run the base branch's workflow. Every job sees
+  for a fork's pull request keep secrets and tokens, since they run the default branch's workflow
+  (`tests/mockci_pull_request_target.rs`). Every job sees
   `GITHUB_REPOSITORY_ID` and `${{ github.repository_id }}` (and `github.repository_owner_id`), from
   `Simulator::repository_ids`. Not modelled: the fork's read-only `GITHUB_TOKEN` (there's no `GITHUB_TOKEN`),
   `pull_request_review` and `pull_request_review_comment` from forks, and a private repository's "send secrets to
@@ -255,7 +268,9 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-The read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
+A step saving to the cache other than through `actions/cache` (so mockci can't show the cache poisoning STATUS known
+problem 37 describes); `refs/pull/*` refs and `actions/checkout`'s `repository` input; `head.repo.full_name` and
+`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
 (`[self-hosted, windows]` is an error), cache size limits, concurrency groups (mockci runs one run at a time; a `cancel-in-progress` is `cancel_during` on
 the run it cancels), reusable workflows, and
 running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their

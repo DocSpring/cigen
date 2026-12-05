@@ -18,7 +18,7 @@ pub fn branch(event: &Event) -> String {
         Event::PullRequest { head, .. } => head.clone(),
         Event::MergeGroup { .. } => event.ref_name(),
         // `run_circleci` refuses these.
-        Event::OnBranch { branch, .. } => branch.clone(),
+        Event::OnBranch { branch, .. } | Event::PullRequestTarget { branch, .. } => branch.clone(),
     }
 }
 

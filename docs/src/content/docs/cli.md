@@ -152,8 +152,10 @@ generating again changes nothing.
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
 With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
-warnings, each with a stable code. Today the one warning is `nothing_planned`: a `skip: planner` workflow whose planner
-can plan none of its jobs. Providers report errors only. A failure prints [errors as JSON](#errors-as-json).
+warnings, each with a stable code: `nothing_planned`, a `skip: planner` workflow whose planner can plan none of its
+jobs, and `untrusted_checkout`, a workflow that keeps passes in the GitHub Actions cache and checks out a pull request's
+code on a trigger that runs untrusted code (see [skipping](/docs/skipping/)). Providers report errors only. A failure
+prints [errors as JSON](#errors-as-json).
 
 ```json
 {

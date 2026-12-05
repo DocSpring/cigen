@@ -65,6 +65,24 @@ const UPLOAD_INPUTS: &[&str] = &[
     "overwrite",
     "include-hidden-files",
 ];
+/// `fetch-depth` is accepted and ignored: mockci always clones the whole history.
+/// `actions/checkout`'s inputs mockci takes. Only `ref` changes what it does; the others leave the
+/// checked-out files as they are, or change them in ways the simulated repositories don't use
+/// (LFS, submodules, a partial clone), and are ignored. `path`, `repository` and the sparse
+/// options would put other files in the workspace, so they're refused rather than ignored.
+const CHECKOUT_INPUTS: &[&str] = &[
+    "ref",
+    "fetch-depth",
+    "fetch-tags",
+    "persist-credentials",
+    "clean",
+    "lfs",
+    "submodules",
+    "filter",
+    "show-progress",
+    "set-safe-directory",
+    "token",
+];
 const DOWNLOAD_INPUTS: &[&str] = &[
     "name",
     "path",
@@ -91,7 +109,10 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         return Ok(result);
     }
     match name {
-        "actions/checkout" => checkout(ctx),
+        "actions/checkout" => {
+            check_inputs(name, with, CHECKOUT_INPUTS)?;
+            checkout(with, ctx)
+        }
         "actions/cache" | "actions/cache/restore" => {
             check_inputs(name, with, CACHE_INPUTS)?;
             restore(name, with, ctx)
@@ -143,27 +164,63 @@ pub(crate) fn required<'a>(with: &'a BTreeMap<String, String>, key: &str) -> Res
         .with_context(|| format!("missing required input `{key}`"))
 }
 
-fn checkout(ctx: &JobContext) -> Result<ActionResult> {
+/// Checks out the run's commit, or `ref` (a commit or a branch) when the step names one, as a
+/// `pull_request_target` workflow does to build the pull request's head.
+fn checkout(with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionResult> {
     let repo = ctx.sim.repo.to_string_lossy().into_owned();
     let workspace = ctx.workspace.to_string_lossy().into_owned();
-    // GitHub's Windows images set `core.autocrlf=true` system-wide (Git for Windows' default),
-    // so text files check out with CRLF there unless `.gitattributes` says otherwise.
-    let mut clone = vec!["clone", "--quiet"];
-    if ctx.runner_os == "Windows" {
-        clone.extend(["--config", "core.autocrlf=true"]);
+    if ctx.workspace.join(".git").exists() {
+        // A second checkout in the job, as `actions/checkout` does one: fetch, then a forced
+        // checkout and a clean (`clean: true`), so nothing of the first commit is left.
+        crate::git::run(&["fetch", "--quiet", "origin"], &ctx.workspace)?;
+    } else {
+        // GitHub's Windows images set `core.autocrlf=true` system-wide (Git for Windows' default),
+        // so text files check out with CRLF there unless `.gitattributes` says otherwise.
+        let mut clone = vec!["clone", "--quiet"];
+        if ctx.runner_os == "Windows" {
+            clone.extend(["--config", "core.autocrlf=true"]);
+        }
+        clone.extend([repo.as_str(), workspace.as_str()]);
+        crate::git::run(&clone, &ctx.sim.repo)?;
     }
-    clone.extend([repo.as_str(), workspace.as_str()]);
-    crate::git::run(&clone, &ctx.sim.repo)?;
+    let commit = match with.get("ref").map(|r| r.trim()).filter(|r| !r.is_empty()) {
+        None => ctx.event.sha().to_string(),
+        Some(name) => {
+            let found = [name.to_string(), format!("origin/{name}")]
+                .iter()
+                .find_map(|candidate| {
+                    crate::git::run(
+                        &[
+                            "rev-parse",
+                            "--verify",
+                            "--quiet",
+                            &format!("{candidate}^{{commit}}"),
+                        ],
+                        &ctx.workspace,
+                    )
+                    .ok()
+                });
+            match found {
+                Some(sha) => sha.trim().to_string(),
+                None => {
+                    return Ok(ActionResult::failed(format!(
+                        "no commit or branch `{name}` to check out"
+                    )));
+                }
+            }
+        }
+    };
     crate::git::run(
-        &["checkout", "--quiet", "--detach", ctx.event.sha()],
+        &["checkout", "--quiet", "--force", "--detach", &commit],
         &ctx.workspace,
     )?;
+    crate::git::run(&["clean", "--quiet", "-ffdx"], &ctx.workspace)?;
     for (destination, source) in &ctx.sim.files {
         let target = ctx.workspace.join(destination);
         copy_tree(source, &target, &ctx.workspace)?;
         make_executable(&target)?;
     }
-    Ok(ActionResult::ok(format!("checked out {}", ctx.event.sha())))
+    Ok(ActionResult::ok(format!("checked out {commit}")))
 }
 
 fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Result<ActionResult> {
