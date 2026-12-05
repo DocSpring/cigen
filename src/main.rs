@@ -42,13 +42,17 @@ enum Commands {
         #[command(flatten)]
         args: commands::ExplainArgs,
     },
+    /// List the modules a job can use, or show one's parameters and docs
+    Modules {
+        #[command(subcommand)]
+        command: commands::ModulesCommand,
+    },
     /// Print the whole config as one cigen.yml document, the way the loader sees it
     Expand {
         #[command(flatten)]
         args: commands::ExpandArgs,
     },
-    /// Plan a setup job: hash jobs, then write the config to continue with, without the jobs
-    /// that already passed
+    /// Show what the GitHub planner would do with each job, or run a CI planner's steps
     Plan {
         #[command(flatten)]
         args: Box<commands::PlanArgs>,
@@ -94,6 +98,7 @@ fn run(cli: Cli) -> Result<bool> {
         }
         Some(Commands::Expand { args }) => commands::expand_command(args)?,
         Some(Commands::Explain { args }) => commands::explain_command(args)?,
+        Some(Commands::Modules { command }) => commands::modules_command(command)?,
         Some(Commands::Plan { args }) => commands::plan_command(*args)?,
         Some(Commands::Record { args }) => commands::record_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,

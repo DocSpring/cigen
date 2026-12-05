@@ -46,6 +46,13 @@ Each release's section is its GitHub release notes.
 - The install step's checksum check fails when the `.sha256` file is empty or isn't 64 characters long. Before, an
   empty `.sha256` matched a sha tool that printed nothing.
 
+- With `cigen_install: { job: ... }` on GitHub, a job on another OS or architecture than the install job (Windows,
+  macOS or an Arm runner, when it builds on Linux x64; each entry of a matrix that picks the runner counts), or whose
+  runner is an expression cigen can't resolve, no longer waits for the install job or downloads its `cigen-bin`
+  artifact, which it couldn't run (#45). It starts at once. Giving such a job `inputs` is a generate error, since its
+  hash step would run that build: run it on every commit, or remove `cigen_install` so every job installs the cigen
+  release for its own runner. When cigen can't tell the install job's own platform, only Linux jobs may have `inputs`.
+
 - On Windows, a file's path is matched and hashed with `/`, as git writes it, so a file listed by a directory walk
   outside git matches the same globs and hashes the same as one from `git ls-files` (#45). Nothing changes on Linux
   or macOS, except that `cigen explain` now shows a file named `a\b` as `a\b` where it showed `a/b`. A `\` in an
@@ -65,6 +72,12 @@ Each release's section is its GitHub release notes.
   job. With several planned workflows, each gate is `cigen_gate_<workflow>`. Jobs without inputs, with a GitHub matrix
   or whose `if` calls `failure()`, `always()` or `cancelled()` aren't planned; the first two make every job they need
   run. See [Skipping: the planner](https://cigen.dev/docs/skipping/#the-planner).
+- `cigen plan`, run locally with none of a CI planner's options, prints what the GitHub planner would do with each job:
+  its hash and the key the planner looks up, which jobs that need it would make it run, or why it runs anyway. It reads
+  no pass store, so it never says a job skips. `--workflow` picks one workflow and `--format json` prints it as data.
+  It warns when its keys may not be CI's: outside a git repository, or with tracked files edited or deleted since the
+  last commit.
+  See [`cigen plan`: locally](https://cigen.dev/docs/cli/#locally).
 - Every run step cigen generates on GitHub, and every run step a module adds there, says `shell: bash`. GitHub runs a
   step without one with PowerShell on Windows runners; this is the first step towards skipping there (#45), which still
   needs a Windows release. A job with a `container:` is the exception: its steps say no `shell:`, so they run with `sh`
@@ -124,6 +137,12 @@ Each release's section is its GitHub release notes.
   and the two provider plugins (#45). `install.sh` installs them under Git Bash, MSYS2's 64-bit shells (`MSYS`,
   `UCRT64`, `CLANG64`, `CLANGARM64`) or Cygwin; `MINGW32` and `CLANG32` are refused. On Arm it reads the machine from
   `uname -s`, because Git Bash runs emulated as x64 there.
+
+### Commands
+
+- `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
+  providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
+  Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).
 
 ### Config
 

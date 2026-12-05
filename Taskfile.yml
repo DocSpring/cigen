@@ -6,6 +6,7 @@ tasks:
     desc: Run all CI checks (linters + tests)
     cmds:
       - task: fmt-check
+      - task: prettier-check
       - task: clippy
       - task: test
 
@@ -14,6 +15,18 @@ tasks:
     desc: Check code formatting
     cmds:
       - cargo fmt --all --check
+
+  # Check YAML and Markdown formatting, as the CI job `prettier` does. .prettierignore leaves out
+  # the generated files. The install is the lockfile's, without lifecycle scripts, so it neither
+  # installs git hooks nor touches a shared clone's.
+  prettier-check:
+    desc: Check YAML and Markdown formatting with prettier
+    env:
+      # Corepack installs the pnpm `packageManager` pins without asking.
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    cmds:
+      - pnpm install --frozen-lockfile --ignore-scripts --silent
+      - pnpm exec prettier --check '**/*.{yml,yaml,md}'
 
   # Format code
   fmt:
