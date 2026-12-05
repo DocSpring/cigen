@@ -105,8 +105,12 @@ fn a_path_both_a_background_step_and_the_job_changed_fails_the_wait() {
 #[test]
 fn a_directory_one_side_removed_while_the_other_wrote_in_it_fails_the_wait() {
     let cases = [
-        // The background step removes it; the job writes in it.
-        ("rm -rf d", "echo new > d/new", "test -f d/new"),
+        // The background step removes it; the job writes in it. None of the removal merges.
+        (
+            "rm -rf d",
+            "echo new > d/new",
+            "test -f d/new && test -f d/a",
+        ),
         // The job removes it; the background step writes in it.
         ("echo new > d/new", "rm -rf d", "test ! -e d"),
     ];

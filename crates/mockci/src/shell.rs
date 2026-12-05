@@ -13,8 +13,19 @@ pub struct ShellResult {
     pub outputs: BTreeMap<String, String>,
     pub env: BTreeMap<String, String>,
     pub path: Vec<String>,
-    /// It was still running when its time limit ran out, and was killed.
+    /// It was still running when it was told to stop, and was stopped.
     pub killed: bool,
+    /// Its process group, which processes it left running are still in: the job kills it when
+    /// it ends, as GitHub's runner kills what its steps left behind.
+    pub group: Option<u32>,
+}
+
+/// When to stop a step still running, as GitHub stops a cancelled one: `SIGTERM` to its process
+/// group `after` its start, then `SIGKILL` once `grace` more has passed.
+#[derive(Debug, Clone, Copy)]
+pub struct Stop {
+    pub after: Duration,
+    pub grace: Duration,
 }
 
 /// The command line for a `shell:` value, as GitHub documents it for Linux runners.
@@ -29,8 +40,8 @@ fn shell_command(shell: Option<&str>) -> Result<Vec<String>> {
     Ok(template.split_whitespace().map(str::to_string).collect())
 }
 
-/// Runs `script`. With a `limit`, a script still running when it runs out is killed, with every
-/// process it started.
+/// Runs `script`. With a `stop`, a script still running then is stopped, with every process it
+/// started.
 pub fn run(
     script: &str,
     shell: Option<&str>,
@@ -38,7 +49,7 @@ pub fn run(
     env: &BTreeMap<String, String>,
     extra_path: &[String],
     temp: &Path,
-    limit: Option<Duration>,
+    stop: Option<Stop>,
 ) -> Result<ShellResult> {
     let script_path = temp.join("step.sh");
     let output_path = temp.join("github_output");
@@ -96,15 +107,17 @@ pub fn run(
     let mut child = command
         .spawn()
         .with_context(|| format!("starting `{}`", argv.join(" ")))?;
-    let (status, killed) = match limit {
+    let group = child.id();
+    let (status, killed) = match stop {
         None => (child.wait()?, false),
-        Some(limit) => wait_within(&mut child, limit)?,
+        Some(stop) => wait_stopping(&mut child, stop)?,
     };
 
     let mut log = String::from_utf8_lossy(&std::fs::read(&stdout_path)?).into_owned();
     log.push_str(&String::from_utf8_lossy(&std::fs::read(&stderr_path)?));
     Ok(ShellResult {
         killed,
+        group: cfg!(unix).then_some(group),
         success: status.success() && !killed,
         log,
         outputs: parse_key_values(&std::fs::read_to_string(&output_path)?)?,
@@ -117,26 +130,53 @@ pub fn run(
     })
 }
 
-/// Waits up to `limit` for `child`, then kills it and the processes it started. True when it
-/// was killed.
-fn wait_within(
+/// Waits for `child` until `stop.after`, then sends its process group `SIGTERM` (so a `trap`
+/// can clean up) and, if it's still running `stop.grace` later, `SIGKILL`. True when it was
+/// still running at `stop.after`.
+fn wait_stopping(
     child: &mut std::process::Child,
-    limit: Duration,
+    stop: Stop,
 ) -> Result<(std::process::ExitStatus, bool)> {
-    let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
+    if let Some(status) = wait_until(child, Instant::now() + stop.after)? {
+        return Ok((status, false));
+    }
+    signal_group(child.id(), "TERM");
+    if let Some(status) = wait_until(child, Instant::now() + stop.grace)? {
+        return Ok((status, true));
+    }
+    signal_group(child.id(), "KILL");
+    let _ = child.kill();
+    Ok((child.wait()?, true))
+}
+
+/// `child`'s exit status if it ends before `deadline`.
+fn wait_until(
+    child: &mut std::process::Child,
+    deadline: Instant,
+) -> Result<Option<std::process::ExitStatus>> {
+    loop {
         if let Some(status) = child.try_wait()? {
-            return Ok((status, false));
+            return Ok(Some(status));
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    // Its process group, so a `sleep` it started dies with it.
+}
+
+/// Sends `signal` (`TERM`, `KILL`) to every process in process group `group`: the step's shell
+/// and whatever it started, a `sleep` or a server, that hasn't left the group. A group with no
+/// process left is no error.
+pub fn signal_group(group: u32, signal: &str) {
     #[cfg(unix)]
     let _ = Command::new("kill")
-        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .args([&format!("-{signal}"), "--", &format!("-{group}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status();
-    let _ = child.kill();
-    Ok((child.wait()?, true))
+    #[cfg(not(unix))]
+    let _ = (group, signal);
 }
 
 /// Parses `name=value` lines and `name<<DELIMITER` blocks.
@@ -201,6 +241,58 @@ mod tests {
         assert_eq!(result.env["FOO"], "bar");
     }
 
+    /// `SIGTERM` after `after_ms`, `SIGKILL` 5 s later.
+    fn stop(after_ms: u64) -> Stop {
+        Stop {
+            after: Duration::from_millis(after_ms),
+            grace: Duration::from_secs(5),
+        }
+    }
+
+    /// GitHub sends `SIGTERM` first: a `trap` cleans up, and a script that exits then counts as
+    /// stopped. One that ignores it is killed once the grace period has passed.
+    #[test]
+    fn a_stopped_script_gets_sigterm_then_sigkill_after_the_grace() {
+        let temp = tempfile::tempdir().unwrap();
+        let cleaned = temp.path().join("cleaned");
+        let result = run(
+            &format!(
+                "trap 'echo cleaned > \"{}\"; exit 0' TERM\nsleep 60 &\nwait\n",
+                cleaned.display()
+            ),
+            None,
+            temp.path(),
+            &BTreeMap::new(),
+            &[],
+            temp.path(),
+            Some(stop(300)),
+        )
+        .unwrap();
+        assert!(result.killed && !result.success, "{}", result.log);
+        assert!(cleaned.exists(), "the TERM trap never ran");
+
+        let started = Instant::now();
+        let result = run(
+            "trap '' TERM\nsleep 60\n",
+            None,
+            temp.path(),
+            &BTreeMap::new(),
+            &[],
+            temp.path(),
+            Some(Stop {
+                after: Duration::from_millis(200),
+                grace: Duration::from_secs(1),
+            }),
+        )
+        .unwrap();
+        assert!(result.killed && !result.success);
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(1200) && took < Duration::from_secs(30),
+            "{took:?}"
+        );
+    }
+
     #[test]
     fn a_script_past_its_limit_is_killed_with_what_it_started() {
         let temp = tempfile::tempdir().unwrap();
@@ -212,7 +304,7 @@ mod tests {
             &BTreeMap::new(),
             &[],
             temp.path(),
-            Some(Duration::from_millis(200)),
+            Some(stop(200)),
         )
         .unwrap();
         assert!(result.killed && !result.success);
@@ -227,7 +319,7 @@ mod tests {
             &BTreeMap::new(),
             &[],
             temp.path(),
-            Some(Duration::from_millis(500)),
+            Some(stop(500)),
         )
         .unwrap();
         assert!(result.killed);
@@ -235,6 +327,7 @@ mod tests {
         let alive = || {
             Command::new("kill")
                 .args(["-0", pid.trim()])
+                .stderr(Stdio::null())
                 .status()
                 .unwrap()
                 .success()
@@ -252,7 +345,7 @@ mod tests {
             &BTreeMap::new(),
             &[],
             temp.path(),
-            Some(Duration::from_secs(30)),
+            Some(stop(30_000)),
         )
         .unwrap();
         assert!(!result.killed && result.success, "{}", result.log);

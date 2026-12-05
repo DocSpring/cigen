@@ -959,9 +959,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 39. Reserved for PR #169; its text replaces this line.
 40. Resolved (PR #190): background steps and parallel step groups weren't run end to end, so the `wait-all:` before
     the record step was checked only in generated YAML. mockci now simulates them, and
-    `tests/github_background_steps.rs` runs a generated job with a background step and a named wait in both skip modes:
-    the wait brings in its files, a rerun skips, and a background failure fails the job at the wait and records no
-    pass.
+    `tests/github_background_steps.rs` runs generated jobs with background steps in both skip modes: a named wait
+    brings in the step's files, a rerun skips, and a background failure fails the job at the wait and records no pass,
+    as it does with no wait of its own, where only the `wait-all:` cigen inserts stops the pass.
 41. Reserved for PR #169; its text replaces this line.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip

@@ -87,6 +87,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         services: job.services.clone(),
         runner_os: job.runner_os(),
         pending: Vec::new(),
+        groups: Default::default(),
     };
     for (name, value) in workflow.env.iter().chain(&job.env) {
         let scope = state.scope(ctx, &github, needs, &BTreeMap::new());

@@ -4,6 +4,7 @@ use super::state::State;
 use super::{JobContext, background, interrupt};
 use crate::actions;
 use crate::expr::{self, Value};
+use crate::interrupt::Interruption;
 use crate::report::Outcome;
 use crate::shell;
 use crate::workflow::{Job, Step};
@@ -18,8 +19,10 @@ pub(super) struct Ran {
     pub(super) outputs: BTreeMap<String, String>,
     pub(super) env: BTreeMap<String, String>,
     pub(super) path: Vec<String>,
-    /// It was still running when its time limit ran out, and was killed.
+    /// It was still running when it was told to stop, and was stopped.
     pub(super) killed: bool,
+    /// A run step's process group, for the job to kill when it ends.
+    pub(super) group: Option<u32>,
 }
 
 /// Runs `step`, a run or uses step: in the foreground, or in the background when its
@@ -48,10 +51,16 @@ pub(crate) fn run_or_start(
     }
     // Only a step that starts can be stopped: one its `if` skips never runs, and the run then
     // fails, saying the interruption never happened.
-    if let Some((_, kind)) = ctx
+    let interruption = ctx
         .interrupt
         .filter(|(at, _)| !state.cancelled && *at == name)
-    {
+        .map(|(_, kind)| kind);
+    // A background step's own `timeout-minutes` runs out beside the steps after it, so it
+    // starts, and fails at its wait; any other interruption stops the job here.
+    let own_timeout = interruption == Some(Interruption::TimeOut)
+        && step.timeout_minutes.is_some()
+        && (in_group || step.background.is_some());
+    if let Some(kind) = interruption.filter(|_| !own_timeout) {
         interrupt::interrupt(job, step, name, kind, state);
         return Ok(());
     }
@@ -69,7 +78,12 @@ pub(crate) fn run_or_start(
         };
     if in_background {
         // It runs at the wait that includes it, with the job as it is now.
-        background::start(ctx, step, name, scope, step_env, state)?;
+        background::start(ctx, step, name, scope, step_env, state, own_timeout)?;
+        return Ok(());
+    }
+    if let Some(kind) = interruption {
+        // Its `background:` expression said `false`: a foreground step timing out.
+        interrupt::interrupt(job, step, name, kind, state);
         return Ok(());
     }
     let mut env = state.defaults.clone();
@@ -93,7 +107,7 @@ pub(crate) fn run_or_start(
 
 /// Runs a run or uses step's work, with `env` (the runner's defaults and the job's `env`, before
 /// the step's own) and `path` as the job had them when the step started. An action's post step
-/// goes on `posts`. A run step still running after `limit` is killed.
+/// goes on `posts`. A run step still running at `stop` is stopped.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute(
     ctx: &JobContext,
@@ -105,7 +119,7 @@ pub(super) fn execute(
     mut env: BTreeMap<String, String>,
     path: &[String],
     posts: &mut Vec<(String, crate::actions::PostStep)>,
-    limit: Option<std::time::Duration>,
+    stop: Option<shell::Stop>,
 ) -> Result<Ran> {
     if let Some(uses) = &step.uses {
         let with = step
@@ -124,6 +138,7 @@ pub(super) fn execute(
             env: result.env,
             path: Vec::new(),
             killed: false,
+            group: None,
         });
     }
     let script = expr::interpolate(step.run.as_deref().unwrap_or_default(), scope)?;
@@ -142,7 +157,7 @@ pub(super) fn execute(
             job.id
         );
     }
-    let result = shell::run(&script, shell, &cwd, &env, path, &ctx.temp, limit)?;
+    let result = shell::run(&script, shell, &cwd, &env, path, &ctx.temp, stop)?;
     Ok(Ran {
         success: result.success,
         log: result.log,
@@ -150,12 +165,14 @@ pub(super) fn execute(
         env: result.env,
         path: result.path,
         killed: result.killed,
+        group: result.group,
     })
 }
 
 /// Applies a finished step's result to the job: its environment, `PATH` and outputs, and its
 /// failure unless `continue-on-error` says otherwise.
 fn finish(step: &Step, name: String, ran: Ran, state: &mut State) {
+    state.groups.add(ran.group);
     state.env.extend(ran.env);
     state.path.extend(ran.path);
     let outcome = if ran.success {

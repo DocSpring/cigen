@@ -11,12 +11,16 @@
 //! later step that reads its files, or a server it starts, fails, and so does the step if it
 //! reads what a later step (or another background step) wrote, where GitHub would race. At the
 //! wait, what it changed merges back; a path both it and the job changed fails it, naming the
-//! path. `cancel:` runs a step that hasn't been waited for for as long as it has been running
-//! since it started, plus a short grace period ([`CANCEL_GRACE`]): one that ends within that
-//! keeps its result, as one that finished before the cancel would, and one still running is
-//! killed and counts as cancelled. A cancel of a
-//! step already waited for leaves it as it ended. A wait or cancel that names a step that ran in
-//! the foreground, or that its `if` skipped, has nothing to do.
+//! path. `cancel:` runs a step that hasn't been waited for, and stops it as GitHub would at
+//! the cancel: once it has run as long as it had been running since it started, its process
+//! group gets `SIGTERM`, then `SIGKILL` after a short grace period ([`CANCEL_GRACE`]). One that
+//! ended before the cancel keeps its result; one still running then counts as cancelled, even
+//! if it exits within the grace period (a `trap` cleaning up). A cancel of a step already
+//! waited for leaves it as it ended. A wait or cancel that names a step that ran in the
+//! foreground, or that its `if` skipped, has nothing to do. A background step whose own
+//! `timeout-minutes` runs out (`Simulator::time_out_during`) fails at the wait that includes
+//! it; its work never runs. mockci doesn't enforce GitHub's limit on background steps running
+//! at once, and one that never ends hangs the run at its wait, as a foreground one does.
 
 use super::snapshot::Snapshot;
 use super::state::State;
@@ -24,13 +28,14 @@ use super::step::{Ran, execute};
 use super::{JobContext, run_or_start};
 use crate::expr::{Scope, Value};
 use crate::report::{Outcome, StepReport};
+use crate::shell::Stop;
 use crate::workflow::{Job, Step, StepGroup};
 use anyhow::{Result, bail};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// How long a cancelled background step's work may run before it's killed: GitHub sends
-/// `SIGTERM`, then `SIGKILL` after "a short grace period".
+/// How long a cancelled background step has after `SIGTERM` before `SIGKILL`: GitHub's "short
+/// grace period".
 pub(super) const CANCEL_GRACE: Duration = Duration::from_secs(3);
 
 /// A background step that has started, whose work runs at the wait that includes it.
@@ -47,6 +52,8 @@ pub(super) struct Pending {
     started: Instant,
     /// Its entry in the job's step reports, filled in when it's waited for or cancelled.
     report: usize,
+    /// Its own `timeout-minutes` runs out while it runs: it fails at its wait.
+    times_out: bool,
 }
 
 /// Starts `step` in the background, keeping the job's scope, environment, `PATH`, workspace and
@@ -58,6 +65,7 @@ pub(super) fn start(
     scope: Scope,
     step_env: BTreeMap<String, String>,
     state: &mut State,
+    times_out: bool,
 ) -> Result<()> {
     let mut env = state.defaults.clone();
     env.extend(state.env.clone());
@@ -80,6 +88,7 @@ pub(super) fn start(
         snapshot,
         started: Instant::now(),
         report,
+        times_out,
     });
     Ok(())
 }
@@ -98,15 +107,18 @@ fn outcome(step: &Step, ran: &Ran) -> (Outcome, Outcome) {
     (outcome, conclusion)
 }
 
-/// Runs a background step's work on its snapshot and gives the job its result, killing work
-/// still running after `limit`. True when it failed the wait (or cancel) that ran it.
+/// Runs a background step's work on its snapshot and gives the job its result, stopping work
+/// still running at `stop`. True when it failed the wait (or cancel) that ran it.
 fn settle(
     ctx: &JobContext,
     job: &Job,
     pending: Pending,
     state: &mut State,
-    limit: Option<Duration>,
+    stop: Option<Stop>,
 ) -> Result<bool> {
+    if pending.times_out {
+        return timed_out(pending, state);
+    }
     let Pending {
         step,
         name,
@@ -117,13 +129,15 @@ fn settle(
         snapshot,
         started: _,
         report,
+        times_out: _,
     } = pending;
     let posts = &mut state.posts;
     let (mut ran, conflicts) = snapshot.run_in(ctx, || {
         execute(
-            ctx, job, &step, &name, &scope, step_env, env, &path, posts, limit,
+            ctx, job, &step, &name, &scope, step_env, env, &path, posts, stop,
         )
     })?;
+    state.groups.add(ran.group);
     let (outcome, conclusion) = if ran.killed {
         (Outcome::Cancelled, Outcome::Cancelled)
     } else if conflicts.is_empty() {
@@ -132,7 +146,7 @@ fn settle(
         // A race on GitHub: no `continue-on-error` hides it.
         for path in &conflicts {
             ran.log.push_str(&format!(
-                "\nmockci: `{path}` was changed both by this background step and by the job while it ran; on GitHub which one wins is a race, so the job's version stays and the step fails\n"
+                "\nmockci: `{path}` was changed both by this background step and, while it ran, by the job (a later step or another background step); on GitHub which one wins is a race, so the job's files stay as they were and the step fails\n"
             ));
         }
         (Outcome::Failure, Outcome::Failure)
@@ -149,6 +163,32 @@ fn settle(
     state.env.extend(ran.env);
     state.path.extend(ran.path);
     state.context(&step, outcome, conclusion, &ran.outputs);
+    Ok(conclusion == Outcome::Failure)
+}
+
+/// A background step whose own `timeout-minutes` ran out: it fails, as GitHub reports it, and
+/// its work never runs. True when it fails the wait.
+fn timed_out(pending: Pending, state: &mut State) -> Result<bool> {
+    let minutes = pending.step.timeout_minutes.clone().unwrap_or_default();
+    let conclusion = if pending.step.continue_on_error {
+        Outcome::Success
+    } else {
+        Outcome::Failure
+    };
+    let report = &mut state.reports[pending.report];
+    report.outcome = Outcome::Failure;
+    report.conclusion = conclusion;
+    report.log = format!(
+        "##[error]The action '{}' has timed out after {minutes} minutes.",
+        pending.name
+    );
+    state.context(
+        &pending.step,
+        Outcome::Failure,
+        conclusion,
+        &BTreeMap::new(),
+    );
+    pending.snapshot.discard()?;
     Ok(conclusion == Outcome::Failure)
 }
 
@@ -233,10 +273,13 @@ pub(super) fn run_group(
         StepGroup::Cancel(id) => match pending_position(state, id, "cancel")? {
             Some(position) => {
                 let pending = state.pending.remove(position);
-                // On GitHub its work has run beside the steps since it started: it gets that
-                // long, then the grace period.
-                let limit = pending.started.elapsed() + CANCEL_GRACE;
-                settle(ctx, job, pending, state, Some(limit))?
+                // On GitHub its work has run beside the steps since it started, and the cancel
+                // stops it now.
+                let stop = Stop {
+                    after: pending.started.elapsed(),
+                    grace: CANCEL_GRACE,
+                };
+                settle(ctx, job, pending, state, Some(stop))?
             }
             None => false,
         },

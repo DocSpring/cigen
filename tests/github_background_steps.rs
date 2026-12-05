@@ -106,3 +106,35 @@ fn a_background_failure_fails_the_job_at_its_wait_and_records_no_pass() {
         }
     }
 }
+
+/// A background step no step waits for: only the `wait-all:` cigen puts before the pass is
+/// recorded keeps its failure from recording one, so the job fails, and runs again.
+#[test]
+fn an_unwaited_background_failure_records_no_pass() {
+    for skip in [IN_JOB, PLANNER] {
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "provider: github\nworkflows:\n  ci:\n{skip}    jobs:\n      test:\n        image: rust:latest\n        \
+                 inputs: ['src/**']\n        steps:\n          - name: Lint\n            id: lint\n            \
+                 run: sh src/lint.sh\n            background: true\n          - run: {{ name: {TEST_STEP}, command: echo ok }}\n"
+            ),
+        )
+        .write("src/lint.sh", "exit 1\n")
+        .generate();
+        let mut sim = simulator(&repo);
+        let sha = repo.commit("initial");
+        for attempt in ["first", "again"] {
+            let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
+            let job = run.job("test");
+            assert_eq!(job.result, Outcome::Failure, "{skip}{attempt}\n{run}");
+            assert!(ran(job, TEST_STEP), "{skip}{attempt}: a false skip\n{run}");
+            assert_eq!(
+                job.step("Lint").conclusion,
+                Outcome::Failure,
+                "{skip}{attempt}\n{run}"
+            );
+        }
+    }
+}

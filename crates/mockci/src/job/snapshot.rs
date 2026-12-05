@@ -1,7 +1,8 @@
 //! A copy of a job's workspace and `HOME` as they were when a background step started. The
 //! step's work runs in that copy, at its wait, and what it changed merges back into the job's
 //! own: so it sees neither what later steps wrote nor what another background step wrote, as
-//! on GitHub it can't count on either. A path both it and the job changed is a conflict.
+//! on GitHub it can't count on either. A path both it and the job changed is a conflict, and
+//! then none of what it changed merges back.
 
 use super::JobContext;
 use crate::cache::copy_tree;
@@ -47,7 +48,7 @@ impl Snapshot {
 
     /// Runs `work` on the job's workspace and `HOME` as they were when this snapshot was taken,
     /// then merges what it changed into the job's current ones. Returns `work`'s result and the
-    /// paths both it and the job changed, where the job's version stays.
+    /// paths both it and the job changed; with any, the job's files stay as they were.
     pub(super) fn run_in<T>(
         self,
         ctx: &JobContext,
@@ -62,7 +63,9 @@ impl Snapshot {
             copy_tree(&self.dir.join(name), root, root)?;
         }
         let result = work();
+        // First every conflict, in both roots; then, only with none, what the work changed.
         let mut conflicts = Vec::new();
+        let mut merges = Vec::new();
         for (name, root) in roots(ctx) {
             let base = self.dir.join(name);
             let current = self.dir.join(format!("current-{name}"));
@@ -70,6 +73,7 @@ impl Snapshot {
             let (after, now) = (entries(root)?, entries(&current)?);
             let theirs = changes(&before, &after);
             let ours = changes(&before, &now);
+            let mut apply_here = Vec::new();
             for (path, entry) in &theirs {
                 let clash = match ours.get(path) {
                     Some(other) => other != entry,
@@ -83,7 +87,15 @@ impl Snapshot {
                 if clash {
                     conflicts.push(format!("{name}/{path}"));
                 } else if !ours.contains_key(path) {
-                    apply(root, &current, path, entry.is_some())?;
+                    apply_here.push((path.clone(), entry.is_some()));
+                }
+            }
+            merges.push((root, current, apply_here));
+        }
+        for (root, current, apply_here) in merges {
+            if conflicts.is_empty() {
+                for (path, present) in apply_here {
+                    apply(root, &current, &path, present)?;
                 }
             }
             std::fs::remove_dir_all(root)?;
