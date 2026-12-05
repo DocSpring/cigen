@@ -17,13 +17,10 @@ jobs:
     outputs:
       plan_clippy: ${{ steps.decide.outputs.plan_clippy }}
       hash_clippy: ${{ steps.hashes.outputs.hash_clippy }}
-      plan_fmt: ${{ steps.decide.outputs.plan_fmt }}
-      hash_fmt: ${{ steps.hashes.outputs.hash_fmt }}
-      plan_prettier: ${{ steps.decide.outputs.plan_prettier }}
-      hash_prettier: ${{ steps.hashes.outputs.hash_prettier }}
+      plan_lint: ${{ steps.decide.outputs.plan_lint }}
+      hash_lint: ${{ steps.hashes.outputs.hash_lint }}
       plan_test: ${{ steps.decide.outputs.plan_test }}
       hash_test: ${{ steps.hashes.outputs.hash_test }}
-      node_releases_prettier: ${{ steps.hashes.outputs.node_releases_prettier }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -44,8 +41,7 @@ jobs:
         set -euo pipefail
         cigen plan --github-hashes \
           --github-job clippy:clippy \
-          --github-job fmt:fmt \
-          --github-job prettier:prettier=4458b1b8b0480dc9 \
+          --github-job lint:lint \
           --github-job test:test
       shell: bash
     - name: Look up clippy
@@ -57,23 +53,14 @@ jobs:
         path: .cigen/skip-cache/clippy
         key: cigen/1/0/clippy/${{ steps.hashes.outputs.hash_clippy }}
         lookup-only: true
-    - name: Look up fmt
-      id: lookup_fmt
+    - name: Look up lint
+      id: lookup_lint
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@v4
       with:
-        path: .cigen/skip-cache/fmt
-        key: cigen/1/0/fmt/${{ steps.hashes.outputs.hash_fmt }}
-        lookup-only: true
-    - name: Look up prettier
-      id: lookup_prettier
-      if: ${{ env.ACT != 'true' }}
-      continue-on-error: true
-      uses: actions/cache/restore@v4
-      with:
-        path: .cigen/skip-cache/prettier
-        key: cigen/1/0/prettier/${{ steps.hashes.outputs.hash_prettier }}
+        path: .cigen/skip-cache/lint
+        key: cigen/1/0/lint/${{ steps.hashes.outputs.hash_lint }}
         lookup-only: true
     - name: Look up test
       id: lookup_test
@@ -98,18 +85,15 @@ jobs:
           --event "$CIGEN_EVENT" \
           --github-job clippy \
           --hit "clippy=${{ steps.lookup_clippy.outputs.cache-hit }}" \
-          --github-job fmt \
-          --hit "fmt=${{ steps.lookup_fmt.outputs.cache-hit }}" \
-          --github-job prettier \
-          --hit "prettier=${{ steps.lookup_prettier.outputs.cache-hit }}" \
+          --github-job lint \
+          --hit "lint=${{ steps.lookup_lint.outputs.cache-hit }}" \
           --github-job test \
           --hit "test=${{ steps.lookup_test.outputs.cache-hit }}" \
           --always 'build_cigen=it builds the cigen the planner runs' \
           --always 'self_check=it has no inputs to check' \
           --always 'windows=it has no inputs to check' \
           --needs clippy=build_cigen \
-          --needs fmt=build_cigen \
-          --needs prettier=build_cigen \
+          --needs lint=build_cigen \
           --needs self_check=build_cigen \
           --needs test=build_cigen
       shell: bash
@@ -134,7 +118,7 @@ jobs:
         apt-get update
         apt-get install -y nodejs npm protobuf-compiler
     - name: Restore target cache
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
         path: target/release
@@ -145,7 +129,7 @@ jobs:
         set -e
         mkdir -p .cigen/bin
         cp target/release/cigen target/release/cigen-provider-github target/release/cigen-provider-circleci .cigen/bin/
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: cigen-bin
         path: .cigen/bin
@@ -209,62 +193,7 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-  fmt:
-    runs-on: ubuntu-latest
-    container:
-      image: rust:latest
-    needs:
-    - build_cigen
-    - cigen_plan
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Download cigen binary
-      uses: actions/download-artifact@v4
-      with:
-        name: cigen-bin
-        path: .cigen/bin
-    - name: Prepare cigen binary
-      run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
-    - name: Compute source hash
-      id: compute_hash
-      run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
-        cigen hash \
-          --job fmt \
-          --base-dir . \
-          --expect "$CIGEN_EXPECT" \
-          --output job_hash \
-          --cache .cigen/cache/file-hashes.json
-      env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_fmt }}
-    - name: Prepare Node runtime for actions
-      if: ${{ env.ACT == 'true' }}
-      run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
-    - name: Install rustfmt
-      run: rustup component add rustfmt
-    - name: Format check
-      run: cargo fmt --all -- --check
-    - name: Mark the job passed
-      id: cigen_passed
-      if: ${{ success() }}
-      run: |
-        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_fmt != 'skip' && needs.build_cigen.result == 'success' }}
-    outputs:
-      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
-      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-  prettier:
+  lint:
     runs-on: ubuntu-latest
     needs:
     - build_cigen
@@ -290,16 +219,13 @@ jobs:
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
-          --job prettier \
+          --job lint \
           --base-dir . \
-          --modules-digest 4458b1b8b0480dc9 \
           --expect "$CIGEN_EXPECT" \
-          --node-releases "$CIGEN_NODE_RELEASES" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_prettier }}
-        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_prettier }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_lint }}
       shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
@@ -310,27 +236,17 @@ jobs:
           apt-get install -y nodejs npm protobuf-compiler
         fi
       shell: bash
-    - name: Install pnpm
-      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-    - name: Set up Node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-      with:
-        cache: pnpm
-        cache-dependency-path: pnpm-lock.yaml
-        check-latest: true
-        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '26' }}
-    - name: Install dependencies
-      run: pnpm install --frozen-lockfile
-      shell: bash
-    - name: Prettier check
-      run: pnpm exec prettier --check '**/*.{yml,yaml,md}'
+    - name: Spelling
+      run: sh scripts/tool typos
+    - name: Workflows
+      run: sh scripts/tool actionlint
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_prettier != 'skip' && needs.build_cigen.result == 'success' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_lint != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
@@ -473,8 +389,7 @@ jobs:
     needs:
     - build_cigen
     - clippy
-    - fmt
-    - prettier
+    - lint
     - self_check
     - test
     - windows
@@ -497,38 +412,22 @@ jobs:
       with:
         path: .cigen/skip-cache/clippy
         key: cigen/1/0/clippy/${{ needs.clippy.outputs.cigen_hash }}
-    - name: Record fmt
-      if: needs.fmt.result == 'success' && needs.fmt.outputs.cigen_passed == 'true' && needs.fmt.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    - name: Record lint
+      if: needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
-        JOB_HASH: ${{ needs.fmt.outputs.cigen_hash }}
+        JOB_HASH: ${{ needs.lint.outputs.cigen_hash }}
       run: |
         set -e
-        mkdir -p .cigen/skip-cache/fmt
-        date > ".cigen/skip-cache/fmt/$JOB_HASH"
+        mkdir -p .cigen/skip-cache/lint
+        date > ".cigen/skip-cache/lint/$JOB_HASH"
       shell: bash
-    - name: Save fmt
-      if: env.ACT != 'true' && needs.fmt.result == 'success' && needs.fmt.outputs.cigen_passed == 'true' && needs.fmt.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    - name: Save lint
+      if: env.ACT != 'true' && needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
-        path: .cigen/skip-cache/fmt
-        key: cigen/1/0/fmt/${{ needs.fmt.outputs.cigen_hash }}
-    - name: Record prettier
-      if: needs.prettier.result == 'success' && needs.prettier.outputs.cigen_passed == 'true' && needs.prettier.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      env:
-        JOB_HASH: ${{ needs.prettier.outputs.cigen_hash }}
-      run: |
-        set -e
-        mkdir -p .cigen/skip-cache/prettier
-        date > ".cigen/skip-cache/prettier/$JOB_HASH"
-      shell: bash
-    - name: Save prettier
-      if: env.ACT != 'true' && needs.prettier.result == 'success' && needs.prettier.outputs.cigen_passed == 'true' && needs.prettier.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      continue-on-error: true
-      uses: actions/cache/save@v4
-      with:
-        path: .cigen/skip-cache/prettier
-        key: cigen/1/0/prettier/${{ needs.prettier.outputs.cigen_hash }}
+        path: .cigen/skip-cache/lint
+        key: cigen/1/0/lint/${{ needs.lint.outputs.cigen_hash }}
     - name: Record test
       if: needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
@@ -550,8 +449,7 @@ jobs:
       run: |
         echo 'build_cigen: ${{ needs.build_cigen.result }}'
         echo 'clippy: ${{ needs.clippy.result }}'
-        echo 'fmt: ${{ needs.fmt.result }}'
-        echo 'prettier: ${{ needs.prettier.result }}'
+        echo 'lint: ${{ needs.lint.result }}'
         echo 'self_check: ${{ needs.self_check.result }}'
         echo 'test: ${{ needs.test.result }}'
         echo 'windows: ${{ needs.windows.result }}'

@@ -201,7 +201,9 @@ Each release's section is its GitHub release notes.
   `continue-on-error: false`, where it used to generate `'false'`, which GitHub refuses as an invalid workflow file.
 - The `services` module runs Postgres, Redis or MySQL beside the job as service containers, waits for each to accept
   connections, and sets the variables a job connects with (`PGHOST`, `REDIS_URL`, `DATABASE_URL` and the rest; MySQL
-  gets `~/.my.cnf`). A version or image change reruns the job.
+  gets `~/.my.cnf`). `database_url` names the variable the database URL goes in, or `false` for none (Rails' parallel
+  tests give each worker its own database, which a `DATABASE_URL` would override). A version or image change reruns the
+  job.
 - A job's `services:` must name a service defined under the top-level `services`. `cigen validate` reports one that
   isn't, and says to use the `services` module when another job's module adds that name.
 - `cigen validate` expands each job's modules for every provider, as `generate` does, so it reports what used to fail
@@ -227,9 +229,11 @@ Each release's section is its GitHub release notes.
   GitHub, only under a trigger that runs its own ref's code). The CircleCI download is checked against pinned
   checksums. A setup that fails compiles without kache, and a change to the version or a `.kache.toml` reruns the job.
 - The `ruby` module installs Ruby (`ruby/setup-ruby` on GitHub, the job's `cimg/ruby` image on CircleCI, whose tag must
-  be an exact version), runs a frozen `bundle install` and caches the gems, keyed by the Ruby that runs, the OS release
-  and the lockfile. Gems are saved on GitHub only under a trigger that runs its own ref's code, and on CircleCI each
-  branch saves under its own name, so `save_branch` never restores another branch's gems. `.ruby-version`,
+  be an exact version), runs a frozen `bundle install` and caches the gems, keyed by the Ruby that runs, the OS release,
+  the Bundler groups and the lockfile. `without`, `with` and `only` set `BUNDLE_WITHOUT`, `BUNDLE_WITH` and
+  `BUNDLE_ONLY`, and the key also names those the job sets in its own `env:` and Bundler's local config, so gems installed for one set of groups
+  never restore into another. Gems are saved on GitHub only under a trigger that runs its own ref's code, and on
+  CircleCI each branch saves under its own name, so `save_branch` never restores another branch's gems. `.ruby-version`,
   `.tool-versions`, `Gemfile`, the lockfile, `.bundle/config` and the gemspecs (path gems' too) are inputs. A nightly
   Ruby (`head`) or `system` is refused, since it changes under one name.
 

@@ -115,6 +115,13 @@ Changing a link's target reruns the job, even when the target is outside the job
 directory stopped `cigen hash` ("Is a directory"), so every job whose inputs included one failed (#97). A link that
 leaves the project or dangles now hashes instead of failing.
 
+## A false skip fixed
+
+**A job that needs a job without `inputs`.** Such a job, whether it needs it directly or through other jobs, now always
+runs, on GitHub, on CircleCI and in `cigen replay`. The job without inputs runs on every commit, so what it hands on can
+change while the dependent's own hash stays the same; in 0.2.0 the dependent could skip on a stale result. A need on the
+`cigen_install` job doesn't count. Give the needed job `inputs` and both skip again.
+
 ## The node module follows patches and local packages
 
 The `node` module now hashes the files that `package.json` and `pnpm-workspace.yaml` point the install at, wherever they
@@ -165,6 +172,7 @@ and step `env` values may be numbers or booleans. The full list is in the
   an `if:` with `failure()`, `always()` or `cancelled()`) still start one, and every job the first four need runs on
   every commit. Giving a job inputs, or a cigen `matrix:` in place of GitHub's, lets its needs skip. A job that a
   Windows job needs can check its own pass with `skip: in_job`.
+- A job that needs a job without `inputs`, directly or through other jobs, always runs, on both providers.
 - On CircleCI, some jobs always run, and so does every job that needs one: a job that uses `<< pipeline.id >>` or
   `<< pipeline.number >>`, picks its executor with a pipeline value or uses an orb you haven't listed as reading no
   pipeline values, and a few other uses ([skipping on CircleCI](/docs/skipping/#on-circleci)). CircleCI's cache is

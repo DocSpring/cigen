@@ -16,11 +16,12 @@ jobs:
 
 ## Parameters
 
-| Parameter  | Default | Meaning                                                                    |
-| ---------- | ------- | -------------------------------------------------------------------------- |
-| `postgres` | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `redis`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `mysql`    | none    | a version (the official image's tag), or `{ version \| image, name, env }` |
+| Parameter      | Default        | Meaning                                                                    |
+| -------------- | -------------- | -------------------------------------------------------------------------- |
+| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
+| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none               |
 
 List at least one. Each takes a version, such as `'17'`, or a mapping:
 
@@ -55,6 +56,13 @@ them, else as root. The `mysql` client takes no user from the environment (witho
 as `runner`), so the module writes `~/.my.cnf`: the user, password, host and port under `[client]`, which every MySQL
 client reads, and the database under `[mysql]`. A plain `mysql -e 'select 1'` connects. The user, password and database go into `DATABASE_URL` and a shell line, so they're limited to
 letters, digits, `.`, `_` and `-`. With both `postgres` and `mysql`, neither sets `DATABASE_URL`.
+
+`database_url` names the variable the one database's URL goes in, such as `TEST_DATABASE_URL`, and `false` sets none.
+Rails' parallel tests need `false`: Rails gives each test worker its own database (`app_test-0`, `app_test-1`), and a
+`DATABASE_URL` overrides `config/database.yml` for every worker, so they all share one. The other variables (`PGHOST`
+and the rest) are set either way. A name is an error when the job doesn't have exactly one database (no URL would go
+in it), when the module already sets it (`REDIS_URL`, `PGHOST` and the rest), or when the CI system or the shell does
+(`PATH`, `HOME`, `CI`, `GITHUB_*`, `RUNNER_*`, `CIRCLE_*`, `ACTIONS_*`).
 
 The host is `127.0.0.1` rather than `localhost`, which the MySQL client takes to mean a local socket.
 
