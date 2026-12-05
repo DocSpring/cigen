@@ -587,6 +587,9 @@ skip.
 
 #### Resolving a Rust channel once per pipeline (known problem 31)
 
+Built as designed below, with the toolchain check; STATUS.md (known problem 31) says what it does and its limits,
+including a CircleCI `parallelism` job, whose recorder can't check the toolchain. The design is kept as the record.
+
 Every `cigen hash` that meets a floating Rust channel fetches `dist/channel-rust-<channel>.toml.sha256` from
 `static.rust-lang.org` (5 seconds, once per process). Under the planner that's the plan job and then each job's own
 hash step, so:
