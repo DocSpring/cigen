@@ -138,3 +138,35 @@ fn a_needed_job_never_takes_the_dependents_matrix_entry() {
         "a needed job's matrix image must not be filled from the dependent's entry"
     );
 }
+
+#[test]
+fn moving_one_matrix_entrys_image_reruns_only_that_entry() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        &workflow(
+            "github",
+            "  test:\n    image: ubuntu-latest\n    inputs: ['src/**']\n    github:\n      \
+             container: '${{ matrix.image }}'\n      strategy:\n        matrix:\n          \
+             image: [rust:1.90, rust:1.91]\n    steps:\n      - run: echo test\n",
+        ),
+    )
+    .write("src/lib.rs", "one\n");
+    repo.commit("initial");
+    let dir = tempfile::tempdir().unwrap();
+    let before = digests(
+        dir.path(),
+        "before.json",
+        &[("rust:1.90", A), ("rust:1.91", A)],
+    );
+    let moved = digests(
+        dir.path(),
+        "moved.json",
+        &[("rust:1.90", A), ("rust:1.91", B)],
+    );
+    let old = ["--matrix", r#"{"image":"rust:1.90"}"#];
+    let new = ["--matrix", r#"{"image":"rust:1.91"}"#];
+    assert_eq!(hash(&repo, &before, &old), hash(&repo, &moved, &old));
+    assert_ne!(hash(&repo, &before, &new), hash(&repo, &moved, &new));
+    assert_ne!(hash(&repo, &before, &old), hash(&repo, &before, &new));
+}

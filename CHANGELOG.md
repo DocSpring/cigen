@@ -35,7 +35,8 @@ Each release's section is its GitHub release notes.
   `services`, a `circleci:` block's `docker` images and the `services` module's images. cigen asks each image's
   registry which digest a tag points to now (an anonymous manifest `HEAD`, which Docker Hub doesn't count as a pull),
   so a new image under the same tag reruns the job (known problem 1). An image pinned by digest isn't looked up. An
-  image from `${{ matrix.<key> }}` is filled in from the job's matrix entry; any other expression runs the job every
+  image from `${{ matrix.<key> }}` is filled in from the job's matrix entry, and one from a CircleCI pipeline value
+  (`postgres:<< pipeline.parameters.pg >>`) from the value the job uses; any other expression runs the job every
   time. `cigen replay` counts a job with an image tag as running on every commit, since no registry keeps a tag's
   past digests; `--assume-fixed-images` gives the upper bound. See
   [Skipping: moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).

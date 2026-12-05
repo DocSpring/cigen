@@ -625,7 +625,9 @@ until it's pinned by digest, and the warning says so. Later: credentials, such a
   reference).
 - **GitHub with `skip: in_job`:** the runner pulls the container before any step, so the hash step resolves the tag
   moments after the pull. If the tag moves in those seconds, the job runs on the old image and records a pass for the
-  new digest, and the next run on the new image can skip. skipping.md says so plainly: `skip: planner` is the fix.
+  new digest, and the next run on the new image can skip. skipping.md says so plainly. The first PR leaves this window
+  open under the planner too (pinning by digest closes it); the planner's outputs above, in the second PR, close it
+  there, and `skip: planner` becomes the fix skipping.md names.
 - **CircleCI:** the setup job's `cigen plan` resolves each planned job's images and writes each into `planned.yml` as
   `<name>@sha256:<digest>`, which CircleCI accepts ("You can specify image versions using tags or digest", from its
   configuration reference). The job then runs exactly the image it was hashed with. The `node` and `ruby` modules keep

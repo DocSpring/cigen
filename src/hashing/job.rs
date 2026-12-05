@@ -43,8 +43,8 @@ pub struct JobHash {
     /// (`node_release_<digest>` → `22.12.0`).
     #[serde(skip)]
     pub release_outputs: std::collections::BTreeMap<String, String>,
-    /// The image references the job runs in or beside that name a tag (`rust:latest`), not a
-    /// digest: their digests were resolved, and can move.
+    /// The image references that name a tag (`rust:latest`), not a digest, that the job and the
+    /// jobs it needs run in or beside: their digests were resolved, and can move.
     #[serde(skip)]
     pub image_tags: Vec<String>,
 }

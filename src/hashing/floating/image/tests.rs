@@ -35,6 +35,24 @@ fn references_parse_the_way_docker_reads_them() {
         parsed("localhost/team/app"),
         strings("localhost", "team/app", "latest")
     );
+    // Docker Hub's other names, with `library/` for an official image.
+    for name in ["docker.io", "index.docker.io", "registry.hub.docker.com"] {
+        assert_eq!(
+            parsed(&format!("{name}/rust:1.91")),
+            strings(DOCKER_HUB, "library/rust", "1.91"),
+            "{name}"
+        );
+        assert_eq!(
+            parsed(&format!("{name}/library/rust")),
+            strings(DOCKER_HUB, "library/rust", "latest"),
+            "{name}"
+        );
+        assert_eq!(
+            parsed(&format!("{name}/cimg/node:22.12.0")),
+            strings(DOCKER_HUB, "cimg/node", "22.12.0"),
+            "{name}"
+        );
+    }
     // A port isn't a tag.
     assert_eq!(
         parsed("registry.example.com:5000/app"),
@@ -44,8 +62,19 @@ fn references_parse_the_way_docker_reads_them() {
 
 #[test]
 fn a_digest_is_exact_and_garbage_is_an_error() {
-    assert_eq!(ImageRef::parse("postgres:17@sha256:abc").unwrap(), None);
-    assert_eq!(ImageRef::parse("redis@sha256:abc").unwrap(), None);
+    let hex = "0123456789abcdef".repeat(4);
+    assert_eq!(
+        ImageRef::parse(&format!("postgres:17@sha256:{hex}")).unwrap(),
+        None
+    );
+    assert_eq!(
+        ImageRef::parse(&format!("redis@sha256:{hex}")).unwrap(),
+        None
+    );
+    // Only a whole sha256 digest is exact: anything else is an error, so the job runs.
+    assert!(ImageRef::parse("foo@bar").is_err());
+    assert!(ImageRef::parse("redis@sha256:abc").is_err());
+    assert!(ImageRef::parse(&format!("redis@sha512:{hex}")).is_err());
     assert!(ImageRef::parse("Rust:latest").is_err(), "uppercase");
     assert!(ImageRef::parse("rust:").is_err(), "an empty tag");
     assert!(ImageRef::parse("").is_err());
@@ -97,8 +126,9 @@ fn a_digest_pinned_image_resolves_to_itself_from_every_source() {
             channels: Default::default(),
         },
     ] {
-        let resolution = resolve("redis@sha256:abc", &source);
-        assert_eq!(resolution.value, "redis@sha256:abc");
+        let reference = format!("redis@sha256:{}", "a".repeat(64));
+        let resolution = resolve(&reference, &source);
+        assert_eq!(resolution.value, reference);
     }
 }
 

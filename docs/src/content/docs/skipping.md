@@ -310,15 +310,23 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
 - The lookup is a manifest `HEAD` request with an anonymous token, as the OCI distribution spec describes. Docker Hub,
   GitHub's container registry and other registries that follow the spec answer it for a public image, and Docker Hub
   doesn't count it as a pull.
-- An image pinned by digest (`rust:latest@sha256:…`) is exact and isn't looked up.
+- An image pinned by digest (`rust:latest@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
+  error, and the job runs every time.
+- `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
+  (`docker.io/rust` is `library/rust`).
 - Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved.
-- Each reference is looked up once per `cigen hash`, with a 5-second timeout.
-- If the lookup fails (no network, a missing tag, or a private image, which needs credentials cigen doesn't send yet),
-  the hash step warns and the job runs every time. Pin a private image by digest to let its job skip.
-- An image from `${{ matrix.<key> }}` is filled in from the job's matrix entry. Any other expression
-  (`${{ vars.IMAGE }}`, `${{ inputs.image }}`) names a value cigen can't see, so the job runs every time, with a
-  warning. An image from a CircleCI pipeline value (`<< pipeline.parameters.image >>`) is hashed with the job's other
-  pipeline values.
+- Each reference is looked up once per `cigen hash`, with a 5-second timeout, over IPv4 first: a runner whose IPv6
+  route drops traffic would otherwise spend the whole timeout on it. If IPv4 can't connect, the lookup tries again over
+  any address.
+- Only a `200` answer with a `Docker-Content-Digest` header gives a digest. If the lookup fails (no network, a
+  missing tag, a rate limit, or a private image, which needs credentials cigen doesn't send yet), the hash step warns
+  and the job runs every time, whatever digest a refusal names. Pin a private image by digest to let its job skip.
+- An image from `${{ matrix.<key> }}` is filled in from the job's own matrix entry, never a dependent's. Any other
+  expression (`${{ vars.IMAGE }}`, `${{ inputs.image }}`) names a value cigen can't see, so the job runs every time,
+  with a warning.
+- An image from a CircleCI pipeline value (`postgres:<< pipeline.parameters.pg >>`) is filled in from the value the
+  job uses, and the tag it names is resolved like any other, so a tag that moves under the same value reruns the job.
+  A value the hash step wasn't given, or another kind of `<< >>` value, runs the job every time.
 - The job pulls its image before its hash step asks the registry, so a tag that moves in the seconds between the two
   records a pass under the new image's digest for a run on the old one. Under [the planner](#the-planner) a tag that
   moves between the plan and the job gives the job a hash of its own: it runs, and records its pass under that hash.

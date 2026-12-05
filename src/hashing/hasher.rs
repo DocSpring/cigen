@@ -28,6 +28,8 @@ pub(super) struct JobHasher<'a, 'f> {
     /// The GitHub matrix entry of the job being explained (`--matrix`), for its images only:
     /// a job it needs runs no entry of it.
     github_entry: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The image tags (not digests) of every job hashed so far, the needed jobs' included.
+    image_tags: std::collections::BTreeSet<String>,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -41,6 +43,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             chain: Vec::new(),
             pipeline: &super::pipeline::NONE,
             github_entry: None,
+            image_tags: Default::default(),
         }
     }
 
@@ -99,11 +102,16 @@ impl<'a, 'f> JobHasher<'a, 'f> {
     fn instances_digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
         let (base_dir, chain, pipeline) = (self.base_dir, &self.chain, self.pipeline);
         let files = &mut *self.files;
-        super::matrix::instances_digest(self.config, job_id, |config| {
+        let mut image_tags = std::collections::BTreeSet::new();
+        let digest = super::matrix::instances_digest(self.config, job_id, |config| {
             let mut hasher = JobHasher::new(config, base_dir, files).with_pipeline_values(pipeline);
             hasher.chain = chain.clone();
-            Ok(hasher.compute(job_id, None, None)?.0)
-        })
+            let digest = hasher.compute(job_id, None, None)?.0;
+            image_tags.append(&mut hasher.image_tags);
+            Ok(digest)
+        });
+        self.image_tags.append(&mut image_tags);
+        digest
     }
 
     fn enter(&mut self, job_id: &str) -> Result<()> {
@@ -196,7 +204,6 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // What each floating pin resolves to now: a new release changes the hash.
         let mut node_releases = std::collections::BTreeMap::new();
         let mut release_outputs = std::collections::BTreeMap::new();
-        let mut image_tags = Vec::new();
         for pin in &derived.floating {
             let resolution = super::floating::resolve(pin);
             if let Some(release) = &resolution.release {
@@ -208,7 +215,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             if pin.toolchain == super::floating::IMAGE
                 && !matches!(super::floating::ImageRef::parse(&pin.channel), Ok(None))
             {
-                image_tags.push(pin.channel.clone());
+                self.image_tags.insert(pin.channel.clone());
             }
             hasher.update(b"\0floating\0");
             hasher.update(pin.toolchain.as_bytes());
@@ -255,7 +262,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             hash: hex::encode(&digest),
             node_releases,
             release_outputs,
-            image_tags,
+            image_tags: self.image_tags.iter().cloned().collect(),
         };
         Ok((digest, explained))
     }
