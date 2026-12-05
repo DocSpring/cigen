@@ -419,6 +419,18 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused, one lookup per job. Under a merge queue, a changed job runs on the pull request, in the queue and on
   `main` (see [merge queues](#merge-queues)).
+- **Untrusted code can write to the cache.** Passes in the GitHub Actions cache are only as safe as every workflow in
+  the repository, cigen's or not. A workflow that runs a pull request's code under `pull_request_target`,
+  `issue_comment` or `workflow_run` runs it in the default branch's cache scope, and that code can save to the cache
+  directly (publicly described as GitHub Actions cache poisoning), including a pass key `main` would skip on. cigen's
+  own steps never save under those triggers, but they can't stop other code. If any workflow does that, keep passes in
+  an [HTTP pass store](#an-http-pass-store) with `skip: planner`: its server refuses passes from those triggers. cigen
+  only sees its own workflows: `cigen generate` warns when one of them has such a trigger and a job checks out the pull
+  request's code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`,
+  `github.event.pull_request.merge_commit_sha`, `github.head_ref`, `github.event.workflow_run.head_sha` or
+  `head_branch`, or a `refs/pull/` or `pull/` ref) while any job keeps its passes in the cache. It doesn't see a `run:`
+  step that checks the code out itself (`gh pr checkout`, `git fetch origin pull/<n>/head`), or a workflow of cigen's
+  that another workflow calls (`workflow_call`) from one of those triggers.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.

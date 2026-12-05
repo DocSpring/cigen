@@ -148,9 +148,12 @@ generating again changes nothing.
 
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
-With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and the
-warnings, each with a code. `workflow_size` means a GitHub workflow is over 90% of the 512,000 bytes GitHub allows a
-workflow file ([Skipping](/docs/skipping/#installing-cigen-on-the-runner)); a workflow over the limit fails generation. A failure prints [errors as JSON](#errors-as-json).
+With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
+warnings, each with a stable code: `untrusted_checkout`, a workflow that keeps passes in the GitHub Actions cache and
+checks out a pull request's code on a trigger that runs untrusted code (see [skipping](/docs/skipping/)), and
+`workflow_size`, a GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file
+([skipping](/docs/skipping/#installing-cigen-on-the-runner)); a workflow over the limit fails generation. Providers
+report errors only. A failure prints [errors as JSON](#errors-as-json).
 
 ```json
 {
