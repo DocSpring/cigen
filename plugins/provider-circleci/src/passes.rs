@@ -107,7 +107,16 @@ fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String 
             shell_quote(&literal(&job.matrix_entry))
         ));
     }
+    if !job.modules_digest.is_empty() {
+        command.push_str(&format!(" --toolchains \"{}\"", toolchains_file(job)));
+    }
     command
+}
+
+/// Where a job with modules writes its Rust channels and the manifests it hashed
+/// (`cigen hash --toolchains`), for `cigen check-toolchains` before it records.
+fn toolchains_file(job: &JobDefinition) -> String {
+    format!("${{TMPDIR:-/tmp}}/cigen/toolchains/{}.json", job.id)
 }
 
 /// `value` with each `<<` escaped as `\<<`, which CircleCI turns back into `<<` when it compiles
@@ -151,10 +160,21 @@ pub(crate) fn hash_step(job: &JobDefinition, context: &CircleciContext) -> Value
     run_step("Hash inputs", &command, None)
 }
 
-/// After every step succeeded: the pass record, unless this is a fork build.
-pub(crate) fn record_steps(job: &JobDefinition) -> Vec<Value> {
+/// After every step succeeded: the pass record, unless this is a fork build. With
+/// `check_toolchains` (a job with modules that records itself), only when the Rust toolchains
+/// it installed are the ones its hash covered (`cigen check-toolchains`); otherwise it halts
+/// with its result kept, records nothing, and runs again next time.
+pub(crate) fn record_steps(job: &JobDefinition, check_toolchains: bool) -> Vec<Value> {
+    let check = if check_toolchains {
+        format!(
+            "if ! cigen check-toolchains \"{}\"; then\n  circleci step halt\n  exit 0\nfi\n",
+            toolchains_file(job)
+        )
+    } else {
+        String::new()
+    };
     let command = format!(
-        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
+        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\n{check}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
         job.id
     );
     let mut save = Mapping::new();

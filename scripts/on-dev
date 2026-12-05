@@ -10,6 +10,7 @@
 #   scripts/on-dev fetch <path>...    copy paths back from the copy there (after a golden refresh, say)
 #   scripts/on-dev sync               only copy the checkout there
 #   scripts/on-dev clean              delete this checkout's copy and its target/ there
+#   scripts/on-dev clean --merged     delete the copies of every worktree merged into origin/main, and of gone ones
 #
 # Each command copies the checkout (the one the current directory is in: the main one or a worktree) to
 # /opt/code/cigen/checkouts/<machine>-<name> on the box, with its own target/ that stays warm between runs, takes a
@@ -27,11 +28,12 @@
 set -eu
 
 die() { echo "scripts/on-dev: $*" >&2; exit 1; }
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -gt 0 ] || usage
 
 dir=$(git rev-parse --show-toplevel)
-name="$(hostname -s 2> /dev/null || hostname)-$(basename "$dir")"
+machine=$(hostname -s 2> /dev/null || hostname)
+name="$machine-$(basename "$dir")"
 config=${CIGEN_DEV_HOST:-$(grep -v '^[[:space:]]*\(#\|$\)' "$dir/.dev-host" 2> /dev/null || true)}
 [ -n "$config" ] || die "no build box: write .dev-host at the checkout's root (internal_docs/REMOTE_BUILDS.md), or run \`$*\` on this machine"
 pool=$(printf '%s\n' "$config" | awk '$1 == "pool" {print $2; exit}')
@@ -89,6 +91,8 @@ sync() {
   # would then skip recompiling the file. Never .git (a worktree's .git is a file that points at this machine).
   rsync -rlpD --checksum --delete-after --filter=':- .gitignore' --exclude=.git --exclude=node_modules \
     "$dir/" "$at$copy/"
+  # Whose copy it is, for `clean --merged`: this machine, and the worktree's path (after rsync, which deletes it).
+  on "printf '%s\\n' $(quote "$machine" "$dir") > '$copy/.on-dev-owner'"
 }
 
 # Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own, in a
@@ -169,6 +173,11 @@ case $1 in
     for host in $(printf '%s\n' "$boxes" | awk '{print $1}'); do sync; done
     exit ;;
   clean)
+    if [ "${2:-}" = --merged ]; then
+      . "$(dirname "$0")/on-dev-clean"
+      prune_merged
+      exit
+    fi
     for host in $(printf '%s\n' "$boxes" | awk '{print $1}'); do place; on "rm -rf '$copy'"; done
     exit ;;
   fetch)
