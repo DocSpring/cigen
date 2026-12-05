@@ -41,6 +41,16 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             meaning: "Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`",
         },
         Parameter {
+            name: "with",
+            default: "`[]`",
+            meaning: "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]`",
+        },
+        Parameter {
+            name: "only",
+            default: "`[]`",
+            meaning: "install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`",
+        },
+        Parameter {
             name: "path",
             default: "`.`",
             meaning: "the directory holding the `Gemfile`",
@@ -79,6 +89,10 @@ struct Params {
     cache: bool,
     #[serde(default)]
     without: Vec<String>,
+    #[serde(default)]
+    with: Vec<String>,
+    #[serde(default)]
+    only: Vec<String>,
     #[serde(default = "dot")]
     path: String,
     #[serde(default = "main")]
@@ -103,6 +117,8 @@ struct Ruby {
     install: bool,
     cache: bool,
     without: Vec<String>,
+    with: Vec<String>,
+    only: Vec<String>,
     /// The Gemfile and its lockfile, relative to the project root.
     gemfile: String,
     lockfile: String,
@@ -131,8 +147,17 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             "`cache: true` caches what `bundle install` installs; set `install: true`, or `cache: false`"
         );
     }
-    for group in &params.without {
-        shell::check_token("without", group, "")?;
+    for (name, groups) in [
+        ("without", &params.without),
+        ("with", &params.with),
+        ("only", &params.only),
+    ] {
+        for group in groups {
+            shell::check_token(name, group, "")?;
+        }
+    }
+    if !params.only.is_empty() && !(params.with.is_empty() && params.without.is_empty()) {
+        bail!("`only` names every group to install; set `only`, or `with` and `without`, not both");
     }
     shell::check_token("save_branch", &params.save_branch, "/")?;
     let path_gems = match std::fs::read_to_string(root.join(&lockfile)) {
@@ -146,6 +171,8 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         install: params.install,
         cache: params.cache,
         without: params.without,
+        with: params.with,
+        only: params.only,
         gemfile,
         lockfile,
         path_gems,
@@ -180,6 +207,8 @@ impl Module for Ruby {
             "install": self.install,
             "cache": self.cache,
             "without": self.without,
+            "with": self.with,
+            "only": self.only,
             "gemfile": self.gemfile,
             "lockfile": self.lockfile,
             "path_gems": self.path_gems,

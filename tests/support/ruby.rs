@@ -41,7 +41,7 @@ pub fn fakes(sim: &mut Simulator, version: &str) {
     .unwrap()
     .provide_command(
         "bundle",
-        "if [ \"$1\" = install ]; then\n  if [ -n \"${BUNDLE_PATH:-}\" ] && [ -f \"$BUNDLE_PATH/rake\" ]; then echo \"gems restored: $(cat \"$BUNDLE_PATH/rake\")\"; fi\n  if [ -n \"${BUNDLE_PATH:-}\" ]; then mkdir -p \"$BUNDLE_PATH\" && echo \"built for $(ruby -e x)\" > \"$BUNDLE_PATH/rake\"; fi\nfi\necho \"bundle $* FROZEN=${BUNDLE_FROZEN:-unset} WITHOUT=${BUNDLE_WITHOUT:-unset}\"\n",
+        "if [ \"$1\" = install ]; then\n  if [ -n \"${BUNDLE_PATH:-}\" ] && [ -f \"$BUNDLE_PATH/rake\" ]; then echo \"gems restored: $(cat \"$BUNDLE_PATH/rake\")\"; fi\n  if [ -n \"${BUNDLE_PATH:-}\" ]; then mkdir -p \"$BUNDLE_PATH\" && echo \"built for $(ruby -e x)\" > \"$BUNDLE_PATH/rake\"; fi\nfi\necho \"bundle $* FROZEN=${BUNDLE_FROZEN:-unset} WITHOUT=${BUNDLE_WITHOUT:-unset} WITH=${BUNDLE_WITH:-unset} ONLY=${BUNDLE_ONLY:-unset}\"\n",
     )
     .unwrap();
 }

@@ -81,7 +81,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest bc762080e6f0ac23 \
+          --modules-digest dab98333aae72725 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -114,14 +114,15 @@ jobs:
         echo 'BUNDLE_WITHOUT=development' >> "$GITHUB_ENV"
         echo "ruby=$(ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM')" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        echo "groups=$(printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}" | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: ruby_api
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Restore gems
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-${{ hashFiles('api/Gemfile.lock') }}
+        key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-${{ hashFiles('api/Gemfile.lock') }}
         path: api/vendor/bundle
-        restore-keys: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-
+        restore-keys: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-
       id: ruby_gems_api
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install gems
@@ -130,7 +131,7 @@ jobs:
     - name: Save gems
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-${{ hashFiles('api/Gemfile.lock') }}
+        key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-${{ hashFiles('api/Gemfile.lock') }}
         path: api/vendor/bundle
       if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems_api.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: cd api && bundle exec rake test
@@ -228,7 +229,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest f7b42180f0c993ab \
+          --modules-digest 01ed49877bc89c86 \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -258,14 +259,15 @@ jobs:
         echo 'BUNDLE_FROZEN=true' >> "$GITHUB_ENV"
         echo "ruby=$(ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM')" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        echo "groups=$(printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}" | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: ruby
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Restore gems
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-${{ hashFiles('Gemfile.lock') }}
+        key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-${{ hashFiles('Gemfile.lock') }}
         path: vendor/bundle
-        restore-keys: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-
+        restore-keys: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-
       id: ruby_gems
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install gems
@@ -274,7 +276,7 @@ jobs:
     - name: Save gems
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        key: ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-${{ hashFiles('Gemfile.lock') }}
+        key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-${{ hashFiles('Gemfile.lock') }}
         path: vendor/bundle
       if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: bundle exec rspec

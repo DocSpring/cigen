@@ -3,7 +3,7 @@ use crate::github_events::recording_event;
 use crate::modules::ruby::expand::SETUP_RUBY;
 use crate::modules::steps::{CACHE_RESTORE, CACHE_SAVE};
 
-const KEY: &str = "ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-all-";
+const KEY: &str = "ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-";
 
 #[test]
 fn github_caches_the_gems_and_saves_only_under_a_trusted_trigger() {
@@ -23,6 +23,13 @@ fn github_caches_the_gems_and_saves_only_under_a_trusted_trigger() {
     assert!(before[1].contains("echo 'BUNDLE_FROZEN=true' >> \"$GITHUB_ENV\""));
     assert!(before[1].contains("echo \"ruby=$(ruby -e"), "{}", before[1]);
     assert!(before[1].contains("/etc/os-release"), "{}", before[1]);
+    assert!(
+        before[1].contains(
+            "echo \"groups=$(printf '%s\\n' \"BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}\" | cksum | cut -d ' ' -f 1)\" >> \"$GITHUB_OUTPUT\""
+        ),
+        "the key names the groups the job's own env sets\n{}",
+        before[1]
+    );
     let key = format!("{KEY}${{{{ hashFiles('Gemfile.lock') }}}}");
     assert_eq!(
         before[2],
@@ -95,7 +102,14 @@ fn github_keys_the_cache_by_path_and_groups() {
         .expand("github")
         .unwrap();
     let before = summary(&expansion.before);
-    let prefix = "ruby-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-without:development-";
+    let prefix = "ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-";
+    assert!(
+        before[1].contains(
+            "printf '%s\\n' \"BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}\""
+        ),
+        "the module's own groups go in the key as set\n{}",
+        before[1]
+    );
     assert!(
         before[2].contains(&format!(
             "\"key\":\"{prefix}${{{{ hashFiles('api/Gemfile.lock') }}}}\",\"path\":\"api/vendor/bundle\""
