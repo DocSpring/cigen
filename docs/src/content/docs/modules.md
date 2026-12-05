@@ -383,12 +383,17 @@ workflows:
 | `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                |
 | `cache`       | `true`                                                                                                | cache the installed gems                                                                                     |
 | `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                      |
+| `with`        | `[]`                                                                                                  | optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]`                       |
+| `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`   |
 | `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                          |
 | `save_branch` | `main`                                                                                                | on CircleCI, the only branch whose saved gems other branches restore                                         |
 
-The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the groups left out and
-the lockfile, so gems built for one Ruby never load in another. They're saved right after the install, before the job's
-own steps run.
+The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the Bundler groups and
+the lockfile, so gems built for one Ruby never load in another, and gems installed for one set of groups never restore
+into a job that installs another. The groups are `without`, `with` and `only`, else the `BUNDLE_WITHOUT`, `BUNDLE_WITH`
+or `BUNDLE_ONLY` the job sets in its own `env:`, and Bundler's local config (`.bundle/config` in `path`), which Bundler
+reads before the environment. `only` can't be combined with `with` or `without`. They're saved right
+after the install, before the job's own steps run.
 
 On GitHub Actions it uses `ruby/setup-ruby`, pinned to a commit, and caches with `actions/cache`, saving only under a
 trigger that runs its own ref's code: `pull_request_target`, `issue_comment` and `workflow_run` can build a pull
