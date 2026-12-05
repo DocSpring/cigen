@@ -5,8 +5,7 @@ use serde::Serialize;
 use std::fmt::Display;
 use std::sync::Mutex;
 
-/// One warning: a stable code (`always_runs`, or a provider's own diagnostic code) and what it
-/// says.
+/// One warning: a stable code (a provider's own diagnostic code) and what it says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Warning {
     pub code: String,
@@ -19,6 +18,11 @@ static COLLECTED: Mutex<Option<Vec<Warning>>> = Mutex::new(None);
 /// From now on, collect warnings instead of printing them.
 pub fn collect_warnings() {
     *COLLECTED.lock().expect("the warnings lock") = Some(Vec::new());
+}
+
+/// Whether warnings are being collected: a command is printing JSON.
+pub fn collecting() -> bool {
+    COLLECTED.lock().expect("the warnings lock").is_some()
 }
 
 /// The warnings collected so far, emptied.

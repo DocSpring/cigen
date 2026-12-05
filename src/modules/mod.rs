@@ -127,7 +127,8 @@ pub fn spec(name: &str) -> Result<&'static ModuleSpec> {
     find(name).map_err(|problem| anyhow::anyhow!("{problem}"))
 }
 
-fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
+/// The module registered as `name`, or the problem, with the closest name as its suggestion.
+pub fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
     if let Some(spec) = REGISTRY.iter().find(|spec| spec.name == name) {
         return Ok(spec);
     }

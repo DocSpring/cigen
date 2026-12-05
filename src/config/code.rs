@@ -3,10 +3,24 @@
 
 use serde::Serialize;
 
-/// The kind of a config error (or `error`, for any other failure).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorCode {
+/// Declares the codes once, so the enum and [`ErrorCode::ALL`] can't drift apart.
+macro_rules! error_codes {
+    ($($(#[$doc:meta])* $variant:ident,)*) => {
+        /// The kind of a config error (or `error`, for any other failure).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum ErrorCode {
+            $($(#[$doc])* $variant,)*
+        }
+
+        impl ErrorCode {
+            /// Every code, in the order the docs list them.
+            pub const ALL: &[ErrorCode] = &[$(Self::$variant,)*];
+        }
+    };
+}
+
+error_codes! {
     /// No config at the path given, or none in the project
     ConfigNotFound,
     /// Both a cigen.yml and a .cigen/ directory
@@ -67,46 +81,13 @@ pub enum ErrorCode {
     UnknownModuleParameter,
     /// A module whose parameters, project files or order in `modules:` are wrong
     InvalidModule,
-    /// Any other failure (a provider, the file system, the network)
+    /// A provider plugin's own error, with its code in `provider_code`
+    ProviderError,
+    /// Any other failure (the file system, the network)
     Error,
 }
 
 impl ErrorCode {
-    /// Every code, in the order the docs list them.
-    pub const ALL: &[ErrorCode] = &[
-        Self::ConfigNotFound,
-        Self::BothLayouts,
-        Self::Unreadable,
-        Self::InvalidYaml,
-        Self::MatrixValueRewritten,
-        Self::NotAMapping,
-        Self::NonStringKey,
-        Self::InvalidFileName,
-        Self::DefinedTwice,
-        Self::MissingConfigFile,
-        Self::UnknownKey,
-        Self::InvalidValue,
-        Self::NoProvider,
-        Self::UnknownProvider,
-        Self::ReservedName,
-        Self::UnknownJob,
-        Self::NoJobs,
-        Self::NeedsItself,
-        Self::UnknownNeed,
-        Self::MatrixAndStrategy,
-        Self::InvalidCondition,
-        Self::UnsupportedCondition,
-        Self::InvalidInput,
-        Self::UnknownInputGroup,
-        Self::InsecurePassStore,
-        Self::UnusedPassStore,
-        Self::NoPlanner,
-        Self::UnknownModule,
-        Self::UnknownModuleParameter,
-        Self::InvalidModule,
-        Self::Error,
-    ];
-
     /// The code as it's written in JSON.
     pub fn name(self) -> String {
         serde_json::to_value(self)
@@ -154,6 +135,7 @@ mod tests {
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",
+        "provider_error",
         "error",
     ];
 
@@ -161,6 +143,20 @@ mod tests {
     fn every_code_keeps_its_name() {
         let names: Vec<String> = ErrorCode::ALL.iter().map(|code| code.name()).collect();
         assert_eq!(names, NAMES);
+    }
+
+    /// The docs' table lists every code, in order.
+    #[test]
+    fn the_cli_docs_list_every_code() {
+        let docs = include_str!("../../docs/src/content/docs/cli.md");
+        let section = &docs[docs.find("## Errors as JSON").expect("the section")..];
+        let listed: Vec<&str> = section
+            .lines()
+            .take_while(|line| !line.starts_with("## ") || line.starts_with("## Errors"))
+            .filter_map(|line| line.strip_prefix("| `"))
+            .filter_map(|line| line.split('`').next())
+            .collect();
+        assert_eq!(listed, NAMES);
     }
 
     #[test]

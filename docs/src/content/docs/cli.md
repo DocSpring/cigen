@@ -85,8 +85,10 @@ with `--format json`) prints a failure as JSON on stdout too, and exits 1. Logs 
 ```
 
 The fields are the ones `validate` prints. `validate --format json` keeps its own `{valid, config, errors}` object. A
-failure that isn't the config's (a provider plugin, the file system, the network) is one error with the code `error`,
-no file or path, and the whole message.
+provider plugin's error has the code `provider_error`, the provider's own code in `provider_code`
+(`GITHUB_GENERATE_ERROR`), and its fix hint as the suggestion. Any other failure (the file system, the network) is one
+error with the code `error`, no file or path, and the whole message. A command line clap can't parse (an unknown
+option, a missing argument) isn't JSON: it exits 2 with the usage error on stderr.
 
 `code` is a stable name to match on: a code never changes meaning once released; new ones may be added.
 
@@ -122,6 +124,7 @@ no file or path, and the whole message.
 | `unknown_module`           | A module that isn't in the registry                                       |
 | `unknown_module_parameter` | A module parameter the module doesn't take                                |
 | `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong |
+| `provider_error`           | A provider plugin's own error, with its code in `provider_code`           |
 | `error`                    | Any other failure                                                         |
 
 ## `cigen generate`
@@ -145,9 +148,9 @@ generating again changes nothing.
 
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
-With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
-warnings, each with a code (`unresolved_version` for a floating toolchain it couldn't resolve, or a provider's own
-diagnostic code). A failure prints [errors as JSON](#errors-as-json).
+With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and the
+warnings providers reported, each with the provider's code. Today's providers report errors only, so `warnings` is
+empty for now. A failure prints [errors as JSON](#errors-as-json).
 
 ```json
 {

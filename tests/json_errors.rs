@@ -133,3 +133,34 @@ fn text_output_keeps_errors_on_stderr() {
     );
     assert!(!String::from_utf8_lossy(&output.stdout).contains("errors"));
 }
+
+#[test]
+fn a_provider_error_keeps_the_providers_code_and_message() {
+    let dir = tempdir().unwrap();
+    write(
+        &dir.path().join("cigen.yml"),
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        steps:\n          - bogus: make\n",
+    );
+    let (success, json, _) = run_json(dir.path(), &["generate", "--format", "json"]);
+    assert!(!success);
+    let error = &json["errors"][0];
+    assert_eq!(error["code"], "provider_error", "{json}");
+    assert!(
+        !error["provider_code"].as_str().unwrap().is_empty(),
+        "{json}"
+    );
+    assert!(
+        error["message"].as_str().unwrap().contains("bogus"),
+        "{json}"
+    );
+}
+
+#[test]
+fn an_unknown_module_has_its_code_and_the_closest_name() {
+    let dir = tempdir().unwrap();
+    let (success, json, _) = run_json(dir.path(), &["modules", "show", "rsut", "--format", "json"]);
+    assert!(!success);
+    let error = &json["errors"][0];
+    assert_eq!(error["code"], "unknown_module", "{json}");
+    assert_eq!(error["suggestion"], "did you mean `rust`?", "{json}");
+}
