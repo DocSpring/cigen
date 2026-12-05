@@ -22,3 +22,15 @@ workflows:
         inputs: ["src/**"]
         steps:
           - run: cargo build --release
+      shared:
+        image: cimg/rust:current
+        modules:
+          - rust
+          - kache:
+              remote:
+                bucket: build-cache
+                region: auto
+                endpoint: https://example.r2.cloudflarestorage.com
+        inputs: ["src/**"]
+        steps:
+          - run: cargo build

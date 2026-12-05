@@ -172,7 +172,8 @@ fn bad_parameters_are_errors_with_a_fix() {
         ),
         ("{ version: '2.5' }", "`version: 2.5` isn't a kache release"),
         ("{ save_branch: 'main; rm' }", "save_branch"),
-        ("{ remote: s3 }", "unknown key `remote`"),
+        ("{ remote: s3 }", "expected struct Remote"),
+        ("{ s3: {} }", "unknown key `s3`"),
     ] {
         let error = format!("{:#}", kache(params).err().expect("an error"));
         assert!(error.contains(expected), "{params}: {error}");
@@ -183,7 +184,7 @@ fn bad_parameters_are_errors_with_a_fix() {
 /// the `.sha256` from the same release; another version can only use the release's own.
 #[test]
 fn the_default_version_is_checked_against_pinned_checksums() {
-    let checksums = super::expand::CHECKSUMS
+    let checksums = super::circleci::CHECKSUMS
         .iter()
         .find(|(release, _)| *release == VERSION)
         .map(|(_, checksums)| *checksums)
