@@ -138,7 +138,10 @@ Everything the estimate assumes, and which way each assumption moves the number:
   [`cigen_install: { job }`](/docs/skipping/#installing-cigen-on-the-runner), a run on another OS or architecture than
   the install job (or on a runner cigen can't resolve) always runs, as it can't run that job's build, and when cigen
   can't tell the install job's own platform, every run but a Linux one does. A runner's platform comes from its labels
-  (`windows-latest`, `macos-15`, `ubuntu-24.04-arm`, or `windows` among a self-hosted runner's labels).
+  (`windows-latest`, `macos-15`, `ubuntu-24.04-arm`, or `windows` among a self-hosted runner's labels), with each
+  matrix entry's values filled in, a nested key included (`${{ matrix.platform.runs-on }}`). A run whose runner is
+  any other expression (`${{ inputs.runner }}`, `${{ matrix.os || 'ubuntu-latest' }}`) can't be told, so it always
+  runs, under either install.
 - **A change to `.gitattributes` doesn't rerun Windows jobs.** On a Windows runner it can change the bytes checked out
   (line endings), and so the hash, but replay hashes each commit's files as one Linux checkout and only counts
   `.gitattributes` where a job's inputs name it. Replay **overstates** the skips of Windows jobs at such commits.

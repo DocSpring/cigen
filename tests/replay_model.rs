@@ -356,3 +356,30 @@ fn a_job_whose_need_always_runs_always_runs() {
         "a job it needs always runs"
     );
 }
+
+/// pydantic's shape: each entry's runner under `platform`. A nested key resolves per entry; a
+/// compound expression can't be told, so that entry never skips, even with a Windows release.
+#[test]
+fn a_nested_matrix_runner_resolves_and_a_compound_one_never_skips() {
+    let strategy = "        github:\n          runs-on: ${{ matrix.platform.runs-on || 'ubuntu-latest' }}\n          strategy:\n            matrix:\n              platform:\n                - { runs-on: ubuntu-latest }\n                - { runs-on: windows-latest }\n";
+    let nested = job("test", strategy).replace(" || 'ubuntu-latest'", "");
+    let resolved = report(
+        five_commits(&config("github", "", &nested)).path(),
+        &["--last", "5"],
+        &[("CIGEN_REPLAY_VERSION", "0.2.1")],
+    );
+    assert_eq!(counts(&resolved, "test"), (2, 8));
+
+    let compound = job("test", strategy);
+    let unresolved = report(
+        five_commits(&config("github", "", &compound)).path(),
+        &["--last", "5"],
+        &[("CIGEN_REPLAY_VERSION", "0.2.1")],
+    );
+    assert_eq!(counts(&unresolved, "test"), (10, 0));
+    let because = &unresolved["jobs"]["test"]["always_runs_because"];
+    assert!(
+        because.to_string().contains("can't resolve its runner"),
+        "{because}"
+    );
+}
