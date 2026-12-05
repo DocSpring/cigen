@@ -29,9 +29,12 @@ Each release's section is its GitHub release notes.
 
 - A step that uses an action from its own repository with GitHub's self-repository form, `uses: $/path`, now hashes the
   action's files, as `uses: ./path` already did: before, editing such an action could skip the job. Both forms also
-  hash what the action's `action.yml` uses in turn (nested local actions and the files its steps name), and a `uses:`
-  cigen can't place (a directory that isn't there, a path that leaves the project, `$/` with a ref, a form it doesn't
-  know) makes the job run every time, with a warning.
+  hash what the action's `action.yml` uses in turn (nested local actions and the files its steps name) and the
+  symbolic links in its directory, by what they reach. Anything an action may reach that cigen doesn't follow makes
+  the job run every time, with a warning: a `uses:` it can't place (a directory that isn't there, a path that leaves
+  the project, `$/` with a ref, a form it doesn't know), a link out of the repository, the action path beside a `..`
+  path in its `action.yml`, or a JavaScript or Docker action's script or Dockerfile outside its directory. `uses: ./`
+  now resolves from the repository's root, as GitHub does, for a project in a subdirectory too.
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
   Windows runners check text files out with CRLF, so the planner, hashing LF text on Linux, never matched the job's

@@ -134,7 +134,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
     for value in &steps {
-        named.walk(value)?;
+        named.steps(value)?;
     }
     derived.floating.extend(
         named

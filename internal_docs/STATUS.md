@@ -178,7 +178,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
   `inputs`, the hashes of the jobs it `needs` (transitively, so a changed build reruns the tests that need it), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
-  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action` or `uses: $/action` and what its action.yml names in turn, nested local actions included; a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
+  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action that may reach outside its directory (a link out of the repository, the action path beside a `..` path, a JavaScript or Docker action's file outside it, `src/inputs/named/action.rs`) is unhashable; a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -645,6 +645,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   step names the config id (`build/test`), not the generated name. `tests/install_cigen.rs` covers an install job in a
   subdirectory, which builds cigen and gets no skip flow.
 - `tests/local_actions.rs`: `uses: $/path` and `./path` actions and what they use in turn are inputs, a `uses:` cigen can't place gives a hash used once, remote actions keep a stable hash, and editing a `$/` action makes the job run in mockci.
+- `tests/local_action_escapes.rs`: links in an action's directory are hashed by what they reach (a file, a directory)
+  and one out of the repository makes the job unhashable, and in mockci editing the shared script an action's
+  `run.sh` links to makes the job run; the action path beside `..` (seven spellings, any case, `working-directory` included), and
+  a JavaScript or Docker action's `main`, `post` or Dockerfile outside its directory, are unhashable; a
+  Dockerfile-only action is hashed; `./` resolves from the repository root for a project in a subdirectory; `uses`
+  inside `env:` or `with:` is data.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -849,6 +855,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     newest release in nodejs.org's index, but `actions/setup-node` installed the newest one in its own manifest, which
     lags nodejs.org by hours, so a job could pass on an older Node than its hash named. setup-node now installs the
     release the hash step resolved, and a planned job the release its plan hashed.
+37. Reserved for PR #168; its text replaces this line.
+38. Reserved for providers' matrix value types PR; its text replaces this line.
+39. An action from another repository is hashed by its name (`actions/setup-node@v4`), not by the code its ref points
+    at. A moving ref (a branch such as `@main`, or a tag such as `@v4` that's moved to each release) can start running
+    new code while the job's hash stays the same, so the job keeps skipping. Pin actions to a full commit SHA to make an
+    upgrade change the hash.
 
 ## Next
 

@@ -103,12 +103,17 @@ On top of the job's `inputs`, a job's hash covers:
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
   `require('./.github/wait-for-checks.js')`, a file in an action's `with:`.
 - **Actions from the repository.** A local action, `uses: ./path` or `uses: $/path` (GitHub's self-repository form: the
-  workflow's own repository at the running commit), brings every file in its directory, and what its `action.yml`
-  names in turn: the local actions its steps use and the files they name. A `uses:` that might name something in the
-  repository but that cigen can't place makes the job run every time, with a warning: a directory that isn't in the
-  project, a path that leaves it, `$/` with a ref, an action that reaches out of its directory through its action path
-  (`${{ github.action_path }}/..`), or a form cigen doesn't know. Actions from other repositories (`owner/repo@ref`) and
-  `docker://` images are part of the job's config, by name.
+  workflow's own repository at the running commit), both resolved from the repository's root, brings every file in its
+  directory, symbolic links included (hashed by where they point and what they reach, a file or a whole directory),
+  and what its `action.yml` names in turn: the local actions its steps use and the files they name. A directory with a
+  `Dockerfile` and no `action.yml` is hashed whole. Anything an action may reach that cigen doesn't follow makes the job
+  run every time, with a warning: a directory that isn't in the project, a path that leaves it, `$/` with a ref, a link
+  that leads out of the repository, an `action.yml` that names its action path (`${{ github.action_path }}`,
+  `$GITHUB_ACTION_PATH`, in a step, an `env:` value or a `working-directory`) and also holds a `..` path anywhere, a
+  JavaScript or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory, or a form
+  cigen doesn't know. A `uses:` counts only as a step's own key, not inside `with:` or `env:`. Actions from other
+  repositories (`owner/repo@ref`) and `docker://` images are part of the job's config, by name only: a moving ref such
+  as `@v4` or `@main` that starts pointing at new code doesn't rerun the job.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.

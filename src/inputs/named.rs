@@ -1,12 +1,16 @@
 //! Files a job's steps name, and the actions they use from the repository.
 //!
-//! A local action is part of the job: `uses: ./path` (from the workspace, which is the project
+//! A local action is part of the job: `uses: ./path` (from the workspace, the repository's root
 //! once checked out) and `uses: $/path` (the workflow's own repository at the running commit)
-//! bring every file in the action's directory, and its `action.yml` is read in turn for the files
-//! and local actions its steps name. A `uses:` that could name something in the repository but
-//! that cigen can't place (a directory that isn't there, a path that leaves the project, a form it
-//! doesn't know) makes the job unhashable, so it always runs: passing it through unhashed would
-//! let an edit to the action skip the job.
+//! bring every file in the action's directory, symbolic links included (hashed by where they
+//! point and what they reach), and its `action.yml` is read in turn for the files and local
+//! actions its steps name. Anything an action may reach that cigen doesn't model makes the job
+//! unhashable, so it always runs: a `uses:` it can't place (a directory that isn't there, a path
+//! that leaves the project, a form it doesn't know), a link out of the repository, a path that
+//! climbs out of the action's directory, or one built from the action path with `..` in it.
+//! Passing any of these through unhashed would let an edit skip the job.
+
+mod action;
 
 use super::{project_path, words};
 use anyhow::Result;
@@ -14,7 +18,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// What a job's steps name, collected by [`Named::walk`].
+/// What a job's steps name, collected by [`Named::steps`].
 pub(super) struct Named<'a> {
     root: &'a Path,
     /// Files relative to `root`
@@ -35,8 +39,25 @@ impl<'a> Named<'a> {
         }
     }
 
-    /// Adds every project file a string in `value` names, and every local action it uses.
-    pub fn walk(&mut self, value: &Value) -> Result<()> {
+    /// A list of steps: each one's local action, and every project file a string in it names.
+    pub fn steps(&mut self, steps: &Value) -> Result<()> {
+        match steps {
+            Value::Array(items) => {
+                for item in items {
+                    if let Value::Object(step) = item {
+                        self.action(step)?;
+                    }
+                    self.strings(item);
+                }
+            }
+            other => self.strings(other),
+        }
+        Ok(())
+    }
+
+    /// Every project file a string in `value` names. A `uses:` counts only as a step's own key
+    /// (see [`Named::steps`]), never inside `with:` or `env:`.
+    fn strings(&mut self, value: &Value) {
         match value {
             Value::String(text) => {
                 for word in words(text) {
@@ -48,20 +69,10 @@ impl<'a> Named<'a> {
                     }
                 }
             }
-            Value::Array(items) => {
-                for item in items {
-                    self.walk(item)?;
-                }
-            }
-            Value::Object(map) => {
-                self.action(map)?;
-                for item in map.values() {
-                    self.walk(item)?;
-                }
-            }
+            Value::Array(items) => items.iter().for_each(|item| self.strings(item)),
+            Value::Object(map) => map.values().for_each(|item| self.strings(item)),
             _ => {}
         }
-        Ok(())
     }
 
     fn cannot(&mut self, uses: &str, why: &str) {
@@ -71,24 +82,16 @@ impl<'a> Named<'a> {
     }
 
     /// The action a step's `uses:` names, when it's in the repository.
-    fn action(&mut self, map: &Map<String, Value>) -> Result<()> {
-        let Some(Value::String(uses)) = map.get("uses") else {
+    fn action(&mut self, step: &Map<String, Value>) -> Result<()> {
+        let Some(Value::String(uses)) = step.get("uses") else {
             return Ok(());
         };
         let uses = uses.trim();
-        let relative = if let Some(rest) = uses.strip_prefix("./") {
-            match project_path(rest) {
-                Some(relative) => relative,
-                None => {
-                    self.cannot(
-                        uses,
-                        "names a directory outside the project, or the whole project",
-                    );
-                    return Ok(());
-                }
-            }
-        } else if let Some(rest) = uses.strip_prefix("$/") {
-            match self.in_repository(rest) {
+        // Both resolve against the repository's root: `./` from the workspace it's checked out
+        // to, `$/` from the repository itself.
+        let rest = uses.strip_prefix("./").or_else(|| uses.strip_prefix("$/"));
+        let relative = match rest {
+            Some(rest) => match self.in_repository(rest) {
                 Some(relative) => relative,
                 None => {
                     self.cannot(
@@ -97,23 +100,23 @@ impl<'a> Named<'a> {
                     );
                     return Ok(());
                 }
+            },
+            None if uses.starts_with("docker://") || is_remote(uses) => return Ok(()),
+            None => {
+                self.cannot(uses, "is a form cigen doesn't know");
+                return Ok(());
             }
-        } else if uses.starts_with("docker://") || is_remote(uses) {
-            return Ok(());
-        } else {
-            self.cannot(uses, "is a form cigen doesn't know");
-            return Ok(());
         };
         self.directory(uses, &relative)
     }
 
-    /// A `$/` path, relative to the repository root, as a path relative to the project root.
-    /// None when it leaves the project or names the whole repository.
+    /// A path relative to the repository root, as a path relative to the project root. None
+    /// when it leaves the project or names the whole repository.
     fn in_repository(&self, rest: &str) -> Option<String> {
         let rest = project_path(rest)?;
         let project = std::fs::canonicalize(self.root).ok()?;
-        let repository = crate::git::repository_root(self.root).unwrap_or_else(|| project.clone());
-        let relative = repository
+        let relative = self
+            .repository()
             .join(rest)
             .strip_prefix(&project)
             .ok()?
@@ -121,7 +124,13 @@ impl<'a> Named<'a> {
         project_path(relative.to_str()?)
     }
 
-    /// Every file in the action directory `relative`, and what its `action.yml` names.
+    /// The repository holding the project, or the project itself outside git.
+    fn repository(&self) -> PathBuf {
+        let project = std::fs::canonicalize(self.root).unwrap_or_else(|_| self.root.into());
+        crate::git::repository_root(self.root).unwrap_or(project)
+    }
+
+    /// Every file and link in the action directory `relative`, and what its `action.yml` names.
     fn directory(&mut self, uses: &str, relative: &str) -> Result<()> {
         let dir = self.root.join(relative);
         if !dir.is_dir() {
@@ -131,33 +140,53 @@ impl<'a> Named<'a> {
         if !self.visited.insert(dir.clone()) {
             return Ok(());
         }
+        let repository = self.repository();
         for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
             let entry = entry?;
-            if entry.file_type().is_file() {
-                let path = entry.path().strip_prefix(self.root)?;
-                self.files.insert(path.to_string_lossy().replace('\\', "/"));
+            let kind = entry.file_type();
+            if !kind.is_file() && !kind.is_symlink() {
+                continue;
             }
+            // A link is hashed by its text and what it reaches, file or directory, as long as
+            // that's in the repository.
+            if kind.is_symlink()
+                && !std::fs::canonicalize(entry.path())
+                    .is_ok_and(|target| target.starts_with(&repository))
+            {
+                self.cannot(uses, "holds a link that leads out of the repository");
+                return Ok(());
+            }
+            let path = entry.path().strip_prefix(self.root)?;
+            self.files.insert(path.to_string_lossy().replace('\\', "/"));
         }
-        let Some(text) = ["action.yml", "action.yaml"]
+        let text = ["action.yml", "action.yaml"]
             .iter()
-            .find_map(|name| std::fs::read_to_string(dir.join(name)).ok())
-        else {
-            self.cannot(uses, "names a directory with no action.yml");
+            .find_map(|name| std::fs::read_to_string(dir.join(name)).ok());
+        let Some(text) = text else {
+            // A directory with a Dockerfile and no metadata builds it: every file is hashed.
+            if !dir.join("Dockerfile").is_file() {
+                self.cannot(uses, "names a directory with no action.yml");
+            }
             return Ok(());
         };
-        if ["action_path }}/..", "ACTION_PATH/..", "ACTION_PATH}/.."]
-            .iter()
-            .any(|escape| text.contains(escape))
-        {
-            self.cannot(uses, "reaches outside its directory from its action path");
+        if let Some(why) = action::escapes(&text) {
+            self.cannot(uses, why);
             return Ok(());
         }
-        let Ok(action) = serde_yaml::from_str::<serde_yaml::Value>(&text) else {
+        let Ok(metadata) = serde_yaml::from_str::<serde_yaml::Value>(&text) else {
             self.cannot(uses, "has an action.yml that isn't valid YAML");
             return Ok(());
         };
-        let runs = serde_json::to_value(action.get("runs").cloned().unwrap_or_default())?;
-        self.walk(&runs)
+        let runs = serde_json::to_value(metadata.get("runs").cloned().unwrap_or_default())?;
+        if let Some(why) = action::runs_outside(&runs) {
+            self.cannot(uses, why);
+            return Ok(());
+        }
+        match runs.get("steps") {
+            Some(steps) => self.steps(steps)?,
+            None => self.strings(&runs),
+        }
+        Ok(())
     }
 }
 
