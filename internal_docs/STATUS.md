@@ -72,7 +72,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen_gate_<workflow>`. The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
-  and always runs, jobs with `skip: in_job`, jobs with no inputs, jobs that run GitHub's own matrix, jobs whose checkout
+  and always runs, jobs with `skip: in_job`, jobs with no inputs or with a need that has none, directly or through other jobs, jobs that run GitHub's own matrix, jobs whose checkout
   options differ from its own, jobs with a run on a Windows runner or on a runner cigen can't resolve
   (`src/planning/os.rs`, which `cigen plan` shares: a Windows checkout has CRLF text where the planner's has LF, so its
   hash would never match; they check their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows job needs
@@ -274,8 +274,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `services`: Postgres, Redis and MySQL as service containers (an `Expansion` can add services, which
     `src/modules/service.rs` defines in the config and names in the job). A version (the official image's tag, never a
     default) or an image is required; the tag resolves to its digest when the job hashes, as every image does
-    (`floating()`). GitHub gets TCP health checks, a
-    free host port, and a step that sets `DATABASE_URL`, `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
+    (`floating()`). GitHub gets TCP health checks, a free host port, and a step that sets `DATABASE_URL` (or the
+    variable `database_url` names; `false` for none), `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
     service's name in a container job, `127.0.0.1` and the published port on the runner). CircleCI gets secondary
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
     each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A
@@ -294,9 +294,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
     or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
-    under a key with the Ruby that runs, the OS release, the groups left out and the lockfile, saved right after the
-    install, after `bundle clean`. GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
-    file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and `BUNDLE_WITHOUT` in
+    under a key with the Ruby that runs, the OS release, the Bundler groups and the lockfile, saved right after the
+    install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,
+    `BUNDLE_ONLY`; `only` with either other is an error), and for each one the module leaves empty, the variable as the
+    job sets it, read at run time, with Bundler's local config (`.bundle/config` in `path`, or
+    `$BUNDLE_APP_CONFIG`), which Bundler reads first (a checksum in a step output on GitHub, lines of `.cigen-ruby` on
+    CircleCI).
+    GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
+    file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and the groups in
     `$GITHUB_ENV`; `actions/cache/restore` and `save`, the save only under a trusted trigger (`recording_event()`) and
     on a miss. A loose version (`3.4`) resolves from the pinned commit's version list, so on GitHub-hosted runners it
     changes only with the commit, which is in the hash. CircleCI: Ruby from a `ruby` or `cimg/ruby` image whose tag
@@ -325,7 +330,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, except the `cigen_install` job. `cigen replay` asks the same function. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs` whose needs all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed. `cigen replay` asks the same function. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -640,7 +645,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against
   the project, in `cigen replay` and `cigen hash`; a commit its modules don't fit counts every job as ran.
 - `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs and to each cigen
-  `matrix:` instance (whose hash step passes its entry), but not to the `cigen_install` job.
+  `matrix:` instance (whose hash step passes its entry), but not to the `cigen_install` job, and an instance named like
+  the install job (under a default stage prefix) doesn't count as it. A job that needs a matrix job keeps its skip
+  flow on GitHub and CircleCI (the expanded config names the instances, since the job graph resolves `needs`).
+- `tests/needs_always_run_circleci.rs`: on CircleCI a job whose need has no inputs gets no pass flow, and an approval
+  job passes its needs through (a no-inputs job before it still stops the skip).
+- `tests/needs_always_run.rs`: in mockci, a job whose need has no inputs, directly or two levels up, runs on a commit
+  that changes none of its inputs, under `skip: in_job` and under the planner.
 - `tests/matrix_instances.rs`: in mockci, each instance of a `matrix:` job with `rust: { toolchain: '${{ matrix.rust
 }}' }` installs its own toolchain and skips on its own; changing one entry's toolchain reruns only that entry; a
   step, an input or a module file reruns every entry; `cigen hash --matrix` takes only an entry the matrix lists.
@@ -684,6 +695,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   steps), reruns in mockci when `Gemfile`, the lockfile, a version file, `.tool-versions`, `.bundle/config`, a gemspec,
   a path gem's gemspec or a Bundler file above `path` changes, restores the gems it saved on GitHub, and saves them
   only under a trusted trigger (never `pull_request_target`, `issue_comment` or `workflow_run`).
+- `tests/module_ruby_groups.rs`: on GitHub and CircleCI, changing `without`, `with`, `only` or `BUNDLE_WITHOUT` in the
+  job's `env:` reruns the job and doesn't restore gems installed for the old groups.
 - `tests/module_ruby_circleci.rs`: on CircleCI, the job reruns when the image moves to a new Ruby behind the same loose
   pin (`3.4`, `cimg/ruby:3.4.1` to `3.4.2`) without restoring gems built for the other Ruby; a moving tag
   (`cimg/ruby:3.4`) is refused; and `main` never restores a feature branch's gems.
