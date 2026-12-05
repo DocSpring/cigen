@@ -63,12 +63,12 @@ const trail = [
             <ul>
               <li>
                 <a href={href('/case-studies/ripgrep/')}>ripgrep</a> has no path filter, so every job runs on every
-                push. cigen would have skipped 262 of 2,300 job runs (11.4%, assuming every run passed). Most of its
+                push. cigen would have skipped 301 of 2,300 job runs (13.1%, assuming every run passed). Most of its
                 commits change code that every job builds.
               </li>
               <li>
                 <a href={href('/case-studies/vite/')}>Vite</a> already skips its test matrix with a path filter. cigen
-                would have skipped 27 of 700 job runs (3.9%, counting only passes Vite's real runs recorded), and the
+                would have skipped 31 of 700 job runs (4.4%, counting only passes Vite's real runs recorded), and the
                 filter skipped 42 (6.0%).
               </li>
             </ul>
@@ -79,8 +79,8 @@ const trail = [
                 one of those tests checks. cigen runs them.
               </li>
               <li>
-                A job whose last run failed runs again until its inputs pass. On three Vite docs commits, the filter
-                showed a green check over code whose last test run had failed.
+                A job whose last run failed runs again until its inputs pass. On some of Vite's docs commits, the
+                filter showed a green check over code whose last test run had failed.
               </li>
               <li>
                 From 0.2.1, a new Rust release reruns the jobs that install that channel through cigen's
@@ -90,13 +90,6 @@ const trail = [
             </ul>
             <h3>Where it doesn't yet, and what would close each gap</h3>
             <ul>
-              <li>
-                <strong>The estimates count Windows as never skipping</strong>
-                (<a href="https://github.com/DocSpring/cigen/issues/45">#45</a>), as it was before 0.2.1. From 0.2.1 a
-                Windows job skips too, but replay doesn't model that yet. Counted by hand, Vite's Windows entry would
-                recover 4 of the 15 runs its filter skipped and cigen didn't, and ripgrep's three Windows entries would
-                skip with the rest. Replay counting Windows would close it.
-              </li>
               <li>
                 <strong>A Node version a job installs itself isn't resolved.</strong> From 0.2.1, cigen's
                 <code>node</code> module resolves a loose version (<code>22</code>, <code>lts/*</code>) to the newest
