@@ -48,8 +48,9 @@ nothing inside it. So does a link to a directory that holds one, or to a path in
 when it's an input. A link whose path goes into a submodule and out again (`e2e/assets/src/../../t.ts`) counts the file
 it ends at and the submodule's pin. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`.
 
-The pin is read from git, so outside a git checkout an input that reaches a path `.gitmodules` lists fails to hash,
-rather than hashing whatever is on disk there.
+The pin is read from git, so outside a git checkout (a tree copied without `.git`) a project whose `.gitmodules` lists
+a submodule can't be hashed: every `cigen hash` there fails, saying so, rather than hashing whatever is on disk. Without
+`.gitmodules`, hashing outside git works as usual.
 
 A glob that can match anywhere (a leading `**`, or a name with no `/`, such as `README.md`, which cigen reads as
 `**/README.md`) also counts every submodule's pin, since a file it matches could be inside any of them: a new pin in any
@@ -135,8 +136,8 @@ The patterns cigen adds (every `package.json`, a module's inputs and lockfiles) 
 by name. A pattern counts a submodule it matches, or one its leading path segments before any glob go inside:
 `node: { path: web }` with `web` a submodule counts `web`'s pin through `web/pnpm-lock.yaml`. `**/package.json` doesn't
 reach inside any submodule, so a new pin doesn't rerun every job. A module whose path is inside a submodule reads its
-lockfile from disk, so check submodules out before the hash step (`submodules: true` on the checkout); when they aren't,
-hashing fails, naming the module.
+lockfile from disk, so check submodules out before the hash step (`submodules: true` on `actions/checkout`); when they
+aren't, hashing fails, naming the submodule and saying to check it out.
 
 ### Known gaps
 

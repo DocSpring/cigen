@@ -220,8 +220,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   segments, and any `..` counts as reaching; only for patterns the user wrote, so a leading `**` or a bare name
   cigen widens to `**/x` counts every submodule's pin, while the patterns cigen adds, `**/package.json` and modules'
   inputs, count a gitlink they match or that their literal leading segments reach inside, `web/pnpm-lock.yaml` for
-  `web`: `hashing::patterns::Reach`, `pathspec::list_derived`). Outside git, where no pin can be read, an input
-  that reaches a path `.gitmodules` lists fails to hash (`gitlinks::refuse_unpinned`); `gitlinks::pins` swallows only
+  `web`: `hashing::patterns::Reach`, `pathspec::list_derived`). Outside git, where no pin can be read, any hash of a
+  project whose `.gitmodules` lists a submodule fails (`gitlinks::refuse_outside_git`, from `pathspec::list`,
+  `pathspec::files_under` and `gitlinks::pins`), whichever way an input reaches it; `gitlinks::pins` swallows only
   "not a git repository" and fails on any other git error. A file a step names inside a submodule, and a local action
   (`uses: ./tools`) that is one or sits inside one, counts its gitlink (`src/inputs/step_files.rs`). A link to a
   directory holding one hashes it the same way, and a link whose target is a submodule or inside one hashes by its pin,
@@ -229,7 +230,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`src/hashing/links/lexical.rs`). A link whose path passes through a submodule and out again with `..`
   (`e2e/assets/src/../../t.ts`) hashes its target as usual and counts the pin of each submodule it passed through. A
   module whose path is inside a submodule reads its lockfile from disk, so it needs submodules checked out before the
-  hash step: deinitialised, hashing fails. `cigen explain` lists each counted submodule as
+  hash step: deinitialised, hashing fails, saying so (`modules::in_unchecked_submodule`). `cigen explain` lists each counted submodule as
   `submodule <path> at <pin>`, apart from a pattern's files.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
@@ -631,8 +632,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   checked out or not, a chain of two links included; `**/package.json`, which cigen adds, doesn't count it, while a
   node module's lockfile inside it does, and fails to hash when it isn't checked out; a file a step names inside it,
   and a local action that is one, count its pin, checked out or not; a link through it and out with `..` hashes its
-  target and its pin; outside git, an input reaching it fails to hash; `explain` lists it by its pin. The link, step and
-  module cases are in `tests/submodule_links_and_steps.rs`, with shared helpers in `tests/support/submodule.rs`.
+  target and its pin; `explain` lists it by its pin. The link, step and module cases are in
+  `tests/submodule_links_and_steps.rs`; `tests/submodule_outside_git.rs` checks that, outside git, a glob, a step word,
+  a link and a local action reaching it each fail to hash; shared helpers are in `tests/support/submodule.rs`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other

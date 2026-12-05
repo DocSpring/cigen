@@ -33,6 +33,7 @@ pub fn files_under(base_dir: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
         if !stderr.contains("not a git repository") {
             bail!("git ls-files failed for `{dir_text}`: {}", stderr.trim());
         }
+        super::gitlinks::refuse_outside_git(base_dir)?;
         let mut files = Vec::new();
         for entry in walkdir::WalkDir::new(base_dir.join(dir))
             .into_iter()

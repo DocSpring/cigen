@@ -89,7 +89,11 @@ fn a_module_in_a_submodule_that_isnt_checked_out_fails_to_hash() {
         .expect("run cigen hash");
     assert!(!output.status.success(), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("web"), "{stderr}");
+    assert!(
+        stderr.contains("inside the submodule `web`, which isn't checked out")
+            && stderr.contains("check submodules out before the hash step"),
+        "{stderr}"
+    );
 }
 
 /// A repository whose job uses `node: { path: web }`, with `web` a submodule holding a pnpm

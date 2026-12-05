@@ -45,21 +45,17 @@ pub(super) fn reached(
         .collect())
 }
 
-/// Outside git there's no index to read a submodule's pin from, so a pattern that counts a
-/// submodule `.gitmodules` lists can't be hashed: matching nothing there would skip the job
-/// whatever the pin.
-pub(super) fn refuse_unpinned(
-    base_dir: &Path,
-    pattern: &str,
-    globs: &[String; 2],
-    reaches: Reaches,
-) -> Result<()> {
+/// Outside git there's no index to read a submodule's pin from, so a project whose
+/// `.gitmodules` lists a submodule can't be hashed at all: an input could reach the submodule
+/// in many ways (a glob, a file a step names, a link, a local action), and missing its pin would
+/// skip a job whatever the pin. Without `.gitmodules`, hashing outside git works as usual.
+pub(crate) fn refuse_outside_git(base_dir: &Path) -> Result<()> {
     let Ok(text) = std::fs::read_to_string(base_dir.join(".gitmodules")) else {
         return Ok(());
     };
-    if let Some(path) = gitmodules_paths(&text).find(|path| reaches(globs, path)) {
+    if let Some(path) = gitmodules_paths(&text).next() {
         bail!(
-            "`{pattern}` reaches the submodule `{path}` that .gitmodules lists, but this isn't a git checkout, so cigen can't read the commit it's pinned to: hash it in a git checkout"
+            "this isn't a git checkout, so cigen can't read the commits its submodules are pinned to (.gitmodules lists `{path}`): hash it in a git checkout"
         );
     }
     Ok(())
@@ -74,8 +70,9 @@ fn gitmodules_paths(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Every submodule in the git checkout at `base_dir` (relative to it), with the commit the
-/// index pins it to (`git ls-files -s`, mode 160000). Outside git there are none; any other
-/// failure, git missing included, is an error, as for any glob.
+/// index pins it to (`git ls-files -s`, mode 160000). Outside git there are none, unless
+/// `.gitmodules` lists one ([`refuse_outside_git`]); any other failure, git missing included, is
+/// an error, as for any glob.
 pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-s", "-z"])
@@ -86,6 +83,7 @@ pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         if stderr.contains("not a git repository") {
+            refuse_outside_git(base_dir)?;
             return Ok(BTreeMap::new());
         }
         bail!("git ls-files -s failed: {}", stderr.trim());
@@ -99,6 +97,21 @@ pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
             Some((PathBuf::from(name), sha.to_string()))
         })
         .collect())
+}
+
+/// The submodule holding `path` (relative to `base_dir`, or the submodule itself) when it isn't
+/// checked out (its directory empty or gone), so nothing inside it can be read.
+pub fn unchecked_submodule(base_dir: &Path, path: &str) -> Option<String> {
+    let path = path.trim_end_matches('/');
+    pins(base_dir).ok()?.into_keys().find_map(|link| {
+        let link = super::slash(&link);
+        let inside = path
+            .strip_prefix(link.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+        let empty = std::fs::read_dir(base_dir.join(&link))
+            .map_or(true, |mut entries| entries.next().is_none());
+        (inside && empty).then_some(link)
+    })
 }
 
 /// Whether `glob` could match a path inside the directory `link`: each of the link's segments

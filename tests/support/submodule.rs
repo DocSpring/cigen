@@ -103,3 +103,40 @@ pub fn same_checked_out_or_not_and_changes_with_the_pin(
 pub fn deinit(repo: &FixtureRepo) {
     repo.git_output(&["submodule", "deinit", "--quiet", "--force", "e2e/assets"]);
 }
+
+/// `cigen hash --job e2e` in a copy of `repo`'s tree without `.git`, deinitialised first, as
+/// a CI cache or tarball would hold it; the output of the run.
+pub fn hash_outside_git(repo: &FixtureRepo) -> std::process::Output {
+    deinit(repo);
+    let copy = tempfile::tempdir().unwrap();
+    copy_without_git(repo.path(), copy.path());
+    assert!(copy.path().join(".gitmodules").is_file());
+    super::cigen()
+        .args(["hash", "--job", "e2e"])
+        .current_dir(copy.path())
+        // The temporary directory may itself be inside a checkout: git stops looking above it.
+        .env("GIT_CEILING_DIRECTORIES", copy.path().parent().unwrap())
+        .output()
+        .expect("run cigen hash")
+}
+
+/// The tree under `from` without `.git`, links copied as links.
+pub fn copy_without_git(from: &Path, to: &Path) {
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name() == ".git" {
+            continue;
+        }
+        let target = to.join(entry.file_name());
+        let kind = entry.file_type().unwrap();
+        if kind.is_symlink() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(std::fs::read_link(entry.path()).unwrap(), &target).unwrap();
+        } else if kind.is_dir() {
+            std::fs::create_dir_all(&target).unwrap();
+            copy_without_git(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}

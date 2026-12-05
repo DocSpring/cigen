@@ -19,7 +19,7 @@ mod disk;
 mod gitlinks;
 
 pub use disk::files_under;
-pub use gitlinks::pins as submodule_pins;
+pub use gitlinks::{pins as submodule_pins, unchecked_submodule};
 
 use disk::files_on_disk;
 
@@ -59,9 +59,7 @@ fn list(
             files
         }
         None => {
-            if let Some(reaches) = reaches {
-                gitlinks::refuse_unpinned(base_dir, pattern, &globs, reaches)?;
-            }
+            gitlinks::refuse_outside_git(base_dir)?;
             files_on_disk(base_dir, pattern, &globs)?
         }
     };

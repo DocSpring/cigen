@@ -170,8 +170,9 @@ Each release's section is its GitHub release notes.
   submodule counts its pin; `**/package.json` doesn't). A link chain into a submodule that isn't checked out, and a
   file a step names inside a submodule, count its pin too: before, both were dropped when it wasn't checked out. So
   does a local action that is a submodule (`uses: ./tools`), and a link that goes into a submodule and out again with
-  `..` now hashes its target and the pin instead of hashing as dangling. Outside a git checkout, an input that reaches
-  a submodule `.gitmodules` lists now fails to hash instead of hashing whatever is on disk there.
+  `..` now hashes its target and the pin instead of hashing as dangling. Outside a git checkout, a project whose
+  `.gitmodules` lists a submodule now fails to hash instead of hashing whatever is on disk there, and a module inside
+  a submodule that isn't checked out says to check submodules out before the hash step.
 
 ### Install
 
