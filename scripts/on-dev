@@ -21,8 +21,9 @@
 # machine (a copy under ~/.cache/cigen-on-dev, so the worktree's own target/ isn't shared), and optionally a line
 # `pool <name>` to take the slot from that lease pool, which picks a free box; a box the pool gives with no line here
 # is left out and the pool asked again. Without a pool line, the slot is any of the lines' kinds, whichever is free
-# first. fmt, check and clippy take the light kinds (`<kind>-light`, `<pool>-light`). Without .dev-host this script
-# stops: run the command on this machine instead. internal_docs/REMOTE_BUILDS.md has the details.
+# first (five of them at most: `local` first, then the rest in turn). fmt, check and clippy take the light kinds
+# (`<kind>-light`, `<pool>-light`). Without .dev-host this script stops: run the command on this machine instead.
+# internal_docs/REMOTE_BUILDS.md has the details.
 set -eu
 
 die() { echo "scripts/on-dev: $*" >&2; exit 1; }
@@ -36,6 +37,16 @@ config=${CIGEN_DEV_HOST:-$(grep -v '^[[:space:]]*\(#\|$\)' "$dir/.dev-host" 2> /
 pool=$(printf '%s\n' "$config" | awk '$1 == "pool" {print $2; exit}')
 boxes=$(printf '%s\n' "$config" | awk '$1 != "pool"')
 [ -n "$boxes" ] || die ".dev-host names no box: add a line \`<ssh host> <lease kind>\`"
+# `fleetlayer lease run` takes at most five kinds, so without a pool a run asks for five of the lines: `local` first,
+# then the rest from a place that moves with each run (this script's process ID, or $CIGEN_ON_DEV_SEED), so every
+# box gets used. sync, clean and the run inside the slot still see every line; a pool line asks the pool alone.
+asked=$(printf '%s\n' "$boxes" | awk -v seed="${CIGEN_ON_DEV_SEED:-$$}" '
+  $1 == "local" { mine[++locals] = $0; next }
+  { rest[++others] = $0 }
+  END {
+    for (i = 1; i <= locals && n < 5; i++) { print mine[i]; n++ }
+    for (i = 0; i < others && n < 5; i++) { print rest[(seed + i) % others + 1]; n++ }
+  }')
 
 # fmt, check and clippy don't link: they take a light slot. Everything else takes a heavy one.
 class=${CIGEN_ON_DEV_CLASS:-heavy}
@@ -202,7 +213,7 @@ else
     known=$(fleetlayer lease list --json 2> /dev/null | grep -o '"name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')
   fi
   set --
-  for kind in $(printf '%s\n' "$boxes" | awk '{print $2}'); do
+  for kind in $(printf '%s\n' "$asked" | awk '{print $2}'); do
     if [ -n "$suffix" ] && printf '%s\n' "$known" | grep -qx "$kind$suffix"; then kind=$kind$suffix; fi
     if [ $# -eq 0 ]; then set -- "$kind"; else set -- "$@" --or "$kind"; fi
   done

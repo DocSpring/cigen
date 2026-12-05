@@ -56,7 +56,9 @@ pool <lease pool>
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
 - The `pool` line is optional. With it, the slot comes from that pool, which picks a free box; when the pool hands out a
   box no line names, the script leaves that kind out and asks the pool again. Without it, the slot is any of the lines'
-  kinds.
+  kinds. `fleetlayer lease run` takes at most five kinds, so with more than five lines a run asks for five:
+  `local` first, then the other lines from a place that moves with each run, so every box gets used. `sync` and
+  `clean` still reach every line.
 
 Without `.dev-host`, `scripts/on-dev` stops and says to write one or to run the command on this machine, and the commit
 hook runs cargo here as before.
