@@ -35,18 +35,27 @@ what GitHub would do with it.
   (unless the background step has `continue-on-error`). An implicit `wait-all` runs before the post steps, so a
   background failure nothing waited for still fails the job. `parallel:` runs its steps as background steps, then
   waits for them; its own report is named `Run <n> steps in parallel`. mockci runs a background step's work at the
-  wait that includes it, not when it starts, with the scope, environment and `PATH` the job had when it started: on
-  GitHub it runs beside later steps, which can't count on anything it does before the wait, so in mockci a later step
-  that reads its files, or a server it starts, fails where GitHub would race. A background server the job's steps
-  use can't be simulated. `cancel:` drops a step not yet waited for (its work never runs) and leaves one already
-  waited for as it ended, failure included; a cancelled run or timed-out job cancels its pending background steps.
+  wait that includes it, not when it starts, with the scope, environment and `PATH` the job had when it started, on a
+  copy of the workspace and `HOME` as they were then (`src/job/snapshot.rs`): on GitHub it runs beside later steps, so
+  neither side can count on what the other does before the wait. In mockci a later step that reads its files, or a
+  server it starts, fails, and so does the background step if it reads what a later step or another background step
+  (`parallel:` included) wrote, where GitHub would race. At the wait, what it changed merges back into the job's files;
+  a path both it and the job changed fails it, naming the path, and the job's version stays (`continue-on-error`
+  doesn't hide that). A background server the job's steps use can't be simulated. `cancel:` runs a step not yet
+  waited for with a 3-second grace period, standing in for GitHub's `SIGTERM` then `SIGKILL`: one that ends within it
+  keeps its result, as one that finished before the cancel would (a failure fails the cancel step), and one still
+  running is killed and counts as cancelled, its files kept but not its outputs or environment. A cancel of a step
+  already waited for leaves it as it ended, failure included. A cancelled run or timed-out job cancels its pending
+  background steps without running their work, even a step that would have finished before the timeout on GitHub.
+  A background step's own `timeout-minutes` is evaluated where the step starts (`Simulator::time_out_during` names
+  the background step), not while its work runs at the wait.
   A `wait` or `cancel` naming a step that ran in the foreground or that its `if` skipped does nothing; one naming an
   id no step has had is an error. `background` takes `true`, `false`, `'true'`, `'false'` or an expression.
   `continue-on-error` is honoured on the background step (its failure doesn't fail the wait) and on the `wait` or
   `wait-all` step itself (a failure it brings in doesn't fail the job). Assumptions the docs don't state, where
   mockci errs strict: a step group refuses `if:` (`parallel:` included), any key but `name`, `id` and
   `continue-on-error` (`timeout-minutes` and `env` included), and a `parallel:` inside another.
-  `tests/mockci_background_steps.rs` covers each rule.
+  `tests/mockci_background_steps.rs`, `mockci_background_cancel.rs` and `mockci_background_files.rs` cover each rule.
 - **Cancelling a run:** `Simulator::cancel_during(job, step)` cancels the run while that step runs, modelling what
   GitHub did with the same workflow in https://github.com/DocSpring/cigen/actions/runs/47341295798
   (`tests/mockci_cancel.rs` replays it). The running step ends `cancelled`; the job's later steps run only with
