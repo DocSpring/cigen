@@ -357,11 +357,14 @@ What the code does today, checked against the code in December 2026. Where cigen
       workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
       each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
       resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
-      planner's gate job get the scripts inline. `cigen generate` refuses a workflow over GitHub's 512,000-byte limit
-      on a workflow file (`workflow_too_large`; measured on 5 Dec 2026: a one-job workflow padded with comment lines
-      ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
-      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script makes
-      the pass): inlined in every job, the scripts once took a real
+      planner's gate job get the scripts inline. A `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them;
+      whether a Windows job could then use them is untested. The install step passes its version, and `install.sh`
+      fails on another (`tests/workflow_size.rs`, `install.rs`'s tests). `cigen generate` refuses a workflow over
+      GitHub's 512,000-byte limit on a workflow file (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with
+      `cigen generate --format json`, not validate, as the way to get it as data; measured on 5 Dec 2026: a one-job
+      workflow padded with comment lines ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
+      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script writes
+      the job's marker and makes the pass): inlined in every job, the scripts once took a real
       repository's workflow past the limit.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
@@ -369,7 +372,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       instead makes every other job in that workflow `need` that job and take cigen from the `cigen-bin` artifact it
       uploads. The job must exist and share a workflow with the jobs that skip. Only a job whose every run is on the
       install job's platform takes it (`cigen::planning::install_job`, which `cigen plan --local` shares, with
-      `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one. A job on another platform, or on a runner cigen can't resolve,
+      `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one; `${{ matrix.<key> }}` in a runner
+      is filled in per entry, a nested key included (`matrix.platform.runs-on`), and any other expression stays
+      unresolved (`src/schema/github_matrix.rs`). A job on another platform, or on a runner cigen can't resolve,
       neither needs the install job nor downloads `cigen-bin`, and with `inputs` it's a generate error naming its config
       id. When cigen can't tell the install job's own platform (an expression, or a matrix over several), only Linux
       jobs may have `inputs`.
@@ -672,8 +677,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
   entries skip too; one from an expression counts as one and says so), without a Windows release (before 0.2.1) Windows
   runs always run, with an install job a run on another OS or architecture, or any but a Linux run when the install
-  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no entries none), and a job with an `if:`
-  and the jobs that need it are left out.
+  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no entries none), a job with an `if:`
+  and the jobs that need it are left out, and a nested matrix runner resolves per entry while a compound one never
+  skips.
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against
@@ -887,8 +893,16 @@ What the code does today, checked against the code in December 2026. Where cigen
 30. Resolved (PR #93): a CircleCI job with no `image` and no executor in its `circleci:` block ran in `ubuntu-latest`,
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
-31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed, so on a runner that
-    can't reach it every job using one runs (with a warning). A toolchain file must name a `channel` (the module
+31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed. Under the planner
+    only the plan fetches: it hands each job the manifest checksums it hashed (`rust_channels_<job>` on GitHub,
+    `CIGEN_RUST_CHANNELS` in the job's `environment` in CircleCI's `planned.yml`), and the job hashes those. Without the
+    planner (`skip: in_job`, or an unplanned CircleCI pipeline), a runner that can't reach the dist server runs every
+    job using one (with a warning), unless `CIGEN_RUST_DIST_URL` names a mirror it can reach. Before recording, a module
+    job runs `cigen check-toolchains`: if rustup's `update-hashes` file for a channel doesn't start with the checksum
+    the job hashed, or is missing, or the file the hash step wrote (outside the checkout) is gone, it records nothing
+    and warns (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with
+    `parallelism` records through its `cigen_record_<job>` job, which doesn't install the toolchain, so its pass isn't
+    checked. A toolchain file must name a `channel` (the module
     refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and

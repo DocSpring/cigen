@@ -258,7 +258,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job api --modules-digest 3ce3afdb4a79e444)
+          hash=$(cigen hash --job api --modules-digest 3ce3afdb4a79e444 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/api.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/api"
           echo "Hash: $hash"
     - run:
@@ -301,6 +301,10 @@ jobs:
           set -eu
           if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
             echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/api.json"; then
             circleci step halt
             exit 0
           fi
@@ -379,7 +383,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest b0ccf93e2cdcc861)
+          hash=$(cigen hash --job test --modules-digest b0ccf93e2cdcc861 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -421,6 +425,10 @@ jobs:
           set -eu
           if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
             echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json"; then
             circleci step halt
             exit 0
           fi
