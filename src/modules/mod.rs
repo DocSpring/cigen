@@ -204,9 +204,21 @@ pub fn module_path(path: &str, project_root: &Path) -> Result<String> {
     };
     shell::check_token("path", &normalized, "/")?;
     if !project_root.join(&normalized).is_dir() {
+        if let Some(error) = in_unchecked_submodule(project_root, &normalized) {
+            return Err(error);
+        }
         bail!("`path: {normalized}` isn't a directory in the project");
     }
     Ok(normalized)
+}
+
+/// The error for a module whose `path` is inside a submodule that isn't checked out, so its
+/// manifest and lockfile can't be read: hashing needs submodules checked out first.
+pub fn in_unchecked_submodule(project_root: &Path, path: &str) -> Option<anyhow::Error> {
+    let submodule = crate::pathspec::unchecked_submodule(project_root, path)?;
+    Some(anyhow::anyhow!(
+        "`path: {path}` is inside the submodule `{submodule}`, which isn't checked out: check submodules out before the hash step (`submodules: true` on `actions/checkout`)"
+    ))
 }
 
 /// `file` inside the module's `path`, relative to the project root.

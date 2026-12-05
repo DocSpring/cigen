@@ -1,7 +1,7 @@
 //! Steps cigen adds to a job of its own: the wait before recording a pass, a planned job's
 //! passed marker, and the `shell:` every run step it writes carries.
 
-use crate::hash_step::toolchains_checked;
+use crate::hash_step::{JOB_HASH_ENV, toolchains_checked};
 use crate::planner::PASSED;
 use serde_yaml::{Mapping, Value};
 
@@ -32,6 +32,11 @@ pub(super) fn passed_step(modules: bool) -> Mapping {
     step.insert("id".into(), PASSED.into());
     step.insert("if".into(), "${{ success() }}".into());
     step.insert("run".into(), Value::String(script));
+    if modules {
+        let mut env = Mapping::new();
+        env.insert("JOB_HASH".into(), JOB_HASH_ENV.into());
+        step.insert("env".into(), Value::Mapping(env));
+    }
     step
 }
 

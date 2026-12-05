@@ -92,9 +92,14 @@ impl Walk<'_> {
         let named: BTreeSet<&str> = raw.chain(shell).collect();
         for word in named {
             for dir in &dirs {
-                if let Some(relative) = resolve(dir, word)
-                    && root.join(&relative).is_file()
-                {
+                let Some(relative) = resolve(dir, word) else {
+                    continue;
+                };
+                // A file inside a submodule counts by the submodule's pin, as git tracks it,
+                // whether the submodule is checked out or not.
+                if let Some(submodule) = self.submodule_holding(&relative) {
+                    self.files.insert(submodule);
+                } else if root.join(&relative).is_file() {
                     self.files.insert(relative);
                 }
             }

@@ -42,6 +42,8 @@ pub(super) struct Walk<'a> {
     /// The project, where named files are looked up; None to look only for `unplaced`.
     root: Option<&'a Path>,
     rules: Rules,
+    /// The project's submodules, relative to `root`: a path inside one counts the submodule.
+    submodules: Vec<String>,
     /// Project files the steps name.
     pub files: BTreeSet<String>,
     /// What the steps name that cigen can't place: each word quoted in backticks as written,
@@ -64,9 +66,28 @@ impl<'a> Walk<'a> {
         Self {
             root,
             rules: Rules::default(),
+            submodules: Vec::new(),
             files: BTreeSet::new(),
             unplaced: BTreeSet::new(),
         }
+    }
+
+    /// Counts a path inside one of `submodules` (relative to the root) by that submodule.
+    pub fn with_submodules(mut self, submodules: Vec<String>) -> Self {
+        self.submodules = submodules;
+        self
+    }
+
+    /// The submodule `relative` is, or is inside, if any.
+    fn submodule_holding(&self, relative: &str) -> Option<String> {
+        self.submodules
+            .iter()
+            .find(|submodule| {
+                relative
+                    .strip_prefix(submodule.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+            .cloned()
     }
 
     /// The job's steps and those of the `commands` it uses, each starting at the root or a

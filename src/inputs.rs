@@ -141,7 +141,12 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.config.sort();
 
     let mut files = BTreeSet::new();
-    let mut walk = steps::Walk::new(Some(project_root));
+    let mut walk = steps::Walk::new(Some(project_root)).with_submodules(
+        crate::pathspec::submodule_pins(project_root)?
+            .into_keys()
+            .map(|path| crate::pathspec::slash(&path))
+            .collect(),
+    );
     walk.job(config, job, &commands)?;
     files.extend(walk.files);
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {

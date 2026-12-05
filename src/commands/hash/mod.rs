@@ -104,7 +104,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             })
         })?;
         if let Some(path) = &args.toolchains {
-            write_toolchains(path, &job_hash.own_rust_channels)?;
+            write_toolchains(path, &job_hash.hash, &job_hash.own_rust_channels)?;
         }
         for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
             println!("{warning}");
@@ -143,6 +143,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
 /// replacing what an earlier run left there.
 fn write_toolchains(
     path: &Path,
+    hash: &str,
     channels: &std::collections::BTreeMap<String, String>,
 ) -> Result<()> {
     if let Some(parent) = path
@@ -151,7 +152,11 @@ fn write_toolchains(
     {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
-    let json = serde_json::to_string(channels).expect("a map of strings serializes");
+    let json = serde_json::to_string(&super::check_toolchains::Toolchains {
+        hash: hash.to_string(),
+        toolchains: channels.clone(),
+    })
+    .expect("strings serialize");
     fs::write(path, json).with_context(|| format!("writing {}", path.display()))
 }
 
@@ -248,7 +253,7 @@ pub(super) fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
 fn collect_files(base_dir: &Path, patterns: &[String]) -> Result<Vec<PathBuf>> {
     let mut unique = BTreeSet::new();
     for pattern in patterns {
-        unique.extend(cigen::pathspec::list_files(base_dir, pattern)?);
+        unique.extend(cigen::pathspec::list_inputs(base_dir, pattern)?);
     }
     Ok(unique.into_iter().collect())
 }

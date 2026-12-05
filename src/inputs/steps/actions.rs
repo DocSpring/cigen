@@ -17,6 +17,11 @@ impl Walk<'_> {
         let Some(relative) = uses.strip_prefix("./").and_then(project_path) else {
             return Ok(());
         };
+        // An action in a submodule counts by its pin, checked out or not.
+        if let Some(submodule) = self.submodule_holding(&relative) {
+            self.files.insert(submodule);
+            return Ok(());
+        }
         let dir = root.join(&relative);
         if !dir.is_dir() {
             return Ok(());
