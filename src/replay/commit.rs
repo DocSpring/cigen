@@ -35,6 +35,8 @@ pub(super) struct State {
     /// The cigen release replay models, when some Windows run couldn't install it (it has no
     /// Windows build)
     pub no_windows_release: Option<String>,
+    /// Why replay couldn't read a `skip: planner` workflow as the planner would, the first time
+    pub planner_unread: Option<String>,
 }
 
 /// One run of a job at the commit, before the planner's rule is applied.
@@ -70,7 +72,7 @@ pub(super) fn replay_commit(
     // File digests are cached by path, so each commit starts a fresh cache.
     let mut files = FileHasher::new(None);
     let mut result = CommitResult::new(commit);
-    let left_out_jobs = runs::left_out_jobs(config, branch);
+    let left_out = super::left_out::left_out(config, branch);
     let version = runs::modeled_version();
     let source = runs::CigenSource::of(config, &version);
     let mut pending = Vec::new();
@@ -86,27 +88,15 @@ pub(super) fn replay_commit(
             state.left_out.entry(workflow.to_string()).or_insert(reason);
             continue;
         }
-        let left_out = left_out_jobs.get(id);
-        if let Some(out) = left_out {
+        if let Some(reason) = left_out.jobs.get(id) {
             state
                 .left_out_jobs
                 .entry(id.clone())
-                .or_insert_with(|| out.reason.clone());
-        }
-        let counted = left_out.is_none();
-        if left_out.is_some_and(|out| out.never) {
-            // It never runs on a push, so it never records a pass: the planner runs it (GitHub
-            // then skips it for its `if:`), and the jobs it needs, every time.
+                .or_insert_with(|| reason.clone());
             let instances = runs::instances(config, id)
                 .unwrap_or_else(|_| vec![runs::Instance::whole(id, job)]);
             for instance in instances {
-                pending.push(Pending {
-                    name: instance.name,
-                    entries: runs::entries(&instance.job, source),
-                    outcome: Ok(Outcome::Ran),
-                    image_tags: false,
-                    counted,
-                });
+                pending.push(never_runs(instance, source));
             }
             continue;
         }
@@ -120,14 +110,20 @@ pub(super) fn replay_commit(
             vec![runs::Instance::whole(id, job)]
         });
         for instance in instances {
+            if let Some(reason) = left_out.instances.get(&instance.name) {
+                state
+                    .left_out_jobs
+                    .entry(instance.name.clone())
+                    .or_insert_with(|| reason.clone());
+                pending.push(never_runs(instance, source));
+                continue;
+            }
             let name = instance.name;
             let entries = runs::entries(&instance.job, source);
             let mut image_tags = false;
             let outcome = match eligible {
                 Err(reason) => {
-                    if counted {
-                        state.always_runs.insert(reason);
-                    }
+                    state.always_runs.insert(reason);
                     Err(reason.to_string())
                 }
                 Ok(()) if !hashable => Ok(Outcome::Ran),
@@ -141,7 +137,7 @@ pub(super) fn replay_commit(
                     &crate::hashing::PipelineValues::default(),
                 ) {
                     Ok(hash) => {
-                        if counted && !hash.image_tags.is_empty() {
+                        if !hash.image_tags.is_empty() {
                             image_tags = state.image_tags_run;
                             state
                                 .image_jobs
@@ -155,12 +151,10 @@ pub(super) fn replay_commit(
                     Err(error) => {
                         let error =
                             format!("{error:#}").replace(&format!("{}/", root.display()), "");
-                        if counted {
-                            result.hash_errors.push(HashError {
-                                job: name.clone(),
-                                error,
-                            });
-                        }
+                        result.hash_errors.push(HashError {
+                            job: name.clone(),
+                            error,
+                        });
                         Ok(Outcome::Ran)
                     }
                 },
@@ -170,11 +164,13 @@ pub(super) fn replay_commit(
                 entries,
                 outcome,
                 image_tags,
-                counted,
+                counted: true,
             });
         }
     }
-    planner::run_needs(config, root, &mut pending);
+    if let Err(error) = planner::run_needs(config, root, &mut pending) {
+        state.planner_unread.get_or_insert(error);
+    }
     for Pending {
         name,
         entries,
@@ -230,4 +226,17 @@ pub(super) fn replay_commit(
         }
     }
     result
+}
+
+/// A run of a job left out for its `if:` ([`super::left_out`]): it isn't counted, and it never
+/// runs on a push, so it never records a pass; the planner runs it (GitHub then skips it for its
+/// `if:`), and so the jobs it needs, every time.
+fn never_runs(instance: runs::Instance, source: runs::CigenSource) -> Pending {
+    Pending {
+        entries: runs::entries(&instance.job, source),
+        name: instance.name,
+        outcome: Ok(Outcome::Ran),
+        image_tags: false,
+        counted: false,
+    }
 }

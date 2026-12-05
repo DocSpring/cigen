@@ -52,10 +52,36 @@ fn a_job_left_out_for_an_if_false_on_a_push_runs_what_it_needs_every_time() {
 }
 
 #[test]
-fn a_job_left_out_for_an_if_replay_cant_tell_runs_what_it_needs_when_it_misses() {
-    // `c` runs on most pushes, so its pass misses on c1, c2 and c4, and `b` runs with it.
+fn a_job_left_out_for_an_if_replay_cant_tell_runs_what_it_needs_every_time() {
+    // Replay can't tell whether `c` runs on a push, so it takes `c` as never running, as the
+    // planner would see it if it never recorded a pass: `b` runs on every push.
     let report = needed_by_a_job_with_if("github.actor != 'dependabot[bot]'");
-    assert_eq!(counts(&report, "b"), (3, 1), "{report:#}");
+    assert_eq!(counts(&report, "b"), (4, 0), "{report:#}");
+}
+
+#[test]
+fn a_job_that_runs_only_for_one_actor_runs_what_it_needs_every_time() {
+    let report = needed_by_a_job_with_if("github.actor == 'dependabot[bot]'");
+    assert_eq!(counts(&report, "b"), (4, 0), "{report:#}");
+}
+
+#[test]
+fn a_matrix_instance_whose_if_is_false_on_a_push_runs_what_it_needs_every_time() {
+    // The `if:` is read per instance once the value is filled in: `c-mac` gets
+    // `'mac' == 'linux'`, false on every push, so it never passes and `b` runs every time.
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        &format!(
+            "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+             b:\n        {IMAGE}\n        inputs: ['src/**']\n        steps:\n          - run: make b\n      \
+             c:\n        {IMAGE}\n        inputs: ['tests/**']\n        needs: [b]\n        \
+             matrix:\n          os: [linux, mac]\n        \
+             github:\n          if: \"matrix.os == 'linux'\"\n        steps:\n          - run: make c\n"
+        ),
+    );
+    let report = four_commits(&repo);
+    assert_eq!(counts(&report, "b"), (4, 0), "{report:#}");
 }
 
 fn job(inputs: &str, needs: &str) -> String {

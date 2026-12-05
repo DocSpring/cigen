@@ -115,10 +115,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   `if:` that's false on a push, or that replay can't tell (`src/replay/push_condition.rs` reads it as a push to the
   replayed branch whose jobs pass: `github.event_name`, `github.ref`, `pull_request` null, status functions, string
   functions; `github.actor`, job outputs and `vars` can't be told), and every job that needs it, is left out and listed
-  (`src/replay/runs.rs`). In a `skip: planner` workflow a job that would skip counts as ran when a running job needs it,
-  or one the planner leaves out does (`src/replay/planner.rs`, from `cigen plan --local`'s `plan_workflow`, matching
+  (`src/replay/left_out.rs`; a cigen `matrix:` job's `if:` is read per instance after its values are filled in, and an
+  instance left out takes out the jobs that need it). In a `skip: planner` workflow a job that would skip counts as ran when a running job needs it,
+  or one the planner leaves out does (`src/replay/planner.rs`, from `cigen plan`'s `plan_workflow`, matching
   its generated names to replay's config ids, so jobs in a subdirectory or a stage count). A job left out for its `if:`
-  is still planned there: it runs its needs when its pass misses, and always when its `if:` is false on a push. Under
+  counts as never running, so never passing, and is still planned there: it runs its needs on every push. A workflow
+  replay can't read as the planner would (two jobs with one generated name) counts its jobs as checking their own pass,
+  with a note in the report (`src/replay/notes.rs`). Under
   `skip: in_job` each job checks its own pass. Each instance of a cigen
   `matrix:` job counts as a job of its own, hashed with its entry, a GitHub `strategy.matrix` job counts one run per entry
   (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
@@ -375,7 +378,7 @@ What the code does today, checked against the code in December 2026. Where cigen
       release's `.sha256`, and puts it on `PATH`; a checksum mismatch fails the job. `cigen_install: { job: <id> }`
       instead makes every other job in that workflow `need` that job and take cigen from the `cigen-bin` artifact it
       uploads. The job must exist and share a workflow with the jobs that skip. Only a job whose every run is on the
-      install job's platform takes it (`cigen::planning::install_job`, which `cigen plan --local` shares, with
+      install job's platform takes it (`cigen::planning::install_job`, which `cigen plan` shares, with
       `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one. A job on another platform, or on a runner cigen can't resolve,
       neither needs the install job nor downloads `cigen-bin`, and with `inputs` it's a generate error naming its config
       id. When cigen can't tell the install job's own platform (an expression, or a matrix over several), only Linux
@@ -660,10 +663,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
   entries skip too; one from an expression counts as one and says so), without a Windows release (before 0.2.1) Windows
   runs always run, with an install job a run on another OS or architecture, or any but a Linux run when the install
-  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no entries none), a job with an `if:`
-  that's false on a push or can't be told and the jobs that need it are left out, one whose `if:` holds on every push
-  counts, and under the planner a job that a running job needs, or that one the planner leaves out needs, runs, while
-  under `skip: in_job` it still skips.
+  job's platform can't be told, always runs, and a container job counts every entry of its matrix (and a matrix with no
+  entries none).
+- `tests/replay_needs_and_if.rs`: a job whose need always runs always runs, a job with an `if:` that's false on a push
+  or can't be told and the jobs that need it are left out, one whose `if:` holds on every push counts, and under the
+  planner a job that a running job needs, or that one the planner leaves out needs, runs, while under `skip: in_job` it
+  still skips.
 - `tests/artifact_from_skipping_job.rs`: `cigen generate` warns once when a job downloads artifacts from a job it
   needs, directly or two levels up, that skips its own steps (`skip: in_job`), and not under `skip: planner` unless the
   planner leaves that job out (a GitHub `strategy.matrix`, a Windows runner, `if: always()`); the action's name in any
@@ -671,8 +676,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/replay_left_out_stages.rs`: a job in a stage that needs the stage of a job left out for its `if:` is left
   out too.
 - `tests/replay_planner_closure.rs`: under `skip: planner`, replay runs a job when a job that needs it runs, for a job
-  in a subdirectory and one in a stage, and when a job it leaves out for its `if:` needs it (every push for an `if:`
-  false on a push, when its pass misses for one it can't tell).
+  in a subdirectory and one in a stage, and on every push when a job it leaves out for its `if:` needs it (one false on
+  a push, one it can't tell, either way round, and a matrix instance whose `if:` is false once filled in).
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against

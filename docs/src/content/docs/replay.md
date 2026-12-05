@@ -113,14 +113,19 @@ branch, `github.base_ref` and `github.head_ref` are empty, `github.event.pull_re
 or delete the branch, and the jobs before it passed. So `github.event_name != 'pull_request'` and
 `!github.event.pull_request.head.repo.fork` count. A condition that's false on a push (pull requests only, tags only) is
 left out, with every job that needs it (a job in a stage that needs its stage included), and so is one that depends on what replay can't tell: who pushed
-(`github.actor`), a job's outputs, `vars`, the commit message. They're listed the same way, each with why
+(`github.actor`), a job's outputs, `vars`, the commit message. A cigen `matrix:` job's `if:` is read per instance, with
+the instance's values filled in, so an instance whose `if:` is false (`matrix.os == 'linux'` for the `mac` instance) is
+left out on its own, and a job that needs it is left out too. They're listed the same way, each with why
 (`left_out_jobs` in JSON). Replay takes every push as an update to a branch that exists, so `github.event.created` and
 `github.event.deleted` are false. An `if:` with text around a `${{ }}` (`${{ github.event_name }} == 'push'`) is a
 string to GitHub, and holds whenever it isn't empty.
 
-Under `skip: planner` the planner plans a job without reading its `if:`, so a job replay leaves out still runs the jobs
-it needs whenever its own pass misses, and on every push when its `if:` is false on a push: it never runs there, so it
-never records a pass.
+Replay takes a job it leaves out as never running on a push, whether its `if:` is false or replay can't tell: CI
+records a pass only when a job runs and passes, so it never has one. Under `skip: planner` the planner plans a job
+without reading its `if:`, so it plans that job on every push, and the jobs it needs run every time too. That
+**understates** the skips of those needs when an `if:` replay can't tell holds on most pushes
+(`github.actor != 'dependabot[bot]'`). If replay can't read a `skip: planner` workflow as the planner would (two jobs
+generated with the same name), its jobs count as checking their own pass, and the report says so in a note.
 
 ## The model
 

@@ -1,6 +1,6 @@
 //! Under `skip: planner`, the planner decides for the whole workflow: a job that passed before
 //! still runs when a job that needs it runs, since a skipped job leaves no outputs or artifacts
-//! behind. Replay reads the workflow as `cigen plan --local` does
+//! behind. Replay reads the workflow as `cigen plan` does
 //! ([`crate::planning::local::plan_workflow`]), and turns each planned job's skip into a run when
 //! a job that needs it runs, or one the planner leaves out (which always runs, as far as the
 //! planner can tell). A job replay leaves out of its counts for its `if:` is planned all the same
@@ -16,26 +16,35 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Applies the planner's rule to one commit's runs, by name. A config the planner can't read
-/// leaves them as they are: generating it would fail too.
-pub(super) fn run_needs(config: &CigenConfig, root: &Path, runs: &mut [Pending]) {
-    let Ok(workflows) = github_workflows(config, "cigen.yml", root) else {
-        return;
-    };
+/// leaves them as they are, and says why: generating it would fail too.
+pub(super) fn run_needs(
+    config: &CigenConfig,
+    root: &Path,
+    runs: &mut [Pending],
+) -> Result<(), String> {
+    let workflows =
+        github_workflows(config, "cigen.yml", root).map_err(|error| format!("{error:#}"))?;
     let ran: BTreeSet<&str> = runs
         .iter()
         .filter(|run| !matches!(run.outcome, Ok(Outcome::Skipped)))
         .map(|run| run.name.as_str())
         .collect();
     let mut runs_now: BTreeSet<String> = BTreeSet::new();
+    let mut unread: Option<String> = None;
     for (name, jobs) in &workflows {
-        let Ok(plan) = plan_workflow(
+        let plan = match plan_workflow(
             name,
             jobs,
             config.cigen_install.job(),
             &BTreeMap::new(),
             false,
-        ) else {
-            continue;
+        ) {
+            Ok(plan) => plan,
+            Err(error) => {
+                // The other workflows still get the planner's rule.
+                unread.get_or_insert_with(|| format!("workflow `{name}`: {error:#}"));
+                continue;
+            }
         };
         if !plan.planner {
             continue;
@@ -94,4 +103,5 @@ pub(super) fn run_needs(config: &CigenConfig, root: &Path, runs: &mut [Pending])
             run.outcome = Ok(Outcome::Ran);
         }
     }
+    unread.map_or(Ok(()), Err)
 }

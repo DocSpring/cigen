@@ -35,7 +35,7 @@ pub(crate) fn warnings(
                 code: CODE.to_string(),
                 title: format!("`{}` may download nothing in workflow '{workflow}'", job.id),
                 message: format!(
-                    "job `{}` downloads artifacts (`actions/download-artifact`), but `{}`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `{}` (`skip: planner`, and see `cigen plan --local` for why it leaves a job out), so it runs `{}` whenever `{}` runs",
+                    "job `{}` downloads artifacts (`actions/download-artifact`), but `{}`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `{}` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `{}` whenever `{}` runs",
                     job.id, need.id, need.id, need.id, job.id
                 ),
                 fix_hint: "let the planner plan the job it downloads from".to_string(),

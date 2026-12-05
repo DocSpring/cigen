@@ -409,12 +409,12 @@ A job that skips its steps uploads no artifacts. Under `skip: in_job` each job c
 passed before skips its steps even when a job that needs it runs, and that job's `actions/download-artifact` finds
 nothing. Under [`skip: planner`](#the-planner) the planner runs every job a running job needs, so a job that downloads
 the artifacts of a job the planner plans gets them. A job the planner leaves out (a GitHub `strategy.matrix`, a Windows
-runner, an `if: always()`: `cigen plan --local` says why) checks its own pass in the job, as under `skip: in_job`.
+runner, an `if: always()`: `cigen plan` says why) checks its own pass in the job, as under `skip: in_job`.
 `cigen generate` warns about each job with an `actions/download-artifact` step and each
 job it needs, directly or through other jobs, that checks its own pass in the job:
 
 ```text
-Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan --local` for why it leaves a job out), so it runs `build` whenever `test` runs
+Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
 ```
 
 It's a warning, not an error: a job can download an artifact it doesn't depend on.
@@ -423,7 +423,7 @@ It's a warning, not an error: a job can download an artifact it doesn't depend o
 
 A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
 needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own
-`inputs` look. `cigen plan --local` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
+`inputs` look. `cigen plan` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
 `inputs` to let both skip. A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it
 only builds the cigen the other jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
 hands nothing on, so a job after it skips when the jobs before the approval can.
