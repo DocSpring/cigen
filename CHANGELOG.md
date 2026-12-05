@@ -59,6 +59,10 @@ Each release's section is its GitHub release notes.
   leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
   it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
   unseen.
+- A runner named by a nested matrix key (`runs-on: ${{ matrix.platform.runs-on }}`) is resolved per entry, in
+  `cigen generate` and `cigen replay`, as `${{ matrix.os }}` already was. In `cigen replay` a run whose runner cigen
+  can't resolve (any other expression) now always runs, under the release install too; it used to count as able to
+  skip.
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
@@ -197,7 +201,7 @@ Each release's section is its GitHub release notes.
 - `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
   ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
   counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
-  replay leaves out for its `if:`, which the planner plans all the same: replay takes such a job as never running, so
+  replay leaves out for its `if:`, which the planner plans whatever that `if:` says about the push: replay takes such a job as never running, so
   never passing, and the planner runs it and its needs on every push. Replay estimates for planner workflows drop to
   match.
 - `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
@@ -213,6 +217,20 @@ Each release's section is its GitHub release notes.
   names keep their place before the job's steps, and a job without one generates as before. `cigen validate` refuses a
   marker that names a module the job doesn't list, places one twice, or would run a module before one it needs
   (`module_placement`).
+- A job whose `github:` block has `uses:` calls a reusable workflow: cigen generates only its `github:` keys and `needs`
+  (no `runs-on`, checkout or steps, which GitHub refuses), and it always runs, also under the planner, since cigen
+  doesn't hash the workflow it calls. So does every job that needs it, directly or through other jobs, and the
+  planner's reason names the caller. Steps, inputs,
+  `image` and the other keys only a job with steps can have, and `github:` keys GitHub doesn't allow on a calling job,
+  are config errors (`reusable_caller`).
+- A container job's `github: { container }` options (`options`, `env`, `ports`, `volumes`, `credentials`) are kept: they
+  used to be dropped when the job's `image:` was a container image. A different `image` there is a config error. A job
+  with a container `image:` and a `runs-on` of its own now runs in that image on that runner; the image used to be
+  dropped.
+- GitHub's step groups pass through: `parallel:`, `wait:`, `wait-all:`, `cancel:`, and `background: true` on a step.
+  `parallel:` failed generation before. The steps of a `parallel:` group are written as top-level steps are, so cigen's
+  `run: { name, command }` form works there. A job that runs a step in the background, or whose `background:` is an
+  expression, waits for it before recording its pass.
 - A cigen `matrix:` value that is a whole value where GitHub's workflow schema reads a boolean or a number (the job's
   `continue-on-error`, `timeout-minutes`, `strategy.fail-fast`, `strategy.max-parallel`,
   `concurrency.cancel-in-progress` and `environment.deployment`, and a step's `continue-on-error`, `timeout-minutes`,

@@ -17,12 +17,14 @@ use crate::schema::{
     runner_platforms,
 };
 
-/// A job's runs on one push: `count` in all, `no_cigen` of them unable to run the cigen their
-/// skip steps would get.
+/// A job's runs on one push: `count` in all, `no_cigen` of them on a runner that can't run the
+/// cigen their skip steps would get, and `unresolved` on a runner cigen can't resolve (an
+/// expression), which replay can't tell either way, so they can't skip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entries {
     pub count: u64,
     pub no_cigen: u64,
+    pub unresolved: u64,
     /// The count comes from the matrix's own entries (`false`: an expression, counted as one).
     pub listed: bool,
 }
@@ -85,14 +87,12 @@ impl CigenSource {
     }
 
     /// Whether a run on `run` can run this cigen, as the GitHub provider decides
-    /// (`cigen::schema::can_run_build`). A runner cigen can't resolve may be anything, so with the
-    /// release install it counts as able to.
-    fn serves(self, run: Option<Platform>) -> bool {
+    /// (`cigen::schema::can_run_build`). A run on a runner cigen can't resolve is counted apart
+    /// ([`Entries::unresolved`]).
+    fn serves(self, run: Platform) -> bool {
         match self {
-            Self::Release { windows } => {
-                windows || run.is_none_or(|run| run.os != RunnerOs::Windows)
-            }
-            Self::Job(built) => can_run_build(run, built),
+            Self::Release { windows } => windows || run.os != RunnerOs::Windows,
+            Self::Job(built) => can_run_build(Some(run), built),
         }
     }
 }
@@ -101,7 +101,11 @@ impl CigenSource {
 /// many of them can't run the cigen its skip steps get from `source`.
 pub fn entries(job: &Job, source: CigenSource) -> Entries {
     let platforms = platforms(job);
-    let no_cigen = platforms.iter().filter(|run| !source.serves(**run)).count() as u64;
+    let unresolved = platforms.iter().filter(|run| run.is_none()).count() as u64;
+    let no_cigen = platforms
+        .iter()
+        .filter(|run| run.is_some_and(|run| !source.serves(run)))
+        .count() as u64;
     let matrix = job
         .github
         .as_ref()
@@ -111,6 +115,11 @@ pub fn entries(job: &Job, source: CigenSource) -> Entries {
     Entries {
         count: if listed { platforms.len() as u64 } else { 1 },
         no_cigen: if listed { no_cigen } else { no_cigen.min(1) },
+        unresolved: if listed {
+            unresolved
+        } else {
+            unresolved.min(1 - no_cigen.min(1))
+        },
         listed,
     }
 }
@@ -225,10 +234,15 @@ mod tests {
             ("[self-hosted, windows, x64]", 1),
             ("{ group: builders, labels: [windows-2025] }", 1),
             ("[self-hosted, linux]", 0),
-            ("'${{ inputs.runner }}'", 1),
         ] {
             let job = job(&format!("  runs-on: {runs_on}\n"));
             assert_eq!(entries(&job, LINUX_JOB).no_cigen, no_cigen, "{runs_on}");
+        }
+        // A runner from an expression can't be told, under any install.
+        let job = job("  runs-on: '${{ inputs.runner }}'\n");
+        for source in [LINUX_JOB, RELEASE] {
+            let entries = entries(&job, source);
+            assert_eq!((entries.no_cigen, entries.unresolved), (0, 1));
         }
     }
 
@@ -238,10 +252,15 @@ mod tests {
             "  strategy:\n    matrix:\n      os: [ubuntu-latest, windows-latest, '${{ inputs.os }}']\n",
         );
         let old = CigenSource::Release { windows: false };
-        assert_eq!(entries(&matrix, old).no_cigen, 1);
-        assert_eq!(entries(&matrix, RELEASE).no_cigen, 0);
+        let counts = |source| {
+            let entries = entries(&matrix, source);
+            (entries.no_cigen, entries.unresolved)
+        };
+        // The entry from an expression can't be told, with a Windows release or without.
+        assert_eq!(counts(old), (1, 1));
+        assert_eq!(counts(RELEASE), (0, 1));
         // An install job whose platform cigen can't tell serves only Linux runs.
-        assert_eq!(entries(&matrix, CigenSource::Job(None)).no_cigen, 2);
+        assert_eq!(counts(CigenSource::Job(None)), (1, 1));
         assert_eq!(version_numbers("v0.2.1-rc.1"), [0, 2, 1]);
         assert!(version_numbers("0.10.0") > version_numbers("0.2.1"));
         assert!(version_numbers("0.2.0") < version_numbers("0.2.1"));

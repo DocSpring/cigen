@@ -120,7 +120,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   or one the planner leaves out does (`src/replay/planner.rs`, from `cigen plan`'s `plan_workflow`, matching
   its generated names to replay's config ids, so jobs in a subdirectory or a stage count). A job left out for its `if:`
   counts as never running, so never passing, and is still planned there: it runs its needs on every push. A workflow
-  replay can't read as the planner would (two jobs with one generated name) counts its jobs as checking their own pass,
+  replay can't read as the planner would (a config `cigen generate` refuses) counts every run at that commit as ran,
   with a note in the report (`src/replay/notes.rs`). Under
   `skip: in_job` each job checks its own pass. Each instance of a cigen
   `matrix:` job counts as a job of its own, hashed with its entry, a GitHub `strategy.matrix` job counts one run per entry
@@ -379,7 +379,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       instead makes every other job in that workflow `need` that job and take cigen from the `cigen-bin` artifact it
       uploads. The job must exist and share a workflow with the jobs that skip. Only a job whose every run is on the
       install job's platform takes it (`cigen::planning::install_job`, which `cigen plan` shares, with
-      `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one. A job on another platform, or on a runner cigen can't resolve,
+      `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one; `${{ matrix.<key> }}` in a runner
+      is filled in per entry, a nested key included (`matrix.platform.runs-on`), and any other expression stays
+      unresolved (`src/schema/github_matrix.rs`). A job on another platform, or on a runner cigen can't resolve,
       neither needs the install job nor downloads `cigen-bin`, and with `inputs` it's a generate error naming its config
       id. When cigen can't tell the install job's own platform (an expression, or a matrix over several), only Linux
       jobs may have `inputs`.
@@ -394,6 +396,21 @@ What the code does today, checked against the code in December 2026. Where cigen
       block sets wins (the whole value, not a deep merge).
     - Any step it can't render (a CircleCI step such as `restore_cache`, or a name that isn't a command) is an error
       that names the job and step.
+    - A job whose `github:` block has `uses:` calls a reusable workflow (`job/caller.rs`): only its `github:` keys and
+      `needs`, no `runs-on`, checkout or steps. The config check (`src/schema/github_job.rs`) refuses steps, inputs and
+      the other keys only a job with steps has, and `github:` keys GitHub doesn't allow on a calling job. The reusable
+      workflow's file isn't hashed, so a caller always runs (`AlwaysRuns::ReusableCaller` in `src/skip_flow.rs`), and
+      so does every job that needs one, directly or through other jobs (`NeedAlwaysRuns`); the planner never plans
+      them, and names the caller in the reason. A caller whose `if` decides itself (`failure()`, `always()`) keeps it
+      as written, and its needs keep their skip.
+    - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
+      (`job/container.rs`), with or without a `runs-on` of the job's own; a different `image` there is a config error.
+    - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.
+      The steps of a `parallel:` group are rendered as a job's top-level steps are (cigen's `run: { name, command }`,
+      commands); a group inside a group is an error. A `background:` from an expression counts as a background step.
+      A skip condition goes on each step of a `parallel:` group and on no wait or cancel step (GitHub refuses `if:`
+      there). A job with a background step gets a `wait-all:` step before it records its pass, since a background
+      step's failure fails the job only at a wait. mockci doesn't simulate step groups or background steps.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
@@ -663,8 +680,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
   entries skip too; one from an expression counts as one and says so), without a Windows release (before 0.2.1) Windows
   runs always run, with an install job a run on another OS or architecture, or any but a Linux run when the install
-  job's platform can't be told, always runs, and a container job counts every entry of its matrix (and a matrix with no
-  entries none).
+  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no
+  entries none), and a nested matrix runner resolves per entry while a compound one never skips.
 - `tests/replay_needs_and_if.rs`: a job whose need always runs always runs, a job with an `if:` that's false on a push
   or can't be told and the jobs that need it are left out, one whose `if:` holds on every push counts, and under the
   planner a job that a running job needs, or that one the planner leaves out needs, runs, while under `skip: in_job` it
@@ -939,7 +956,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
 39. Reserved for PR #169; its text replaces this line.
-40. Reserved for PR #180; its text replaces this line.
+40. Background steps and parallel step groups aren't run end to end: mockci doesn't simulate them, so the `wait-all:`
+    before the record step is checked only in generated YAML (`tests/github_step_groups.rs`).
 41. Reserved for PR #169; its text replaces this line.
 42. Reserved for PR #179; its text replaces this line.
 43. Resolved (PR #192): a job in a workflow stage that needs another stage needed that stage's jobs in the generated

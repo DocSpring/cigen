@@ -51,8 +51,7 @@ pub(super) fn notes(
     if let Some(error) = &state.planner_unread {
         notes.push(format!(
             "replay couldn't read a `skip: planner` workflow as the planner would ({error}), so \
-             its jobs at those commits count as checking their own pass, which skips more than \
-             CI would."
+             every run at those commits counts as ran."
         ));
     }
     if let Some(version) = &state.no_windows_release {

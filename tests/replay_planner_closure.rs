@@ -1,6 +1,6 @@
 //! Under `skip: planner`, `cigen replay` runs what the planner runs (`src/replay/planner.rs`):
 //! a job that passed before runs when a job that needs it runs. That holds for a job replay
-//! leaves out for its `if:` (the planner plans it without reading its `if:`), and for jobs in a
+//! leaves out for its `if:` (the planner plans it whatever its `if:` says about the push), and for jobs in a
 //! subdirectory or a stage, which replay names by config id and the planner by generated name.
 
 mod support;
@@ -77,11 +77,39 @@ fn a_matrix_instance_whose_if_is_false_on_a_push_runs_what_it_needs_every_time()
              b:\n        {IMAGE}\n        inputs: ['src/**']\n        steps:\n          - run: make b\n      \
              c:\n        {IMAGE}\n        inputs: ['tests/**']\n        needs: [b]\n        \
              matrix:\n          os: [linux, mac]\n        \
-             github:\n          if: \"matrix.os == 'linux'\"\n        steps:\n          - run: make c\n"
+             github:\n          if: \"matrix.os == 'linux'\"\n        steps:\n          - run: make c\n      \
+             d:\n        {IMAGE}\n        inputs: ['src/**']\n        needs: [c]\n        steps:\n          - run: make d\n"
         ),
     );
     let report = four_commits(&repo);
     assert_eq!(counts(&report, "b"), (4, 0), "{report:#}");
+    // `c-linux` holds on a push, so it counts, on its own.
+    assert_eq!(counts(&report, "c-linux"), (4, 0), "{report:#}");
+    assert!(report["jobs"].get("c-mac").is_none(), "{report:#}");
+    // A job that needs a left-out instance is left out too.
+    let left_out = &report["left_out_jobs"];
+    assert!(
+        left_out["d"].as_str().unwrap().contains("needs `c-mac`"),
+        "{left_out}"
+    );
+}
+
+/// A `skip: planner` workflow replay can't read as the planner would (two jobs generated as
+/// `test`, which `cigen generate` refuses) counts every run at each commit as ran, and says so.
+#[test]
+fn a_planner_workflow_replay_cant_read_counts_every_run_as_ran() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(".cigen/workflows/ci/config.yml", "skip: planner\n")
+        .write(".cigen/workflows/ci/jobs/a/test.yml", &job("src/**", ""))
+        .write(".cigen/workflows/ci/jobs/b/test.yml", &job("tests/**", ""));
+    let report = four_commits(&repo);
+    assert_eq!(counts(&report, "a/test"), (4, 0), "{report:#}");
+    assert_eq!(counts(&report, "b/test"), (4, 0), "{report:#}");
+    assert!(
+        support::replay::notes(&report).contains("couldn't read a `skip: planner` workflow"),
+        "{report:#}"
+    );
 }
 
 fn job(inputs: &str, needs: &str) -> String {

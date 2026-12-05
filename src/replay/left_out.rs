@@ -4,8 +4,9 @@
 //!
 //! A job left out runs on a push rarely if ever, and CI records a pass only when a job runs and
 //! passes, so replay takes it as never running: it never has a pass, and under `skip: planner`
-//! the planner (which doesn't read a job's `if:`) runs it, and so the jobs it needs, on every
-//! push. That errs towards counting runs where an `if:` replay can't decide often holds.
+//! the planner (which reads only the status functions in a job's `if:`) runs it, and so the
+//! jobs it needs, on every push. That errs towards counting runs where an `if:` replay can't
+//! decide often holds.
 
 use crate::schema::{CigenConfig, Job};
 use serde_yaml::Value;

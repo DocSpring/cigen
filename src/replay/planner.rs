@@ -4,24 +4,34 @@
 //! ([`crate::planning::local::plan_workflow`]), and turns each planned job's skip into a run when
 //! a job that needs it runs, or one the planner leaves out (which always runs, as far as the
 //! planner can tell). A job replay leaves out of its counts for its `if:` is planned all the same
-//! (the planner doesn't read a job's `if:`), so it runs what it needs whenever its pass misses,
-//! and always when it never runs on a push. Under `skip: in_job` each job checks its own pass, so
+//! (the planner reads only the status functions in a job's `if:`), and since replay takes it as
+//! never running, it runs what it needs on every push. Under `skip: in_job` each job checks its own pass, so
 //! nothing changes.
 
 use super::commit::Pending;
 use super::model::Outcome;
 use crate::planning::local::{Verdict, github_workflows, plan_workflow};
-use crate::schema::CigenConfig;
+use crate::schema::{CigenConfig, SkipMode};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Applies the planner's rule to one commit's runs, by name. A config the planner can't read
-/// leaves them as they are, and says why: generating it would fail too.
+/// Applies the planner's rule to one commit's runs, by name. A config with a `skip: planner`
+/// workflow the planner can't read gives the error, and the caller counts every run as ran:
+/// generating it would fail too. A config without one is left as it is.
 pub(super) fn run_needs(
     config: &CigenConfig,
     root: &Path,
     runs: &mut [Pending],
 ) -> Result<(), String> {
+    let planned = |name: &str| {
+        config
+            .workflows
+            .get(name)
+            .is_some_and(|workflow| workflow.skip_mode() == SkipMode::Planner)
+    };
+    if !config.workflows.keys().any(|name| planned(name)) {
+        return Ok(());
+    }
     let workflows =
         github_workflows(config, "cigen.yml", root).map_err(|error| format!("{error:#}"))?;
     let ran: BTreeSet<&str> = runs
@@ -41,8 +51,11 @@ pub(super) fn run_needs(
         ) {
             Ok(plan) => plan,
             Err(error) => {
-                // The other workflows still get the planner's rule.
-                unread.get_or_insert_with(|| format!("workflow `{name}`: {error:#}"));
+                // The other workflows still get the planner's rule. A workflow without a planner
+                // needs none.
+                if planned(name) {
+                    unread.get_or_insert_with(|| format!("workflow `{name}`: {error:#}"));
+                }
                 continue;
             }
         };
