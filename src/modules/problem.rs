@@ -1,5 +1,6 @@
 //! A mistake in how a job uses a module, as data, so config loading can report it with the
 //! job's file and the key path, like any other config error.
+use crate::config::ErrorCode;
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -7,6 +8,8 @@ pub struct Problem {
     /// The key path under the module's entry in `modules:`: empty for the entry itself,
     /// `["rust", "component"]` for a parameter.
     pub at: Vec<String>,
+    /// The kind of problem: [`ErrorCode::InvalidModule`] unless set
+    pub code: ErrorCode,
     pub message: String,
     pub suggestion: Option<String>,
 }
@@ -15,9 +18,15 @@ impl Problem {
     pub fn new(at: &[&str], message: impl Into<String>) -> Self {
         Self {
             at: at.iter().map(|part| part.to_string()).collect(),
+            code: ErrorCode::InvalidModule,
             message: message.into(),
             suggestion: None,
         }
+    }
+
+    pub fn with_code(mut self, code: ErrorCode) -> Self {
+        self.code = code;
+        self
     }
 
     pub fn suggest(mut self, suggestion: impl Into<String>) -> Self {

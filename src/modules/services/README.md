@@ -35,9 +35,11 @@ There's no default version: cigen doesn't pick one, since a tag it picked could 
 
 ### Moving tags
 
-The job's hash holds the image reference as you wrote it. cigen doesn't resolve a tag to the image it points at, so
-when `postgres:17` moves to a new patch release, the hash doesn't change and a job that passed on the old image can
-skip. To rerun when the image changes, pin a digest with `image: postgres:17@sha256:<digest>`.
+When the job hashes, cigen asks the image's registry which digest the tag points to, so when `postgres:17` moves to a
+new patch release the job reruns. A lookup that fails (no network, a private image) makes the job run every time,
+with a warning. Between the hash and the pull the tag can still move, and replay can't know a tag's past digests; pin
+a digest (`image: postgres:17@sha256:<digest>`) to close both. See
+[moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
 
 ## Connecting
 

@@ -41,17 +41,17 @@ workflows:
   ci:
     jobs:
       test:
-        image: rust:latest
+        image: ubuntu-latest
         inputs: ['src/**', 'tests/**']
         steps:
           - run: cargo test --locked
       docs:
-        image: node:24
+        image: ubuntu-latest
         inputs: ['docs/**']
         steps:
           - run: npm run docs
       audit:
-        image: rust:latest
+        image: ubuntu-latest
         steps:
           - run: cargo audit
 ```
@@ -152,6 +152,14 @@ Everything the estimate assumes, and which way each assumption moves the number:
 - **A loose Node version resolves the same way**: `22` at a commit of 3 March is the newest Node 22 released by then,
   from the release dates in `nodejs.org/dist/index.json` (fetched once per replay, only if a job needs it). It's
   listed as `node 22`.
+- **A job in an image by tag counts as running on every commit.** In CI a job's hash covers the digest its image's
+  tag (`rust:latest`, `postgres:17`) points to when it hashes (see
+  [moving image tags](/docs/skipping/#moving-image-tags)), but no registry keeps a tag's past digests, so replay can't
+  know when one moved. By default every job with an image tag (its own, a container's or a service's) runs on every
+  commit, which **understates** the skips; the jobs and their tags are named in a note. `--assume-fixed-images` treats
+  every tag as never changing instead, which **overstates** them (as does `--no-resolve`). Run both for the range the
+  real number lies in. With either, the note says when Docker Hub last pushed each tag, if that's on or after the
+  first commit replayed, since such a tag moved at least once. An image pinned by digest is exact and skips as usual.
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
 
@@ -178,18 +186,19 @@ whose config has no GitHub provider is listed with `no_github` and left out.
 
 ## Options
 
-| Option                | What it does                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `<from>..<to>`        | The commits to replay, as git reads a range. Only first-parent commits are replayed.                                |
-| `--last <N>`          | The last N first-parent commits of HEAD, in place of a range.                                                       |
-| `-c`, `--config`      | A `cigen.yml` or `.cigen/` to apply to every commit, in place of each commit's own.                                 |
-| `--repo <dir>`        | The repository to replay. Default: the current directory.                                                           |
-| `--workflow <name>`   | Replay only this workflow, whatever its triggers. Repeat it for several.                                            |
-| `--no-expiry`         | Never expire a pass.                                                                                                |
-| `--no-resolve`        | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
-| `--durations <file>`  | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
-| `--commits`           | List every commit with the jobs it ran and skipped (text output).                                                   |
-| `--format text\|json` | Text (the default) or JSON.                                                                                         |
+| Option                  | What it does                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `<from>..<to>`          | The commits to replay, as git reads a range. Only first-parent commits are replayed.                                |
+| `--last <N>`            | The last N first-parent commits of HEAD, in place of a range.                                                       |
+| `-c`, `--config`        | A `cigen.yml` or `.cigen/` to apply to every commit, in place of each commit's own.                                 |
+| `--repo <dir>`          | The repository to replay. Default: the current directory.                                                           |
+| `--workflow <name>`     | Replay only this workflow, whatever its triggers. Repeat it for several.                                            |
+| `--no-expiry`           | Never expire a pass.                                                                                                |
+| `--no-resolve`          | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
+| `--assume-fixed-images` | Treat image tags (`rust:latest`) as never changing, for the upper bound (overstates skips).                         |
+| `--durations <file>`    | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
+| `--commits`             | List every commit with the jobs it ran and skipped (text output).                                                   |
+| `--format text\|json`   | Text (the default) or JSON.                                                                                         |
 
 With `--durations`, minutes are counted only for the jobs in the file; the others are named in the output
 (`minutes_unknown` in JSON) rather than guessed.
@@ -210,6 +219,7 @@ assumptions:
     "workflows": null,
     "config": "per-commit",
     "resolve_channels": true,
+    "assume_fixed_images": false,
     "floating_channels": ["rust stable"],
     "notes": [
       "every commit counts as a push of its own; CI runs only on the last commit of each push, so a branch pushed several commits at a time skips less than this says.",
@@ -248,8 +258,8 @@ assumptions:
 
 `expiry_days` is `null` with `--no-expiry`, `workflows` is `null` when every workflow that runs on each push is
 replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given with
-`--config`. `resolve_channels` is `false` with `--no-resolve`, and `floating_channels` lists the floating channels the
-replay met, as `<toolchain> <channel>` (left out when there are none). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
+`--config`. `resolve_channels` is `false` with `--no-resolve`, `assume_fixed_images` is `true` with
+`--assume-fixed-images`, and `floating_channels` lists the floating channels the replay met, as `<toolchain> <channel>` (left out when there are none). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
 `no_github: true` or `hash_errors` (each with its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons, and a matrix job has `entries`, its runs per
 push. `left_out`, when present, maps each
 workflow left out to why.

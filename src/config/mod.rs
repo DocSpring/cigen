@@ -1,6 +1,7 @@
 //! Finding and loading a config. One schema, two layouts: a `cigen.yml` file, or the same
 //! document split into files under `.cigen/` (see `layout`).
 
+mod code;
 mod error;
 mod input_matches;
 mod layout;
@@ -12,6 +13,7 @@ mod services;
 mod skip_mode;
 pub(crate) mod suggest;
 
+pub use code::ErrorCode;
 pub use error::{ConfigError, ConfigErrors};
 
 use crate::schema::CigenConfig;
@@ -33,10 +35,10 @@ pub fn find(project_dir: &Path) -> Result<PathBuf, ConfigError> {
         (true, true) => Err(both_layouts(project_dir)),
         (true, false) => Ok(file),
         (false, true) => Ok(dir),
-        (false, false) => Err(ConfigError::new(format!(
-            "no cigen config in {}",
-            display_dir(project_dir)
-        ))
+        (false, false) => Err(ConfigError::new(
+            ErrorCode::ConfigNotFound,
+            format!("no cigen config in {}", display_dir(project_dir)),
+        )
         .suggest("Create cigen.yml or a .cigen/ directory, or pass `--config <path>`.")),
     }
 }
@@ -89,10 +91,12 @@ fn check(document: &layout::Document, project_dir: &Path) -> Result<CigenConfig,
 /// Reads either layout into one document, refusing a project that has both.
 fn read(path: &Path) -> Result<layout::Document, ConfigErrors> {
     if !path.exists() {
-        return Err(ConfigError::new("config not found")
-            .in_file(path)
-            .suggest("Pass the path of a cigen.yml file or a .cigen/ directory.")
-            .into());
+        return Err(
+            ConfigError::new(ErrorCode::ConfigNotFound, "config not found")
+                .in_file(path)
+                .suggest("Pass the path of a cigen.yml file or a .cigen/ directory.")
+                .into(),
+        );
     }
     if let Some(project_dir) = path.parent() {
         let name = path.file_name().and_then(|n| n.to_str());
@@ -126,10 +130,13 @@ pub fn from_str(text: &str) -> Result<CigenConfig, ConfigErrors> {
 }
 
 fn both_layouts(project_dir: &Path) -> ConfigError {
-    ConfigError::new(format!(
-        "{} has both cigen.yml and .cigen/",
-        display_dir(project_dir)
-    ))
+    ConfigError::new(
+        ErrorCode::BothLayouts,
+        format!(
+            "{} has both cigen.yml and .cigen/",
+            display_dir(project_dir)
+        ),
+    )
     .suggest("They are two layouts of the same config: keep one.")
 }
 

@@ -25,6 +25,11 @@ pub(super) struct State {
     pub left_out_jobs: BTreeMap<String, String>,
     /// GitHub `strategy.matrix` jobs whose entries come from an expression, counted as one run
     pub unlisted_matrix: BTreeSet<String>,
+    /// Jobs that run in or beside an image by tag (`rust:latest`), with the tags
+    pub image_jobs: BTreeMap<String, BTreeSet<String>>,
+    /// A job with an image tag runs on every commit: replay can't know a tag's past digests.
+    /// `false` with `--assume-fixed-images` or `--no-resolve`.
+    pub image_tags_run: bool,
     /// Some run couldn't run the `cigen_install` job's build (another platform)
     pub no_cigen: bool,
     /// The cigen release replay models, when some Windows run couldn't install it (it has no
@@ -33,6 +38,8 @@ pub(super) struct State {
 }
 
 const NO_CIGEN: &str = "its runner can't run the cigen the `cigen_install` job builds";
+const IMAGE_TAGS: &str = "it runs in an image by tag, whose digest at a past commit replay \
+                          can't know (`--assume-fixed-images` for the upper bound)";
 
 /// Replays `config` at one commit, checked out at `root`. `workflows` are the ones named with
 /// `--workflow` (all of them, triggers permitting, when empty). When `hashable` is false (the
@@ -83,6 +90,7 @@ pub(super) fn replay_commit(
         for instance in instances {
             let name = instance.name;
             let entries = runs::entries(&instance.job, source);
+            let mut image_tags = false;
             let outcome = match eligible {
                 Err(reason) => {
                     state.always_runs.insert(reason);
@@ -98,7 +106,17 @@ pub(super) fn replay_commit(
                     instance.entry.as_deref(),
                     &crate::hashing::PipelineValues::default(),
                 ) {
-                    Ok(hash) => Ok(state.store.run(&name, &hash.hash, commit.time)),
+                    Ok(hash) => {
+                        if !hash.image_tags.is_empty() {
+                            image_tags = state.image_tags_run;
+                            state
+                                .image_jobs
+                                .entry(name.clone())
+                                .or_default()
+                                .extend(hash.image_tags.iter().cloned());
+                        }
+                        Ok(state.store.run(&name, &hash.hash, commit.time))
+                    }
                     // CI's hash step would fail too, and a failed run records no pass.
                     Err(error) => {
                         let error =
@@ -135,7 +153,11 @@ pub(super) fn replay_commit(
                     result.skipped.push(name);
                 }
             }
-            if entries.no_cigen > 0 && can_skip {
+            // Every entry already counts as always running for its image tags.
+            if image_tags {
+                totals.always_ran += entries.count;
+                totals.always_runs_because.insert(IMAGE_TAGS.to_string());
+            } else if entries.no_cigen > 0 && can_skip {
                 totals.always_ran += entries.no_cigen;
                 let reason = match source {
                     runs::CigenSource::Job(_) => {

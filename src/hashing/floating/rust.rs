@@ -51,7 +51,11 @@ pub(super) fn live(channel: &str) -> Resolution {
             },
             Err(error) => {
                 let resolution = unresolved(&name, &format!("{error:#}"));
-                eprintln!("warning: {}", resolution.described);
+                crate::report::warn(
+                    "unresolved_version",
+                    resolution.described.clone(),
+                    format!("warning: {}", resolution.described),
+                );
                 resolution
             }
         })
