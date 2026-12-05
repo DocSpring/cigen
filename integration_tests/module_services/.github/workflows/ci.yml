@@ -24,9 +24,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+    - name: Install cigen 0.2.1
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -69,7 +69,7 @@ jobs:
       id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
           exit 0
         fi
         sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" mysql
@@ -102,9 +102,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+    - name: Install cigen 0.2.1
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -154,7 +154,7 @@ jobs:
       id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"; then
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
           exit 0
         fi
         sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" test

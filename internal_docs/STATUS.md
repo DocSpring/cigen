@@ -20,7 +20,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
   or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
   the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
-  two always agree. Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
+  two always agree. `cigen unclaimed [--config <path>] [--base-dir <dir>] [--format text|json] [--check]`
+  (`src/unclaimed.rs`) hashes every job (each instance of a cigen `matrix:` job) through `hash_job` with floating
+  toolchains unresolved (replay's `Source::Fixed`, so no network) and lists the tracked files none read, the config's
+  own files (the `cigen.yml`, or all of `.cigen/`) and the top-level `unclaimed` globs aside; `--check` exits 1 when it
+  finds any. A job's hash doesn't cover the top-level config, so `unclaimed` changes none (`tests/unclaimed.rs`). Without `--modules-digest`, `hash --job` uses the modules digest this cigen computes, so a local
   hash equals the CI step's for a config that hasn't changed since it was generated. The jobs a job needs are hashed the
   same way, with this cigen's modules digest, so a job that needs a job with modules got a new hash in CI with #14 (its
   generated step passes no `--modules-digest` for the needed job): a one-time rerun of those jobs, never a skip. For a
@@ -190,7 +194,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   `inputs`, the hashes of the jobs it `needs` as generated (transitively, so a changed build reruns the tests that need
   it; a stage's `needs` included, from the job graph, `src/orchestrator/needs.rs`), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
-  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file of a local `uses: ./action`), and the root
+  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -222,6 +226,25 @@ What the code does today, checked against the code in December 2026. Where cigen
   directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
   same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,
   `cigen-provider-github.exe` on Windows).
+- **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
+  by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
+  counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
+  submodule lists its gitlink too (`pathspec::list_inputs`, `src/pathspec/gitlinks.rs`, after dropping empty and `.`
+  segments, and any `..` counts as reaching; only for patterns the user wrote, so a leading `**` or a bare name
+  cigen widens to `**/x` counts every submodule's pin, while the patterns cigen adds, `**/package.json` and modules'
+  inputs, count a gitlink they match or that their literal leading segments reach inside, `web/pnpm-lock.yaml` for
+  `web`: `hashing::patterns::Reach`, `pathspec::list_derived`). Outside git, where no pin can be read, any hash of a
+  project whose `.gitmodules` lists a submodule fails (`gitlinks::refuse_outside_git`, from `pathspec::list`,
+  `pathspec::files_under` and `gitlinks::pins`), whichever way an input reaches it; `gitlinks::pins` swallows only
+  "not a git repository" and fails on any other git error. A file a step names inside a submodule, and a local action
+  (`uses: ./tools`) that is one or sits inside one, counts its gitlink (`src/inputs/step_files.rs`). A link to a
+  directory holding one hashes it the same way, and a link whose target is a submodule or inside one hashes by its pin,
+  checked out or not, lexically when the target doesn't exist, walking a chain of links one component at a time
+  (`src/hashing/links/lexical.rs`). A link whose path passes through a submodule and out again with `..`
+  (`e2e/assets/src/../../t.ts`) hashes its target as usual and counts the pin of each submodule it passed through. A
+  module whose path is inside a submodule reads its lockfile from disk, so it needs submodules checked out before the
+  hash step: deinitialised, hashing fails, saying so (`modules::in_unchecked_submodule`). `cigen explain` lists each counted submodule as
+  `submodule <path> at <pin>`, apart from a pattern's files.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
   tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
@@ -361,18 +384,24 @@ What the code does today, checked against the code in December 2026. Where cigen
     command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
     waits for its required checks, which report only on `merge_group`. A scheduled run never skips, and still
     records its pass.
-    - The install script, the record step's script and act's Node step run from files `cigen generate` writes beside the
-      workflows (`.github/cigen/install.sh`, `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`),
-      each written only when a step runs it, so each step is one line. A job on Windows (or a runner cigen can't
-      resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the
-      planner's gate job get the scripts inline. A `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them;
-      whether a Windows job could then use them is untested. The install step passes its version, and `install.sh`
-      fails on another (`tests/workflow_size.rs`, `install.rs`'s tests). `cigen generate` refuses a workflow over
-      GitHub's 512,000-byte limit on a workflow file (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with
-      `cigen generate --format json`, not validate, as the way to get it as data; measured on 5 Dec 2026: a one-job
-      workflow padded with comment lines ran at 512,000 bytes and not at 512,001) and warns `workflow_size` at 90%
-      (`src/workflow_size.rs`, `tests/workflow_size.rs`; `tests/github_record_script.rs` checks the record script writes
-      the job's marker and makes the pass): inlined in every job, the scripts once took a real
+    - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
+      Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
+      `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`), each written only when a step runs it, so
+      each step is one line. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
+      with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
+      repository's `info/exclude` (found with `git rev-parse --git-path`; a newline first when the last line lacks one,
+      and a warning rather than a failure when it can't write), so untracked-file checks don't see cigen's state; the
+      entries are anchored to the root, so state under a `working-directory` isn't covered. A job on Windows (or a
+      runner cigen can't resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets
+      `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job get the scripts inline. A
+      `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them; whether a Windows job could then use them is
+      untested. The install step passes its version, and `install.sh` fails on another (`tests/workflow_size.rs`,
+      `install.rs`'s tests). `cigen generate` refuses a workflow over GitHub's 512,000-byte limit on a workflow file
+      (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with `cigen generate --format json`, not validate,
+      as the way to get it as data; measured on 5 Dec 2026: a one-job workflow padded with comment lines ran at 512,000
+      bytes and not at 512,001) and warns `workflow_size` at 90% (`src/workflow_size.rs`, `tests/workflow_size.rs`;
+      `tests/github_record_script.rs` checks the record script writes the job's marker and makes the pass): inlined in
+      every job, the scripts once took a real
       repository's workflow past the limit.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
@@ -419,7 +448,8 @@ What the code does today, checked against the code in December 2026. Where cigen
       commands); a group inside a group is an error. A `background:` from an expression counts as a background step.
       A skip condition goes on each step of a `parallel:` group and on no wait or cancel step (GitHub refuses `if:`
       there). A job with a background step gets a `wait-all:` step before it records its pass, since a background
-      step's failure fails the job only at a wait. mockci doesn't simulate step groups or background steps.
+      step's failure fails the job only at a wait. mockci simulates step groups and background steps (MOCK_CI.md), and
+      `tests/github_background_steps.rs` runs a generated job with them end to end.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
@@ -535,7 +565,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   dependents, fails the gate and records only the jobs that passed; a time-out hidden by job-level `continue-on-error`
   passes the gate but is never recorded; a planner that times out runs everything green; two planned workflows name their gates. `tests/mockci_cancel.rs`
   replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow, and
-  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows.
+  `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows. `tests/mockci_background_steps.rs`: mockci's background steps and step groups (`background:`, `wait:`,
+  `wait-all:`, `cancel:`, `parallel:`), whose results reach the job only at a wait; `mockci_background_files.rs`: each
+  works on the workspace and `HOME` as they were when it started, its changes merged back at its wait;
+  `mockci_background_cancel.rs`: `cancel:` with a grace period, and a cancelled run.
   `tests/planner_hashes.rs` runs each golden fixture's generated
   planner and job hash scripts in a git copy of the fixture and checks every planned job's hash equals the planner's.
   `tests/plan_local.rs` runs each golden fixture's generated `cigen_plan` steps (and those of configs with a job that
@@ -658,6 +691,21 @@ What the code does today, checked against the code in December 2026. Where cigen
   directly in `docs/`, a directory matches everything under it, and `hash --pattern` matches the same way. Each case
   changes a file and checks whether the hash changes. The same tree hashes the same in git and outside it; the
   `windows` job in cigen's own CI runs these tests and the library's on `windows-latest`.
+- `tests/submodule_inputs.rs`: a submodule under an input glob hashes by its pinned commit (a new pin changes the
+  hash, an edit inside it doesn't), the same checked out, deinitialised or with its directory gone; a glob reaching
+  inside it (`e2e/assets/**/*.c`, `e2e/assets/src/a.c`, `**/*.c`, `..` and `//` spellings), a link to a directory
+  holding it, and a link to a directory or file inside it change with its pin, and a link into it hashes the same
+  checked out or not, a chain of two links included; `**/package.json`, which cigen adds, doesn't count it, while a
+  node module's lockfile inside it does, and fails to hash when it isn't checked out; a file a step names inside it,
+  and a local action that is one, count its pin, checked out or not; a link through it and out with `..` hashes its
+  target and its pin; `explain` lists it by its pin. The link, step and module cases are in
+  `tests/submodule_links_and_steps.rs`; `tests/submodule_outside_git.rs` checks that, outside git, a glob, a step word,
+  a link and a local action reaching it each fail to hash; shared helpers are in `tests/support/submodule.rs`.
+- `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on untracked files
+  passes: cigen's state under `.cigen/` is excluded, the cigen an install job hands on (`.cigen/bin/`) included, in a
+  job without inputs too, on a run after a skipped one, and under `skip: planner`.
+- `tests/state_exclude.rs`: the exclude lines add each entry once, keep a last line without a newline whole, work
+  from a subdirectory, do nothing outside git, and warn rather than fail on a read-only `info/exclude`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other
@@ -672,6 +720,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/explain.rs`: `cigen explain` lists declared and derived inputs (module inputs included) with their files and
   the jobs a job needs, in JSON and text, and its hash equals `cigen hash --job`'s before and after an input, a module
   input or a needed job changes, and for a matrix entry.
+- `tests/unclaimed.rs`: `cigen unclaimed` counts declared, derived (step-named, lockfile, toolchain pin) and per-matrix
+  instance inputs as claimed, the config's files and `unclaimed` globs apart, untracked files not at all; `--check`
+  exits 1 only while a file is unclaimed; a stale glob is named; `unclaimed` leaves a job's hash as it was; invalid
+  entries are config errors.
 - `tests/expand.rs`: expanding every config in the repository gives a `cigen.yml` that loads to the same config and
   expands to itself; the JSON form is the same document; an invalid config isn't expanded.
 - `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
@@ -716,6 +768,26 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/skip_job_ids.rs`: a job in a subdirectory, and one with `stage_prefix`, skip and run in mockci: their hash
   step names the config id (`build/test`), not the generated name. `tests/install_cigen.rs` covers an install job in a
   subdirectory, which builds cigen and gets no skip flow.
+- `tests/local_actions.rs`: `uses: $/path` and `./path` actions and what they use in turn are inputs, a `uses:` cigen can't place gives a hash used once, remote actions keep a stable hash, and editing a `$/` action makes the job run in mockci.
+- `tests/local_action_escapes.rs`: links in an action's directory are hashed by what they reach (a file, a directory),
+  and one out of the repository or a dangling one (which says so) makes the job unhashable; in mockci, editing the
+  shared script an action's `run.sh` links to makes the job run; a JavaScript or Docker action's `main`, `post` or
+  Dockerfile outside its directory is unhashable; a Dockerfile-only action is hashed; `./` resolves from the repository
+  root for a project in a subdirectory; `uses` inside `env:` or `with:` is data.
+- `tests/local_action_path.rs`: a literal file under the action path is hashed and an edit to it changes the hash; the
+  action path beside `..` (seven spellings, any case, `working-directory` included), the second review's probes
+  (`github['action_path']`, `dirname`, `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the calling step's `env:`,
+  `${{ inputs.rel }}` from its `with:`), the third's (the path through `sed`, through `$GITHUB_ENV` or an output to a
+  later step, `cd "$GITHUB_ACTION_PATH"`, a `working-directory` of it) and the fourth's (a `cd` or `working-directory`
+  into a directory under it, then `$UP` or an octal `..`; a `run.sh` that sources a path with `..`; a JavaScript action
+  using `__dirname`) are unhashable. `tests/local_action_allowlist.rs`, the fifth's: a Python, Node, Ruby or PowerShell
+  file, a node20 action (`module.filename`, `require.main`, a bare `require`), a UTF-16, Latin-1 or binary file, a
+  shell script using `${0%/*}`, `${0:-}` or `BASH_ARGV0`, and `$GITHUB_ACTION_PATH//etc/hostname` are unhashable; a
+  shell-only action hashes and an edit to its script changes the hash. `tests/local_action_interpreters.rs`, the
+  sixth's: a Python, Node or Ruby body in a `.sh` or `sh`-shebang file run by `python3`, `node` or `ruby`, a node20
+  action whose `main` is `index.sh` or a `sh`-shebang `main` (and one requiring a module above the action), a Docker
+  `entrypoint: python3`, and bash finding its own file through `caller`, `/proc/$$/cmdline`, `declare -F` (under
+  `extdebug` or `--debugger`) or `ps` are unhashable; the same action run by `bash` still hashes.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -911,10 +983,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     planner (`skip: in_job`, or an unplanned CircleCI pipeline), a runner that can't reach the dist server runs every
     job using one (with a warning), unless `CIGEN_RUST_DIST_URL` names a mirror it can reach. Before recording, a module
     job runs `cigen check-toolchains`: if rustup's `update-hashes` file for a channel doesn't start with the checksum
-    the job hashed, or is missing, or the file the hash step wrote (outside the checkout) is gone, it records nothing
-    and warns (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with
-    `parallelism` records through its `cigen_record_<job>` job, which doesn't install the toolchain, so its pass isn't
-    checked. A toolchain file must name a `channel` (the module
+    the job hashed, or is missing, or the file the hash step wrote (outside the checkout) is gone or names another job
+    hash (`--hash`, from `JOB_HASH` on GitHub and the hash file on CircleCI), it records nothing and warns
+    (`tests/floating_rust_toolchain_check.rs`). A CircleCI job with `parallelism` records through its
+    `cigen_record_<job>` job: each container persists its `update-hashes` to the workspace
+    (`/tmp/cigen/gate/<job>.toolchains/<node>`), and the recorder checks every container's, recording nothing if one is
+    missing or differs. A toolchain file must name a `channel` (the module
     refuses one that doesn't), and the install step runs `rustup update` on it, since `rustup toolchain install`
     keeps an older channel the runner image already has. Toolchains installed by a step, not the module, aren't
     resolved. Replay resolves by commit date, not push time, and
@@ -960,10 +1034,38 @@ What the code does today, checked against the code in December 2026. Where cigen
     [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
-39. Reserved for PR #169; its text replaces this line.
-40. Background steps and parallel step groups aren't run end to end: mockci doesn't simulate them, so the `wait-all:`
-    before the record step is checked only in generated YAML (`tests/github_step_groups.rs`).
-41. Reserved for PR #169; its text replaces this line.
+39. An action from another repository is hashed by its name (`actions/setup-node@v4`), not by the code its ref points
+    at. A moving ref (a branch such as `@main`, or a tag such as `@v4` that's moved to each release) can start running
+    new code while the job's hash stays the same, so the job keeps skipping. Pin actions to a full commit SHA to make an
+    upgrade change the hash.
+40. Resolved (PR #190): background steps and parallel step groups weren't run end to end, so the `wait-all:` before
+    the record step was checked only in generated YAML. mockci now simulates them, and
+    `tests/github_background_steps.rs` runs generated jobs with background steps in both skip modes: a named wait
+    brings in the step's files, a rerun skips, and a background failure fails the job at the wait and records no pass,
+    as it does with no wait of its own, where only the `wait-all:` cigen inserts stops the pass.
+41. Paths an action or a step computes at run time (from variables, inputs or command output) without naming the action
+    path, and absolute workspace paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't
+    followed; the job is hashed without what they reach. A local action's own action path is the exception: unless every
+    mention of it, in the `action.yml` and in every text file of the action (links followed), is a plain spelling
+    followed by `/` and a literal relative path that ends the word and names a file in the action (never a directory),
+    with no `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion or input anywhere in the `action.yml`, the
+    job is unhashable (`src/inputs/named/action.rs`). A local action hashes only when it's YAML and POSIX shell: any
+    file besides its `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a
+    `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`,
+    `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript,
+    Python or PowerShell action always runs; no setting vouches for one. A literal file named through the action path
+    counts only as the command itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`
+    (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
+    `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
+    `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a
+    backtick, or a `(` or `{` inside a word before the action path, which hides what runs the file; a path to the
+    action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name under a
+    `working-directory:` into the action, or such references inside the action's shell files, none of which name the
+    action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary, a
+    `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own
+    place in ways a list of words can't fully cover, and a script that does so may false-skip.
+    A path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`,
+    `env | grep`) isn't seen.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
     on the ref's old pass; `path`, `repository` and `github-server-url` (the hash read the workspace root, not the
@@ -978,6 +1080,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
     skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
     needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
+44. A local Docker action is hashed by its files, not by the image they name: a Dockerfile `FROM` without a digest, or
+    `image: docker://x:tag`, can start running a new image with no change to the hash, as a moving ref can for a remote
+    action (39). Pin the image by digest to make an upgrade change the hash.
 
 ## Next
 

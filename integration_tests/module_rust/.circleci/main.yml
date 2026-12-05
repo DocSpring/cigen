@@ -196,10 +196,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -301,7 +301,7 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/app.json"; then
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/app.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/app")"; then
             circleci step halt
             exit 0
           fi
@@ -318,10 +318,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -422,7 +422,7 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/clippy.json"; then
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/clippy.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/clippy")"; then
             circleci step halt
             exit 0
           fi
@@ -439,10 +439,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -531,7 +531,7 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/fmt.json"; then
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/fmt.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/fmt")"; then
             circleci step halt
             exit 0
           fi

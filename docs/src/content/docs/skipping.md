@@ -16,7 +16,13 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
 
 1. **Compute source hash.** `cigen hash --job <id>` hashes the job's inputs and writes the result to a step output.
    `<id>` is the job's id in the config: a job in `jobs/build/test.yml` is generated as `test` (or `build_test` with
-   `stage_prefix`), and hashed as `build/test`.
+   `stage_prefix`), and hashed as `build/test`. cigen keeps its state in the checkout, under `.cigen/cache/`,
+   `.cigen/skip-cache/` and, with an install job, `.cigen/bin/`. The step before this one, which puts cigen on the
+   runner, adds them to the repository's `.git/info/exclude`, so a step that fails on untracked files
+   (`git status --porcelain`, `git ls-files --others --exclude-standard`) doesn't see them, in a job that hashes its
+   inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
+   `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. A read-only `info/exclude` gets a warning,
+   not a failed step.
 2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
@@ -357,10 +363,10 @@ file (`rust-toolchain.toml` or `rust-toolchain`), and the module's default, with
 - Before a job records its pass, `cigen check-toolchains` checks that the toolchain rustup installed is the one its hash
   covered: rustup keeps the start of the sha256 of each channel manifest it installs from
   (`$RUSTUP_HOME/update-hashes/<channel>-<host>`). If they differ (a mirror or CDN that lags, or a toolchain already on
-  a self-hosted runner that `rustup update` didn't move), or rustup kept none, or a step removed the record of what the
-  job hashed, the job records nothing, with a warning,
-  and runs again next time. Its own result doesn't change. On CircleCI, a job with `parallelism` records through a
-  separate job that doesn't install the toolchain, so its pass isn't checked.
+  a self-hosted runner that `rustup update` didn't move), or rustup kept none, or a step removed or overwrote the record
+  of what the job hashed, the job records nothing, with a warning, and runs again next time. Its own result doesn't
+  change. On CircleCI, a job with `parallelism` records through a separate job, which checks each container's
+  toolchains: if one container's differ or are missing, the job records nothing.
 - `cigen explain` shows what each channel resolved to, under the inputs it hashed. It resolves the same way as
   `cigen hash`, so the two give the same hash.
 - [`cigen replay`](/docs/replay/) resolves each channel as of each commit's date instead.

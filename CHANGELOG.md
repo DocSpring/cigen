@@ -4,13 +4,31 @@ Each release's section is its GitHub release notes.
 
 ## Unreleased
 
+### Skipping
+
+- The step that puts cigen on the runner adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` (where an
+  install job's cigen lands) to the repository's `.git/info/exclude`, so a job step that fails on untracked files
+  (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
+  the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
+  downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- A matrix runner written `${{ matrix.OS }}` or `${{ matrix['os'] }}`, or whose value is a list of labels, is resolved
+  per entry too, as GitHub resolves it. A runner group named by an expression with no `labels:`
+  (`group: ${{ vars.GROUP }}`) used to count as Linux: replay counted its runs as skipping and, with
+  `cigen_install: { job }`, the job took the Linux build. It now counts as a runner cigen can't resolve, so with
+  `inputs` under an install job it's a generate error. A matrix `exclude` or `include` now matches as GitHub's does,
+  leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out; an include that matches adds
+  only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
+
+## 0.2.1
+
 ### Upgrading
 
 - Under the planner (`skip: planner`, and every skipping CircleCI pipeline), a job hashes the Rust manifest its plan
   resolved for each floating channel instead of fetching it: a runner that can't reach `static.rust-lang.org` now skips,
   and a release while the run waits no longer makes the job's hash differ from its plan. Before recording a pass, a
   module job now runs `cigen check-toolchains`, and records nothing if rustup installed a different manifest from the one
-  its hash covered. Regenerate the CI config to get both: the hash and record steps change, the hashes don't.
+  its hash covered, or if the toolchains file names another job hash. A CircleCI job with `parallelism` checks every
+  container's toolchains. Regenerate the CI config to get both: the hash and record steps change, the hashes don't.
 - The `node` module fails generation when a dependency spec, patch or override names a path outside the project
   (`file:/opt/lib`, `link:~/lib`, `C:/lib`): cigen can't hash it. Move it into the project. A bare spec is a path when
   it starts with `.`, `/`, `~/` or a drive, as npm reads it: a tilde range (`~1.2.3`) stays a registry range, and
@@ -42,6 +60,24 @@ Each release's section is its GitHub release notes.
   flow and runs on every commit, as a job that names such a need itself already did.
 
 ### Skipping
+
+- A step that uses an action from its own repository with GitHub's self-repository form, `uses: $/path`, now hashes the
+  action's files, as `uses: ./path` already did: before, editing such an action could skip the job. Both forms also hash
+  what the action's `action.yml` uses in turn (nested local actions and the files its steps name) and the symbolic links
+  in its directory, by what they reach. These make the job run every time, with a warning: a `uses:` cigen can't place
+  (a directory that isn't there, a path that leaves the project, `$/` with a ref, a form it doesn't know), a link out of
+  the repository or a dangling one, a JavaScript or Docker action's script or Dockerfile outside its directory, any use
+  of the action path but a literal file under it, in the `action.yml` or any file of the action (the path on its own, as
+  in `cd "$GITHUB_ACTION_PATH"`, a directory under it, another spelling of it, anything more in the same word, or a
+  `..`, `dirname`, a `%` or `#` expansion or an input anywhere in the action), a file of the action that finds its
+  own place (`$0`, `${0…}`, `BASH_SOURCE`, `BASH_ARGV0`) or holds a `..` path, and any file of the action that isn't a
+  UTF-8 shell script or a `Dockerfile` (Python, JavaScript, Ruby, PowerShell, a binary): a local action hashes only
+  when it's YAML and shell. A literal file under the action path counts only where a shell runs it (the command itself
+  with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`), only composite and Docker actions hash (a
+  Docker `entrypoint` only as `sh` or `bash`), and `caller`, `declare -F`, `/proc/` and `ps` count as finding a file's
+  own place. `uses: ./` now resolves from the
+  repository's root, as GitHub does, for a project in a subdirectory too. Paths a step computes at run time without
+  naming the action path, and absolute workspace paths, aren't followed (known problem 41).
 
 - A job that needs a job without `inputs`, directly or through other jobs, now always runs, on GitHub, on CircleCI and in
   `cigen replay`: the needed job runs on every commit, so what it hands on can change while the dependent's own hash
@@ -75,13 +111,6 @@ Each release's section is its GitHub release notes.
   `cigen generate` and `cigen replay`, as `${{ matrix.os }}` already was. In `cigen replay` a run whose runner cigen
   can't resolve (any other expression) now always runs, under the release install too; it used to count as able to
   skip.
-- A matrix runner written `${{ matrix.OS }}` or `${{ matrix['os'] }}`, or whose value is a list of labels, is resolved
-  per entry too, as GitHub resolves it. A runner group named by an expression with no `labels:`
-  (`group: ${{ vars.GROUP }}`) used to count as Linux: replay counted its runs as skipping and, with
-  `cigen_install: { job }`, the job took the Linux build. It now counts as a runner cigen can't resolve, so with
-  `inputs` under an install job it's a generate error. A matrix `exclude` or `include` now matches as GitHub's does,
-  leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out; an include that matches adds
-  only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 
 - In a `skip: planner` workflow on GitHub, the planner leaves a job on a Windows runner (or on a runner cigen can't
   resolve, which might be Windows) out, and the job checks its own pass, as a `skip: in_job` job does (#45). GitHub's
@@ -193,6 +222,19 @@ Each release's section is its GitHub release notes.
   directory), so changing its target reruns the job even when the target is outside the job's inputs. A link to a
   directory used to fail `cigen hash`, and a link that leaves the project or dangles now hashes instead of failing
   (#97).
+- A git submodule under a job's input glob hashes by the commit it's pinned to, so pinning another commit reruns the
+  job. It used to fail `cigen hash` with "Is a directory", checked out or not, and so did a link to a directory holding
+  one. A glob that reaches inside a submodule (`vendor/lib/**/*.c`, `**/*.c`) now counts its pin too, and so does a
+  link to a path inside one: before, the glob matched nothing there, and the link hashed the same whatever the pin
+  when the submodule wasn't checked out, so the job skipped. A glob that can match anywhere (a leading `**`, or a bare
+  name such as `README.md`) counts every submodule's pin, so a new pin reruns that job; anchor it with `/` to avoid
+  that. The patterns cigen adds itself reach inside a submodule only by name (`node: { path: web }` with `web` a
+  submodule counts its pin; `**/package.json` doesn't). A link chain into a submodule that isn't checked out, and a
+  file a step names inside a submodule, count its pin too: before, both were dropped when it wasn't checked out. So
+  does a local action that is a submodule (`uses: ./tools`), and a link that goes into a submodule and out again with
+  `..` now hashes its target and the pin instead of hashing as dangling. Outside a git checkout, a project whose
+  `.gitmodules` lists a submodule now fails to hash instead of hashing whatever is on disk there, and a module inside
+  a submodule that isn't checked out says to check submodules out before the hash step.
 
 ### Install
 
@@ -211,6 +253,10 @@ Each release's section is its GitHub release notes.
 
 ### Commands
 
+- `cigen unclaimed` lists the files git tracks that no job's hash reads (declared or derived inputs), so a missing input
+  shows before it causes a false skip. The config's files and the new top-level `unclaimed` globs (a README, docs, the
+  generated CI config) are left out. It takes `--format json`, and `--check` exits 1 when any file is unclaimed, for CI.
+  See [`cigen unclaimed`](https://cigen.dev/docs/cli/#cigen-unclaimed).
 - `cigen modules list` lists the modules a job can name under `modules:`, with each one's summary, toolchain family,
   providers and parameters, and `cigen modules show <name>` shows one's parameters (default and meaning) and README.
   Both take `--format json`, for agents. See [`cigen modules`](https://cigen.dev/docs/cli/#cigen-modules).
@@ -218,9 +264,11 @@ Each release's section is its GitHub release notes.
   `code` (`unknown_key`, `unknown_need`, `config_not_found`…), its file and key path, the message and the fix.
   `cigen generate` takes `--format json` too, and prints the files it wrote and its warnings, each with a code. Text
   output is unchanged. See [Errors as JSON](https://cigen.dev/docs/cli/#errors-as-json).
-- `cigen check-toolchains <file>` checks that the Rust toolchains a job installed are the manifests its hash covered,
+- `cigen check-toolchains <file> --hash <hash>` checks that the Rust toolchains a job installed are the manifests its hash covered,
   from the file `cigen hash --toolchains` writes; `cigen hash --rust-channels` (or `CIGEN_RUST_CHANNELS`) takes the
   manifests a planner resolved. See [`cigen check-toolchains`](https://cigen.dev/docs/cli/#cigen-check-toolchains).
+- `cigen plan --github-decide` refuses a job named twice in `--hit`, `--hash` or `--always`, and a malformed `--needs`.
+  `--needs` takes one edge each, so a job with several needs is named once for each of them.
 
 ### Config
 

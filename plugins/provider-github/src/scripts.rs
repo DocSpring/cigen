@@ -104,6 +104,12 @@ pub(crate) fn shared_files<'a>(
     {
         files.push((crate::install::INSTALL_SCRIPT, install));
     }
+    if runs(crate::install::PREPARE_SCRIPT) {
+        files.push((
+            crate::install::PREPARE_SCRIPT,
+            crate::install::prepare_script_file(),
+        ));
+    }
     if runs(RECORD_SCRIPT) {
         files.push((
             RECORD_SCRIPT,

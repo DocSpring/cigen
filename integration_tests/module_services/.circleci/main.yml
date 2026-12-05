@@ -200,10 +200,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -305,7 +305,7 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/mysql.json"; then
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/mysql.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/mysql")"; then
             circleci step halt
             exit 0
           fi
@@ -326,10 +326,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -436,7 +436,7 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json"; then
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/test")"; then
             circleci step halt
             exit 0
           fi
