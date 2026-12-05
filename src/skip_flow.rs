@@ -8,6 +8,9 @@ use crate::schema::{CigenConfig, Job};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+mod no_inputs;
+pub use no_inputs::{no_inputs_needs, warn_no_inputs_needs};
+
 /// On CircleCI, a job with `parallelism` records its pass through a recorder job named with this
 /// prefix and its id (`cigen_record_<job>`). The provider writes recorders, and
 /// `cigen plan --circleci-continue` leaves one out with its job.
@@ -81,6 +84,11 @@ impl<'a> SkipFlows<'a> {
                 .collect()
         });
         Self { config, needs }
+    }
+
+    /// The jobs `job_id` needs as generated (its stage's included).
+    pub(crate) fn needs_of(&self, job_id: &str) -> impl Iterator<Item = &String> {
+        self.needs.get(job_id).into_iter().flatten()
     }
 
     /// Whether `job_id` gets a skip flow when generated for `provider`.
@@ -157,7 +165,7 @@ impl<'a> SkipFlows<'a> {
 }
 
 /// Whether `job` is a CircleCI approval job (`circleci: { type: approval }`).
-fn is_approval(job: &Job) -> bool {
+pub(super) fn is_approval(job: &Job) -> bool {
     job.circleci
         .as_ref()
         .and_then(|block| block.get("type"))
