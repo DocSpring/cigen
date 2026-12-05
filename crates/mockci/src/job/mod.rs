@@ -6,7 +6,7 @@ mod interrupt;
 mod state;
 mod step;
 
-use step::{Ran, run_or_start};
+use step::run_or_start;
 
 use crate::actions::PostStep;
 use crate::event::Event;
@@ -86,7 +86,6 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         services: job.services.clone(),
         runner_os: job.runner_os(),
         pending: Vec::new(),
-        settled: Default::default(),
     };
     for (name, value) in workflow.env.iter().chain(&job.env) {
         let scope = state.scope(ctx, &github, needs, &BTreeMap::new());
@@ -99,7 +98,8 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
             .with_context(|| format!("in step `{}` of job `{}`", step.display_name(), job.id))?;
     }
     // GitHub runs an implicit `wait-all` before any post-job cleanup.
-    background::wait_for_the_rest(&mut state);
+    background::wait_for_the_rest(ctx, job, &mut state)
+        .with_context(|| format!("in the implicit wait-all of job `{}`", job.id))?;
     for (name, post) in std::mem::take(&mut state.posts).into_iter().rev() {
         let outcome = if state.failed || state.cancelled {
             Outcome::Skipped

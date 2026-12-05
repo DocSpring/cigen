@@ -7,7 +7,7 @@ use crate::expr::{Scope, Status, Value};
 use crate::report::{Outcome, StepReport};
 use crate::services::{self, Service};
 use crate::workflow::Step;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub(super) struct State {
     /// Variables every runner sets in the process environment. Not in the `env` context.
@@ -27,10 +27,8 @@ pub(super) struct State {
     pub(super) services: BTreeMap<String, Service>,
     /// `runner.os`, from the job's runner label.
     pub(super) runner_os: &'static str,
-    /// Background steps that finished, whose results wait for a `wait` or `wait-all`.
+    /// Background steps that have started, whose work runs at a `wait` or `wait-all`.
     pub(super) pending: Vec<super::background::Pending>,
-    /// The ids of background steps already waited for or cancelled.
-    pub(super) settled: BTreeSet<String>,
 }
 
 impl State {

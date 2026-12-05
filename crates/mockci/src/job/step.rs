@@ -65,24 +65,43 @@ pub(crate) fn run_or_start(
             Some(text) => expr::interpolate(text, &scope)?.trim() == "true",
             None => false,
         };
-    let ran = execute(ctx, job, step, &name, &scope, step_env, state)?;
     if in_background {
-        background::start(step, name, ran, state);
-    } else {
-        finish(step, name, ran, state);
+        // It runs at the wait that includes it, with the job as it is now.
+        background::start(step, name, scope, step_env, state);
+        return Ok(());
     }
+    let mut env = state.defaults.clone();
+    env.extend(state.env.clone());
+    let path = state.path.clone();
+    let ran = execute(
+        ctx,
+        job,
+        step,
+        &name,
+        &scope,
+        step_env,
+        env,
+        &path,
+        &mut state.posts,
+    )?;
+    finish(step, name, ran, state);
     Ok(())
 }
 
-/// Runs a run or uses step's work.
-fn execute(
+/// Runs a run or uses step's work, with `env` (the runner's defaults and the job's `env`, before
+/// the step's own) and `path` as the job had them when the step started. An action's post step
+/// goes on `posts`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn execute(
     ctx: &JobContext,
     job: &Job,
     step: &Step,
     name: &str,
     scope: &expr::Scope,
     step_env: BTreeMap<String, String>,
-    state: &mut State,
+    mut env: BTreeMap<String, String>,
+    path: &[String],
+    posts: &mut Vec<(String, crate::actions::PostStep)>,
 ) -> Result<Ran> {
     if let Some(uses) = &step.uses {
         let with = step
@@ -92,7 +111,7 @@ fn execute(
             .collect::<Result<BTreeMap<_, _>>>()?;
         let result = actions::run(uses, &with, ctx)?;
         if let Some(post) = result.post {
-            state.posts.push((name.to_string(), post));
+            posts.push((name.to_string(), post));
         }
         return Ok(Ran {
             success: result.success,
@@ -103,8 +122,6 @@ fn execute(
         });
     }
     let script = expr::interpolate(step.run.as_deref().unwrap_or_default(), scope)?;
-    let mut env = state.defaults.clone();
-    env.extend(state.env.clone());
     env.extend(step_env);
     let cwd = match &step.working_directory {
         Some(dir) => ctx.workspace.join(expr::interpolate(dir, scope)?),
@@ -118,7 +135,7 @@ fn execute(
             job.id
         );
     }
-    let result = shell::run(&script, shell, &cwd, &env, &state.path, &ctx.temp)?;
+    let result = shell::run(&script, shell, &cwd, &env, path, &ctx.temp)?;
     Ok(Ran {
         success: result.success,
         log: result.log,

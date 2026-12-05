@@ -116,6 +116,90 @@ fn continue_on_error_keeps_a_background_failure_from_failing_the_wait() {
     assert_eq!(run.job("job").result, Outcome::Success, "{run}");
 }
 
+/// On GitHub a background step runs beside the steps after it, so they can't count on its
+/// files before a wait: mockci runs its work at the wait, so such a step fails.
+#[test]
+fn a_background_steps_files_arrive_only_at_its_wait() {
+    let run = run("      - id: build
+        run: echo built > artifact.txt
+        background: true
+      - name: too soon
+        run: cat artifact.txt
+");
+    assert_eq!(
+        run.job("job").step("too soon").conclusion,
+        Outcome::Failure,
+        "{run}"
+    );
+
+    let run = run_steps_waiting();
+    assert_eq!(run.job("job").result, Outcome::Success, "{run}");
+    assert!(run.job("job").step("after").log.contains("built"), "{run}");
+}
+
+fn run_steps_waiting() -> RunReport {
+    run("      - id: build
+        run: echo built > artifact.txt
+        background: true
+      - wait: build
+      - name: after
+        run: cat artifact.txt
+")
+}
+
+/// A step that failed before the cancel stays failed: cancelling it changes nothing.
+#[test]
+fn cancelling_a_step_already_waited_for_keeps_its_failure() {
+    let run = run("      - name: flaky
+        id: flaky
+        run: exit 1
+        background: true
+      - wait: flaky
+        continue-on-error: true
+      - cancel: flaky
+");
+    assert_eq!(
+        run.job("job").step("flaky").conclusion,
+        Outcome::Failure,
+        "{run}"
+    );
+}
+
+/// A wait or cancel naming a background step its `if` skipped, or one that ran in the
+/// foreground, has nothing to wait for: generated workflows skip a job's steps on a rerun, the
+/// waits included.
+#[test]
+fn a_wait_for_a_skipped_or_foreground_step_does_nothing() {
+    let run = run("      - id: skipped
+        if: false
+        run: exit 1
+        background: true
+      - id: foreground
+        run: echo here
+        background: ${{ false }}
+      - wait: [skipped, foreground]
+      - cancel: skipped
+");
+    assert_eq!(run.job("job").result, Outcome::Success, "{run}");
+}
+
+#[test]
+fn a_quoted_background_flag_is_read_as_the_runner_reads_it() {
+    let run = run("      - name: server
+        run: exit 1
+        background: 'true'
+      - name: tests
+        run: echo tests
+");
+    assert_eq!(
+        run.job("job").step("tests").conclusion,
+        Outcome::Success,
+        "{run}"
+    );
+    assert_eq!(run.job("job").result, Outcome::Failure, "{run}");
+}
+
+/// A background step still running when it's cancelled never fails the job.
 #[test]
 fn a_cancelled_background_step_fails_nothing() {
     let run = run("      - name: monitor
@@ -192,7 +276,10 @@ fn what_github_refuses_is_refused() {
     let error = refused("      - wait-all:\n        if: always()\n");
     assert!(error.contains("can't have `if:`"), "{error}");
     let error = refused("      - wait: nothing\n");
-    assert!(error.contains("names no background step"), "{error}");
+    assert!(
+        error.contains("names no step that has run or started"),
+        "{error}"
+    );
     let error =
         refused("      - parallel:\n          - parallel:\n              - run: echo nested\n");
     assert!(error.contains("can't be inside one"), "{error}");

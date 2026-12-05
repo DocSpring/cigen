@@ -34,11 +34,19 @@ what GitHub would do with it.
   outputs and `steps.<id>` context, its `GITHUB_ENV` and `GITHUB_PATH`, and its failure, which fails that wait step
   (unless the background step has `continue-on-error`). An implicit `wait-all` runs before the post steps, so a
   background failure nothing waited for still fails the job. `parallel:` runs its steps as background steps, then
-  waits for them; its own report is named `Run <n> steps in parallel`. `cancel:` marks a background step cancelled
-  and drops its result. A step group refuses `if:`, and a `parallel:` can't hold another group. mockci runs a
-  background step to completion when it starts and holds its result back, so the order of what the job sees is
-  GitHub's, but a background step that never exits (a server with no end) hangs the run, and `cancel:` stops
-  nothing that's still running. `tests/mockci_background_steps.rs` covers each rule.
+  waits for them; its own report is named `Run <n> steps in parallel`. mockci runs a background step's work at the
+  wait that includes it, not when it starts, with the scope, environment and `PATH` the job had when it started: on
+  GitHub it runs beside later steps, which can't count on anything it does before the wait, so in mockci a later step
+  that reads its files, or a server it starts, fails where GitHub would race. A background server the job's steps
+  use can't be simulated. `cancel:` drops a step not yet waited for (its work never runs) and leaves one already
+  waited for as it ended, failure included; a cancelled run or timed-out job cancels its pending background steps.
+  A `wait` or `cancel` naming a step that ran in the foreground or that its `if` skipped does nothing; one naming an
+  id no step has had is an error. `background` takes `true`, `false`, `'true'`, `'false'` or an expression.
+  `continue-on-error` is honoured on the background step (its failure doesn't fail the wait) and on the `wait` or
+  `wait-all` step itself (a failure it brings in doesn't fail the job). Assumptions the docs don't state, where
+  mockci errs strict: a step group refuses `if:` (`parallel:` included), any key but `name`, `id` and
+  `continue-on-error` (`timeout-minutes` and `env` included), and a `parallel:` inside another.
+  `tests/mockci_background_steps.rs` covers each rule.
 - **Cancelling a run:** `Simulator::cancel_during(job, step)` cancels the run while that step runs, modelling what
   GitHub did with the same workflow in https://github.com/DocSpring/cigen/actions/runs/47341295798
   (`tests/mockci_cancel.rs` replays it). The running step ends `cancelled`; the job's later steps run only with

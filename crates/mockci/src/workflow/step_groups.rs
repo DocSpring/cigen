@@ -123,6 +123,10 @@ pub(super) fn background(map: &Mapping) -> Result<Option<String>> {
     match map.get("background") {
         None => Ok(None),
         Some(Yaml::Bool(value)) => Ok(Some(value.to_string())),
+        // A quoted `'true'` or `'false'`, as the runner reads an input it gets as text.
+        Some(Yaml::String(text)) if matches!(text.trim(), "true" | "false") => {
+            Ok(Some(text.trim().to_string()))
+        }
         Some(Yaml::String(text)) if text.trim_start().starts_with("${{") => {
             crate::expr::check_interpolation(text)?;
             Ok(Some(text.clone()))
