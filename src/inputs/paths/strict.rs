@@ -9,6 +9,7 @@ mod checks;
 mod compound;
 mod env_files;
 mod lex;
+mod runner;
 
 use super::Rules;
 use super::moves::{

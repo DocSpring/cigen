@@ -3,6 +3,7 @@
 use super::checks::{REFUSED, check_set, check_words};
 use super::env_files;
 use super::lex::Word;
+use super::runner;
 use super::{
     CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, Stage, changes_directory_otherwise,
     directory_move, sets_errexit,
@@ -257,6 +258,11 @@ impl Parser<'_> {
                 .any(|end| name.ends_with(end))
         {
             return Err(("a script that may change directory", at));
+        }
+        if !prints
+            && runner::runs_an_unnamed_script(&words[first..], &|text| self.rules.rooted(text))
+        {
+            return Err(("a script named by a variable", at));
         }
         let args: Vec<String> = words[first + 1..]
             .iter()

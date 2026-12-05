@@ -164,7 +164,8 @@ Each release's section is its GitHub release notes.
   functions and the background when nothing inside moves, single quotes, POSIX escapes in double quotes, defaults
   that only read (`${NAME:-}`), a plain `${{ matrix.<key> }}` in an argument, and `echo NAME=value` into
   `$GITHUB_ENV` or `$BASH_ENV` with only runner directories expanded. Everything else (a here-doc, a carriage return,
-  whitespace bash doesn't split on, `$[ ]`, a path built from a variable such as `./$D/build.sh`, `eval`, `source`,
+  whitespace bash doesn't split on, `$[ ]`, a path built from a variable such as `./$D/build.sh`, a runner's script named by
+  a variable or a template (`sh $D`, `sh << parameters.script >>`), `eval`, `source`,
   `alias`, `trap`, `shopt`, a command word that expands, another command's directory option, any other write to
   either file) makes the job always run, and a raw-text check for anything that could move can only refuse more.
   PowerShell and cmd scripts are placed only as one plain command; an unknown `shell:`, and `BASH_ENV`, `ENV` or a

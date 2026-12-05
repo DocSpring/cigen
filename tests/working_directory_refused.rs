@@ -1,15 +1,15 @@
 //! What the strict grammar refuses since #126's ninth review, each proven in mockci: a here-doc
 //! of any kind (its body is text cigen won't read as shell or as data), a carriage return,
-//! whitespace bash doesn't split on, `$[ ]` arithmetic, and a path built from a variable. A
-//! command parameter's default is read like the step it fills.
+//! whitespace bash doesn't split on, `$[ ]` arithmetic, a path built from a variable, and
+//! (round 10) a runner's script named by a variable or a template. A command parameter's default
+//! is read like the step it fills.
 
 mod support;
 
 use std::time::{Duration, Instant};
 use support::fixture_repo::FixtureRepo;
-use support::working_directory::{
-    always_runs_because, block_step, editing_the_script_reruns, fixture, step,
-};
+use support::skip::{WORKFLOW, push, simulator};
+use support::working_directory::{always_runs_because, block_step, editing_reruns, fixture, step};
 
 /// The job always runs, and generate's warning holds `why`.
 fn runs(steps: &str, why: &str) {
@@ -85,10 +85,9 @@ fn a_path_built_from_a_variable_always_runs() {
     }
 }
 
-/// `sh << parameters.script >>` runs the default's script when a call leaves it out, so an
-/// edit to that script reruns the job.
-#[test]
-fn a_command_parameters_default_is_read_like_its_step() {
+/// A repository whose job calls the command `check`, with `parameter` (its default) and
+/// `run` its step.
+fn command_repo(parameter: &str, run: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
@@ -97,11 +96,50 @@ fn a_command_parameters_default_is_read_like_its_step() {
     )
     .write(
         ".cigen/commands/check.yml",
-        "parameters:\n  script: { type: string, default: tools/check.sh }\nsteps:\n  \
-         - name: Run tests\n    run: sh << parameters.script >>\n",
+        &format!(
+            "parameters:\n  file: {{ type: string, default: {parameter} }}\nsteps:\n  \
+             - name: Run tests\n    run: {run}\n"
+        ),
     )
     .write("tools/check.sh", "echo checking\n")
+    .write("tools/run.sh", "sh \"$1\"\n")
     .write("src/lib.rs", "pub fn one() {}\n")
     .generate();
-    editing_the_script_reruns(&repo);
+    repo
+}
+
+/// `sh tools/run.sh << parameters.file >>` hands the default's file to the script when a call
+/// leaves it out, so an edit to that file reruns the job.
+#[test]
+fn a_command_parameters_default_is_read_like_its_step() {
+    let repo = command_repo("tools/check.sh", "sh tools/run.sh << parameters.file >>");
+    editing_reruns(&repo, "tools/check.sh");
+}
+
+/// The job always runs, and still runs after an edit to the script it runs.
+fn always_runs_and_follows_edits(repo: &FixtureRepo) {
+    always_runs_because(repo, "a script named by a variable");
+    repo.write("tools/check.sh", "echo checking harder\n");
+    let changed = repo.commit("change the script");
+    let run = simulator(repo).run(WORKFLOW, &push(&changed)).unwrap();
+    assert!(run.job("test").ran("Run tests"), "{run}");
+}
+
+/// Round 10: a template as a runner's script (`sh << parameters.file >>`) names a file cigen
+/// doesn't resolve, so the job always runs.
+#[test]
+fn a_template_as_a_runners_script_always_runs() {
+    always_runs_and_follows_edits(&command_repo("tools/check.sh", "sh << parameters.file >>"));
+}
+
+/// Round 10: an expansion as a runner's script, slash or not, always runs.
+#[test]
+fn a_variable_as_a_runners_script_always_runs() {
+    for command in [
+        "S=tools/check.sh; sh $S",
+        "S=tools/check.sh; bash \"${S}\"",
+        "S=tools/check.sh; timeout 60 sh $S",
+    ] {
+        always_runs_and_follows_edits(&fixture("", "", &step(command)));
+    }
 }

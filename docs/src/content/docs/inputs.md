@@ -174,7 +174,9 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   return or any whitespace but spaces, tabs and newlines, an arithmetic command or expansion (`$[ ]` too), a path built
   from a variable (an argument or an input redirection with an expansion beside a `/`, such as `sh ./$D/build.sh` or
   `< "$D/f"`, or a substitution holding one anywhere; the workspace before a `/` is the root, and the arguments of
-  `echo` and `printf` are only text), a move in a pipeline,
+  `echo` and `printf` are only text), a script a runner runs named by a variable, a template or a glob, slash or not
+  (`sh $D`, `bash "${S}"`, `timeout 60 sh $S`, `sh << parameters.script >>`, `python3 $F`; a shell's arguments after
+  its script are read, and any expansion among an interpreter's arguments counts), a move in a pipeline,
   a command word that expands (`$GO tools`, `${{ matrix.cmd }}`, a glob), any other expression, a
   backslash escape outside quotes, any other write to either file, and the commands that change how later ones run or
   run other code (`eval`, `source`, `.`, `alias`, `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`,

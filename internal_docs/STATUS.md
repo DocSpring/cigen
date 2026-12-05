@@ -793,7 +793,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   survives an edit. `tests/working_directory_refused.rs`: the ninth review's refusals each run: a here-doc (one with a
   spaced delimiter too), a carriage return, `$[ ]`, a no-break space or vertical tab (refused promptly, within a time
   limit), and a path built from a variable (`./$D/check.sh`, `"$D"/check.sh`, `tools/$(…)`); a command parameter's
-  default is read, so editing the script it names reruns the job.
+  default is read, so editing the file it names reruns the job. Round 10 adds a runner's script named by a variable
+  or a template (`sh $S`, `bash "${S}"`, `timeout 60 sh $S`, `sh << parameters.file >>`): each always runs, and still
+  runs after an edit to the script (`strict/runner.rs`, unit cases in `strict/tests/runner.rs`).
   `tests/module_steps_strict.rs`: the ruby module's own `$GITHUB_ENV` write keeps the job skipping,
   the same write with a value cigen can't read in the job's own step makes it always run, and a module parameter
   holding shell syntax (`without`, `path`, `save_branch`) fails generate. Unit tests: `src/modules/plain_parameters.rs`
