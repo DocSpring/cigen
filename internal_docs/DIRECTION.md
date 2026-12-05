@@ -237,13 +237,17 @@ pull request's to use. Scoping has to be enforced by the store:
 - **Only triggers that run their own ref's code record:** `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Every other trigger (`pull_request_target`, `workflow_run`, `issue_comment`, `check_run`,
   `deployment_status`, `repository_dispatch`, …) runs a workflow from a trusted branch on input it doesn't control,
-  such as a pull request a `/test` comment checks out. Its ref is usually the default branch (the base branch for
-  `pull_request_target`), so if it could record, its passes would land in a scope trusted runs read. Every store needs
+  such as a pull request a `/test` comment checks out. Its ref is usually the default branch (always, for
+  `pull_request_target`, since GitHub's change of 8 December 2025), so if it could record, its passes would land in a scope trusted runs read. Every store needs
   this, not only the HTTP one: under the GitHub Actions cache, an `issue_comment` run on `main` saves into the default
   branch's scope, which every pull request and push reads. So the generated save or record step runs only when
   `github.event_name` is one of the five; under any other trigger a job may skip but never records. The HTTP store also
   refuses such records itself (403), whatever the client does. Today's in-job flow checks it (STATUS known problem 27,
-  resolved).
+  resolved). Under the GitHub Actions cache that guard covers only cigen's own steps: if any workflow runs a pull
+  request's code under one of those triggers, that code runs in the default branch's cache scope and can save a pass
+  key there itself (cache poisoning), so the cache store can't be trusted in that repository; only the HTTP store,
+  whose server checks the event, holds (STATUS known problem 37). `cigen generate` warns about the shape it can see in
+  its own workflows.
 - **Forced reruns.** "Re-run all jobs" reruns the planner with `github.run_attempt > 1`, and the planner then plans
   every job to run. "Re-run failed jobs" doesn't rerun the planner, which succeeded, so its outputs carry over, and only
   the failed jobs (which have no pass) run again. A `workflow_dispatch` input `cigen_force` plans every job to run.
@@ -325,9 +329,11 @@ skip-when-a-need-failed rule.
 - Built: the reference store (`crates/passstore`) with down, slow, garbage, wrong-key, error and quota modes, and OIDC
   claims set per run for jobs with `id-token: write`. See MOCK_CI.md.
 - Built: fork pull requests (no secrets, no OIDC token; `Simulator::fork_pull_requests`) and the store's tokenless
-  read of a public repository's trusted passes. Still to come: a fork's read-only `GITHUB_TOKEN`, the fork-specific
-  behaviour of `pull_request_target` (the base branch's workflow, with secrets, checking out the fork's head), and
-  environments with deployment-branch rules.
+  read of a public repository's trusted passes. Built: `pull_request_target` for a fork's pull request
+  (`Event::PullRequestTarget`: the default branch's workflow, with secrets and an OIDC token, and `actions/checkout`
+  building the fork's head when a step asks for it), and `tests/pass_store_pull_request_target.rs`: the fork's code
+  mints a token with the job's request and records `main`'s key, and the store refuses it (403), so `main`'s next push
+  still runs. Still to come: a fork's read-only `GITHUB_TOKEN`, and environments with deployment-branch rules.
 - Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
   fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.

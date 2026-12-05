@@ -149,9 +149,10 @@ generating again changes nothing.
 
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
-With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and the
-warnings providers reported, each with the provider's code. Today's providers report errors only, so `warnings` is
-empty for now. A failure prints [errors as JSON](#errors-as-json).
+With `--format json`, it prints no progress lines, and on success one object on stdout: the files it wrote and its
+warnings, each with a stable code. Today the one warning is `untrusted_checkout`: a workflow that keeps passes in the
+GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (see
+[skipping](/docs/skipping/)). Providers report errors only. A failure prints [errors as JSON](#errors-as-json).
 
 ```json
 {
