@@ -18,6 +18,8 @@ Each release's section is its GitHub release notes.
   `inputs` under an install job it's a generate error. A matrix `exclude` or `include` now matches as GitHub's does,
   leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out; an include that matches adds
   only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
+- `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
+  how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
 
 ### Install
 
