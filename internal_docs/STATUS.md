@@ -395,7 +395,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
       Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
       `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`), each written only when a step runs it, so
-      each step is one line. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
+      each step is one line. Each script starts with `#!/bin/sh` (steps run it with `sh`; the shebang is for
+      shellcheck's SC2148), checked by `tests/generated_scripts.rs`. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
       with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
       repository's `info/exclude` (found with `git rev-parse --git-path`; a newline first when the last line lacks one,
       and a warning rather than a failure when it can't write), so untracked-file checks don't see cigen's state; the

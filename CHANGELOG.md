@@ -18,6 +18,9 @@ Each release's section is its GitHub release notes.
 
 - The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
   README now say to commit `.github/cigen/`, the scripts the generated steps run, with the workflows.
+- Each script `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`, `record.sh`,
+  `act-node.sh`) starts with `#!/bin/sh` and passes `shellcheck`, so a repository's shellcheck hook accepts them;
+  exclude the generated files from formatters ([set up](https://cigen.dev/docs/setup/)).
 
 ### Config
 
