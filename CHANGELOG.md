@@ -17,6 +17,12 @@ Each release's section is its GitHub release notes.
 - The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
   README now say to commit `.github/cigen/`, the scripts the generated steps run, with the workflows.
 
+### Docs
+
+- Blog posts, comparisons and case studies on [cigen.dev](https://cigen.dev) are served as Markdown too (add `.md` to
+  a page's address), as docs pages already were, and `/llms.txt` lists them. The docs build now fails when a page has
+  no Markdown copy.
+
 ## 0.2.1
 
 ### Upgrading
