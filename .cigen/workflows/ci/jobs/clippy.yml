@@ -1,5 +1,10 @@
 image: rust:latest
-inputs: "@rust"
+# `--all-targets` lints the tests too, under .clippy.toml's settings.
+inputs:
+  - "@rust"
+  - "@compiled"
+  - "tests/**/*.rs"
+  - ".clippy.toml"
 modules:
   - rust
 

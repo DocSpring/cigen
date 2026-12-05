@@ -509,7 +509,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
-  workflow has `skip: planner` (`.cigen/workflows/ci.yml`): `cigen_plan` waits for `build_cigen` and plans `fmt`,
+  workflow has `skip: planner` (`.cigen/workflows/ci.yml`): `cigen_plan` waits for `build_cigen` and plans `lint`,
   `clippy` and `test`, and `cigen_gate` should be the branch's one required check. The `windows` job runs on every
   commit without waiting for `build_cigen`, whose Linux build it couldn't run. The docs workflow's `ci_gate` waits
   for the `cigen_gate` check, since `test` can now be skipped.
@@ -1076,6 +1076,11 @@ What the code does today, checked against the code in December 2026. Where cigen
 44. A local Docker action is hashed by its files, not by the image they name: a Dockerfile `FROM` without a digest, or
     `image: docker://x:tag`, can start running a new image with no change to the hash, as a moving ref can for a remote
     action (39). Pin the image by digest to make an upgrade change the hash.
+45. Resolved (PR #133): cigen's own CI missed inputs its jobs read, so each of these would have skipped with the file
+    changed. `clippy` (`--all-targets`) didn't hash the tests or `.clippy.toml`. `test` didn't hash what `include_str!`
+    compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
+    fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
+    each input group in a copy of the repository and checks the job's hash changes.
 
 ## Next
 

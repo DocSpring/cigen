@@ -1,7 +1,9 @@
 image: rust:latest
 inputs:
   - "@rust"
+  - "@compiled"
   - "@tests"
+  - "@test_reads"
   - "@docs_examples"
 modules:
   - rust
