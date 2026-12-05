@@ -2,7 +2,7 @@
 
 Each release's section is its GitHub release notes.
 
-## Unreleased
+## 0.2.1
 
 ### Upgrading
 
