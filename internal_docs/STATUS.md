@@ -665,8 +665,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/local_action_path.rs`: a literal file under the action path is hashed and an edit to it changes the hash; the
   action path beside `..` (seven spellings, any case, `working-directory` included), the second review's probes
   (`github['action_path']`, `dirname`, `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the calling step's `env:`,
-  `${{ inputs.rel }}` from its `with:`) and the third's (the path through `sed`, through `$GITHUB_ENV` or an output to a
-  later step, `cd "$GITHUB_ACTION_PATH"`, a `working-directory` of it) are unhashable.
+  `${{ inputs.rel }}` from its `with:`), the third's (the path through `sed`, through `$GITHUB_ENV` or an output to a
+  later step, `cd "$GITHUB_ACTION_PATH"`, a `working-directory` of it) and the fourth's (a `cd` or `working-directory`
+  into a directory under it, then `$UP` or an octal `..`; a `run.sh` that sources a path with `..`; a JavaScript action
+  using `__dirname`) are unhashable.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -901,12 +903,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     new code while the job's hash stays the same, so the job keeps skipping. Pin actions to a full commit SHA to make an
     upgrade change the hash.
 40. Reserved for providers' background steps PR; its text replaces this line.
-41. Paths an action or a step computes at run time (from variables, inputs or command output), and absolute workspace
-    paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't followed; the job is hashed
-    without what they reach. A local action's own action path is the exception: unless every mention of it is a
-    plain spelling followed by `/` and a literal relative path ending the word, with no `..`, `dirname`, `realpath`,
-    `readlink`, `%` or `#` expansion or input anywhere in the action, the job is unhashable
-    (`src/inputs/named/action.rs`).
+41. Paths an action or a step computes at run time (from variables, inputs or command output) without naming the action
+    path, and absolute workspace paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't
+    followed; the job is hashed without what they reach. A local action's own action path is the exception: unless every
+    mention of it, in the `action.yml` and in every text file of the action (links followed), is a plain spelling
+    followed by `/` and a literal relative path that ends the word and names a file in the action (never a directory),
+    with no `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion or input anywhere in the `action.yml`, and
+    none of those nor `__dirname`, `__filename`, `import.meta`, `$0` or `BASH_SOURCE` in the action's other files, the
+    job is unhashable (`src/inputs/named/action.rs`); a bundled JavaScript action holding such strings always runs. A
+    path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`, `env | grep`) isn't seen.
 
 ## Next
 

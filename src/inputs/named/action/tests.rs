@@ -1,4 +1,25 @@
-use super::{escapes, runs_outside};
+use super::{escapes, file_escapes, runs_outside};
+use std::fs;
+
+/// An action directory holding the files the cases name, and a directory `sub`.
+fn action_dir() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for file in [
+        "run.sh",
+        "scripts/run.sh",
+        "a/b.sh",
+        "c.sh",
+        "d",
+        "x",
+        "a.txt",
+        "sub/s.sh",
+    ] {
+        let path = dir.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "echo hi\n").unwrap();
+    }
+    dir
+}
 
 /// The metadata of a composite action whose one step is `step` (YAML lines under `- `).
 fn composite(step: &str) -> serde_json::Value {
@@ -47,8 +68,16 @@ fn any_use_but_a_literal_file_escapes() {
         "run: sh $GITHUB_ACTION_PATH/",
         "run: sh $GITHUB_ACTION_PATH/run.sh\"x\"",
         "run: cat $GITHUB_ACTION_PATH/a.txt>out",
+        // From the fourth review: a literal directory, then a path from there, and a literal
+        // that names nothing, or the variable in a case the shell doesn't set.
+        "run: cd \"$GITHUB_ACTION_PATH/sub\" && cd \"$UP/shared\" && sh s.sh",
+        "run: sh s.sh\nworking-directory: ${{ github.action_path }}/sub",
+        "run: pushd $GITHUB_ACTION_PATH/sub",
+        "run: sh $GITHUB_ACTION_PATH/missing.sh",
+        "run: sh $Github_Action_Path/run.sh",
     ] {
-        assert!(escapes(&composite(step)).is_some(), "{step}");
+        let dir = action_dir();
+        assert!(escapes(&composite(step), dir.path()).is_some(), "{step}");
     }
 }
 
@@ -62,14 +91,16 @@ fn a_literal_file_under_the_action_path_is_hashed() {
         // Without the action path, a step's paths are the workspace's, which cigen reads.
         "run: sh ../shared.sh ${{ inputs.x }}",
         "run: echo ... a..b {1..3} $GITHUB_ACTION_PATH/x",
+        "run: sh ${{ GITHUB.Action_Path }}/run.sh",
     ] {
-        assert!(escapes(&composite(step)).is_none(), "{step}");
+        let dir = action_dir();
+        assert!(escapes(&composite(step), dir.path()).is_none(), "{step}");
     }
     // The whole action is read at once: an input in another step counts.
     let two = "runs: {using: composite, steps: [{run: 'sh ${{ github.action_path }}/run.sh'}, {run: 'echo ${{ inputs.x }}'}]}";
     let two =
         serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(two).unwrap()).unwrap();
-    assert!(escapes(&two).is_some());
+    assert!(escapes(&two, action_dir().path()).is_some());
 }
 
 /// Outside the steps too: an input's default, or a Docker action's arguments.
@@ -81,7 +112,35 @@ fn the_metadata_outside_the_steps_is_read_as_well() {
     ] {
         let value =
             serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(yaml).unwrap()).unwrap();
-        assert!(escapes(&value).is_some(), "{yaml}");
+        assert!(escapes(&value, action_dir().path()).is_some(), "{yaml}");
+    }
+}
+
+/// The action's own files: the same rule, and anything that finds a file's own place.
+#[test]
+fn a_file_that_computes_a_path_escapes() {
+    let dir = action_dir();
+    for text in [
+        ". \"$GITHUB_ACTION_PATH/../../../shared/s.sh\"",
+        ". ../shared/s.sh",
+        "cd \"$GITHUB_ACTION_PATH/sub\"",
+        ". \"$(dirname \"$0\")/s.sh\"",
+        ". \"${BASH_SOURCE%/*}/s.sh\"",
+        "require(path.join(__dirname, 'x'))",
+        "const here = new URL('.', import.meta.url)",
+        "require('../../shared')",
+        "import x from '../x.js'",
+        "fs.readFileSync(__filename)",
+    ] {
+        assert!(file_escapes(text, dir.path()), "{text}");
+    }
+    for text in [
+        "echo hi",
+        "cat \"$GITHUB_ACTION_PATH/a.txt\"",
+        "const x = [...a]; for i in {1..3}; do :; done",
+        "require('./lib')",
+    ] {
+        assert!(!file_escapes(text, dir.path()), "{text}");
     }
 }
 

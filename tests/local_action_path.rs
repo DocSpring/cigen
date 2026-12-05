@@ -124,3 +124,94 @@ fn any_use_but_a_literal_file_is_unhashable() {
         unhashable(&action_repo(steps, ""), steps);
     }
 }
+
+/// The fourth review's probes: a literal path that names a directory, and a path from there
+/// (`..` from a variable, or spelled in octal), and the action's own files computing a path.
+#[test]
+fn a_directory_or_a_file_computing_a_path_is_unhashable() {
+    let with = |steps: &str, calling: &str, files: &[(&str, &str)]| {
+        let repo = action_repo(steps, calling);
+        repo.write(".github/actions/check/sub/x", "x\n");
+        for (path, text) in files {
+            repo.write(&format!(".github/actions/check/{path}"), text);
+        }
+        repo.commit("files");
+        repo
+    };
+    let up = "            env:\n              UP: ../../../..\n";
+    for (steps, calling, files) in [
+        (
+            "    - run: |\n        cd \"$GITHUB_ACTION_PATH/sub\"\n        cd \"$UP/shared\"\n        sh s.sh\n      shell: sh\n",
+            up,
+            &[][..],
+        ),
+        (
+            "    - run: cd \"$UP/shared\" && sh s.sh\n      shell: sh\n      working-directory: ${{ github.action_path }}/sub\n",
+            up,
+            &[],
+        ),
+        (
+            "    - run: |\n        cd \"$GITHUB_ACTION_PATH/sub\"\n        cd \"$(printf '\\056\\056/\\056\\056/\\056\\056/\\056\\056/shared')\"\n        sh s.sh\n      shell: sh\n",
+            "",
+            &[],
+        ),
+        (
+            "    - run: sh \"$GITHUB_ACTION_PATH/run.sh\"\n      shell: sh\n",
+            "",
+            &[("run.sh", ". \"$GITHUB_ACTION_PATH/../../../shared/s.sh\"\n")],
+        ),
+    ] {
+        unhashable(&with(steps, calling, files), steps);
+    }
+    let node = with(
+        "",
+        "",
+        &[
+            ("action.yml", "runs:\n  using: node20\n  main: index.js\n"),
+            (
+                "index.js",
+                "require('child_process').execSync('sh ' + require('path').join(__dirname, 'x'))\n",
+            ),
+        ],
+    );
+    unhashable(&node, "a JavaScript action using __dirname");
+}
+
+/// The action's files are read wherever they are: in a Docker action with no `action.yml`, and
+/// through a link to a directory elsewhere in the repository.
+#[cfg(unix)]
+#[test]
+fn every_file_of_the_action_is_read() {
+    let docker = FixtureRepo::new();
+    docker
+        .write("cigen.yml", &format!("{CONFIG}{USES}"))
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .write(
+            ".github/actions/check/Dockerfile",
+            "FROM alpine\nCOPY run.sh /run.sh\n",
+        )
+        .write(
+            ".github/actions/check/run.sh",
+            ". \"$(dirname \"$0\")/x.sh\"\n",
+        );
+    docker.commit("initial");
+    unhashable(&docker, "a Docker action's script using $0");
+
+    let linked = action_repo(
+        "    - run: sh \"$GITHUB_ACTION_PATH/run.sh\"\n      shell: sh\n",
+        "",
+    );
+    linked
+        .write(".github/actions/check/run.sh", "echo run\n")
+        .write("shared/lib/s.sh", ". ../s.sh\n");
+    std::os::unix::fs::symlink(
+        "../../../shared/lib",
+        linked.path().join(".github/actions/check/lib"),
+    )
+    .unwrap();
+    linked.commit("link");
+    unhashable(
+        &linked,
+        "a file computing a path through a linked directory",
+    );
+}

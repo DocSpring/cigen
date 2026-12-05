@@ -7,8 +7,9 @@
 //! actions its steps name. These make the job unhashable, so it always runs: a `uses:` cigen
 //! can't place (a directory that isn't there, a path that leaves the project, a form it doesn't
 //! know), a link that leads out of the repository or nowhere, a JavaScript or Docker action's
-//! script or Dockerfile outside its directory, and any use of the action path but a literal file
-//! under it (see `action::escapes`). Paths a step computes at run time without the action path,
+//! script or Dockerfile outside its directory, any use of the action path but a literal file
+//! under it, and a file of the action that computes a path (see `action::escapes` and
+//! `action::file_escapes`). Paths a step computes at run time without naming the action path,
 //! and absolute workspace paths, aren't followed (STATUS.md, known problem 41).
 
 mod action;
@@ -171,13 +172,16 @@ impl<'a> Named<'a> {
             let path = entry.path().strip_prefix(self.root)?;
             self.files.insert(path.to_string_lossy().replace('\\', "/"));
         }
-        let text = ["action.yml", "action.yaml"]
-            .iter()
-            .find_map(|name| std::fs::read_to_string(dir.join(name)).ok());
-        let Some(text) = text else {
+        let read = ["action.yml", "action.yaml"].iter().find_map(|name| {
+            let text = std::fs::read_to_string(dir.join(name)).ok()?;
+            Some((*name, text))
+        });
+        let Some((name, text)) = read else {
             // A directory with a Dockerfile and no metadata builds it: every file is hashed.
             if !dir.join("Dockerfile").is_file() {
                 self.cannot(uses, "names a directory with no action.yml");
+            } else if let Some(why) = self.files_escape(&dir, "")? {
+                self.cannot(uses, &why);
             }
             return Ok(());
         };
@@ -186,7 +190,7 @@ impl<'a> Named<'a> {
             return Ok(());
         };
         let metadata = serde_json::to_value(metadata)?;
-        if let Some(why) = action::escapes(&metadata) {
+        if let Some(why) = action::escapes(&metadata, &dir) {
             self.cannot(uses, why);
             return Ok(());
         }
@@ -195,11 +199,47 @@ impl<'a> Named<'a> {
             self.cannot(uses, why);
             return Ok(());
         }
+        if let Some(why) = self.files_escape(&dir, name)? {
+            self.cannot(uses, &why);
+            return Ok(());
+        }
         match runs.get("steps") {
             Some(steps) => self.steps(steps)?,
             None => self.strings(&runs),
         }
         Ok(())
+    }
+
+    /// Why a text file in the action directory `dir`, links followed, may reach outside it
+    /// (`action::file_escapes`). `metadata` names the action.yml read, which isn't checked
+    /// again as text. A file that isn't UTF-8 is data, not a script.
+    fn files_escape(&self, dir: &Path, metadata: &str) -> Result<Option<String>> {
+        for entry in walkdir::WalkDir::new(dir)
+            .follow_links(true)
+            .sort_by_file_name()
+        {
+            let Ok(entry) = entry else {
+                return Ok(Some("holds a link cigen can't follow".into()));
+            };
+            if !entry.file_type().is_file() || entry.path() == dir.join(metadata) {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(std::fs::read(entry.path())?) else {
+                continue;
+            };
+            if action::file_escapes(&text, dir) {
+                let file = entry
+                    .path()
+                    .strip_prefix(dir)?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                return Ok(Some(format!(
+                    "has a file, `{file}`, that computes a path (`..`, `__dirname`, `$0`, \
+                     `BASH_SOURCE`, …) or uses its action path other than as a literal file under it"
+                )));
+            }
+        }
+        Ok(None)
     }
 }
 

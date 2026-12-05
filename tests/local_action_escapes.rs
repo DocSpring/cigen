@@ -60,14 +60,15 @@ fn links_in_an_action_are_hashed_by_what_they_reach() {
     ] {
         let link = format!(".github/actions/check/{link}");
         let hash = |script: &str| {
-            let repo = repo(
-                USES,
-                &[
-                    (".github/actions/check/action.yml", COMPOSITE),
-                    (edited, script),
-                ],
-                &[(&link, target)],
-            );
+            let mut files = vec![
+                (".github/actions/check/action.yml", COMPOSITE),
+                (edited, script),
+            ];
+            // The step runs `run.sh`, which must be a file for the action to hash.
+            if !link.ends_with("run.sh") {
+                files.push((".github/actions/check/run.sh", "echo run\n"));
+            }
+            let repo = repo(USES, &files, &[(&link, target)]);
             hash_in(&repo, ".")
         };
         assert_eq!(hash("echo one\n"), hash("echo one\n"), "{link}");
