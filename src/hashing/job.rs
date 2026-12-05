@@ -186,8 +186,9 @@ pub(super) fn warn_on_stale_modules(job_id: &str, generated: &str, current: &str
     };
     eprintln!(
         "warning: job `{job_id}`'s CI config was generated with modules digest {generated}, \
-         but this cigen expands its modules to {current}. Regenerate the CI config with the cigen \
-         version CI runs. The job's hash covers both, so it won't reuse a pass meanwhile."
+         but its modules now generate different steps (digest {current}). Regenerate the CI \
+         config with the cigen version CI runs; until then the job runs the steps generated \
+         before."
     );
 }
 

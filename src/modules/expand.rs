@@ -18,8 +18,10 @@ pub struct JobModules {
     pub entries: Vec<(String, String)>,
     /// Patterns of the files the modules contribute, relative to the project root, sorted.
     pub inputs: Vec<String>,
-    /// A short digest of `entries`, which generated configs pass to `cigen hash`. Empty when
-    /// the job uses no modules.
+    /// A short digest of the steps the modules generate for each provider (not their
+    /// parameters), which generated configs pass to `cigen hash`: it differs from the generated
+    /// one only when regenerating would change the CI config. Empty when the job uses no
+    /// modules.
     pub digest: String,
     /// Pins the hash resolves (`toolchain: stable`), sorted. Not in `digest`: a generated
     /// config doesn't change when a channel releases, only the hash does.
@@ -37,6 +39,7 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
     let loaded = load_all(config, job_id, job, project_root)?;
     let mut result = JobModules::default();
     let mut inputs = BTreeSet::new();
+    let mut generated = Vec::new();
     for (position, (name, module)) in loaded.iter().enumerate() {
         let mut expansions = BTreeMap::new();
         for provider in &config.providers {
@@ -44,13 +47,16 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
                 .with_context(|| context(job_id, name))?;
             expansions.insert(provider.clone(), expansion);
         }
+        let label = format!("module:{position}:{name}");
+        generated.push((
+            label.clone(),
+            canonical_json(&serde_json::json!(expansions))?,
+        ));
         let entry = serde_json::json!({
             "params": module.resolved(),
             "expansions": expansions,
         });
-        result
-            .entries
-            .push((format!("module:{position}:{name}"), canonical_json(&entry)?));
+        result.entries.push((label, canonical_json(&entry)?));
         inputs.extend(module.inputs());
         result.floating.extend(
             module
@@ -61,7 +67,7 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
     result.floating.sort();
     result.floating.dedup();
     result.inputs = inputs.into_iter().collect();
-    result.digest = digest(&result.entries);
+    result.digest = digest(&generated);
     Ok(result)
 }
 
@@ -238,6 +244,37 @@ mod tests {
         let github = for_job(&config(dir.path(), &["github"]), "test", dir.path()).unwrap();
         assert_ne!(github.digest, both.digest);
         assert_ne!(github.entries, both.entries);
+    }
+
+    /// The digest says whether regenerating would change the CI config: a version file the
+    /// steps read changes the hash entries, not the digest; a parameter that changes the steps
+    /// changes both.
+    #[test]
+    fn the_digest_covers_the_generated_steps_not_the_parameters() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("package.json"), "{}").unwrap();
+        std::fs::write(dir.path().join(".nvmrc"), "22\n").unwrap();
+        let node = |cache: bool| {
+            let job: Job = serde_yaml::from_str(&format!(
+                "modules: [{{ node: {{ package_manager: npm, install: false, cache: {cache} }} }}]\n\
+                 steps: [{{ run: npm test }}]\n"
+            ))
+            .unwrap();
+            CigenConfig {
+                providers: vec!["github".to_string()],
+                jobs: BTreeMap::from([("test".to_string(), job)]),
+                ..Default::default()
+            }
+        };
+        let before = for_job(&node(false), "test", dir.path()).unwrap();
+        std::fs::write(dir.path().join(".nvmrc"), "20\n").unwrap();
+        let bumped = for_job(&node(false), "test", dir.path()).unwrap();
+        assert_ne!(bumped.entries, before.entries);
+        assert_eq!(bumped.digest, before.digest);
+
+        std::fs::write(dir.path().join("package-lock.json"), "{}").unwrap();
+        let cached = for_job(&node(true), "test", dir.path()).unwrap();
+        assert_ne!(cached.digest, bumped.digest);
     }
 
     #[test]
