@@ -11,10 +11,8 @@ draft: true
 ---
 
 <!--
-Before publishing:
-- 0.2.1 must be released: Vite's tracked symlinks to directories fail `cigen hash` in 0.2.0 (#97, fixed in #100).
-- Rerun the replay with the released build and update the figures if anything moved.
-- Check the Node versions in the config are still the latest of each line, or say on what date they were.
+Checked on 6 December 2026 with the released cigen 0.2.1: the replay figures are unchanged, and the pinned Node
+versions are still the latest of each line. Stays a draft until publishing is approved.
 -->
 
 Vite is a frontend build tool and dev server, written in TypeScript: a pnpm workspace of packages, with an end-to-end
@@ -31,8 +29,8 @@ every run had passed, as `cigen replay` assumes, it's 36 (5.1%). Vite's filter s
 So for Vite, cigen would skip less than the filter it already has, and the reasons are below: one of them is a skip
 cigen gets right and the filter doesn't.
 
-The figures come from `cigen replay` built from `main`, with features that are new in 0.2.1. In
-0.2.0, Vite's symlinks to directories fail `cigen hash` ([#97](https://github.com/DocSpring/cigen/issues/97), fixed in
+The figures come from `cigen replay` in cigen 0.2.1, and use features that are new in it. In 0.2.0, Vite's symlinks to
+directories fail `cigen hash` ([#97](https://github.com/DocSpring/cigen/issues/97), fixed in
 [#100](https://github.com/DocSpring/cigen/pull/100)), so every job would fail before it started.
 
 ## The project's CI
