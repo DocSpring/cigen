@@ -1,5 +1,6 @@
-//! The shared record script (`.github/cigen/record.sh`) is what makes a pass: a job skips only
-//! on a marker it wrote. If it writes nothing, the save step saves nothing (as GitHub's
+//! The shared record script (`.github/cigen/record.sh`) is what makes a pass: it writes a marker
+//! file, `.cigen/skip-cache/<job>/<hash>`, in the directory the save step saves, and the job skips
+//! on a cache hit for that key. If it writes nothing, the save step saves nothing (as GitHub's
 //! `actions/cache/save` does when its path doesn't exist), and the job runs again.
 
 mod support;
@@ -27,6 +28,35 @@ fn the_record_script_makes_the_pass() {
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
     let again = sim.run(WORKFLOW, &push(&sha)).unwrap();
     assert!(!tests_ran(&again), "{again}");
+}
+
+/// The script writes the marker for the job and hash it's given, with content: a pass is that
+/// file, not just its directory.
+#[test]
+fn the_record_script_writes_the_jobs_marker() {
+    let repo = fixture();
+    let script = repo.path().join(".github/cigen/record.sh");
+    let status = std::process::Command::new("sh")
+        .arg(&script)
+        .arg("test")
+        .env("JOB_HASH", "abc123")
+        .current_dir(repo.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let marker = repo.path().join(".cigen/skip-cache/test/abc123");
+    let content = std::fs::read_to_string(&marker).unwrap();
+    assert!(!content.trim().is_empty(), "an empty marker");
+
+    // Without a hash it records nothing, and fails.
+    let status = std::process::Command::new("sh")
+        .arg(&script)
+        .arg("test")
+        .env_remove("JOB_HASH")
+        .current_dir(repo.path())
+        .status()
+        .unwrap();
+    assert!(!status.success());
 }
 
 #[test]
