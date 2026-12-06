@@ -14,7 +14,8 @@ use support::plan_reasons::{reason_of, reasons};
 use support::planner::{PLANNED, change, fixture_with, green, ran, run};
 use support::skip::{push, simulator};
 
-/// The `with:` of the planner job's checkout step, or `None` if it has none.
+/// The options the planner job's checkout copies from its jobs, or `None` if none: its `with:` without
+/// its own `persist-credentials: false`, which it checks is there.
 fn planner_checkout(repo: &FixtureRepo) -> Option<Value> {
     let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
     let workflow: Value = serde_yaml::from_str(&text).unwrap();
@@ -29,7 +30,15 @@ fn planner_checkout(repo: &FixtureRepo) -> Option<Value> {
                 .is_some_and(|uses| uses.starts_with("actions/checkout@"))
         })
         .expect("the planner checks out the repository");
-    checkout.get("with").cloned()
+    let mut with = checkout.get("with").cloned()?;
+    // Its own default, whatever its jobs set (`tests/checkout_credentials.rs`).
+    let own = with.as_mapping_mut()?.remove("persist-credentials");
+    assert_eq!(
+        own,
+        Some(Value::Bool(false)),
+        "the planner drops the token: {with:?}"
+    );
+    (!with.as_mapping()?.is_empty()).then_some(with)
 }
 
 /// Whether the planner's steps run cigen's install script from the shared file under
