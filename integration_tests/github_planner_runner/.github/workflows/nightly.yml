@@ -20,6 +20,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -62,6 +64,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -175,6 +179,7 @@ jobs:
         done
         }
         cigen_x 2>/dev/null||echo "cigen: couldn't add its state to $e, so it may show in git status">&2
+      id: cigen_gate_install_0
       if: ${{ !cancelled() }}
       continue-on-error: true
       shell: bash
@@ -197,10 +202,11 @@ jobs:
     - name: Check the jobs' results
       if: ${{ !cancelled() }}
       env:
+        CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' }}
         CIGEN_GATE_RESULT_0: ${{ needs.audit.result }}
         CIGEN_GATE_PLAN_0: ${{ needs.cigen_plan.outputs.plan_audit }}
       run: |
-        if ! command -v cigen >/dev/null 2>&1; then
+        if [ "$CIGEN_GATE_INSTALLED" != true ]; then
           echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"
           exit 1
         fi

@@ -42,6 +42,20 @@ impl FixtureRepo {
         self
     }
 
+    /// Runs `cigen generate` like [`Self::generate`], returning its error output when it fails.
+    pub fn try_generate(&self) -> Result<(), String> {
+        let output = super::cigen()
+            .args(["generate", "--config", ".cigen"])
+            .current_dir(self.path())
+            .output()
+            .expect("run cigen generate");
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+        }
+    }
+
     /// Commits everything and returns the new commit's sha.
     pub fn commit(&self, message: &str) -> String {
         self.git(&["add", "--all"]);

@@ -5,8 +5,9 @@
 //!   `cigen hash --job` gives the job itself, and the Node releases its loose Node versions
 //!   resolved to as `node_releases_<name>`, which the job's hash step takes
 //!   (`cigen hash --node-releases`), so it installs the release the plan hashed, and the
-//!   manifests its Rust channels resolved to as `rust_channels_<name>`, which it hashes
-//!   without fetching them (`CIGEN_RUST_CHANNELS`);
+//!   manifests its Rust channels resolved to as `rust_channels_<name>`, and the commits its
+//!   actions' tags and branches resolved to as `action_refs_<name>`, which it hashes without
+//!   fetching them (`CIGEN_RUST_CHANNELS`, `CIGEN_ACTION_REFS`);
 //! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `plan_<name>=run|skip`
 //!   for every planned job at once, with the reasons in the step summary.
 //!
@@ -22,7 +23,7 @@ use super::hash::{ToHash, job_hashes};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use decide::{Lookups, decide};
-use outputs::{summarize, write_outputs};
+use outputs::{handed, summarize, write_outputs};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -55,10 +56,14 @@ pub struct GithubPlanArgs {
     #[arg(long = "hit", value_name = "NAME=VALUE", conflicts_with = "store_url")]
     pub hits: Vec<String>,
 
-    /// Look the planned jobs up in the HTTP pass-record store at this base URL, instead of
-    /// taking `--hit`s. Needs each job's `--hash`
+    /// Look the planned jobs up in the pass-record store at this URL, instead of taking
+    /// `--hit`s: an HTTP store's base URL, or `s3://<bucket>/<prefix>` (with `--s3-region`).
+    /// Needs each job's `--hash`
     #[arg(long = "store-url", requires = "github_decide")]
     pub store_url: Option<String>,
+
+    #[command(flatten)]
+    pub s3: super::store_env::S3Args,
 
     /// A planned job's hash, `<name>=<hash>`, for `--store-url`
     #[arg(long = "hash", value_name = "NAME=HASH", requires = "store_url")]
@@ -118,9 +123,14 @@ impl GithubPlanArgs {
     }
 }
 
-pub fn run(args: &GithubPlanArgs, base_dir: &Path, config: Option<&Path>) -> Result<()> {
+pub fn run(
+    args: &GithubPlanArgs,
+    runs_on: &[String],
+    base_dir: &Path,
+    config: Option<&Path>,
+) -> Result<()> {
     if args.github_hashes {
-        write_outputs(&hashes(args, base_dir, config)?)
+        write_outputs(&hashes(args, runs_on, base_dir, config)?)
     } else {
         let plan = decide(&lookups(args)?);
         summarize(&plan);
@@ -150,6 +160,7 @@ fn parse_job(job: &str) -> Result<(String, String, Option<String>)> {
 
 fn hashes(
     args: &GithubPlanArgs,
+    runs_on: &[String],
     base_dir: &Path,
     config: Option<&Path>,
 ) -> Result<Vec<(String, String)>> {
@@ -179,11 +190,9 @@ fn hashes(
             .map(|(name, _, _)| (format!("hash_{name}"), super::unplanned::value(None)))
             .collect());
     }
+    let runs_on = cigen::hashing::PipelineValues::default().with_runs_on(runs_on)?;
     let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(
-        base_dir,
-        config,
-        &requests,
-        &cigen::hashing::PipelineValues::default(),
+        base_dir, config, &requests, &runs_on,
     ) {
         Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
         Ok(hashes) => bail!(
@@ -202,27 +211,7 @@ fn hashes(
     for ((name, id, _), hash) in jobs.into_iter().zip(hashes) {
         let hash = match hash {
             Some(Ok(job_hash)) => {
-                // The releases the plan hashed, which the job then hashes and installs too.
-                if !job_hash.node_releases.is_empty() {
-                    let tags: BTreeMap<&String, String> = job_hash
-                        .node_releases
-                        .iter()
-                        .map(|(spec, release)| (spec, format!("v{release}")))
-                        .collect();
-                    outputs.push((
-                        format!("node_releases_{name}"),
-                        serde_json::to_string(&tags).expect("a map of strings serializes"),
-                    ));
-                }
-                // The manifests its Rust channels resolved to, which the job hashes without
-                // fetching them (`CIGEN_RUST_CHANNELS`).
-                if !job_hash.rust_channels.is_empty() {
-                    outputs.push((
-                        format!("rust_channels_{name}"),
-                        serde_json::to_string(&job_hash.rust_channels)
-                            .expect("a map of strings serializes"),
-                    ));
-                }
+                outputs.extend(handed(&name, &job_hash));
                 job_hash.hash
             }
             Some(Err(error)) => {
@@ -259,7 +248,7 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         Some(url) => {
             let hashes: BTreeMap<String, String> =
                 pairs(&args.store_hashes, "hash")?.into_iter().collect();
-            store::store_hits(url, args.generation, &hashes)
+            store::store_hits(url, &args.s3, args.generation, &hashes)
         }
         None => pairs(&args.hits, "hit")?.into_iter().collect(),
     };

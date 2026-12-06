@@ -34,6 +34,8 @@ pub(super) struct JobHasher<'a, 'f> {
     github_entry: Option<serde_json::Map<String, serde_json::Value>>,
     /// The image tags (not digests) of every job hashed so far, the needed jobs' included.
     image_tags: std::collections::BTreeSet<String>,
+    /// The actions by tag or branch (not commit) of every job hashed so far, needed jobs' included.
+    action_tags: std::collections::BTreeSet<String>,
     /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
     /// worked out on first use.
     generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
@@ -51,6 +53,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             pipeline: &super::pipeline::NONE,
             github_entry: None,
             image_tags: Default::default(),
+            action_tags: Default::default(),
             generated_needs: None,
         }
     }
@@ -189,6 +192,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             {
                 self.image_tags.insert(pin.channel.clone());
             }
+            if pin.toolchain == super::floating::ACTION {
+                self.action_tags.insert(pin.channel.clone());
+            }
             hasher.update(b"\0floating\0");
             hasher.update(pin.toolchain.as_bytes());
             hasher.update([0u8]);
@@ -215,6 +221,14 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
         super::pipeline::mix(&mut hasher, &pipeline_values);
 
+        // A runner from an expression with a stated platform: what it resolved to in the run,
+        // since no file or config text changes when its variable does (`super::runs_on`).
+        // A cigen `matrix:` instance's value is its own, keyed by the name it's generated as.
+        if job.runner_platform.is_some() {
+            let key = job.matrix_instance.as_deref().unwrap_or(job_id);
+            also_hashed.push(super::runs_on::mix(&mut hasher, self.pipeline.runs_on(key)));
+        }
+
         let digest = hasher.finalize().to_vec();
         let explained = JobHash {
             job: job_id.to_string(),
@@ -238,8 +252,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             node_releases,
             release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
+            action_tags: self.action_tags.iter().cloned().collect(),
             rust_channels: std::collections::BTreeMap::new(),
             own_rust_channels,
+            action_refs: std::collections::BTreeMap::new(),
         };
         Ok((digest, explained))
     }

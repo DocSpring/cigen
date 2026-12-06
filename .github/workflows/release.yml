@@ -25,6 +25,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+        persist-credentials: false
     - name: Extract version
       run: |
         VERSION=$(grep -E '^version = ' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
@@ -70,12 +71,15 @@ jobs:
         - os: windows-11-arm
           target: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
+    env:
+      CIGEN_WAIT_CHECKS_ATTEMPTS: '360'
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
         fetch-tags: true
+        persist-credentials: false
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -90,7 +94,7 @@ jobs:
       with:
         script: |-
           const script = require('./.github/wait-for-checks.js');
-          await script({ github, context, core });
+          await script({ github, context, core, checks: ["cigen_gate"] });
     - name: Install Rust
       run: |
         set -e
@@ -191,6 +195,7 @@ jobs:
       with:
         fetch-depth: 0
         fetch-tags: true
+        persist-credentials: false
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |

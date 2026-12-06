@@ -1,20 +1,34 @@
 //! `cigen gate-check`: the last step of `cigen_gate` under GitHub's planner. It judges each job's
-//! result against the skips cigen allowed it when it generated the workflow
-//! (`cigen::gate`), and fails on a job that failed, was cancelled, or skipped for no reason a
-//! skip may have. Each job's result and plan come from the environment, never the command line,
-//! so nothing in them is ever parsed by a shell.
+//! result against the skips cigen allowed it when it generated the workflow, and against what
+//! happened to the jobs it needs (`cigen::gate`), and fails on a job that failed, was cancelled,
+//! or skipped for no reason a skip may have. Each job's result and plan come from the
+//! environment, never the command line, so nothing in them is ever parsed by a shell.
 
 use anyhow::{Context, Result};
-use cigen::gate::{JobOutcome, SkipRule, judge};
+use cigen::gate::{JobOutcome, JobRule, judge};
 use clap::Args;
 
 #[derive(Debug, Args)]
 pub struct GateCheckArgs {
-    /// A job the gate covers, with the skips it may have: `<name>=<any|plan|never>`. The n-th
-    /// (from 0) reads its result from `CIGEN_GATE_RESULT_<n>` and its plan from
-    /// `CIGEN_GATE_PLAN_<n>`. Repeat it for every job
+    /// A job the gate covers: `<name>=<rule>[:<need>,…]`, where the rule is `if`, `plan` or
+    /// `never` and the needs are the jobs it needs among those the gate covers. The n-th (from 0)
+    /// reads its result from `CIGEN_GATE_RESULT_<n>` and its plan from `CIGEN_GATE_PLAN_<n>`.
+    /// Repeat it for every job
     #[arg(long = "job", value_name = "NAME=RULE")]
     pub jobs: Vec<String>,
+}
+
+/// A value from the environment as the check prints it: on one line, and never with `::`, so it
+/// can't start or end a workflow command (`::error::`, `::add-mask::`) in the step's log.
+fn clean(value: &str) -> String {
+    let mut text: String = value
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    while text.contains("::") {
+        text = text.replace("::", ":");
+    }
+    text.trim().to_string()
 }
 
 /// The jobs and their results, read from `--job` and `env`.
@@ -26,12 +40,13 @@ fn outcomes(args: &GateCheckArgs, env: impl Fn(&str) -> Option<String>) -> Resul
             let (name, rule) = job
                 .split_once('=')
                 .with_context(|| format!("`--job {job}` should be `<name>=<rule>`"))?;
-            let rule: SkipRule = rule.parse()?;
+            let rule: JobRule = rule.parse()?;
+            let read = |variable: String| clean(&env(&variable).unwrap_or_default());
             Ok(JobOutcome {
                 name: name.to_string(),
                 rule,
-                result: env(&format!("CIGEN_GATE_RESULT_{index}")).unwrap_or_default(),
-                plan: env(&format!("CIGEN_GATE_PLAN_{index}")).unwrap_or_default(),
+                result: read(format!("CIGEN_GATE_RESULT_{index}")),
+                plan: read(format!("CIGEN_GATE_PLAN_{index}")),
             })
         })
         .collect()
@@ -74,7 +89,7 @@ mod tests {
     #[test]
     fn each_job_reads_its_result_and_plan_by_position() {
         let args = GateCheckArgs {
-            jobs: vec!["lint=plan".into(), "images=never".into()],
+            jobs: vec!["lint=plan".into(), "images=never:lint".into()],
         };
         let env = BTreeMap::from([
             ("CIGEN_GATE_RESULT_0", "skipped"),
@@ -86,12 +101,32 @@ mod tests {
         assert_eq!(jobs[0].plan, "skip");
         assert_eq!(jobs[1].result, "skipped");
         assert_eq!(jobs[1].plan, "");
-        assert!(!report(&jobs), "images skipped unexplained");
+        assert_eq!(jobs[1].rule.needs, ["lint"]);
+        assert!(
+            !report(&jobs),
+            "images skipped after a plan skip, unexplained"
+        );
+    }
+
+    /// A value can't put a workflow command on a line of its own, or end the error's title.
+    #[test]
+    fn a_value_never_starts_a_workflow_command() {
+        let args = GateCheckArgs {
+            jobs: vec!["lint=plan".into()],
+        };
+        let env = BTreeMap::from([
+            ("CIGEN_GATE_RESULT_0", "skipped"),
+            ("CIGEN_GATE_PLAN_0", "run\n::add-mask::x\r\n::::error::y"),
+        ]);
+        let jobs = outcomes(&args, |name| env.get(name).map(|value| value.to_string())).unwrap();
+        assert!(!jobs[0].plan.contains('\n'), "{:?}", jobs[0].plan);
+        assert!(!jobs[0].plan.contains('\r'), "{:?}", jobs[0].plan);
+        assert!(!jobs[0].plan.contains("::"), "{:?}", jobs[0].plan);
     }
 
     #[test]
     fn a_malformed_job_is_an_error() {
-        for job in ["lint", "lint=sometimes"] {
+        for job in ["lint", "lint=sometimes", "lint=any"] {
             let args = GateCheckArgs {
                 jobs: vec![job.into()],
             };

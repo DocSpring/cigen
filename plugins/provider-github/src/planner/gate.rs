@@ -19,7 +19,8 @@
 //! fixed words only (`success`, `skip`), never a job's outputs.
 //!
 //! The check needs cigen on the runner: from the `cigen_install` job's artifact, or the release.
-//! If it can't be installed, the check fails, saying so: the gate fails closed.
+//! If it can't be installed, the check fails, saying so: the gate fails closed, even when the
+//! runner already has a cigen on its `PATH`.
 use super::plan_job::{install_steps, store_permissions};
 use super::{
     HASH_OUTPUT, PASSED, PLAN_JOB, Planning, UNPLANNED, marker_path, pass_key, shell_quote,
@@ -33,11 +34,16 @@ use serde_yaml::{Mapping, Value};
 pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
     let mut steps = vec![Value::Mapping(unplanned_step())];
     // The check needs cigen whatever the run: installed first, where recording into a pass
-    // store uses it too, and never failing the steps after it.
+    // store uses it too, and never failing the steps after it. Each step has an id, so the check
+    // reads its outcome (`continue-on-error` hides a failure from its conclusion, not its outcome).
+    let mut installs = Vec::new();
     for step in install_steps(planning, context, crate::scripts::StepScripts::Inline)? {
         let Value::Mapping(mut step) = step else {
             continue;
         };
+        let id = format!("{INSTALL_STEP}_{}", installs.len());
+        step.insert("id".into(), Value::String(id.clone()));
+        installs.push(id);
         step.insert("if".into(), "${{ !cancelled() }}".into());
         step.insert("continue-on-error".into(), Value::Bool(true));
         steps.push(Value::Mapping(step));
@@ -46,7 +52,7 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         Some(store) => store_steps(store, planning),
         None => cache_steps(planning),
     });
-    steps.push(Value::Mapping(check_step(planning)?));
+    steps.push(Value::Mapping(check_step(planning, &installs)?));
 
     let mut needs: Vec<Value> = planning
         .jobs
@@ -61,8 +67,29 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         "runs-on".into(),
         context.planner_runs_on(planning.workflow()),
     );
-    if context.pass_store.is_some() {
-        job.insert("permissions".into(), store_permissions(planning, false));
+    if let Some(store) = &context.pass_store {
+        job.insert(
+            "permissions".into(),
+            store_permissions(planning, false, store.uses_oidc()),
+        );
+        if let Some(s3) = &store.s3 {
+            // Named only where the bucket may be written, so its write key replaces the
+            // repository's read key there and nowhere else. A pull request's gate names none:
+            // the environment's deployment branches (the trusted branches) would refuse it.
+            // `deployment: false` keeps those rules (cigen-dev/env-branch-probe) and creates no
+            // deployment.
+            let mut environment = Mapping::new();
+            environment.insert(
+                "name".into(),
+                Value::String(format!(
+                    "${{{{ {} && '{}' || '' }}}}",
+                    s3.trusted_push(),
+                    s3.write_environment
+                )),
+            );
+            environment.insert("deployment".into(), Value::Bool(false));
+            job.insert("environment".into(), Value::Mapping(environment));
+        }
     }
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(job)
@@ -77,16 +104,22 @@ fn passed(name: &str) -> String {
 }
 
 /// Records every planned job that passed with one `cigen record` (cigen is installed before),
-/// only under a trigger that runs its own ref's code. A job that didn't pass gets an empty hash,
-/// which `cigen record` skips. `continue-on-error`, so a record never fails the gate.
+/// only under a trigger that runs its own ref's code (with a bucket, only a push to a trusted
+/// branch: the run that holds the write key). A job that didn't pass gets an empty hash, which
+/// `cigen record` skips. `continue-on-error`, so a record never fails the gate.
 fn store_steps(store: &PassStore, planning: &Planning) -> Vec<Value> {
-    let condition = recording_event();
+    let condition = match &store.s3 {
+        Some(s3) => format!("${{{{ {} }}}}", s3.trusted_push()),
+        None => recording_event(),
+    };
     let mut steps = Vec::new();
-    let mut script = format!("cigen record --store-url {}", shell_quote(&store.url));
-    if store.generation != 0 {
-        script.push_str(&format!(" --generation {}", store.generation));
+    let mut script = format!("cigen record {}", store.args());
+    if let Some(s3) = &store.s3 {
+        for branch in &s3.trusted_branches {
+            script.push_str(&format!(" --trusted-branch {}", shell_quote(branch)));
+        }
     }
-    let mut env = Mapping::new();
+    let mut env = store.env();
     for (index, name) in planning.planned.keys().enumerate() {
         let variable = format!("CIGEN_HASH_{index}");
         env.insert(
@@ -188,14 +221,34 @@ fn unplanned_step() -> Mapping {
     step
 }
 
+/// The ids of the gate's install steps start with this, and a number.
+const INSTALL_STEP: &str = "cigen_gate_install";
+
 /// `cigen gate-check` over every job, with the skips each may have. Each job's result, and a
 /// planned job's plan, reach it through the environment: fixed words, never a job's outputs.
-fn check_step(planning: &Planning) -> Result<Mapping> {
+///
+/// It runs only when each of the `installs` steps succeeded, and fails otherwise: a cigen already
+/// on the runner's `PATH` (a self-hosted runner's, perhaps an old one) never stands in for one
+/// that failed to install. A successful install puts its own first on `PATH` (`$GITHUB_PATH`).
+fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
     let planned = planning.planned.keys().copied().collect();
     let rules = skip_rules(planning.jobs, &planned)?;
+    anyhow::ensure!(
+        !installs.is_empty(),
+        "the gate has no step that installs cigen"
+    );
     let mut env = Mapping::new();
+    let installed = installs
+        .iter()
+        .map(|id| format!("steps.{id}.outcome == 'success'"))
+        .collect::<Vec<_>>()
+        .join(" && ");
+    env.insert(
+        "CIGEN_GATE_INSTALLED".into(),
+        Value::String(format!("${{{{ {installed} }}}}")),
+    );
     let mut script = String::from(
-        "if ! command -v cigen >/dev/null 2>&1; then\n  \
+        "if [ \"$CIGEN_GATE_INSTALLED\" != true ]; then\n  \
          echo \"::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't \
          check the jobs' results: see the install step above\"\n  exit 1\nfi\ncigen gate-check",
     );

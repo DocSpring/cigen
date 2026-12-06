@@ -23,6 +23,7 @@ pub mod replay;
 pub mod replay_history;
 pub mod ruby;
 pub mod rust_planned;
+pub mod s3_store;
 pub mod skip;
 pub mod submodule;
 
@@ -102,6 +103,17 @@ pub fn image_digests_url() -> String {
     )
 }
 
+/// The stand-in for every server an action's tag or branch resolves on, as a `file://` URL:
+/// one fixed commit for every ref, so a test's actions never move unless it writes its own.
+pub fn action_refs_url() -> String {
+    format!(
+        "file://{}",
+        repo_root()
+            .join("tests/fixtures/action-refs.json")
+            .display()
+    )
+}
+
 /// The stand-in for Node's release index, as a `file://` URL.
 pub fn node_dist_url() -> String {
     format!(
@@ -111,14 +123,16 @@ pub fn node_dist_url() -> String {
 }
 
 /// A `cigen` command that finds freshly built provider binaries, and resolves floating
-/// toolchains and images from `rust_dist_url()`, `node_dist_url()` and `image_digests_url()` (a
-/// test can set `CIGEN_RUST_DIST_URL`, `CIGEN_NODE_DIST_URL` or `CIGEN_IMAGE_DIGESTS` again).
+/// toolchains, images and action refs from `rust_dist_url()`, `node_dist_url()`,
+/// `image_digests_url()` and `action_refs_url()` (a test can set `CIGEN_RUST_DIST_URL`,
+/// `CIGEN_NODE_DIST_URL`, `CIGEN_IMAGE_DIGESTS` or `CIGEN_ACTION_REFS_FILE` again).
 pub fn cigen() -> Command {
     let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
     cmd.env("CIGEN_PLUGIN_DIR", plugin_dir())
         .env("CIGEN_RUST_DIST_URL", rust_dist_url())
         .env("CIGEN_NODE_DIST_URL", node_dist_url())
-        .env("CIGEN_IMAGE_DIGESTS", image_digests_url());
+        .env("CIGEN_IMAGE_DIGESTS", image_digests_url())
+        .env("CIGEN_ACTION_REFS_FILE", action_refs_url());
     // `cigen hash` runs git. Inside a git hook, inherited GIT_DIR and GIT_INDEX_FILE would
     // point it at this repository instead of the test's.
     for (name, _) in std::env::vars_os() {

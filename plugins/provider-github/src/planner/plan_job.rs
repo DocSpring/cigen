@@ -43,7 +43,8 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         );
     }
     // The Node releases each planned job with modules hashed, which it installs, and the
-    // manifests its Rust channels resolved to, which it hashes without fetching.
+    // manifests its Rust channels and the commits its action refs resolved to, which it hashes
+    // without fetching.
     for (name, job) in &planning.planned {
         let mut names = Vec::new();
         if !job.modules_digest.is_empty() {
@@ -51,6 +52,9 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         }
         if planning.hashes_modules(job) {
             names.push(format!("rust_channels_{name}"));
+        }
+        if planning.resolves_action_refs(job) {
+            names.push(format!("action_refs_{name}"));
         }
         for output in names {
             outputs.insert(
@@ -65,8 +69,11 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         "runs-on".into(),
         context.planner_runs_on(planning.workflow()),
     );
-    if context.pass_store.is_some() {
-        job.insert("permissions".into(), store_permissions(planning, true));
+    if let Some(store) = &context.pass_store {
+        job.insert(
+            "permissions".into(),
+            store_permissions(planning, true, store.uses_oidc()),
+        );
     }
     if let Some(install) = planning.install_job {
         job.insert("needs".into(), Value::Sequence(vec![install.into()]));
@@ -103,7 +110,9 @@ pub(super) fn install_steps(
 /// A job that talks to the pass store needs the run's OIDC token (`id-token: write`). Job-level
 /// permissions replace the workflow's, so it also gets what its other steps need: reading the
 /// repository to check out (`checkout`), and the run's artifacts with a `cigen_install` job.
-pub(super) fn store_permissions(planning: &Planning, checkout: bool) -> Value {
+/// The permissions of a job that talks to the pass store: an OIDC token for the HTTP store, which
+/// a bucket doesn't need.
+pub(super) fn store_permissions(planning: &Planning, checkout: bool, oidc: bool) -> Value {
     let mut permissions = Mapping::new();
     if checkout {
         permissions.insert("contents".into(), "read".into());
@@ -111,7 +120,9 @@ pub(super) fn store_permissions(planning: &Planning, checkout: bool) -> Value {
     if planning.install_job.is_some() {
         permissions.insert("actions".into(), "read".into());
     }
-    permissions.insert("id-token".into(), "write".into());
+    if oidc {
+        permissions.insert("id-token".into(), "write".into());
+    }
     Value::Mapping(permissions)
 }
 
@@ -142,6 +153,10 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
             ));
         }
     }
+    // What the runners of the jobs that state `runner_platform` resolve to, as each job's own
+    // hash step passes them.
+    let mut env = Mapping::new();
+    crate::runs_on::RunsOn::of(planning.jobs).pass(&mut args, &mut env);
     let mut step = Mapping::new();
     step.insert("name".into(), "Hash the planned jobs".into());
     step.insert("id".into(), "hashes".into());
@@ -152,6 +167,9 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
             &args,
         )),
     );
+    if !env.is_empty() {
+        step.insert("env".into(), Value::Mapping(env));
+    }
     step
 }
 
@@ -181,10 +199,7 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
         "--event \"$CIGEN_EVENT\"".to_string(),
     ];
     if let Some(store) = &context.pass_store {
-        args.push(format!("--store-url {}", shell_quote(&store.url)));
-        if store.generation != 0 {
-            args.push(format!("--generation {}", store.generation));
-        }
+        args.push(store.args());
     }
     for name in planning.planned.keys() {
         args.push(format!("--github-job {name}"));
@@ -238,6 +253,9 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
     );
     // A scheduled run runs every job: it exists to run unchanged code again.
     env.insert("CIGEN_EVENT".into(), "${{ github.event_name }}".into());
+    if let Some(store) = &context.pass_store {
+        env.extend(store.env());
+    }
     let mut step = Mapping::new();
     step.insert("name".into(), "Plan the jobs".into());
     step.insert("id".into(), "decide".into());

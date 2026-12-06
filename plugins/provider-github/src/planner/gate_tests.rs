@@ -122,11 +122,27 @@ fn the_gate_needs_every_job_and_the_planner_and_checks_them_with_cigen() {
         !env.contains_key("CIGEN_GATE_PLAN_2"),
         "a left-out job has no plan"
     );
+    // The check runs only after the gate's own install succeeded, never on whatever cigen the
+    // runner had on its PATH.
+    let install = steps(&gate)
+        .iter()
+        .find(|step| {
+            step["name"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("Install cigen"))
+        })
+        .unwrap();
+    assert_eq!(install["id"], Value::from("cigen_gate_install_0"));
+    assert_eq!(
+        env["CIGEN_GATE_INSTALLED"],
+        Value::from("${{ steps.cigen_gate_install_0.outcome == 'success' }}")
+    );
     let script = check["run"].as_str().unwrap();
     assert!(
-        script.starts_with("if ! command -v cigen >/dev/null 2>&1; then"),
+        script.starts_with("if [ \"$CIGEN_GATE_INSTALLED\" != true ]; then"),
         "{script}"
     );
+    assert!(!script.contains("command -v"), "{script}");
     assert!(script.contains("exit 1\nfi\ncigen gate-check"), "{script}");
     for job in ["build=plan", "test=plan", "images=never"] {
         assert!(script.contains(&format!("--job {job}")), "{script}");
@@ -146,6 +162,7 @@ fn with_a_pass_store_the_gate_records_through_cigen_and_never_fails_on_it() {
     let store = PassStore {
         url: "https://store.example/cigen".into(),
         generation: 2,
+        s3: None,
     };
     let gate = planning.gate_job(&context(Some(store))).unwrap();
     assert_eq!(gate["permissions"]["id-token"], Value::from("write"));

@@ -13,23 +13,23 @@ fn job(id: &str, needs: &[&str], condition: Option<&str>) -> JobDefinition {
     job
 }
 
-fn outcome(name: &str, rule: SkipRule, result: &str, plan: &str) -> JobOutcome {
+fn outcome(name: &str, rule: &str, result: &str, plan: &str) -> JobOutcome {
     JobOutcome {
         name: name.into(),
-        rule,
+        rule: rule.parse().unwrap(),
         result: result.into(),
         plan: plan.into(),
     }
 }
 
 #[test]
-fn each_job_gets_the_rule_its_own_if_its_needs_and_the_plan_give_it() {
+fn each_job_gets_the_rule_its_own_if_and_the_plan_give_it_and_its_needs() {
     let jobs = [
         job("lint", &[], None),
         job("build", &["lint"], Some("success()")),
         job(
             "deploy",
-            &["build"],
+            &["build", "other_workflow"],
             Some("github.ref == ''refs/heads/main''"),
         ),
         job("notify", &["deploy"], None),
@@ -38,40 +38,73 @@ fn each_job_gets_the_rule_its_own_if_its_needs_and_the_plan_give_it() {
     ];
     let planned = BTreeSet::from(["lint", "build"]);
     let rules = skip_rules(&jobs, &planned).unwrap();
-    let rule = |id: &str| rules[id];
-    assert_eq!(rule("lint"), SkipRule::Plan);
+    let rule = |id: &str| rules[id].to_string();
+    assert_eq!(rule("lint"), "plan");
     // `success()` only says what GitHub's implicit one would.
-    assert_eq!(rule("build"), SkipRule::Plan);
-    assert_eq!(rule("deploy"), SkipRule::Any);
-    assert_eq!(rule("notify"), SkipRule::Any, "it needs a conditional job");
-    assert_eq!(rule("images"), SkipRule::Never);
-    assert_eq!(rule("always"), SkipRule::Never);
+    assert_eq!(rule("build"), "plan:lint");
+    // A need outside the gate's jobs is left out.
+    assert_eq!(rule("deploy"), "if:build");
+    // A conditional need no longer makes a job's own rule: the run decides.
+    assert_eq!(rule("notify"), "never:deploy");
+    assert_eq!(rule("images"), "never:lint");
+    assert_eq!(rule("always"), "never");
+}
+
+/// `always()`, `!cancelled()` and the rest can't be false while the run goes on, alone or joined
+/// by `&&`, in or out of `${{ }}`: they explain no skip.
+#[test]
+fn an_if_of_status_functions_only_never_explains_a_skip() {
+    for condition in [
+        "always()",
+        "${{ always() }}",
+        "!cancelled()",
+        "${{ !cancelled() && success() }}",
+        "Always()",
+        "!failure()",
+    ] {
+        let rules = skip_rules(&[job("cleanup", &[], Some(condition))], &BTreeSet::new()).unwrap();
+        assert_eq!(rules["cleanup"].rule, SkipRule::Never, "{condition}");
+    }
+    for condition in [
+        "always() && github.ref == ''refs/heads/main''",
+        "github.actor != ''dependabot[bot]''",
+        "false",
+    ] {
+        let rules = skip_rules(&[job("deploy", &[], Some(condition))], &BTreeSet::new()).unwrap();
+        assert_eq!(rules["deploy"].rule, SkipRule::If, "{condition}");
+    }
 }
 
 #[test]
 fn a_skip_the_rules_explain_passes() {
     let run = [
-        outcome("lint", SkipRule::Plan, "skipped", "skip"),
-        outcome("deploy", SkipRule::Any, "skipped", ""),
-        outcome("images", SkipRule::Never, "success", ""),
+        outcome("lint", "plan", "skipped", "skip"),
+        outcome("deploy", "if", "skipped", ""),
+        outcome("notify", "never:deploy", "skipped", ""),
+        outcome("report", "never:notify", "skipped", ""),
+        outcome("images", "never:lint", "success", ""),
     ];
     assert_eq!(judge(&run), Vec::<String>::new());
 }
 
+/// A job after one with its own `if` may skip only when that job did skip: when the `if` was
+/// true and it ran, the job after it should have run too.
 #[test]
-fn a_planned_job_skipped_without_a_skip_plan_fails_the_gate() {
-    for plan in ["run", ""] {
-        let problems = judge(&[outcome("lint", SkipRule::Plan, "skipped", plan)]);
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("`lint` was skipped, but it should have run"));
-    }
+fn a_skip_after_a_conditional_job_that_ran_fails_the_gate() {
+    let problems = judge(&[
+        outcome("deploy", "if", "success", ""),
+        outcome("notify", "never:deploy", "skipped", ""),
+    ]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("`notify` was skipped, but it should have run"));
 }
 
+/// A need its plan skipped explains nothing: the jobs after it still run.
 #[test]
-fn a_left_out_job_that_skipped_fails_the_gate() {
+fn a_skip_after_a_need_the_plan_skipped_fails_the_gate() {
     let problems = judge(&[
-        outcome("lint", SkipRule::Plan, "skipped", "skip"),
-        outcome("images", SkipRule::Never, "skipped", ""),
+        outcome("lint", "plan", "skipped", "skip"),
+        outcome("images", "never:lint", "skipped", ""),
     ]);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("`images` was skipped"));
@@ -79,29 +112,72 @@ fn a_left_out_job_that_skipped_fails_the_gate() {
 }
 
 #[test]
-fn a_failed_need_fails_the_gate_and_explains_the_skips_behind_it() {
+fn a_planned_job_skipped_without_a_skip_plan_fails_the_gate() {
+    for plan in ["run", ""] {
+        let problems = judge(&[outcome("lint", "plan", "skipped", plan)]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("`lint` was skipped, but it should have run"));
+    }
+}
+
+/// GitHub compares strings case-insensitively, and so does the gate.
+#[test]
+fn plans_and_results_compare_case_insensitively() {
+    let run = [
+        outcome("lint", "plan", "Skipped", "SKIP"),
+        outcome("images", "never", "SUCCESS", ""),
+    ];
+    assert_eq!(judge(&run), Vec::<String>::new());
+}
+
+/// A failed need fails the gate and explains the skips behind it, however far down; a skip it
+/// doesn't explain is still reported beside the failure.
+#[test]
+fn a_failed_need_explains_only_the_skips_behind_it() {
     let problems = judge(&[
-        outcome("lint", SkipRule::Plan, "failure", "run"),
-        outcome("images", SkipRule::Never, "skipped", ""),
+        outcome("lint", "plan", "failure", "run"),
+        outcome("images", "never:lint", "skipped", ""),
+        outcome("deploy", "never:images", "skipped", ""),
+        outcome("other", "never", "skipped", ""),
     ]);
-    assert_eq!(problems, ["`lint` failed"]);
-    let problems = judge(&[outcome("lint", SkipRule::Plan, "cancelled", "run")]);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(problems[0], "`lint` failed");
+    assert!(problems[1].contains("`other` was skipped"), "{problems:?}");
+    let problems = judge(&[
+        outcome("lint", "plan", "cancelled", "run"),
+        outcome("images", "never:lint", "skipped", ""),
+    ]);
     assert_eq!(problems, ["`lint` was cancelled"]);
 }
 
 #[test]
 fn a_result_the_gate_doesnt_know_fails_it() {
     for result in ["", "neutral"] {
-        let problems = judge(&[outcome("lint", SkipRule::Any, result, "")]);
+        let problems = judge(&[outcome("lint", "if", result, "")]);
         assert_eq!(problems.len(), 1, "{result}: {problems:?}");
         assert!(problems[0].contains("a result the gate doesn't know"));
     }
 }
 
+/// Needs in a cycle can't explain each other.
+#[test]
+fn needs_in_a_cycle_explain_nothing() {
+    let problems = judge(&[
+        outcome("a", "never:b", "skipped", ""),
+        outcome("b", "never:a", "skipped", ""),
+    ]);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+}
+
 #[test]
 fn rules_round_trip_through_their_names() {
-    for rule in [SkipRule::Any, SkipRule::Plan, SkipRule::Never] {
+    for rule in [SkipRule::If, SkipRule::Plan, SkipRule::Never] {
         assert_eq!(rule.as_str().parse::<SkipRule>().unwrap(), rule);
     }
     assert!("maybe".parse::<SkipRule>().is_err());
+    assert!("any".parse::<SkipRule>().is_err());
+    for text in ["never", "if:build", "plan:a,b"] {
+        assert_eq!(text.parse::<JobRule>().unwrap().to_string(), text);
+    }
+    assert!("sometimes:a".parse::<JobRule>().is_err());
 }

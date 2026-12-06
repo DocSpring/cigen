@@ -78,6 +78,7 @@ enum Commands {
         args: commands::CheckToolchainsArgs,
     },
     /// Fail `cigen_gate` when a job failed, was cancelled, or skipped for no reason it may skip
+    #[command(hide = true)]
     GateCheck {
         #[command(flatten)]
         args: commands::GateCheckArgs,

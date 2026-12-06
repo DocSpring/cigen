@@ -185,6 +185,8 @@ fn a_planner_that_times_out_never_fails_the_gate() {
 
 /// When cigen can't be installed on the gate's runner (here, its install step downloads from a
 /// release that doesn't exist), the check can't judge the jobs, so the gate fails and says so.
+/// A cigen the runner already has on its `PATH` (a self-hosted runner's, here one that passes
+/// anything) never stands in for the one that failed to install.
 #[test]
 fn the_gate_fails_closed_when_cigen_cant_be_installed() {
     let (repo, mut sim) = started();
@@ -195,9 +197,77 @@ fn the_gate_fails_closed_when_cigen_cant_be_installed() {
         install_end,
         &install_end.replace(
             "    - name: Record lint",
-            "      env:\n        CIGEN_RELEASE_URL: file:///nonexistent\n    - name: Record lint",
+            "      env:\n        CIGEN_RELEASE_URL: file:///nonexistent\n    \
+             - name: An old cigen on the runner\n      \
+             run: |\n        mkdir -p \"$PWD/.old-cigen\"\n        \
+             printf '#!/bin/sh\\nexit 0\\n' > \"$PWD/.old-cigen/cigen\"\n        \
+             chmod +x \"$PWD/.old-cigen/cigen\"\n        \
+             echo \"$PWD/.old-cigen\" >> \"$GITHUB_PATH\"\n    \
+             - name: Record lint",
         ),
     );
     let report = run(&mut sim, &push(&sha));
+    let gate = report.job("cigen_gate");
+    assert_eq!(
+        gate.step("An old cigen on the runner").outcome,
+        Outcome::Success,
+        "{report}"
+    );
     gate_failed_with(&report, &["cigen couldn't be installed on this runner"]);
+}
+
+/// Sets `job`'s `if` in the generated workflow, as a condition gone wrong would, and commits it.
+fn with_if(repo: &FixtureRepo, job: &str, condition: &str) -> String {
+    let path = repo.path().join(".github/workflows/ci.yml");
+    let mut workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    workflow["jobs"][job]["if"] = serde_yaml::Value::from(condition);
+    std::fs::write(&path, serde_yaml::to_string(&workflow).unwrap()).unwrap();
+    repo.commit("break a condition")
+}
+
+/// On main, `deploy`'s own `if` is true and it runs: `notify`, after it, should run too. A
+/// condition gone wrong that skips it fails the gate, though `deploy` has an `if` of its own.
+#[test]
+fn a_skip_after_a_conditional_job_that_ran_fails_the_gate() {
+    let (repo, mut sim) = started();
+    let sha = with_if(&repo, "notify", "${{ false }}");
+    let report = run(&mut sim, &push(&sha));
+    assert_eq!(report.job("deploy").result, Outcome::Success, "{report}");
+    assert_eq!(report.job("notify").result, Outcome::Skipped, "{report}");
+    gate_failed_with(
+        &report,
+        &["`notify` was skipped, but it should have run: the planner leaves it out"],
+    );
+}
+
+/// `cleanup` runs `always()`, and `summary` needs it. An `if` of status functions only can't be
+/// false while the run goes on, so it explains no skip: not `cleanup`'s, nor `summary`'s after it.
+#[test]
+fn an_always_job_and_the_jobs_after_it_never_skip_unexplained() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+         lint:\n        inputs: ['src/**']\n        steps:\n          \
+         - run: { name: Lint, command: sh src/lint.sh }\n      \
+         cleanup:\n        needs: [lint]\n        github:\n          if: always()\n        \
+         steps:\n          - run: { name: Cleanup, command: echo cleanup }\n      \
+         summary:\n        needs: [cleanup]\n        steps:\n          \
+         - run: { name: Summary, command: echo summary }\n",
+    )
+    .write("src/lint.sh", "echo lint\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+
+    let sha = with_if(&repo, "summary", "${{ false }}");
+    let report = run(&mut sim, &push(&sha));
+    assert_eq!(report.job("cleanup").result, Outcome::Success, "{report}");
+    gate_failed_with(&report, &["`summary` was skipped, but it should have run"]);
+
+    let sha = with_if(&repo, "cleanup", "${{ false }}");
+    let report = run(&mut sim, &push(&sha));
+    assert_eq!(report.job("cleanup").result, Outcome::Skipped, "{report}");
+    gate_failed_with(&report, &["`cleanup` was skipped, but it should have run"]);
 }

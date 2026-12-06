@@ -108,11 +108,23 @@ fn checkout() -> tempfile::TempDir {
     copy
 }
 
-/// Job `job`'s hash in `dir`, with its Rust channel pinned so nothing is fetched.
+/// The test job's shards (`matrix: { shard: ... }` in `.cigen/workflows/ci/jobs/test.yml`).
+const SHARDS: [&str; 3] = ["1", "2", "3"];
+
+/// Job `job`'s hash in `dir`, with its Rust channel pinned so nothing is fetched: `job` is
+/// `name` or `name@shard`, an instance of a sharded job.
 fn job_hash(dir: &Path, job: &str) -> String {
     let stable = format!(r#"{{"stable": "{}"}}"#, "a".repeat(64));
+    let (job, matrix) = match job.split_once('@') {
+        Some((job, shard)) => (
+            job,
+            vec!["--matrix".to_string(), format!(r#"{{"shard":"{shard}"}}"#)],
+        ),
+        None => (job, Vec::new()),
+    };
     let output = support::cigen()
         .args(["hash", "--job", job, "--rust-channels", &stable])
+        .args(&matrix)
         .current_dir(dir)
         .env_remove("GITHUB_OUTPUT")
         .output()
@@ -130,39 +142,38 @@ fn job_hash(dir: &Path, job: &str) -> String {
 /// them must change the job's hash, or the job would skip with it changed.
 #[test]
 fn a_change_to_a_file_from_each_input_group_reruns_the_job() {
-    let cases: [(&str, &[&str]); 2] = [
-        (
-            "clippy",
-            &[
-                "src/main.rs",
-                // `--all-targets` lints the tests, under .clippy.toml.
-                "tests/cli.rs",
-                ".clippy.toml",
-                // Compiled in with `include_str!`.
-                "plugins/provider-circleci/src/shallow_checkout.yml",
-                "src/modules/rust/SKILL.md",
-            ],
-        ),
-        (
-            "test",
-            &[
-                "src/main.rs",
-                "tests/cli.rs",
-                "plugins/provider-circleci/src/shallow_checkout.yml",
-                "src/modules/rust/SKILL.md",
-                "src/modules/README.md",
-                "install.sh",
-                "scripts/on-dev",
-                "scripts/trim-trailing-whitespace.sh",
-                "tests/fixtures/rust-dist/manifests.txt",
-                "tests/fixtures/node-dist/index.json",
-                "tests/fixtures/image-digests.json",
-                ".github/workflows/ci.yml",
-                "README.md",
-                "schemas/v1/cigen.schema.json",
-            ],
-        ),
+    let test_files: &[&str] = &[
+        "src/main.rs",
+        "tests/cli.rs",
+        "plugins/provider-circleci/src/shallow_checkout.yml",
+        "src/modules/rust/SKILL.md",
+        "src/modules/README.md",
+        "install.sh",
+        "scripts/on-dev",
+        // Pins the cargo-nextest the shards run.
+        "scripts/tool",
+        "scripts/trim-trailing-whitespace.sh",
+        "tests/fixtures/rust-dist/manifests.txt",
+        "tests/fixtures/node-dist/index.json",
+        "tests/fixtures/image-digests.json",
+        ".github/workflows/ci.yml",
+        "README.md",
+        "schemas/v1/cigen.schema.json",
     ];
+    let shards = SHARDS.map(|shard| format!("test@{shard}"));
+    let mut cases: Vec<(&str, &[&str])> = vec![(
+        "clippy",
+        &[
+            "src/main.rs",
+            // `--all-targets` lints the tests, under .clippy.toml.
+            "tests/cli.rs",
+            ".clippy.toml",
+            // Compiled in with `include_str!`.
+            "plugins/provider-circleci/src/shallow_checkout.yml",
+            "src/modules/rust/SKILL.md",
+        ],
+    )];
+    cases.extend(shards.iter().map(|shard| (shard.as_str(), test_files)));
     let copy = checkout();
     for (job, files) in cases {
         let before = job_hash(copy.path(), job);
@@ -178,4 +189,16 @@ fn a_change_to_a_file_from_each_input_group_reruns_the_job() {
         }
         assert_eq!(job_hash(copy.path(), job), before, "{job}'s hash is stable");
     }
+}
+
+/// Each shard of the test job runs its own third of the tests, so each has its own hash: a pass
+/// recorded by one never lets another skip.
+#[test]
+fn each_test_shard_has_its_own_hash() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let hashes: BTreeSet<String> = SHARDS
+        .iter()
+        .map(|shard| job_hash(root, &format!("test@{shard}")))
+        .collect();
+    assert_eq!(hashes.len(), SHARDS.len(), "{hashes:?}");
 }

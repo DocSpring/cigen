@@ -5,6 +5,10 @@
 # PowerShell.
 image: ${{ matrix.os }}
 
+# wait-for-checks.js gives up after 30 minutes by default, and CI can take longer: wait up to 60.
+env:
+  CIGEN_WAIT_CHECKS_ATTEMPTS: "360"
+
 checkout:
   fetch-depth: 0
   fetch-tags: true
@@ -15,7 +19,7 @@ steps:
     with:
       script: |
         const script = require('./.github/wait-for-checks.js');
-        await script({ github, context, core });
+        await script({ github, context, core, checks: ["cigen_gate"] });
 
   - run:
       name: Install Rust

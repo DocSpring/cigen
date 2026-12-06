@@ -20,6 +20,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -76,6 +78,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -100,6 +104,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -126,6 +132,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -186,6 +194,7 @@ jobs:
       with:
         name: cigen-bin
         path: .cigen/bin
+      id: cigen_gate_install_0
       if: ${{ !cancelled() }}
       continue-on-error: true
     - name: Prepare cigen binary
@@ -202,6 +211,7 @@ jobs:
         done
         }
         cigen_x 2>/dev/null||echo "cigen: couldn't add its state to $e, so it may show in git status">&2
+      id: cigen_gate_install_1
       if: ${{ !cancelled() }}
       continue-on-error: true
       shell: bash
@@ -224,19 +234,20 @@ jobs:
     - name: Check the jobs' results
       if: ${{ !cancelled() }}
       env:
+        CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' && steps.cigen_gate_install_1.outcome == 'success' }}
         CIGEN_GATE_RESULT_0: ${{ needs.build_cigen.result }}
         CIGEN_GATE_RESULT_1: ${{ needs.fuzz.result }}
         CIGEN_GATE_RESULT_2: ${{ needs.images.result }}
         CIGEN_GATE_RESULT_3: ${{ needs.lint.result }}
         CIGEN_GATE_PLAN_3: ${{ needs.cigen_plan.outputs.plan_lint }}
       run: |
-        if ! command -v cigen >/dev/null 2>&1; then
+        if [ "$CIGEN_GATE_INSTALLED" != true ]; then
           echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"
           exit 1
         fi
         cigen gate-check \
           --job build_cigen=never \
-          --job fuzz=never \
-          --job images=never \
+          --job fuzz=never:lint \
+          --job images=never:lint \
           --job lint=plan
       shell: bash
