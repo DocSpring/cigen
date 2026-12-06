@@ -384,6 +384,7 @@ dependencies = [
  "assert_cmd",
  "assert_fs",
  "base64 0.22.1",
+ "cigen-filterpattern",
  "cigen-mockci",
  "cigen-passstore",
  "cigen-s3fake",
@@ -455,6 +456,7 @@ name = "cigen-passstore"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "cigen-mockci",
  "serde_json",
 ]

@@ -244,5 +244,32 @@ impl<E: std::fmt::Display> ErrOrOk for Result<String, E> {
 fn the_regex_is_anchored_and_portable() {
     // CircleCI's `matches` takes this regex too, so it stays within syntax Java and Rust share.
     let pattern = Pattern::parse("release/**/v[0-9]+.*").unwrap();
-    assert_eq!(pattern.regex(), r"^release/(?:.*/)?v[0-9]+\.[^/]*$");
+    assert_eq!(pattern.regex(), r"^release/(?s:.*/)?v[0-9]+\.[^/]*$");
+}
+
+#[test]
+fn double_star_crosses_line_breaks_as_single_star_does() {
+    // Rust's `.` skips `\n`, and Java's skips `\r`, U+0085, U+2028 and U+2029 too.
+    for name in ["a\nb", "a\rb", "a\u{85}b", "a\u{2028}b", "a\u{2029}b"] {
+        matches("a*b", &[name], &[]);
+        matches("a**b", &[name], &[]);
+        matches("**", &[name], &[]);
+    }
+    matches("x/**/y", &["x/a\u{2028}/y", "x/a\n/y"], &[]);
+}
+
+#[test]
+fn a_double_star_slash_is_optional_only_where_a_part_starts() {
+    matches("a/**/b", &["a/b", "a/x/b", "a/x/y/b"], &["ab", "a/xb"]);
+    matches("**/b", &["b", "x/b"], &["xb"]);
+    matches("a**/b", &["ax/b", "a/b", "ax/y/b"], &["ab", "axb"]);
+    matches("release**/x", &["release/x", "release-1/x"], &["releasex"]);
+}
+
+#[test]
+fn a_double_exclamation_mark_is_refused() {
+    let error = Pattern::parse("!!a").unwrap_err().to_string();
+    assert!(error.contains("`!!`"), "{error}");
+    matches("!\\!a", &["!a"], &["a"]);
+    assert!(Pattern::parse("!\\!a").unwrap().is_negated());
 }

@@ -204,7 +204,7 @@ Options:
       --hit <NAME=VALUE>
           A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
       --store-url <STORE_URL>
-          Look the planned jobs up in the pass-record store at this URL, instead of taking `--hit`s: an HTTP store's base URL, or `s3://<bucket>/<prefix>` (with `--s3-region`). Needs each job's `--hash`
+          Look the planned jobs up in the pass-record store at this URL, instead of taking `--hit`s: an HTTP store's base URL, or `s3://<bucket>/<prefix>` (with `--s3-region`). With `--github-decide`, needs each job's `--hash`; with `--circleci-continue`, looks up the hashes in `--hash-dir` and counts the ones it finds as passed
       --s3-region <REGION>
           The bucket's region (`auto` for Cloudflare R2), for an `s3://` store
       --s3-endpoint <ENDPOINT>
@@ -214,7 +214,7 @@ Options:
       --hash <NAME=HASH>
           A planned job's hash, `<name>=<hash>`, for `--store-url`
       --generation <GENERATION>
-          The key generation (`skip.generation`), for `--store-url` [default: 0]
+          The key generation (`pass_store.generation`), for `--store-url` [default: 0]
       --always <NAME=REASON>
           A job the planner doesn't plan, which always runs: `<name>=<reason>`
       --needs <JOB=NEED>

@@ -89,7 +89,12 @@ pub fn write(
 
 /// The V3 claims of a job of the pipeline `event` started: the checkout and the config both come
 /// from the branch it builds.
-pub fn claims(sim: &Simulator, event: &Event, repo_name: &str, job_row: i64) -> CircleciOidcClaims {
+pub fn claims(
+    sim: &Simulator,
+    event: &Event,
+    repo_name: &str,
+    (job, job_row): (&str, i64),
+) -> CircleciOidcClaims {
     let git_ref = format!("refs/heads/{}", branch(event));
     let source = format!("github.com/mockci/{repo_name}");
     CircleciOidcClaims {
@@ -101,6 +106,6 @@ pub fn claims(sim: &Simulator, event: &Event, repo_name: &str, job_row: i64) -> 
         config_source: source,
         config_ref: git_ref,
         job_id: format!("mockci-job-{job_row}"),
-        ssh_rerun: false,
+        ssh_rerun: sim.ssh_rerun_claim(job),
     }
 }
