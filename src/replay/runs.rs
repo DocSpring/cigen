@@ -7,15 +7,15 @@
 //!   cigen can't resolve) can't run its cigen build, so it can't skip: `cigen generate` refuses
 //!   such a job's inputs. With the release install, every run can, except on Windows when the
 //!   release replay models has no Windows build (before 0.2.1).
-//! - A job whose `github:` block has an `if:`, and every job that needs it, is left out: replay
-//!   can't evaluate the condition, and many (pull requests only, tags only) never hold on a push.
+//! - A job whose `github:` block has an `if:` that's false on a push (pull requests only, tags
+//!   only), or that replay can't tell (`github.actor`, a job's outputs), is left out, with every
+//!   job that needs it. One that holds on every push (`github.event_name != 'pull_request'`)
+//!   counts.
 
 use crate::schema::{
     CigenConfig, Job, Platform, RunnerOs, build_platform, can_run_build, matrix_entries,
     runner_platforms,
 };
-use serde_yaml::Value;
-use std::collections::BTreeMap;
 
 /// A job's runs on one push: `count` in all, `no_cigen` of them on a runner that can't run the
 /// cigen their skip steps would get, and `unresolved` on a runner cigen can't resolve (an
@@ -162,145 +162,5 @@ pub fn instances(config: &CigenConfig, job_id: &str) -> anyhow::Result<Vec<Insta
         .collect()
 }
 
-/// Jobs that don't run on a push to the branch as far as replay can tell, with why: those whose
-/// `github:` block has an `if:`, and every job that needs one of them, directly or not.
-pub fn left_out_jobs(config: &CigenConfig) -> BTreeMap<String, String> {
-    let mut left_out: BTreeMap<String, String> = config
-        .jobs
-        .iter()
-        .filter_map(|(id, job)| {
-            let condition = job.github.as_ref()?.get("if")?;
-            let text = match condition {
-                Value::String(text) => text.clone(),
-                other => serde_yaml::to_string(other)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string(),
-            };
-            Some((
-                id.clone(),
-                format!("its `if: {text}` may not hold on a push"),
-            ))
-        })
-        .collect();
-    loop {
-        let more: Vec<(String, String)> = config
-            .jobs
-            .iter()
-            .filter(|(id, _)| !left_out.contains_key(*id))
-            .filter_map(|(id, job)| {
-                let need = job.needs.iter().find(|need| left_out.contains_key(*need))?;
-                Some((id.clone(), format!("it needs `{need}`, which is left out")))
-            })
-            .collect();
-        if more.is_empty() {
-            return left_out;
-        }
-        left_out.extend(more);
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::{CigenSource, entries, version_numbers};
-    use crate::schema::{Arch, Platform, RunnerOs};
-
-    const RELEASE: CigenSource = CigenSource::Release { windows: true };
-    const LINUX_JOB: CigenSource = CigenSource::Job(Some(Platform {
-        os: RunnerOs::Linux,
-        arch: Some(Arch::X64),
-    }));
-    const WINDOWS_JOB: CigenSource = CigenSource::Job(Some(Platform {
-        os: RunnerOs::Windows,
-        arch: Some(Arch::X64),
-    }));
-    use crate::schema::Job;
-    use crate::schema::matrix_entries;
-
-    fn job(github: &str) -> Job {
-        let text = format!("image: '${{{{ matrix.os }}}}'\ngithub:\n{github}");
-        serde_yaml::from_str(&text).expect("a job")
-    }
-
-    fn count(matrix: &str) -> Option<usize> {
-        matrix_entries(&serde_yaml::from_str(matrix).unwrap()).map(|e| e.len())
-    }
-
-    #[test]
-    fn a_matrix_counts_its_entries_as_github_builds_them() {
-        assert_eq!(count("{ rust: [a, b], os: [x, y, z] }"), Some(6));
-        assert_eq!(
-            count("{ rust: [a, b], os: [x, y], exclude: [{ rust: a, os: x }] }"),
-            Some(3)
-        );
-        // Merged into the matching combination, or added when it would overwrite one.
-        assert_eq!(
-            count("{ rust: [a, b], include: [{ rust: a, extra: 1 }] }"),
-            Some(2)
-        );
-        assert_eq!(count("{ rust: [a, b], include: [{ rust: c }] }"), Some(3));
-        assert_eq!(count("{ include: [{ os: x }, { os: y }] }"), Some(2));
-    }
-
-    #[test]
-    fn a_matrix_from_an_expression_isnt_counted() {
-        assert_eq!(count("'${{ fromJSON(needs.plan.outputs.matrix) }}'"), None);
-        assert_eq!(count("{ rust: '${{ fromJSON(inputs.rust) }}' }"), None);
-        let entries = entries(
-            &job("  strategy:\n    matrix: '${{ fromJSON(x) }}'\n"),
-            RELEASE,
-        );
-        assert_eq!((entries.count, entries.listed), (1, false));
-    }
-
-    #[test]
-    fn runs_on_another_os_than_the_install_job_are_counted() {
-        let matrix = job(
-            "  strategy:\n    matrix:\n      include:\n        - { os: ubuntu-latest }\n        - { os: windows-latest }\n        - { os: macos-15 }\n",
-        );
-        assert_eq!(
-            (
-                entries(&matrix, RELEASE).count,
-                entries(&matrix, RELEASE).no_cigen
-            ),
-            (3, 0)
-        );
-        assert_eq!(entries(&matrix, LINUX_JOB).no_cigen, 2);
-        assert_eq!(entries(&matrix, WINDOWS_JOB).no_cigen, 2);
-        // Labels name the OS; a runner cigen can't resolve can't run the build either.
-        for (runs_on, no_cigen) in [
-            ("[self-hosted, windows, x64]", 1),
-            ("{ group: builders, labels: [windows-2025] }", 1),
-            ("[self-hosted, linux]", 0),
-        ] {
-            let job = job(&format!("  runs-on: {runs_on}\n"));
-            assert_eq!(entries(&job, LINUX_JOB).no_cigen, no_cigen, "{runs_on}");
-        }
-        // A runner from an expression can't be told, under any install.
-        let job = job("  runs-on: '${{ inputs.runner }}'\n");
-        for source in [LINUX_JOB, RELEASE] {
-            let entries = entries(&job, source);
-            assert_eq!((entries.no_cigen, entries.unresolved), (0, 1));
-        }
-    }
-
-    #[test]
-    fn without_a_windows_release_windows_runs_cant_install_cigen() {
-        let matrix = job(
-            "  strategy:\n    matrix:\n      os: [ubuntu-latest, windows-latest, '${{ inputs.os }}']\n",
-        );
-        let old = CigenSource::Release { windows: false };
-        let counts = |source| {
-            let entries = entries(&matrix, source);
-            (entries.no_cigen, entries.unresolved)
-        };
-        // The entry from an expression can't be told, with a Windows release or without.
-        assert_eq!(counts(old), (1, 1));
-        assert_eq!(counts(RELEASE), (0, 1));
-        // An install job whose platform cigen can't tell serves only Linux runs.
-        assert_eq!(counts(CigenSource::Job(None)), (1, 1));
-        assert_eq!(version_numbers("v0.2.1-rc.1"), [0, 2, 1]);
-        assert!(version_numbers("0.10.0") > version_numbers("0.2.1"));
-        assert!(version_numbers("0.2.0") < version_numbers("0.2.1"));
-    }
-}
+mod tests;

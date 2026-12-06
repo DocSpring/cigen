@@ -54,6 +54,8 @@ pub struct JobReport {
     pub steps: Vec<StepReport>,
     pub outputs: BTreeMap<String, String>,
     pub cache_events: Vec<CacheEvent>,
+    /// The environment the job ran in, if its `environment` named one (GitHub only).
+    pub environment: Option<String>,
 }
 
 impl JobReport {

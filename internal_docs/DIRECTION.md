@@ -292,8 +292,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
 - **Upstream changes reach downstream jobs.** A job's hash includes the hashes of the jobs it `needs`, so a changed
   build makes the tests that use its artifact run. Today's hash does this too (PR #30).
 - **Skips are closed under `needs`.** A job is skipped only if every job that needs it is skipped too, because a
-  skipped job leaves no outputs or artifacts behind. Later, an order-only dependency that consumes nothing could opt
-  out.
+  skipped job leaves no outputs or artifacts behind. A job listed in another's `after:` (an order-only dependency
+  that consumes nothing) is the one exception: see "Order-only dependencies" below.
 - **The job checks the plan.** It recomputes its hash before its own steps and records under its own hash. A
   difference from the planner's hash is a warning annotation (a cigen bug), never a failure. mockci asserts it never
   happens.
@@ -301,6 +301,40 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
   succeeded. It never records when cancelled, and never under the triggers above.
 - **Doubt runs.** Store down, a slow store, garbage, a planner error, or a plan whose output is missing all mean the job
   runs. A skip needs an exact key match on a record the run's scope may trust.
+
+### Order-only dependencies (`after`)
+
+A job's `after: [jobs]` means it starts once they've succeeded (or passed before), and consumes nothing from them:
+no outputs, artifacts, caches or workspace. It's generated exactly like `needs` (GitHub `needs:`, CircleCI
+`requires:`). A job named in both `needs` and `after` is an error. Built for 0.2.2 (STATUS.md has the details):
+
+- **Only the closure changes.** A planned job may skip while a job that has it in `after` runs; `needs` edges still
+  force their jobs to run. The GitHub decide step and CircleCI's `cigen plan` get the order-only edges as
+  `--after <dependent>=<job>`, the local plan and `cigen replay` read them from the config, and `cigen explain` and the
+  plan's reasons name them ("`x` is in `y`'s `after`: `y` consumes nothing from it").
+- **The hash still covers `after` jobs.** That's the net for consumption cigen can't see: when an `after` job's inputs
+  change, it runs, the dependent's hash changes, and the dependent runs after it and gets the fresh output. The worst
+  case is a dependent that runs while its `after` job was skipped and finds nothing, usually a red run, never a reused
+  pass. Not planned: dropping `after` jobs from the hash, which would turn an undetected consumer into a false skip.
+- **A failed `after` job stops the dependent.** GitHub's planned condition accepts a need that succeeded or that the
+  plan skipped, never one GitHub skipped because something upstream failed, nor a failure or a cancel. On CircleCI the
+  plan takes a skipped `after` job out of the dependent's `requires`.
+- **Generation refuses a dependent it can see consuming an `after` job**, naming the edge and saying to move the job
+  to `needs`:
+  - a `needs` reference to it anywhere in the dependent (steps, `env`, `if`, `with`, `outputs`, a reusable workflow
+    call's `with:` and `secrets:`, provider blocks), checked in the raw text, so `needs['x']` and `toJSON(needs)` are
+    refused too;
+  - an artifact download in the dependent (`actions/download-artifact`, any version) when the `after` job uploads an
+    artifact it could fetch (`actions/upload-artifact`, or any cigen `artifacts:`): a download with no name or with a
+    `pattern` fetches any, and names are compared like cache keys, so an expression counts as a match;
+  - a cache the dependent restores whose key, or a `restore-keys` prefix, matches a key the `after` job saves (after
+    normalizing the text), and `fail-on-cache-miss: true` or a read of the restore's `cache-hit` against one. A
+    dependency cache each job keys on its own lockfile is fine: a miss only costs time;
+  - an `after` job that's cigen's own (`cigen_install`, a recorder, a gate);
+  - on CircleCI, an `attach_workspace` in the dependent when the `after` job, or anything it requires, persists to the
+    workspace itself (cigen's gate markers aside).
+    A cigen matrix `after` job is checked per instance; GitHub's own matrix is one job. What cigen can't see (a run step
+    that fetches artifacts itself) is documented, and the kept hash covers it.
 
 ### Migration from the per-job flow
 
@@ -369,7 +403,7 @@ Decided December 2026.
   if its keys were written beside it, untouched; other providers never see it. GitHub's `on:`, `permissions` and
   `concurrency` live in the workflow's `github:` block; CircleCI's `resource_class`, `parallelism`, `parameters` and
   `orbs` in `circleci:` blocks.
-- **Names.** `needs` for dependencies, `inputs` for what a job's result depends on (globs, or `@group` references),
+- **Names.** `needs` for dependencies, `after` for order-only ones, `inputs` for what a job's result depends on (globs, or `@group` references),
   top-level `input_groups`. `requires`, `source_files`, `source_file_groups`, `skip_if`, `trigger`, `runner` and the
   `environment` alias for `env` are removed.
 
@@ -948,8 +982,12 @@ follows:
 - **One store per job**, because a cache key is written once.
 - **Downloads are checked against pinned checksums** for the default version.
 
-Not yet: S3-compatible and other remotes (the next module work in STATUS), Windows runners (cigen's skip steps can't run
-there yet), C/C++ caching.
+- **A remote is written only by trusted runs, enforced by the store.** Built: an S3-compatible `remote`. On GitHub the
+  write keys live in an environment the job names only on a push to `save_branch` (the pattern for S3 and Redis pass
+  stores below), every other run gets read-only keys, and the bucket's policy is the boundary. On CircleCI the
+  read-only setting is in the generated config, so known problem 28 applies.
+
+Not yet: other remotes (GCS, OCI), Windows runners (cigen's skip steps can't run there yet), C/C++ caching.
 
 **`mirror` (candidate)**: every image CI pulls comes from the repository's own copy on GitHub's container registry,
 pinned by digest, so an outage or rate limit at Docker Hub (or any upstream registry) can't fail CI. Planned after

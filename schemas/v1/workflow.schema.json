@@ -117,6 +117,10 @@
       "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",
       "type": "object",
       "properties": {
+        "after": {
+          "description": "Jobs that must succeed first (or have passed before), from which the job consumes nothing:\nno outputs, artifacts, caches or workspace. Generated like `needs`, and still in the\njob's hash, but a planned run may skip one while this job runs. Loading adds them to\n`needs` as well, so everything that waits on `needs` waits on them.",
+          "$ref": "#/$defs/OneOrMany"
+        },
         "artifacts": {
           "description": "Artifacts to store",
           "type": "array",
@@ -305,11 +309,17 @@
                 "null"
               ],
               "properties": {
+                "remote": {
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`) (default: none: the store is kept in the CI provider's cache)"
+                },
                 "save_branch": {
                   "description": "the only branch that saves the kache store; other branches read it (default: `main`)"
                 },
                 "version": {
                   "description": "a kache release, such as `2.5.0` (default: the release the module pins (`2.5.0`))"
+                },
+                "write_environment": {
+                  "description": "GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none (default: `kache-write`, when `remote` is set)"
                 }
               },
               "additionalProperties": false

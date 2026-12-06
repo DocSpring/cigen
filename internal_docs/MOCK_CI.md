@@ -183,7 +183,14 @@ what GitHub would do with it.
   `HOME`-based `CARGO_HOME` and `RUSTUP_HOME`, so a fake that keeps state there gets its own directory instead:
   `Simulator::scratch_dir` (the fake `rustup` in `tests/support/mod.rs` uses one for `RUSTUP_HOME`). The skip tests point
   `CIGEN_RELEASE_URL` at a fake release on disk (`tests/support/release.rs`), so the generated install step downloads
-  cigen and checks its checksum as it would from GitHub.
+  cigen and checks its checksum as it would from GitHub. A release folder missing its archive or checksum (CI's
+  `Swatinem/rust-cache` restores `target/` with files taken out) is rebuilt and replaced (`tests/release_support.rs`).
+- **Environments:** a job's `environment` (a name, or `{ name, url, deployment }`) is evaluated as an expression when
+  the job starts, and a name that comes to `''` names none, as on GitHub (cigen-dev/kache-env-probe runs 47546197557
+  and 47546197708). `Simulator::environment_secret` gives an environment secrets that replace the repository's of the
+  same name in that job only, and the job's report says which environment it ran in. A fork's pull request still gets
+  no secrets at all. mockci doesn't model environments' protection rules: deployment branches, required reviewers,
+  wait timers, or the deployments GitHub creates without `deployment: false`. `tests/mockci_environments.rs`.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
 - **Cleanup:** the state directory (`mockci-*` in the temp directory, with each job's workspace and a copy of cigen,
