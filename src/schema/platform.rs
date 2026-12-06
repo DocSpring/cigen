@@ -28,6 +28,37 @@ impl Platform {
     }
 }
 
+/// The values `runner_platform` takes, as an error message lists them.
+pub const STATED_PLATFORMS: &str = "`linux`, `linux-x64`, `linux-arm64`, `macos`, `macos-x64`, `macos-arm64`, `windows`, `windows-x64` or `windows-arm64`";
+
+/// The platform a job's `runner_platform` states: an OS (`linux`, `macos`, `windows`),
+/// optionally with an architecture (`-x64`, `-arm64`). `None` for anything else.
+pub fn parse_stated(text: &str) -> Option<Platform> {
+    let (os, arch) = match text.split_once('-') {
+        Some((os, arch)) => (os, Some(arch)),
+        None => (text, None),
+    };
+    let os = match os {
+        "linux" => RunnerOs::Linux,
+        "macos" => RunnerOs::MacOs,
+        "windows" => RunnerOs::Windows,
+        _ => return None,
+    };
+    let arch = match arch {
+        None => None,
+        Some("x64") => Some(Arch::X64),
+        Some("arm64") => Some(Arch::Arm64),
+        Some(_) => return None,
+    };
+    Some(Platform { os, arch })
+}
+
+/// Each run's platform, with `stated` (a job's `runner_platform`) standing in for a run whose
+/// runner cigen couldn't resolve. Runs it could resolve keep their own.
+pub fn with_stated(runs: Vec<Option<Platform>>, stated: Option<Platform>) -> Vec<Option<Platform>> {
+    runs.into_iter().map(|run| run.or(stated)).collect()
+}
+
 /// The one platform every run of an install job builds on, if cigen can tell: `None` when a
 /// run's runner is an expression, or runs differ (a matrix over several OSes or architectures).
 pub fn build_platform(runs: &[Option<Platform>]) -> Option<Platform> {
@@ -123,6 +154,35 @@ mod tests {
         }
         let container = runner_platforms(None, "rust:latest", false, None);
         assert_eq!(container[0].unwrap().arch, Some(X64));
+    }
+
+    #[test]
+    fn stated_platforms_parse_and_fill_only_unresolved_runs() {
+        use Arch::{Arm64, X64};
+        let platform = |os, arch| Some(Platform { os, arch });
+        assert_eq!(
+            parse_stated("linux-x64"),
+            platform(RunnerOs::Linux, Some(X64))
+        );
+        assert_eq!(
+            parse_stated("macos-arm64"),
+            platform(RunnerOs::MacOs, Some(Arm64))
+        );
+        assert_eq!(parse_stated("windows"), platform(RunnerOs::Windows, None));
+        for bad in [
+            "",
+            "Linux",
+            "linux-",
+            "linux-amd64",
+            "ubuntu-latest",
+            "linux-x64-x64",
+        ] {
+            assert_eq!(parse_stated(bad), None, "{bad}");
+        }
+        let stated = parse_stated("linux-arm64");
+        let mac = platform(RunnerOs::MacOs, Some(Arm64));
+        assert_eq!(with_stated(vec![None, mac], stated), [stated, mac]);
+        assert_eq!(with_stated(vec![None], None), [None]);
     }
 
     #[test]

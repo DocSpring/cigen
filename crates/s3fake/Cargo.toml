@@ -1,0 +1,17 @@
+[package]
+name = "cigen-s3fake"
+version = "0.1.0"
+edition = "2024"
+description = "A test-only S3-compatible server that checks SigV4, with a read-only key and a write key"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+async-trait = "0.1.92"
+bytes = "1.12.2"
+futures = "0.3.34"
+hyper = { version = "1.13.0", features = ["server", "http1"] }
+hyper-util = { version = "0.1.21", features = ["server", "tokio", "http1"] }
+s3s = "0.17.0"
+tokio = { workspace = true, features = ["rt", "net", "time", "sync"] }

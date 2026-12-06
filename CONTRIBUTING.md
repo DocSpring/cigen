@@ -27,6 +27,10 @@ open an issue first so we can agree on the approach.
    go in DIRECTION.md.
 4. Open a pull request against `main` with what you changed and how you tested it.
 
+Dev and test builds carry line tables only (file and line in backtraces) for cigen's own crates and no debug info for
+dependencies, which keeps each test binary small. To step through code in a debugger, build with
+`CARGO_PROFILE_DEV_DEBUG=true` (`CARGO_PROFILE_DEV_DEBUG=true cargo test --test cli --no-run`).
+
 ### Generated files
 
 - **Golden fixtures.** Each fixture in `integration_tests/<fixture>/` holds a `.cigen/` config and the output cigen
