@@ -75,8 +75,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   under the hash the job output, on the recording triggers only. Each planned job also outputs `cigen_unplanned=true`
   when its plan output is empty, and the gate's first step (`continue-on-error`, never part of the check) prints a
   `::warning::` and a step-summary note when `contains(needs.*.outputs.cigen_unplanned, 'true')`: the planner failed,
-  was cancelled, timed out or never ran (checked on GitHub: cigen-dev/gate-warning-probe runs 47586567789 and
-  47586566770; an empty output is left out of `needs.*.outputs`). CircleCI's setup job prints a warning when
+  was cancelled, timed out or never ran. Real GitHub runs cover only the crash case and a planned run
+  (cigen-dev/gate-warning-probe runs 47586567789 and 47586566770: an empty output is left out of `needs.*.outputs`);
+  the timeout and never-ran cases are mockci's. CircleCI's setup job prints a warning when
   `cigen plan --circleci-continue` fails and it continues with every job. With several planned workflows each gate is
   `cigen_gate_<workflow>`. The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner

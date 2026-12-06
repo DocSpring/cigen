@@ -153,13 +153,13 @@ fn cache_steps(planning: &Planning) -> Vec<Value> {
 }
 
 /// Warns when a planned job ran without a plan: the planner failed, was cancelled, timed out,
-/// didn't run or wrote nothing, so skipping was off and every planned job ran. The gate doesn't
+/// didn't run or wrote nothing, so skipping was off and the plan skipped no job. The gate doesn't
 /// need the planner (its failure would fail the check), so it reads the jobs' outputs. A warning
 /// only: the check still judges the jobs alone, and nothing skips because of it.
 fn unplanned_step() -> Mapping {
     let message = format!(
         "{PLAN_JOB} made no plan for this run (it failed, was cancelled, timed out or didn't run), \
-         so skipping was off and every planned job ran. This check still judges the jobs' own \
+         so skipping was off and the plan skipped no job. This check still judges the jobs' own \
          results. Look at the {PLAN_JOB} job to get skipping back."
     );
     let mut step = Mapping::new();
