@@ -175,7 +175,12 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> =
         match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash, &pipeline) {
-            Ok(hashes) => hashes.into_iter().map(Some).collect(),
+            Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
+            Ok(hashes) => bail!(
+                "cigen plan hashed {} jobs of {}: this is a cigen bug, please report it",
+                hashes.len(),
+                jobs.len()
+            ),
             Err(error) => {
                 eprintln!(
                     "warning: cigen plan can't load the config, so every job runs: {error:#}"
@@ -186,9 +191,10 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
     for ((job, hash), planned) in jobs.into_iter().zip(hashes).zip(&to_hash) {
         let id = job.name;
-        let hash = hash.unwrap_or_else(|| Err(anyhow::anyhow!("the config didn't load")));
         let value = match hash {
-            Ok(job_hash) => {
+            // The config didn't load, which the warning above said once for every job.
+            None => super::unplanned::value(Some(super::unplanned::Reason::ConfigDidntLoad)),
+            Some(Ok(job_hash)) => {
                 if job_hash.runs_matrix && planned.matrix_entry.is_none() {
                     eprintln!(
                         "warning: job `{id}` runs a matrix, and `cigen plan` got no `--matrix {id}=...`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
@@ -209,9 +215,9 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
                 }
                 job_hash.hash
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 eprintln!("warning: cigen plan can't hash job `{id}`, so it runs: {error:#}");
-                unplanned()
+                super::unplanned::value(Some(super::unplanned::Reason::CantHash))
             }
         };
         if let Err(error) = write_hash(dir, &id, &value) {
@@ -239,14 +245,6 @@ fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
             .with_context(|| format!("creating {}", parent.display()))?;
     }
     std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))
-}
-
-/// A value no job records a pass under, so the job's lookup misses and it runs.
-pub(super) fn unplanned() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("unplanned-{}-{nanos}", std::process::id())
 }
 
 #[cfg(test)]

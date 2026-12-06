@@ -14,6 +14,7 @@ mod replay;
 pub mod report;
 mod store_env;
 mod unclaimed;
+mod unplanned;
 mod validate;
 
 pub use check_toolchains::{CheckToolchainsArgs, check_toolchains_command};

@@ -88,13 +88,37 @@ fn a_job_it_cant_hash_gets_a_hash_nothing_is_recorded_under() {
     );
     assert_eq!(outputs["hash_build"], own_hash(&repo, "build"));
     assert!(
-        outputs["hash_ghost"].starts_with("unplanned-"),
+        outputs["hash_ghost"].starts_with("unplanned-cant-hash-"),
         "{outputs:?}"
     );
     assert!(
         stdout.contains("::warning title=cigen plan::can't hash job `ghost`"),
         "{stdout}"
     );
+}
+
+#[test]
+fn a_config_that_doesnt_load_gives_every_job_a_value_that_says_so() {
+    let repo = fixture();
+    repo.write("cigen.yml", "jobs: [\n");
+    let (outputs, _, _) = run(
+        &repo,
+        &[
+            "plan",
+            "--github-hashes",
+            "--github-job",
+            "build",
+            "--github-job",
+            "test",
+        ],
+    );
+    for job in ["build", "test"] {
+        let value = &outputs[&format!("hash_{job}")];
+        assert!(
+            value.starts_with("unplanned-config-didnt-load-"),
+            "{outputs:?}"
+        );
+    }
 }
 
 #[test]
