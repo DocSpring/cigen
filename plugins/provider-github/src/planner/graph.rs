@@ -3,7 +3,7 @@
 
 use super::{PASSED, Planning, condition};
 use crate::job::cigen_from;
-use cigen::planning::downloads_artifacts;
+use crate::producers::RAN_OUTPUT as RAN;
 use cigen::plugin::protocol::JobDefinition;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -93,45 +93,38 @@ impl<'a> Planning<'a> {
     /// nothing (#273). `cigen generate` warns about it (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`).
     pub(crate) fn needs_passed(&self, name: &str) -> Option<String> {
         let job = self.planned.get(name)?;
-        if downloads_artifacts(job) && self.waits_for_an_in_job_skip(job) {
-            return Some("false".to_string());
-        }
-        let own = condition::configured_condition(job).ok().flatten()?;
-        if !condition::decides_itself(&own) {
-            return None;
-        }
-        let clauses: Vec<String> = self
-            .all_needs(job)
+        // A planned downloader passed on its artifacts only if each job it waits for that
+        // checks its own pass in the job ran its steps (#280); `records` leaves out one that
+        // can't tell.
+        let mut clauses: Vec<String> = crate::producers::producers(job, self.jobs, Some(self))
+            .unwrap_or_default()
             .into_iter()
-            .map(|need| {
-                if self.is_planned(need) {
-                    format!("needs.{need}.outputs.{PASSED} == 'true'")
-                } else if self.runs_only_on_failure_or_cancel(need) {
-                    // A `failure()` job skips on every green run, so skipped is fine: what it
-                    // waits for is among this job's needs, which must pass.
-                    format!(
-                        "(needs.{need}.result == 'success' || needs.{need}.result == 'skipped')"
-                    )
-                } else {
-                    format!("needs.{need}.result == 'success'")
-                }
-            })
+            .map(|id| format!("needs.{id}.outputs.{RAN} == 'true'"))
             .collect();
+        let own = condition::configured_condition(job).ok().flatten();
+        if !own.is_some_and(|own| condition::decides_itself(&own)) {
+            return (!clauses.is_empty()).then(|| clauses.join(" && "));
+        }
+        clauses.extend(self.all_needs(job).into_iter().map(|need| {
+            if self.is_planned(need) {
+                format!("needs.{need}.outputs.{PASSED} == 'true'")
+            } else if self.runs_only_on_failure_or_cancel(need) {
+                // A `failure()` job skips on every green run, so skipped is fine: what it
+                // waits for is among this job's needs, which must pass.
+                format!("(needs.{need}.result == 'success' || needs.{need}.result == 'skipped')")
+            } else {
+                format!("needs.{need}.result == 'success'")
+            }
+        }));
         (!clauses.is_empty()).then(|| clauses.join(" && "))
     }
 
-    /// Whether `job` waits, directly or not, for a job the plan leaves out that skips its own
-    /// steps in the job when it finds its pass. A job that runs only when something failed or
-    /// was cancelled doesn't count: it skips on every green run, the only kind that records.
-    fn waits_for_an_in_job_skip(&self, job: &'a JobDefinition) -> bool {
-        self.all_needs(job).into_iter().any(|need| {
-            !self.is_planned(need)
-                && !self.runs_only_on_failure_or_cancel(need)
-                && self
-                    .jobs
-                    .iter()
-                    .any(|candidate| candidate.id == need && candidate.skip_flow)
-        })
+    /// Whether the gate may ever record planned job `name`: not a downloader behind a job that
+    /// checks its own pass in the job and can't say whether it ran (a GitHub matrix).
+    pub(crate) fn records(&self, name: &str) -> bool {
+        self.planned
+            .get(name)
+            .is_none_or(|job| crate::producers::producers(job, self.jobs, Some(self)).is_some())
     }
 
     fn runs_only_on_failure_or_cancel(&self, id: &str) -> bool {
@@ -175,37 +168,62 @@ mod tests {
         }
     }
 
-    fn downloader() -> JobDefinition {
-        let mut report = job("report", &["build"], "planner", true);
-        report.steps.push(Step {
+    fn with_action(mut job: JobDefinition, module: &str) -> JobDefinition {
+        job.steps.push(Step {
             step_type: Some(StepType::Uses(UsesStep {
-                module: "actions/download-artifact@v4".into(),
+                module: module.into(),
                 ..UsesStep::default()
             })),
         });
-        report
+        job
     }
 
-    fn report_needs_passed(build: JobDefinition) -> Option<String> {
-        let jobs = [build, downloader()];
+    /// `build`, uploading, as GitHub runs it: in the job, with skip flow `skip_flow`.
+    fn producer(skip_flow: bool) -> JobDefinition {
+        with_action(
+            job("build", &[], "in_job", skip_flow),
+            "actions/upload-artifact@v4",
+        )
+    }
+
+    /// Planned `report`'s record clause, and whether the gate may record it at all.
+    fn report(build: JobDefinition) -> (Option<String>, bool) {
+        let report = with_action(
+            job("report", &["build"], "planner", true),
+            "actions/download-artifact@v4",
+        );
+        let jobs = [build, report];
         let planning = Planning::new(&jobs, None, "cigen_gate".into())
             .unwrap()
             .unwrap();
         assert!(planning.is_planned("report") && !planning.is_planned("build"));
-        planning.needs_passed("report")
+        (planning.needs_passed("report"), planning.records("report"))
     }
 
     #[test]
-    fn a_downloader_behind_a_left_out_in_job_skip_never_records() {
-        let build = job("build", &[], "in_job", true);
-        assert_eq!(report_needs_passed(build).as_deref(), Some("false"));
+    fn a_downloader_behind_an_in_job_producer_records_only_when_it_ran() {
+        assert_eq!(
+            report(producer(true)),
+            (Some("needs.build.outputs.cigen_ran == 'true'".into()), true)
+        );
     }
 
     /// A left-out need without a skip flow (such as the `cigen_install` job) runs every time,
-    /// so it always uploads.
+    /// so it always uploads; one that uploads nothing doesn't matter to a download.
     #[test]
-    fn a_left_out_need_without_a_skip_flow_doesnt_stop_the_record() {
-        let build = job("build", &[], "in_job", false);
-        assert_eq!(report_needs_passed(build), None);
+    fn a_need_that_always_uploads_or_never_does_doesnt_stop_the_record() {
+        assert_eq!(report(producer(false)), (None, true));
+        assert_eq!(report(job("build", &[], "in_job", true)), (None, true));
+    }
+
+    /// A GitHub matrix's instances share one set of outputs, so it can't say it ran: the gate
+    /// never records the downloader, and writes no step for it.
+    #[test]
+    fn a_github_matrix_producer_stops_the_record() {
+        let mut build = producer(true);
+        build
+            .extra
+            .insert("strategy".into(), "matrix: { rust: [stable] }".into());
+        assert!(!report(build).1);
     }
 }

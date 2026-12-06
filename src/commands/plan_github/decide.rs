@@ -48,16 +48,7 @@ pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
     // A job runs if any job that needs it runs. Repeat until nothing changes: each pass can only
     // turn skips into runs, so it ends.
     loop {
-        let running: BTreeSet<&str> = lookups
-            .always
-            .keys()
-            .map(String::as_str)
-            .chain(
-                plan.iter()
-                    .filter(|(_, decision)| !decision.skip)
-                    .map(|(job, _)| job.as_str()),
-            )
-            .collect();
+        let running = running(lookups, &plan);
         let mut changed = Vec::new();
         for (job, _) in plan.iter().filter(|(_, decision)| decision.skip) {
             let dependent = lookups.needs.iter().find(|(dependent, needs)| {
@@ -84,20 +75,53 @@ pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
     }
 }
 
+/// The jobs that run: those the planner doesn't plan, the planned ones the plan runs, and a job
+/// left out because its own `if` decides for itself (in neither) when a running job needs it.
+/// Such a job runs whenever its `if` says so, so a running job that needs it may read what its
+/// own needs made (an artifact it passes on, an output): they run too, through it.
+fn running<'a>(lookups: &'a Lookups, plan: &'a BTreeMap<String, Decision>) -> BTreeSet<&'a str> {
+    let mut running: BTreeSet<&str> = lookups
+        .always
+        .keys()
+        .map(String::as_str)
+        .chain(
+            plan.iter()
+                .filter(|(_, decision)| !decision.skip)
+                .map(|(job, _)| job.as_str()),
+        )
+        .collect();
+    loop {
+        let decides_itself: Vec<&str> = lookups
+            .needs
+            .iter()
+            .filter(|(dependent, _)| running.contains(dependent.as_str()))
+            .flat_map(|(dependent, needs)| {
+                needs.iter().filter(move |need| {
+                    !lookups.planned.contains_key(*need)
+                        && !lookups.always.contains_key(*need)
+                        && !lookups
+                            .after
+                            .contains(&(dependent.clone(), (*need).clone()))
+                })
+            })
+            .map(String::as_str)
+            .filter(|need| !running.contains(need))
+            .collect();
+        if decides_itself.is_empty() {
+            return running;
+        }
+        running.extend(decides_itself);
+    }
+}
+
 /// Says why a skipped job didn't run for a dependent that runs: it's in that job's `after`.
 fn with_after_reasons(
     lookups: &Lookups,
     mut plan: BTreeMap<String, Decision>,
 ) -> BTreeMap<String, Decision> {
-    let running: BTreeSet<String> = lookups
-        .always
-        .keys()
-        .cloned()
-        .chain(
-            plan.iter()
-                .filter(|(_, decision)| !decision.skip)
-                .map(|(job, _)| job.clone()),
-        )
+    let running: BTreeSet<String> = running(lookups, &plan)
+        .into_iter()
+        .map(String::from)
         .collect();
     // Named once, by the first such dependent in order, so the reason stays deterministic.
     let mut named = BTreeSet::new();
@@ -207,6 +231,22 @@ mod tests {
             &[("test", "build")],
         ));
         assert_eq!(skipped(&plan), ["build", "test"]);
+    }
+
+    /// `report` needs `mid`, left out because its own `if` decides (`always()`), which needs
+    /// `low`: when `report` runs, `low` runs too, so what `mid` passes on from it is there.
+    /// Nothing running needs `mid` when `report` skips, so then `low` may skip.
+    #[test]
+    fn a_running_job_runs_the_needs_of_a_job_that_decides_itself() {
+        let needs = [("mid", "low"), ("report", "mid")];
+        let plan = decide(&lookups(&[("low", "true"), ("report", "false")], &needs));
+        assert!(skipped(&plan).is_empty(), "{plan:?}");
+        assert_eq!(
+            plan["low"].reason,
+            "passed before, but `mid` needs it and runs"
+        );
+        let plan = decide(&lookups(&[("low", "true"), ("report", "true")], &needs));
+        assert_eq!(skipped(&plan), ["low", "report"]);
     }
 
     #[test]

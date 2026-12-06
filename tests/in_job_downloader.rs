@@ -78,6 +78,63 @@ fn a_downloader_whose_producer_skipped_its_steps_records_nothing() {
     }
 }
 
+/// When its producer ran its steps and uploaded, the downloader records (#280), and a change to
+/// the producer's input runs both again.
+#[test]
+fn a_downloader_whose_producer_ran_records_and_reruns_with_it() {
+    for (workflow_skip, job_skip) in CASES {
+        let repo = repo_with(&config(workflow_skip, job_skip));
+        let mut sim = simulator(&repo);
+        let sha = repo.commit("initial");
+        let first = run(&mut sim, &push(&sha));
+        assert!(
+            first.job("report").step("Report").log.contains("building"),
+            "{first}"
+        );
+        let again = run(&mut sim, &push(&sha));
+        assert!(!again.job("report").ran("Report"), "{workflow_skip}{again}");
+
+        repo.write("src/build.sh", "echo building again\n");
+        let sha = repo.commit("change the build");
+        let changed = run(&mut sim, &push(&sha));
+        assert!(changed.job("build").ran("Build"), "{changed}");
+        assert!(
+            changed
+                .job("report")
+                .step("Report")
+                .log
+                .contains("building again"),
+            "{workflow_skip}{changed}"
+        );
+    }
+}
+
+/// A plain download (no `continue-on-error`) behind a producer that checks its own pass: an
+/// unchanged push skips both, and so does an unrelated commit. Before #280 the downloader never
+/// recorded, so it ran again while its producer skipped, and its download failed.
+#[test]
+fn a_plain_download_skips_with_its_producer() {
+    for (workflow_skip, job_skip) in CASES {
+        let repo = repo_with(&config(workflow_skip, job_skip).replace(PLAIN_FROM, PLAIN_TO));
+        let mut sim = simulator(&repo);
+        let sha = repo.commit("initial");
+        run(&mut sim, &push(&sha));
+        let again = run(&mut sim, &push(&sha));
+        assert!(!again.job("report").ran("Report"), "{workflow_skip}{again}");
+        repo.write("README.md", "unrelated\n");
+        let sha = repo.commit("unrelated");
+        let unrelated = run(&mut sim, &push(&sha));
+        assert!(
+            !unrelated.job("report").ran("Report"),
+            "{workflow_skip}{unrelated}"
+        );
+    }
+}
+
+const PLAIN_FROM: &str =
+    "            with: { name: bin, path: got }\n            continue-on-error: true\n";
+const PLAIN_TO: &str = "            with: { name: bin, path: got }\n";
+
 /// A job that downloads nothing still records, and skips on the same commit.
 #[test]
 fn a_job_that_downloads_nothing_still_records() {
@@ -108,9 +165,13 @@ fn record_if(config: &str) -> String {
     record["if"].as_str().unwrap().to_string()
 }
 
+const RAN: &str = "needs.build.outputs.cigen_ran == 'true'";
+
 #[test]
-fn only_a_need_that_may_skip_its_steps_in_the_job_stops_the_record() {
-    assert_eq!(record_if(&config("", "")), "false");
+fn a_producer_that_checks_its_own_pass_must_have_run_its_steps() {
+    // `build` says whether it ran its steps, and `report` records only when it did.
+    let record = record_if(&config("", ""));
+    assert!(record.ends_with(&format!(" && {RAN}")), "{record}");
     // A producer the planner runs whenever it runs: when the plan skips it, `report` is skipped
     // too, so it never runs on nothing.
     let planned = config("    skip: planner\n", "").replacen(
@@ -118,19 +179,59 @@ fn only_a_need_that_may_skip_its_steps_in_the_job_stops_the_record() {
         "        skip: in_job\n        needs: [build]\n",
         1,
     );
-    assert_ne!(record_if(&planned), "false");
+    assert!(!record_if(&planned).contains("cigen_ran"));
     // A need that runs only when something failed skips on every green run, the only kind that
     // records.
     let failure_only = config("", "").replace(
         "        image: rust:latest\n        inputs: ['src/**']\n",
         "        image: rust:latest\n        inputs: ['src/**']\n        github:\n          if: failure()\n",
     );
-    assert_ne!(record_if(&failure_only), "false");
+    assert!(!record_if(&failure_only).contains("cigen_ran"));
     // The job that builds cigen has no skip flow: it runs every time, so it always uploads.
     let install = config("", "").replacen(
         "provider: github\n",
         "provider: github\ncigen_install:\n  job: build\n",
         1,
     );
-    assert_ne!(record_if(&install), "false");
+    assert!(!record_if(&install).contains("cigen_ran"));
+    // A need that uploads nothing doesn't matter to a download.
+    let no_upload = config("", "").replace(
+        "          - uses: actions/upload-artifact@v4\n            with: { name: bin, path: out }\n",
+        "",
+    );
+    assert!(!record_if(&no_upload).contains("cigen_ran"));
+    let repo = repo_with(&no_upload);
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(!workflow.contains("cigen_ran:"), "{workflow}");
+    // An upload inside a command counts: cigen expands the command where it's used.
+    let command = config("", "")
+        .replace(
+            "          - uses: actions/upload-artifact@v4\n            with: { name: bin, path: out }\n",
+            "          - upload_bin\n",
+        )
+        .replacen(
+            "workflows:\n",
+            "commands:\n  upload_bin:\n    steps:\n      - uses: actions/upload-artifact@v4\n        with: { name: bin, path: out }\nworkflows:\n",
+            1,
+        );
+    assert!(record_if(&command).contains("cigen_ran"));
+}
+
+#[test]
+fn a_producer_it_cant_read_stops_the_record() {
+    // Behind another job: `needs` names only the direct needs, so `report` can't see `build`.
+    let middle = config("", "")
+        .replace("        needs: [build]\n", "        needs: [middle]\n")
+        .replace(
+            "      report:\n",
+            "      middle:\n        image: rust:latest\n        needs: [build]\n        inputs: ['lib/**']\n        steps:\n          - run: echo middle\n      report:\n",
+        );
+    assert_eq!(record_if(&middle), "false");
+    // A GitHub matrix: its instances share one set of outputs.
+    let matrix = config("", "").replacen(
+        "        inputs: ['src/**']\n",
+        "        inputs: ['src/**']\n        github:\n          strategy:\n            matrix:\n              rust: [stable, beta]\n",
+        1,
+    );
+    assert_eq!(record_if(&matrix), "false");
 }
