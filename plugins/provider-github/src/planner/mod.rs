@@ -225,9 +225,10 @@ impl<'a> Planning<'a> {
     }
 
     /// Replaces the job's `if` with `!cancelled()`, then `plan`, then a clause for each job it
-    /// needs (and each job behind a need whose `if` decides for itself, which it then needs
-    /// too: `behind_deciding_needs`), then its own `if`. A `success()` in its own `if` becomes those clauses instead:
-    /// GitHub's `success()` is false when a need was skipped, including one the plan skipped.
+    /// needs (and, when a need's `if` decides for itself, one that no job behind it failed:
+    /// `behind_deciding_needs`), then its own `if`. A `success()` in its own `if` becomes those
+    /// clauses instead: GitHub's `success()` is false when a need was skipped, including one the
+    /// plan skipped.
     fn set_condition(
         &self,
         job: &'a JobDefinition,
@@ -258,8 +259,7 @@ impl<'a> Planning<'a> {
         // failed planner runs everything): these put it back for the job's own needs.
         let mut passed = Vec::new();
         let mut reads_plan = false;
-        let behind = self.behind_deciding_needs(job);
-        for need in self.needs(job).into_iter().chain(behind.iter().copied()) {
+        for need in self.needs(job) {
             passed.push(if self.is_planned(need) {
                 reads_plan = true;
                 format!(
@@ -268,6 +268,18 @@ impl<'a> Planning<'a> {
             } else {
                 format!("needs.{need}.result == 'success'")
             });
+        }
+        // Behind a need whose `if` decides for itself, the job waits for every job that need
+        // waits for, and fails on any failure among its needs: two clauses however many jobs
+        // there are, where one per job could take a wide workflow past GitHub's size limit. A
+        // planned job its plan skipped reads `skipped` and passes. So does a failed planner
+        // count, which skips the job; the gate fails that run anyway.
+        let behind = self.behind_deciding_needs(job);
+        if !behind.is_empty() {
+            passed.push(
+                "!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')"
+                    .to_string(),
+            );
         }
         let passed = if passed.is_empty() {
             "true".to_string()

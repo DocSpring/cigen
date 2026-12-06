@@ -221,8 +221,9 @@ Each planned job runs unless its plan is exactly `skip`, after the jobs it needs
 a planned job, directly or through other jobs) gets the same condition without the plan, so it still runs when the
 planner fails: GitHub would otherwise skip every job that depends, however indirectly, on a job that failed. That
 condition reads only the jobs it needs, as GitHub's `needs` does, so behind a need whose `if:` runs it after a failure
-(`always()`, `!cancelled()`) it also waits for, and checks, every job that need waits for: a failure anywhere behind
-it still skips it, as GitHub's own rule would. It hashes itself with `--expect <the planner's hash>`, so a
+(`always()`, `!cancelled()`) it also waits for every job that need waits for, and skips when any of its needs failed
+or was cancelled: a failure anywhere behind it still skips it, as GitHub's own rule would. A failed planner counts too,
+and the gate fails that run anyway. It hashes itself with `--expect <the planner's hash>`, so a
 difference prints a warning annotation (a cigen bug); it records under its own hash either way. A job the planner
 couldn't hash runs, and prints a notice saying so in place of the warning.
 

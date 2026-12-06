@@ -124,8 +124,6 @@ impl<'a> Planning<'a> {
         self.planned.contains_key(id)
     }
 
-    /// Every job a job waits for: its own `needs`, then the install job if it takes cigen from
-    /// it (`cigen_from`).
     /// The jobs behind each of `job`'s direct needs whose own `if` decides for itself (`always()`,
     /// `!cancelled()`), other than its direct needs. Such a need can succeed after one of them
     /// failed, and GitHub's `needs` context shows a job only its own needs, so `job` waits for
@@ -158,6 +156,8 @@ impl<'a> Planning<'a> {
         found.into_iter().filter(|id| !named_directly(id)).collect()
     }
 
+    /// Every job a job waits for: its own `needs`, then the install job if it takes cigen from
+    /// it (`cigen_from`).
     pub(super) fn needs(&self, job: &'a JobDefinition) -> Vec<&'a str> {
         let mut needs: Vec<&str> = job.needs.iter().map(String::as_str).collect();
         if let Some(install) = cigen_from(job, self.jobs, self.install_job)

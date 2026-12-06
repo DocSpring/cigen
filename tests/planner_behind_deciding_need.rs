@@ -116,3 +116,104 @@ fn the_gate_records_nothing_for_it_after_the_failure() {
         );
     }
 }
+
+/// `b` is plan-skipped (its inputs and `a`'s hash are the same as the last green run) while `a`
+/// runs, made to by `c`, and fails: `a` reads `c/broken`, which isn't one of its inputs. `b`'s
+/// clause accepts its plan's `skip`, so only `report` waiting for `a` itself sees the failure.
+#[test]
+fn a_failure_behind_a_plan_skipped_job_still_skips_the_job() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+         a:\n        image: rust:latest\n        inputs: ['a/**']\n        steps:\n          \
+         - run: { name: A, command: 'test ! -f c/broken' }\n      \
+         b:\n        image: rust:latest\n        needs: [a]\n        inputs: ['b/**']\n        steps:\n          \
+         - run: { name: B, command: 'echo b' }\n      \
+         c:\n        image: rust:latest\n        needs: [a]\n        inputs: ['c/**']\n        steps:\n          \
+         - run: { name: C, command: 'echo c' }\n      \
+         mid:\n        image: rust:latest\n        needs: [b]\n        github:\n          if: always()\n        steps:\n          \
+         - run: { name: Mid, command: 'echo mid' }\n      \
+         report:\n        image: rust:latest\n        needs: [mid]\n        inputs: ['report/**']\n        steps:\n          \
+         - run: { name: Report, command: sh report/report.sh }\n",
+    )
+    .write("a/a.txt", "a\n")
+    .write("b/b.txt", "b\n")
+    .write("c/c.txt", "c\n")
+    .write("report/report.sh", "echo report\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    let green = run(&mut sim, &repo.commit("green"));
+    assert_eq!(green.job("cigen_gate").result, Outcome::Success, "{green}");
+
+    repo.write("c/broken", "x\n")
+        .write("report/report.sh", "echo report again\n");
+    let failed = run(&mut sim, &repo.commit("a fails, b plan-skipped"));
+    assert_eq!(failed.job("a").result, Outcome::Failure, "{failed}");
+    assert_eq!(failed.job("b").result, Outcome::Skipped, "{failed}");
+    assert_eq!(failed.job("mid").result, Outcome::Success, "{failed}");
+    assert_eq!(
+        failed.job("report").result,
+        Outcome::Skipped,
+        "report ran after a failed behind a plan-skipped b: {failed}"
+    );
+}
+
+/// Many jobs feeding an `always()` job with deploys after it: each deploy waits for every job
+/// behind the `always()` job, and its `if` stays short however many there are (#281 review: a
+/// clause per job put a config that generates on main over the workflow size limit).
+#[test]
+fn a_wide_deciding_need_keeps_the_conditions_after_it_short() {
+    const WIDE: usize = 46;
+    let job = |name: &str, needs: &[String], own_if: Option<&str>| {
+        let mut text =
+            format!("      {name}:\n        image: rust:latest\n        inputs: ['{name}/**']\n");
+        if !needs.is_empty() {
+            text.push_str(&format!("        needs: [{}]\n", needs.join(", ")));
+        }
+        if let Some(own_if) = own_if {
+            text.push_str(&format!("        github:\n          if: {own_if}\n"));
+        }
+        text.push_str(&format!(
+            "        steps:\n          - run: {{ name: Work, command: 'echo {name}' }}\n"
+        ));
+        text
+    };
+    let mut config =
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n".to_string();
+    for i in 0..WIDE {
+        config.push_str(&job(&format!("build{i}"), &[], None));
+        config.push_str(&job(&format!("test{i}"), &[format!("build{i}")], None));
+        config.push_str(&job(&format!("int{i}"), &[format!("test{i}")], None));
+    }
+    let ints: Vec<String> = (0..WIDE).map(|i| format!("int{i}")).collect();
+    config.push_str(&job("all_green", &ints, Some("always()")));
+    for i in 0..5 {
+        config.push_str(&job(
+            &format!("deploy{i}"),
+            &["all_green".to_string()],
+            None,
+        ));
+    }
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config);
+    repo.try_generate().expect("generate");
+    let workflow: serde_yaml::Value = serde_yaml::from_str(
+        &std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap(),
+    )
+    .unwrap();
+    for i in 0..5 {
+        let deploy = &workflow["jobs"][format!("deploy{i}").as_str()];
+        assert_eq!(
+            deploy["needs"].as_sequence().unwrap().len(),
+            3 * WIDE + 2,
+            "deploy{i} waits for every job behind all_green, all_green and the planner"
+        );
+        let condition = deploy["if"].as_str().unwrap();
+        assert!(
+            condition.len() < 600,
+            "deploy{i}: {} characters: {condition}",
+            condition.len()
+        );
+    }
+}
