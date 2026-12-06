@@ -70,6 +70,7 @@ fn condition(step: &Step) -> Option<String> {
 }
 
 mod circleci;
+mod macos;
 mod runners;
 
 #[test]

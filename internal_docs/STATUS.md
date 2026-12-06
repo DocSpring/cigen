@@ -402,7 +402,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
     package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
   - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
-    the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
+    the OS release (macOS's major and minor version on macOS, where the version step links
+    `~/Library/Caches/ms-playwright` to the cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
     it, under a key named for those packages, so it follows the mirror, and each set of browsers has its own caches. Root runs apt without `sudo`, step ids carry
     `path`, and a workspace member takes the package manager from the workspace root. It adds `package.json`,

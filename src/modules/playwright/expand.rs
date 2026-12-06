@@ -12,7 +12,8 @@ use crate::modules::steps::{
 };
 use crate::schema::Step;
 
-/// Where Playwright keeps its browsers on Linux, and where apt keeps the `.deb` files.
+/// Where Playwright keeps its browsers on Linux (and, through a link, on macOS), and where apt
+/// keeps the `.deb` files.
 pub(super) const BROWSERS_DIR: &str = "~/.cache/ms-playwright";
 pub(super) const DEBS_DIR: &str = "~/.cache/playwright-debs";
 /// The apt configuration the module writes while it installs, and removes after.
@@ -22,8 +23,23 @@ pub(super) const VERSION_ID: &str = "playwright_version";
 const DEBS_ID: &str = "playwright_debs";
 const PRUNE_ID: &str = "playwright_debs_prune";
 
-/// A checksum of the runner's OS release: Playwright downloads a build per distribution.
-pub(super) const OS_RELEASE: &str = "cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1";
+/// A checksum of the runner's OS release: Playwright downloads a build per distribution, and
+/// per macOS release (its major and minor version; macOS has no `/etc/os-release`). On Linux it
+/// reads the same bytes it always has, so Linux keys don't change.
+pub(super) const OS_RELEASE: &str = "{ if [ \"$(uname -s)\" = Darwin ]; then sw_vers -productVersion | cut -d . -f 1,2; else cat /etc/os-release 2>/dev/null; fi; } | cksum | cut -d ' ' -f 1";
+
+/// On macOS Playwright keeps its browsers in `~/Library/Caches/ms-playwright`. Linking that to
+/// [`BROWSERS_DIR`] puts them where the cache saves and restores on every OS, and the tests find
+/// them through the link with no setting of their own. A directory already there (a runner
+/// that has browsers) is left alone.
+const MACOS_BROWSERS_LINK: &str = r#"if [ "$(uname -s)" = Darwin ]; then
+  library="$HOME/Library/Caches/ms-playwright"
+  mkdir -p "$HOME/.cache/ms-playwright" "$HOME/Library/Caches"
+  if [ ! -e "$library" ] && [ ! -L "$library" ]; then
+    ln -s "$HOME/.cache/ms-playwright" "$library"
+  fi
+fi
+"#;
 
 /// Root has no `sudo` in many container images, and needs none.
 pub(super) const SUDO: &str = "SUDO=$([ \"$(id -u)\" = 0 ] || echo sudo)\n";
@@ -84,9 +100,9 @@ impl Playwright {
         step_id(base, &self.path)
     }
 
-    /// Finds the installed Playwright's `$version`, then runs `write` to keep it with the OS
-    /// release ([`OS_RELEASE`]). Fails when Playwright isn't installed: `exec` never
-    /// downloads it.
+    /// Finds the installed Playwright's `$version`, links macOS's browser directory to the cached
+    /// one ([`MACOS_BROWSERS_LINK`]), then runs `write` to keep the version with the OS release
+    /// ([`OS_RELEASE`]). Fails when Playwright isn't installed: `exec` never downloads it.
     pub(super) fn version_script(&self, write: &str) -> String {
         let find = self.in_path(&format!("{} playwright --version", self.exec));
         format!(
@@ -95,7 +111,7 @@ impl Playwright {
                echo \"Playwright isn't installed in {place}; install the project's dependencies first (the node module does)\" >&2\n  \
                exit 1\n\
              fi\n\
-             {write}",
+             {MACOS_BROWSERS_LINK}{write}",
             place = if self.path == "." {
                 "the project".to_string()
             } else {

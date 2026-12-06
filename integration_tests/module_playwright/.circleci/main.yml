@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job cross_browser --modules-digest f17dba7e56ae70bb --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/cross_browser.json")
+          hash=$(cigen hash --job cross_browser --modules-digest e2ee3db58d427f80 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/cross_browser.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/cross_browser"
           echo "Hash: $hash"
     - run:
@@ -291,7 +291,14 @@ jobs:
             echo "Playwright isn't installed in the project; install the project's dependencies first (the node module does)" >&2
             exit 1
           fi
-          os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)
+          if [ "$(uname -s)" = Darwin ]; then
+            library="$HOME/Library/Caches/ms-playwright"
+            mkdir -p "$HOME/.cache/ms-playwright" "$HOME/Library/Caches"
+            if [ ! -e "$library" ] && [ ! -L "$library" ]; then
+              ln -s "$HOME/.cache/ms-playwright" "$library"
+            fi
+          fi
+          os=$({ if [ "$(uname -s)" = Darwin ]; then sw_vers -productVersion | cut -d . -f 1,2; else cat /etc/os-release 2>/dev/null; fi; } | cksum | cut -d ' ' -f 1)
           mkdir -p node_modules/.cache/cigen-playwright
           printf '%s\n' "$os" firefox+webkit > "node_modules/.cache/cigen-playwright/playwright_version-os"
           printf '%s\n' "$version" "$os" firefox-webkit > "node_modules/.cache/cigen-playwright/playwright_version-browsers"
@@ -413,7 +420,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job e2e --modules-digest 42560a7d5e992b2a --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/e2e.json")
+          hash=$(cigen hash --job e2e --modules-digest 65cd7d249fa80517 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/e2e.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/e2e"
           echo "Hash: $hash"
     - run:
@@ -442,7 +449,14 @@ jobs:
             echo "Playwright isn't installed in the project; install the project's dependencies first (the node module does)" >&2
             exit 1
           fi
-          os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)
+          if [ "$(uname -s)" = Darwin ]; then
+            library="$HOME/Library/Caches/ms-playwright"
+            mkdir -p "$HOME/.cache/ms-playwright" "$HOME/Library/Caches"
+            if [ ! -e "$library" ] && [ ! -L "$library" ]; then
+              ln -s "$HOME/.cache/ms-playwright" "$library"
+            fi
+          fi
+          os=$({ if [ "$(uname -s)" = Darwin ]; then sw_vers -productVersion | cut -d . -f 1,2; else cat /etc/os-release 2>/dev/null; fi; } | cksum | cut -d ' ' -f 1)
           mkdir -p node_modules/.cache/cigen-playwright
           printf '%s\n' "$os" chromium > "node_modules/.cache/cigen-playwright/playwright_version-os"
           printf '%s\n' "$version" "$os" chromium > "node_modules/.cache/cigen-playwright/playwright_version-browsers"
