@@ -28,7 +28,7 @@ fn single_quotes_are_literal_under_bash_and_sh() {
     );
     read("cd a; echo 'a`b`'");
     // Under PowerShell and cmd they're still refused.
-    let windows = strict_moves("echo 'a$b'", true, false, &Rules::default());
+    let windows = strict_moves("echo 'a$b'", true, &Rules::default());
     assert!(
         matches!(windows.as_slice(), [Move::Unreadable(why)] if why.contains("in single quotes")),
         "{windows:?}"

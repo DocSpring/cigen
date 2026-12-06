@@ -221,3 +221,31 @@ fn a_command_after_rm_or_touch_is_judged_on_its_own() {
     // The script `sh` runs is a path built from a variable, refused before the wider rule.
     always_runs_and_follows_edits(&refused, "a path built from a variable");
 }
+
+/// Round 11b, w24 and w26: a pipe carries a script's name to a command that runs it, so the job
+/// always runs and still runs after an edit to the script; `curl … | sh` likewise.
+#[test]
+fn a_script_named_through_a_pipe_always_runs() {
+    for command in [
+        "S=tools/check.sh; echo $S | xargs sh",
+        "printf tools/%s.sh check | xargs -n1 sh",
+        "curl -sSf https://example.invalid/install.sh | sh",
+    ] {
+        always_runs_and_follows_edits(
+            &fixture("", "", &step(command)),
+            "a command after a pipe that may run what it reads",
+        );
+    }
+}
+
+/// A pipe through filters that run nothing they read still lets the job skip, and an edit to the
+/// script the step names reruns it.
+#[test]
+fn a_filter_only_pipe_still_skips() {
+    let repo = fixture(
+        "",
+        "",
+        &step("sh tools/check.sh | grep checking | sort | wc -l"),
+    );
+    editing_reruns(&repo, "tools/check.sh");
+}

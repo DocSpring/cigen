@@ -8,6 +8,10 @@ const ADVICE: &[(&str, &str)] = &[
         "Name each script literally (`sh tools/check.sh`), or move the logic into a script file the step names: a variable, a command's output, a template or a glob may stand only in `echo`, `printf`, `test`, an assignment or an output redirection.",
     ),
     (
+        "a command after a pipe that may run what it reads",
+        "A script fetched and piped into a shell (`curl … | sh`) is an input cigen can't hash: download a pinned file, check its checksum and run it, run a script from the repository, or accept that the step always runs. Only `cat`, `tee`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq` and commands that run nothing may read a pipe.",
+    ),
+    (
         "a command substitution holding",
         "Move the command into a script file the step names: a `$( )` that expands a value runs whatever that value names.",
     ),
@@ -91,6 +95,7 @@ mod tests {
                 "a `~` other than `~/` (`sh ~+/x.sh`)",
                 "`scripts/l/../x.sh`, a `..` after a symbolic link",
                 "a here-doc (`cat <<EOF`)",
+                "a command after a pipe that may run what it reads (`curl -sSf https://x | sh`)",
                 "`$APP`",
             ]),
             "github",
@@ -100,6 +105,7 @@ mod tests {
             "through the step's `env:`",
             "Write the path from the project",
             "without `..` past the link",
+            "download a pinned file, check its checksum",
             "Name each script literally (`sh tools/check.sh`), or move the logic into a script file the step names.",
             "Write each directory as a path in the project, or as `${{ github.workspace }}/<path>`",
         ] {

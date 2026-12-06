@@ -20,15 +20,8 @@ use lex::{Kind, Token};
 
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
-/// With `subshell_pipes` (bash and sh, without `lastpipe`), a command piped into another runs
-/// in a subshell, so its command word may expand.
-pub(in crate::inputs) fn strict_moves(
-    text: &str,
-    windows: bool,
-    subshell_pipes: bool,
-    rules: &Rules,
-) -> Vec<Move> {
-    match read(text, windows, subshell_pipes, rules) {
+pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) -> Vec<Move> {
+    match read(text, windows, rules) {
         Ok(mut moves) => {
             if moves.last().is_some_and(|step| *step != Move::End) {
                 moves.push(Move::End);
@@ -93,12 +86,7 @@ enum Frame {
 
 type Refusal = (&'static str, usize);
 
-fn read(
-    text: &str,
-    windows: bool,
-    subshell_pipes: bool,
-    rules: &Rules,
-) -> Result<Vec<Move>, Refusal> {
+fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> {
     let tokens = lex::tokens(text, windows)?;
     if windows {
         single_plain_command(&tokens)?;
@@ -109,7 +97,6 @@ fn read(
         moves: Vec::new(),
         frames: Vec::new(),
         windows,
-        subshell_pipes,
         rules,
     };
     parser.list()?;
@@ -153,7 +140,6 @@ struct Parser<'a> {
     moves: Vec<Move>,
     frames: Vec<Frame>,
     windows: bool,
-    subshell_pipes: bool,
     rules: &'a Rules,
 }
 

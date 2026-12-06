@@ -239,6 +239,12 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
   `set`, `rm`, `mkdir`, `touch`, and `cd`, `pushd` and `popd`, whose directory is placed or not on its own). Anywhere
   else the job always runs. Name the script literally, or move the logic into a script file the step names.
+- What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
+  `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://… | sh`). So after a `|` only a command that runs
+  nothing, or a filter that runs nothing it reads (`cat`, `tee`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`,
+  `tr`, `jq`), is read; `sed` and `awk` can run commands, so they aren't. Anything else after a pipe makes the job
+  always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a pinned file,
+  check its checksum and run it, or run a script from the repository, to let the job skip.
 - A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the
   job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each, as is a cigen
   command's `<< parameters.x >>` with its default and each call's value, so `sh << parameters.script >>` with a default

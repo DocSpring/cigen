@@ -2,7 +2,7 @@ use super::*;
 use Move::*;
 
 fn moves(text: &str) -> Vec<Move> {
-    strict_moves(text, false, true, &Rules::default())
+    strict_moves(text, false, &Rules::default())
 }
 
 /// What the grammar refuses, or None when it reads all of `text`.
@@ -160,21 +160,22 @@ fn refuses_what_it_doesnt_read() {
     }
 }
 
+/// A command word that expands names a program cigen can't see, piped or not (#126's
+/// eleventh review): it may be a script.
 #[test]
-fn a_piped_command_word_expands_only_with_subshell_pipes() {
-    let text = "cd a; echo | $SUDO tee x";
-    assert_eq!(moves(text).last(), Some(&End));
-    let without = strict_moves(text, false, false, &Rules::default());
-    assert!(matches!(without.as_slice(), [Unreadable(_)]), "{without:?}");
+fn a_piped_command_word_that_expands_is_refused() {
+    for text in ["cd a; echo | $SUDO tee x", "$S | cat", "echo x | $S"] {
+        assert!(refused(text).is_some(), "{text}: {:?}", moves(text));
+    }
 }
 
 #[test]
 fn windows_reads_backslashes_as_separators() {
     assert_eq!(
-        strict_moves("CD tools\\sub", true, false, &Rules::default()),
+        strict_moves("CD tools\\sub", true, &Rules::default()),
         [Cd("tools/sub".into()), End]
     );
-    let script = strict_moves("cd a; ./x.ps1", true, false, &Rules::default());
+    let script = strict_moves("cd a; ./x.ps1", true, &Rules::default());
     assert!(matches!(script.as_slice(), [Unreadable(_)]), "{script:?}");
 }
 
@@ -284,7 +285,7 @@ fn a_quoted_keyword_isnt_a_keyword() {
 
 #[test]
 fn powershell_and_cmd_scripts_are_read_only_as_one_plain_command() {
-    let windows = |text: &str| strict_moves(text, true, false, &Rules::default());
+    let windows = |text: &str| strict_moves(text, true, &Rules::default());
     assert_eq!(windows("npm test\n"), [Command, End]);
     for text in [
         "& ('Set-Loc'+'ation') tools; bash check.sh",

@@ -36,7 +36,7 @@ impl Walk<'_> {
                 .map(|token| self.rules.rooted(token))
                 .collect();
             let moves = if script {
-                let moves = strict_moves(&normalized, shell.windows, subshell_pipes, &self.rules)
+                let moves = strict_moves(&normalized, shell.windows, &self.rules)
                     .into_iter()
                     .map(|step| match step {
                         Move::Unreadable(why) => Move::Unreadable(templates_restored(text, &why)),

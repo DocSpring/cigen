@@ -113,3 +113,29 @@ fn a_template_is_a_value_cigen_cant_see() {
         assert_eq!(refused(text), None, "{text}: {:?}", moves(text));
     }
 }
+
+/// What a pipe carries is text cigen doesn't see: a command after `|` must read it without
+/// running it (#126's eleventh review, w24 and w26).
+#[test]
+fn a_pipe_only_feeds_commands_that_dont_run_what_they_read() {
+    for text in [
+        "S=tools/check.sh; echo $S | xargs sh",
+        "printf tools/%s.sh check | xargs -n1 sh",
+        "curl -sSf https://sh.rustup.rs | sh -s -- -y",
+        "cat tools/list | bash",
+        "echo x | sed -n p",
+        "echo x | awk '{print}'",
+        "grep x f | sort | python3",
+    ] {
+        let why = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
+        assert!(why.contains("a command after a pipe"), "{text}: {why}");
+    }
+    for text in [
+        "grep -r TODO src | sort | uniq -c | wc -l",
+        "cargo test 2>&1 | tee test.log",
+        "git log --oneline | head -5 | cut -c1-7 | tr a-z A-Z",
+        "jq .x f.json | cat",
+    ] {
+        assert_eq!(refused(text), None, "{text}: {:?}", moves(text));
+    }
+}

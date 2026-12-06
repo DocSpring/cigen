@@ -6,6 +6,7 @@
 mod support;
 
 use support::fixture_repo::FixtureRepo;
+use support::skip::{WORKFLOW, push, simulator};
 use support::working_directory::{
     always_runs_because, always_runs_warning, block_step, editing_the_script_reruns, fixture, step,
 };
@@ -99,27 +100,17 @@ fn a_move_built_at_run_time_always_runs() {
     }
 }
 
-/// Under bash a piped command runs in a subshell, so its command word may expand. `shopt` (for
-/// `lastpipe`) and a shell cigen doesn't read make the job always run.
+/// A command word that expands names a program cigen can't see, which may be a script: piped
+/// or not, the job always runs, and still runs after an edit to the script (#126 round 11b).
 #[test]
-fn a_piped_command_word_expands_only_in_a_subshell() {
+fn a_piped_command_word_that_expands_always_runs() {
     let piped = "cd tools/sub; echo x | $GO cat; sh ../check.sh";
     let repo = fixture("", "", &quoted_step(piped));
-    assert_eq!(always_runs_warning(&repo), None);
-    editing_the_script_reruns(&repo);
-    always_runs_because(
-        &fixture("", "", &quoted_step(&format!("shopt -s lastpipe; {piped}"))),
-        "`shopt`",
-    );
-    // zsh runs the last command of a pipeline in this shell; cigen doesn't read zsh at all (it
-    // isn't on the test machine, so only the warning is checked).
-    let zsh =
-        "        github:\n          defaults:\n            run:\n              shell: zsh {0}\n";
-    let warning = always_runs_warning(&fixture("", zsh, &quoted_step(piped))).expect("a warning");
-    assert!(
-        warning.contains("a `shell:` cigen doesn't read"),
-        "{warning}"
-    );
+    always_runs_because(&repo, "a command word cigen can't read");
+    repo.write("tools/check.sh", "echo checking harder\n");
+    let changed = repo.commit("change the script");
+    let run = simulator(&repo).run(WORKFLOW, &push(&changed)).unwrap();
+    assert!(run.job("test").ran("Run tests"), "{run}");
 }
 
 /// `CDPATH` changes where `cd a` lands, and `HOME` where `cd` and `~` go, however they're set.

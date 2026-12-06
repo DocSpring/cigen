@@ -195,14 +195,8 @@ impl Parser<'_> {
             return Err(("a quoted command that changes directory", at));
         }
         let command = &words[first];
+        // A command word that expands names a program cigen can't see, in a pipe or not.
         if !command.literal {
-            // With bash or sh, a command piped into another runs in a subshell, where whatever
-            // it is can't move this shell.
-            let piped = self.peek() == Some(&Kind::Op("|")) || context == Context::Piped;
-            if piped && self.subshell_pipes {
-                self.moves.push(Move::Command);
-                return Ok(());
-            }
             return Err(("a command word cigen can't read", at));
         }
         let name = if self.windows {
@@ -212,6 +206,11 @@ impl Parser<'_> {
         };
         if matches!(name.as_str(), "then" | "elif" | "else" | "fi" | "{" | "}") {
             return Err(("a keyword out of place", at));
+        }
+        // What a pipe carries is text cigen doesn't see, and a command may run it (`| sh`,
+        // `| xargs sh`): only one that reads without running anything may take it.
+        if context == Context::Piped && !expansions::reads_without_running(&name) {
+            return Err(("a command after a pipe that may run what it reads", at));
         }
         if self.windows
             && [".ps1", ".bat", ".cmd"]

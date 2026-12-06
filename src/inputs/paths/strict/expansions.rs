@@ -23,6 +23,17 @@ const RUN_NOTHING: &[&str] = &[
     "set",
 ];
 
+/// Commands that read what a pipe hands them without running any of it, besides those that run
+/// nothing. `sed` and `awk` aren't among them: each can run a command (`e`, `system()`).
+const FILTERS: &[&str] = &[
+    "cat", "tee", "grep", "egrep", "fgrep", "head", "tail", "sort", "uniq", "wc", "cut", "tr", "jq",
+];
+
+/// Whether the command `name` may come after a `|`: what it reads, it doesn't run.
+pub(super) fn reads_without_running(name: &str) -> bool {
+    runs_nothing(name) || FILTERS.contains(&name)
+}
+
 /// Whether the command `name` may hold an expansion among its arguments.
 pub(super) fn runs_nothing(name: &str) -> bool {
     RUN_NOTHING.contains(&name)

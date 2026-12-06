@@ -957,28 +957,31 @@ What the code does today, checked against the code in December 2026. Where cigen
    another program may expand, such as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the
    arguments of a command that runs nothing: `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`,
    `return`, `set`, `rm`, `mkdir`, `touch`, `cd`, `pushd` and `popd`), a command substitution whose commands hold such a
-   value, wherever it stands, an expression or template in single quotes (GitHub and CircleCI put its value in before
-   the shell runs), a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a
-   command word that expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows
-   from `strategy.matrix` is put in first, and the step read once per combination, at most 64:
-   `src/inputs/steps/matrix.rs`; one from `fromJSON`, an expression or a key only `include` sets stays), a backslash
-   escape, commands that change how later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`,
-   `trap`, `shopt`, `mapfile`, `exec`, `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a
-   variable `cd` reads (`CDPATH`, `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`,
-   `ENV`, `PROMPT_COMMAND`, `SHELLOPTS` and others), and any other mention of `$GITHUB_ENV` or `$BASH_ENV`. The raw-text
-   check (move words even split by quotes, `$'…'`, `/dev/stdin`, the directory options of `env`, `make`, `git`, `pnpm`,
-   `docker` and `podman`) is an extra refusal only: it never places a step. PowerShell and cmd scripts are placed only
-   as one plain literal command; a `shell:` cigen doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a
-   job's, block's or step's `env:`, are unplaced. The steps a module adds aren't walked (`Job::module_steps`): their
-   text is cigen's own, and `src/modules/plain_parameters.rs` fails if any module parameter set to shell syntax loads
-   and reaches a step (every module checks them with `shell::check_token` today). Other strings in a step (`with:`,
-   `env:`) always are. A job with a directory cigen can't place (a variable, expression or template, alone or after the
-   workspace, including a CircleCI run step's `working_directory`, a glob, a `..` after a component that is a symbolic
-   link on disk, a path that leaves the project, an absolute, home or temporary path, over 64 directory changes in a
-   step, over 16 places, `pushd -n`, a `popd` or `cd -` with nowhere to go back to, a backslash on a runner cigen can't
-   tell is Windows or not), or a step the grammar refuses, always runs (`AlwaysRuns::UnplacedDirectory`, decided from
-   the config alone), with a warning from `cigen generate`. A step with no change of directory that the grammar can't
-   read always runs too, so this over-reaches, and the warning shows each refused line as written with advice per reason
+   value, wherever it stands, a command after a `|` other than one that runs nothing or a filter that runs nothing it
+   reads (`cat`, `tee`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`; not `sed` or `awk`), since a
+   pipe may carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an
+   input cigen can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the
+   shell runs), a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a command
+   word that expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
+   `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
+   one from `fromJSON`, an expression or a key only `include` sets stays), a backslash escape, commands that change how
+   later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
+   `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
+   `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
+   `SHELLOPTS` and others), and any other mention of `$GITHUB_ENV` or `$BASH_ENV`. The raw-text check (move words even
+   split by quotes, `$'…'`, `/dev/stdin`, the directory options of `env`, `make`, `git`, `pnpm`, `docker` and `podman`)
+   is an extra refusal only: it never places a step. PowerShell and cmd scripts are placed only as one plain literal
+   command; a `shell:` cigen doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a job's, block's or step's
+   `env:`, are unplaced. The steps a module adds aren't walked (`Job::module_steps`): their text is cigen's own, and
+   `src/modules/plain_parameters.rs` fails if any module parameter set to shell syntax loads and reaches a step (every
+   module checks them with `shell::check_token` today). Other strings in a step (`with:`, `env:`) always are. A job with
+   a directory cigen can't place (a variable, expression or template, alone or after the workspace, including a CircleCI
+   run step's `working_directory`, a glob, a `..` after a component that is a symbolic link on disk, a path that leaves
+   the project, an absolute, home or temporary path, over 64 directory changes in a step, over 16 places, `pushd -n`, a
+   `popd` or `cd -` with nowhere to go back to, a backslash on a runner cigen can't tell is Windows or not), or a step
+   the grammar refuses, always runs (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning
+   from `cigen generate`. A step with no change of directory that the grammar can't read always runs too, so this
+   over-reaches, and the warning shows each refused line as written with advice per reason
    (`src/orchestrator/convert/always_runs.rs`). A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
    its text isn't seen (`python -c` reading `os.environ`), nor a script a literal path names that runs another by a
    variable. A CircleCI template where a value may stand (`echo`, `test`, an assignment) is pasted in as text, so a
