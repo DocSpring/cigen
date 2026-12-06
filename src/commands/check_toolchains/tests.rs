@@ -1,4 +1,4 @@
-use super::installed_checksum;
+use super::{CheckToolchainsArgs, check_toolchains_command, installed_checksum};
 use std::fs;
 
 fn home(files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -88,4 +88,27 @@ fn a_missing_or_unreadable_toolchains_file_fails_the_check() {
     assert!(check("abc"), "a job that hashed no channel may record");
     assert!(!check("def"), "another hash's record must fail closed");
     assert!(!check(""), "no hash to compare must fail closed");
+}
+
+/// An action ref that moved after the plan keeps the job from recording, Rust channels or not;
+/// a file written before this field (no `actions_moved`) still reads.
+#[test]
+fn a_moved_action_ref_fails_the_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("toolchains.json");
+    let check = |json: &str| {
+        fs::write(&file, json).unwrap();
+        check_toolchains_command(CheckToolchainsArgs {
+            file: file.clone(),
+            hash: "abc".to_string(),
+        })
+        .unwrap()
+    };
+    assert!(check(r#"{"hash":"abc","toolchains":{}}"#));
+    assert!(check(
+        r#"{"hash":"abc","toolchains":{},"actions_moved":[]}"#
+    ));
+    assert!(!check(
+        r#"{"hash":"abc","toolchains":{},"actions_moved":["action `a/b@v1` moved"]}"#
+    ));
 }

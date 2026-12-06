@@ -14,11 +14,15 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct PipelineValues {
     values: BTreeMap<String, String>,
     uses: BTreeMap<String, BTreeSet<String>>,
+    /// GitHub: what each job's `runs-on` resolved to (`--runs-on JOB=VALUE`, by config id), for
+    /// the jobs that state `runner_platform` (`super::runs_on`).
+    runs_on: BTreeMap<String, String>,
 }
 
 pub(super) static NONE: PipelineValues = PipelineValues {
     values: BTreeMap::new(),
     uses: BTreeMap::new(),
+    runs_on: BTreeMap::new(),
 };
 
 impl PipelineValues {
@@ -61,6 +65,34 @@ impl PipelineValues {
     /// Refuses a use naming a job the config doesn't have: ignoring it would hash that job
     /// without its value, so a pass with one value would skip a run with another. A job is named
     /// by its config id (`build/test`, a cigen `matrix:` job's own id), not the name it runs as.
+    /// Adds `--runs-on JOB=VALUE`s: what each job's GitHub `runs-on` resolved to in the run,
+    /// by config id. The first `=` ends the id; the value is the rest.
+    pub fn with_runs_on(mut self, args: &[String]) -> Result<Self> {
+        for arg in args {
+            match arg.split_once('=') {
+                Some((job, value)) if !job.is_empty() => {
+                    if self
+                        .runs_on
+                        .insert(job.to_string(), value.to_string())
+                        .is_some()
+                    {
+                        bail!("`--runs-on {job}=...` is given twice: give each job's once");
+                    }
+                }
+                _ => bail!(
+                    "`--runs-on {}` must be `<job id>=<what its runs-on resolved to>`",
+                    arg.lines().next().unwrap_or_default()
+                ),
+            }
+        }
+        Ok(self)
+    }
+
+    /// What `job_id`'s `runs-on` resolved to, if it was given.
+    pub(super) fn runs_on(&self, job_id: &str) -> Option<&str> {
+        self.runs_on.get(job_id).map(String::as_str)
+    }
+
     pub(crate) fn check_jobs(&self, config: &crate::schema::CigenConfig) -> Result<()> {
         for job in self.uses.keys() {
             if !config.jobs.contains_key(job) {

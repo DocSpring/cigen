@@ -15,7 +15,8 @@
 # Each command copies the checkout (the one the current directory is in: the main one or a worktree) to
 # /opt/code/cigen/checkouts/<machine>-<name> on the box, with its own target/ that stays warm between runs, takes a
 # build slot with `fleetlayer lease run` (released when the command ends, however it ends), and runs the command
-# there under nice, inside a memory scope.
+# there under nice, inside a memory scope. A target/ over CIGEN_ON_DEV_TARGET_MB (default 20 GB) is deleted before a
+# run.
 #
 # The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per
 # box, `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
@@ -87,8 +88,16 @@ sync() {
   on "printf '%s\\n' $(quote "$machine" "$dir") > '$copy/.on-dev-owner'"
 }
 
+# The most a copy's target/ may hold before a run deletes it, in MB. Cargo never deletes a build it no longer uses, so
+# each change to Cargo.lock or the flags leaves a whole set of test binaries behind.
+target_mb=${CIGEN_ON_DEV_TARGET_MB:-20480}
+case $target_mb in
+  '' | *[!0-9]*) die "CIGEN_ON_DEV_TARGET_MB must be a whole number of MB, not '$target_mb'" ;;
+esac
+
 # Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own, in a
-# memory scope where systemd has one (the user's own manager on this machine; none on macOS).
+# memory scope where systemd has one (the user's own manager on this machine; none on macOS). A target/ over the cap is
+# deleted first, so that run builds from cold.
 remote_run() {
   place
   scope="systemd-run --scope"
@@ -99,6 +108,10 @@ remote_run() {
     export TMPDIR='$root/tmp/$name'
     mkdir -p \"\$TMPDIR\"
     cd '$copy'
+    if [ -d target ] && [ \"\$(du -sk target | cut -f1)\" -gt $((target_mb * 1024)) ]; then
+      echo \"scripts/on-dev: target/ on $host is over $target_mb MB (CIGEN_ON_DEV_TARGET_MB); deleting it, so this run builds from cold\" >&2
+      rm -rf target
+    fi
     set --
     if command -v systemd-run > /dev/null; then set -- $scope -q -p MemoryMax=$mem -p MemorySwapMax=0; fi
     \"\$@\" nice -n 10 sh -c $(quote "$1")"

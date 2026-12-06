@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use crate::plugin::protocol::{
     self, CigenSchema, CommandDefinition as ProtoCommandDefinition,
     CommandParameter as ProtoCommandParameter, CustomStep, JobDefinition, MatrixRow, MatrixValue,
-    RestoreCacheStep, RunStep, SaveCacheStep, Step, StringList, UsesStep,
-    WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
+    RestoreCacheStep, RunStep, S3PassStore as ProtoS3PassStore, SaveCacheStep, Step, StringList,
+    UsesStep, WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
 };
 use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
@@ -76,8 +76,18 @@ pub fn config_to_proto(
         pass_store_url: config
             .pass_store
             .as_ref()
-            .map(|store| store.url.clone())
+            .map(schema::PassStoreConfig::store_url)
             .unwrap_or_default(),
+        pass_store_s3: config
+            .pass_store
+            .as_ref()
+            .and_then(|store| store.s3.as_ref())
+            .map(|s3| ProtoS3PassStore {
+                region: s3.region.clone(),
+                endpoint: s3.endpoint.clone().unwrap_or_default(),
+                trusted_branches: s3.trusted_branches.clone().unwrap_or_default(),
+                write_environment: s3.write_environment.clone(),
+            }),
         pass_store_generation: config
             .pass_store
             .as_ref()
@@ -183,6 +193,7 @@ fn job_to_proto(
         skip_flow: skip_flows.of(id, provider).is_ok(),
         skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
+        runner_platform: job.runner_platform.clone().unwrap_or_default(),
         matrix_entry: if job.matrix_entry.is_empty() {
             String::new()
         } else {
@@ -196,6 +207,8 @@ fn job_to_proto(
         } else {
             Vec::new()
         },
+        // Set by the orchestrator, which knows the project root (`inputs::resolves_action_refs`).
+        action_refs: false,
     }
 }
 

@@ -13,8 +13,7 @@
 //!   counts.
 
 use crate::schema::{
-    CigenConfig, Job, Platform, RunnerLabels, RunnerOs, build_platform, can_run_build,
-    is_container_image, matrix_entries, runner_platforms,
+    CigenConfig, Job, Platform, RunnerOs, build_platform, can_run_build, matrix_entries,
 };
 
 /// A job's runs on one push: `count` in all, `no_cigen` of them on a runner that can't run the
@@ -30,18 +29,10 @@ pub struct Entries {
 }
 
 /// The platform of each run of `job` on GitHub (`cigen::schema::runner_platforms`), on its own
-/// runner or else its workflow's `runs_on` (where a container image stays its container).
+/// runner or else its workflow's `runs_on` (where a container image stays its container), with
+/// its `runner_platform` standing in for a runner cigen can't resolve.
 fn platforms(config: &CigenConfig, job: &Job) -> Vec<Option<Platform>> {
-    let block = job.github.as_ref();
-    let default = config.default_runs_on(job).map(RunnerLabels::to_yaml);
-    let runs_on = block.and_then(|b| b.get("runs-on")).or(default.as_ref());
-    runner_platforms(
-        runs_on,
-        &job.image,
-        block.is_some_and(|b| b.contains_key("container"))
-            || (default.is_some() && is_container_image(&job.image)),
-        block.and_then(|b| b.get("strategy")),
-    )
+    job.github_platforms(config.default_runs_on(job))
 }
 
 /// The first cigen release with Windows builds. The release install step installs the release

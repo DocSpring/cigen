@@ -217,6 +217,13 @@
           "$ref": "#/$defs/OneOrMany",
           "default": []
         },
+        "runner_platform": {
+          "description": "GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an\nexpression (`${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}`): `linux`, `macos` or\n`windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,\nand it can take `cigen_install`'s build, as it would with a label naming that platform.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "services": {
           "description": "Service containers, by name from the top-level `services`",
           "type": "array",

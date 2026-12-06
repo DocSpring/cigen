@@ -195,3 +195,43 @@ fn circleci_ignores_runs_on_with_a_warning() {
             .contains("workflow `ci`")
     );
 }
+
+/// A `runs_on` that is an expression works as a job's own expression `runs-on`: a job that takes
+/// it and states its platform is planned, its hash covers what the expression resolves to, so a
+/// new value for the variable reruns it, and a stated platform beside a literal `runs_on` is
+/// refused (cigen can already tell it).
+#[test]
+fn an_expression_runs_on_with_a_stated_platform_reruns_when_it_moves() {
+    let expression = "${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}";
+    let stated = |runs_on: &str| {
+        format!(
+            "provider: github\nworkflows:\n  ci:\n    skip: planner\n    runs_on: {runs_on}\n    \
+             jobs:\n      plain:\n        runner_platform: linux\n        inputs: ['src/**']\n        \
+             steps:\n          - run: echo plain\n"
+        )
+    };
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &stated(expression))
+        .write("src/lib.txt", "x\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    green(&run(&mut sim, &push(&sha)));
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    assert_eq!(again.job("plain").result, Outcome::Skipped, "{again}");
+
+    sim.var("RUNNER", "\"ubuntu-24.04\"");
+    let moved = run(&mut sim, &push(&sha));
+    green(&moved);
+    assert_eq!(moved.job("plain").result, Outcome::Success, "{moved}");
+
+    let (ok, errors) = validate(&stated("ubuntu-24.04"));
+    assert!(!ok);
+    assert!(
+        errors
+            .iter()
+            .any(|(_, _, message)| message.contains("cigen can tell")),
+        "{errors:?}"
+    );
+}

@@ -17,12 +17,14 @@ pub(super) fn wait_for_background_steps() -> Mapping {
 }
 
 /// A planned job's last step: sets `cigen_passed=true` only when every step before it succeeded.
-/// A job with modules also needs the Rust toolchains it installed to be the ones its hash
-/// covered (`cigen check-toolchains`); when they aren't, the gate records nothing for it and it
-/// runs again next time, and the job keeps its result.
-pub(super) fn passed_step(modules: bool) -> Mapping {
+/// A `checked` job (one with modules, or whose plan handed it action refs) also needs the Rust
+/// toolchains it installed to be the ones its hash covered, and the action refs to have pointed
+/// to the plan's commits when its hash step asked again (`cigen check-toolchains`); when they
+/// don't, the gate records nothing for it and it runs again next time, and the job keeps its
+/// result.
+pub(super) fn passed_step(checked: bool) -> Mapping {
     let mark = format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n");
-    let script = if modules {
+    let script = if checked {
         format!("if {}; then\n  {mark}fi\n", toolchains_checked())
     } else {
         mark
@@ -32,7 +34,7 @@ pub(super) fn passed_step(modules: bool) -> Mapping {
     step.insert("id".into(), PASSED.into());
     step.insert("if".into(), "${{ success() }}".into());
     step.insert("run".into(), Value::String(script));
-    if modules {
+    if checked {
         let mut env = Mapping::new();
         env.insert("JOB_HASH".into(), JOB_HASH_ENV.into());
         step.insert("env".into(), Value::Mapping(env));

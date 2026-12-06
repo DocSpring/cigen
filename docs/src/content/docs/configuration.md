@@ -154,7 +154,7 @@ steps:
 | `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                              |
 | `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                             |
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                    |
-| `pass_store`    | An HTTP pass-record store for `skip: planner` workflows. See [skipping](/docs/skipping/#an-http-pass-store).                                                                     |
+| `pass_store`    | Where `skip: planner` workflows keep their passes: an HTTP pass-record store (`url`) or an S3-compatible bucket (`s3`). See [skipping](/docs/skipping/#an-http-pass-store).      |
 | `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner). From 0.2.2 (unreleased). |
 | `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                       |
 | `github`        | Passed to the GitHub provider untouched.                                                                                                                                         |

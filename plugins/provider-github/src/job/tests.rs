@@ -28,6 +28,7 @@ fn builder_job_does_not_receive_download_step() {
         &context,
         cigen_from(&job, std::slice::from_ref(&job), Some("build_cigen")),
         None,
+        &Default::default(),
     )
     .unwrap();
 

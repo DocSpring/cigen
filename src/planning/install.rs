@@ -38,21 +38,52 @@ pub fn install_job<'a>(
 
 /// The platform of each run of `job` (`cigen::schema::runner_platforms`): one, or one per entry
 /// of its GitHub matrix, from its `runs-on`, else its workflow's `runs_on` (where a container
-/// `image` stays its container), else its `image`; `None` where an expression hides it.
+/// `image` stays its container), else its `image`. Where an expression hides it, the job's
+/// `runner_platform`, else `None`.
 pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     let key = |key: &str| {
         job.extra.get(key).map(|value| {
             serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone()))
         })
     };
-    let runs_on = key("runs-on").or_else(|| default_runs_on(job));
+    let runs_on = runs_on(job);
     let default = !job.extra.contains_key("runs-on") && !job.default_runs_on.is_empty();
-    schema::runner_platforms(
+    let runs = schema::runner_platforms(
         runs_on.as_ref(),
         &job.image,
         job.extra.contains_key("container") || (default && schema::is_container_image(&job.image)),
         key("strategy").as_ref(),
-    )
+    );
+    schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
+}
+
+/// For a job that states `runner_platform`, the expression its hash steps pass as
+/// `--runs-on` (`cigen::schema::runs_on_value`), or why its runner can't be evaluated in the
+/// planner. `None` for a job that states no platform.
+pub fn runs_on_value(job: &JobDefinition) -> Option<Result<String, String>> {
+    if job.runner_platform.is_empty() {
+        return None;
+    }
+    let runs_on = runs_on(job);
+    Some(schema::runs_on_value(runs_on.as_ref(), &job.image))
+}
+
+/// Whether `job` states `runner_platform` and its runner reads `vars`, which a job with a GitHub
+/// `environment` sees differently from the planner.
+pub fn stated_runner_reads_vars(job: &JobDefinition) -> bool {
+    if job.runner_platform.is_empty() {
+        return false;
+    }
+    let runs_on = runs_on(job);
+    schema::runner_reads_vars(runs_on.as_ref(), &job.image)
+}
+
+/// The job's `runs-on`: its own, else the one it takes from its workflow's `runs_on`.
+fn runs_on(job: &JobDefinition) -> Option<Value> {
+    job.extra
+        .get("runs-on")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())))
+        .or_else(|| default_runs_on(job))
 }
 
 /// The `runs-on` `job` takes from its workflow's `runs_on`, as GitHub takes it.
@@ -96,7 +127,7 @@ fn cant_run_build(job: &JobDefinition, builder: &JobDefinition, id: &str) -> Str
         .find(|run| !schema::can_run_build(*run, built));
     match (run.flatten(), built) {
         (None, _) => format!(
-            "job '{name}' checks its inputs, but its runner is an expression cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), remove its `inputs` (it then runs on every commit), {fix}.",
+            "job '{name}' checks its inputs, but its runner is an expression cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), state its platform with `runner_platform`, remove its `inputs` (it then runs on every commit), {fix}.",
             built.map_or("its runner".to_string(), Platform::name)
         ),
         (Some(run), None) => format!(

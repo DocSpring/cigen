@@ -125,7 +125,8 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `unsupported_condition`    | A workflow condition its provider can't evaluate                                            |
 | `invalid_input`            | An `input_groups` entry or a job's input pattern that isn't valid                           |
 | `unknown_input_group`      | A job input naming an `@group` that isn't defined                                           |
-| `insecure_pass_store`      | A `pass_store` URL that can't carry the run's token                                         |
+| `insecure_pass_store`      | A `pass_store` URL or S3 endpoint that can't carry the run's token or keys                  |
+| `invalid_pass_store`       | A `pass_store` without exactly one of `url` and `s3`, or an `s3` setting that isn't valid   |
 | `unused_pass_store`        | A `pass_store` no workflow uses                                                             |
 | `no_planner`               | `skip: planner` where there's no planner                                                    |
 | `invalid_planner_runner`   | A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image) |
@@ -206,6 +207,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--matrix <json>`                    | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash.                                                                                                                                                                                               |
 | `--pipeline-value <name>=<value>`    | A CircleCI pipeline value as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name, and the rest is the value, whatever it holds. Repeat it for more values.                                                                                                                                                                                                               |
 | `--uses-pipeline-value <job>=<name>` | A job, by config id, that uses a pipeline value. The value goes into that job's hash, and so into the hash of every job that needs it. A value a job uses that no `--pipeline-value` gives is an error.                                                                                                                                                                                                     |
+| `--runs-on <job>=<value>`            | GitHub: what a job's `runs-on` resolved to in this run (`${{ toJSON(<expression>) }}`), for a job that states `runner_platform`, by config id, or by generated name for an instance of a cigen `matrix:` job. It goes into that job's hash, and so into the hash of every job that needs it.                                                                                                                |
 | `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation, naming the reason when it knows one (an image tag that moved, a Rust channel the job resolved itself), and still prints its own. For a job the planner didn't plan (an `unplanned-…` value) it prints a notice with the planner's reason instead (it couldn't hash the job, or the config didn't load). |
 | `--node-releases <json>`             | The Node releases a planner resolved the job's Node versions to (`{"22": "v22.12.0"}`). The job hashes those rather than a release published since. With `--output`, each resolved release is written as `node_release_<digest>` for `setup-node`.                                                                                                                                                          |
 | `--rust-channels <json>`             | The manifests a planner resolved the job's floating Rust channels to, as channel → sha256 (`{"stable": "3f…"}`); also read from `CIGEN_RUST_CHANNELS`. The job hashes those without fetching them. A channel it doesn't name, or a value that isn't 64 hex digits, the job resolves itself, with a warning.                                                                                                 |
@@ -245,6 +247,7 @@ cigen explain test --format json   # the same, as data
 | `--format <format>`                         | `text` (the default) or `json`.                                                                        |
 | `--matrix <json>`                           | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.                         |
 | `--pipeline-value`, `--uses-pipeline-value` | As for `cigen hash`: the pipeline values each job uses, shown under "Also hashed".                     |
+| `--runs-on`                                 | As for `cigen hash`: what a job's runner resolved to, shown under "Also hashed".                       |
 
 For this config:
 
@@ -557,7 +560,9 @@ cigen plan --github-decide --github-job build --github-job test --hit build=true
 ```
 
 `--github-hashes` writes each job's hash to `$GITHUB_OUTPUT` as `hash_<name>`: the hash `cigen hash --job` gives the
-job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs.
+job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs. `--runs-on` gives what
+the runner of a job that states [`runner_platform`](/docs/jobs/#image) resolved to, as for `cigen hash`; the generated
+planner job and each hash step evaluate the same expression, so both get the same hash.
 
 `--github-decide` writes `plan_<name>=run` or `plan_<name>=skip` for every job at once, and a table of the reasons to the step
 summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and left it
@@ -565,20 +570,23 @@ empty, means it runs. A job that a running job needs runs too, since a skipped j
 behind, unless it's in that job's [`after`](/docs/jobs/#after) (`--after`). `--run-attempt` above 1 ("re-run all
 jobs"), `--force true` and `--event schedule` run every job.
 
-| Option                                  | What it does                                                                         |
-| --------------------------------------- | ------------------------------------------------------------------------------------ |
-| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.     |
-| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.            |
-| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                      |
-| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                     |
-| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.            |
-| `--after <job>=<after>`                 | An edge that's also a `--needs` edge, to a job in the job's `after`: it may skip.    |
-| `--run-attempt <n>`                     | `github.run_attempt`.                                                                |
-| `--force <value>`                       | `true` runs every job.                                                               |
-| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                      |
-| `--store-url <url>`                     | Look the jobs up in an HTTP pass-record store at this base URL, in place of `--hit`. |
-| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                          |
-| `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                  |
+| Option                                  | What it does                                                                                                         |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.                                     |
+| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.                                            |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                                                      |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                                                     |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.                                            |
+| `--after <job>=<after>`                 | An edge that's also a `--needs` edge, to a job in the job's `after`: it may skip.                                    |
+| `--run-attempt <n>`                     | `github.run_attempt`.                                                                                                |
+| `--force <value>`                       | `true` runs every job.                                                                                               |
+| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                                                      |
+| `--store-url <url>`                     | Look the jobs up in a pass-record store, in place of `--hit`: an HTTP store's base URL, or `s3://<bucket>/<prefix>`. |
+| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                                                          |
+| `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                                                  |
+| `--s3-region <region>`                  | The bucket's region (`auto` for Cloudflare R2), for an `s3://` store. Required there.                                |
+| `--s3-endpoint <url>`                   | The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out.                                  |
+| `--s3-repository <id>`                  | The repository whose passes these are (`github.repository_id`), for an `s3://` store. Required there.                |
 
 With `--store-url`, the planner asks the store itself, in batches of 256 keys, signed in with the job's GitHub OIDC token
 (audience `cigen`; the job needs `id-token: write`). One 10-second deadline covers the token request and every batch (2
@@ -586,11 +594,19 @@ seconds a call, no retries). Without a token request (a fork's pull request), it
 by `GITHUB_REPOSITORY_ID`, and the store answers with the repository's trusted passes only if it's public. A job skips
 only on a pass the store found for its exact key. Everything else runs every job, with a warning: no token and no
 repository id, a failed token request, a store that's down, slow or answers with anything but the protocol's 2xx JSON
-for the keys asked about. Naming a job twice in `--hash` or `--hit` is an error. No generated workflow uses it yet.
+for the keys asked about. Naming a job twice in `--hash` or `--hit` is an error.
+
+With an `s3://` store it asks the bucket for each job's object, 8 at a time, under the same deadlines, signed with the
+key in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (no token). A pass is the object at
+`<prefix><repository>/cigen/<scheme>/<generation>/<job>/<hash>` whose JSON names that key; a missing object (404, or
+403 for a key that can't list the bucket) is a miss. No keys (a fork's pull request), a bucket that's down or slow, a
+5xx, a redirect, an object that isn't the key's record, or every key refused runs every job, with a warning.
+`pass_store:` in the config generates these flags ([skipping](/docs/skipping/#an-s3-or-r2-bucket)).
 
 ## `cigen record`
 
-Records the passes a GitHub Actions run earned in an HTTP pass-record store, signed in with the job's OIDC token:
+Records the passes a GitHub Actions run earned in a pass-record store: an HTTP store, signed in with the job's OIDC
+token, or an S3 bucket, with the key in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`:
 
 ```sh
 cigen record --store-url https://store.example/cigen --job build=9f2c... --job test=0b1d...
@@ -600,13 +616,19 @@ It records only under `push`, `pull_request`, `merge_group`, `workflow_dispatch`
 event it records nothing. A pass is never needed for a run to be correct, so a record that fails (no token, refused,
 over quota, the store down) prints a warning and the command still succeeds. The store decides each pass's scope from
 the token: a push to the default branch writes passes every run reads, and any other ref passes only it reads. A job
-given an empty hash (one that didn't pass) is skipped. No generated workflow uses it yet.
+given an empty hash (one that didn't pass) is skipped. `pass_store:` in the config generates it in `cigen_gate`.
 
-| Option                | What it does                                           |
-| --------------------- | ------------------------------------------------------ |
-| `--store-url <url>`   | The store's base URL.                                  |
-| `--job <name>=<hash>` | A job that passed, by its generated name, at its hash. |
-| `--generation <n>`    | The key generation. Default `0`.                       |
+A bucket can't tell runs apart, so with an `s3://` store `cigen record` records only on a push to a trusted branch: one
+named by `--trusted-branch`, or, without any, the repository's default branch (from the event payload at
+`GITHUB_EVENT_PATH`). Any other run records nothing and says so. Without keys, it says which variables are missing.
+
+| Option                                                                | What it does                                                                                               |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--store-url <url>`                                                   | The store's base URL, or `s3://<bucket>/<prefix>`.                                                         |
+| `--job <name>=<hash>`                                                 | A job that passed, by its generated name, at its hash.                                                     |
+| `--generation <n>`                                                    | The key generation. Default `0`.                                                                           |
+| `--s3-region <region>`, `--s3-endpoint <url>`, `--s3-repository <id>` | As for `cigen plan`.                                                                                       |
+| `--trusted-branch <name>`                                             | A branch whose pushes record into an `s3://` store. Repeat it for several; the default branch without any. |
 
 ## `cigen check-toolchains`
 
@@ -643,9 +665,11 @@ cigen replay --last 200 --config ../my-cigen.yml --format json
 
 ## Environment
 
-| Variable              | What it does                                                                                  |
-| --------------------- | --------------------------------------------------------------------------------------------- |
-| `CIGEN_PLUGIN_DIR`    | The directory that holds the provider binaries.                                               |
-| `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`.            |
-| `CIGEN_NODE_DIST_URL` | Where loose Node versions are resolved (its `index.json`). Default `https://nodejs.org/dist`. |
-| `CIGEN_RUST_CHANNELS` | The Rust manifests a planner resolved, for `cigen hash --rust-channels`.                      |
+| Variable              | What it does                                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CIGEN_PLUGIN_DIR`    | The directory that holds the provider binaries.                                                                                                              |
+| `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`.                                                                           |
+| `CIGEN_NODE_DIST_URL` | Where loose Node versions are resolved (its `index.json`). Default `https://nodejs.org/dist`.                                                                |
+| `CIGEN_RUST_CHANNELS` | The Rust manifests a planner resolved, for `cigen hash --rust-channels`.                                                                                     |
+| `CIGEN_ACTIONS_TOKEN` | A token that can read private or internal action repositories, sent to the run's own server when resolving an action's tag or branch.                        |
+| `CIGEN_ACTION_REFS`   | The commits a planner resolved the job's actions' tags and branches to, as `owner/repo@ref` → commit. Set by the generated hash step; don't set it yourself. |
