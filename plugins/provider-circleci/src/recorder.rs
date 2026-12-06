@@ -22,9 +22,10 @@ use serde_yaml::{Mapping, Value};
 pub(crate) use cigen::skip_flow::CIRCLECI_RECORDER_PREFIX as PREFIX;
 use cigen::skip_flow::CIRCLECI_RECORDS_VAR;
 
-/// Whether `job` gets a recorder: it's planned and runs in several containers.
+/// Whether `job` gets a recorder: it's planned and runs in several containers, and there's no
+/// pass store (with one, the gate records it: `store.rs`).
 pub(crate) fn has_recorder(job: &JobDefinition, context: &CircleciContext) -> Result<bool> {
-    Ok(is_planned(job, context) && parallelism(job)? > 1)
+    Ok(context.store.is_none() && is_planned(job, context) && parallelism(job)? > 1)
 }
 
 pub(crate) fn recorder_name(job: &JobDefinition) -> String {
@@ -50,7 +51,7 @@ pub(crate) fn recorder_job(job: &JobDefinition, context: &CircleciContext) -> Va
         steps.push(crate::toolchains::attach_step());
         ToolchainCheck::Containers(parallelism(job).unwrap_or(1))
     };
-    steps.extend(record_steps(job, check));
+    steps.extend(record_steps(job, check, None));
     map.insert("steps".into(), Value::Sequence(steps));
     Value::Mapping(map)
 }

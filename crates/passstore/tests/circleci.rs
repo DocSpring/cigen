@@ -23,7 +23,7 @@ fn claims(checkout_ref: &str, config_ref: &str) -> CircleciOidcClaims {
         config_source: REPOSITORY.into(),
         config_ref: config_ref.into(),
         job_id: "job-1".into(),
-        ssh_rerun: false,
+        ssh_rerun: Some(serde_json::Value::Bool(false)),
     }
 }
 
@@ -117,8 +117,16 @@ fn a_token_from_another_organization_or_project_is_refused() {
 #[test]
 fn a_job_rerun_with_ssh_may_read_but_never_record() {
     let mut rerun = claims(MAIN, MAIN);
-    rerun.ssh_rerun = true;
-    assert_eq!(record_as(&rerun), (403, None));
+    // A missing claim, or one that isn't a boolean, counts as a rerun.
+    for claim in [
+        Some(serde_json::Value::Bool(true)),
+        None,
+        Some(serde_json::Value::String("false".into())),
+    ] {
+        rerun.ssh_rerun = claim.clone();
+        assert_eq!(record_as(&rerun), (403, None), "{claim:?}");
+    }
+    rerun.ssh_rerun = Some(serde_json::Value::Bool(true));
     let store = store();
     assert_eq!(
         record(&store, &token(&store, &claims(MAIN, MAIN)), KEY),

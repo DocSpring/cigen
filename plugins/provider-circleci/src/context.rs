@@ -40,6 +40,16 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) orbs_without_pipeline_values: PinnedOrbs,
     /// The pipeline values each job uses, and the jobs that always run (`pipeline_values.rs`).
     pub(crate) pipeline: crate::pipeline_values::PipelineUses,
+    /// An HTTP pass-record store (`pass_store: { url }`), in place of the CircleCI cache.
+    pub(crate) store: Option<Store>,
+}
+
+/// An HTTP pass-record store: the setup job looks every planned job up in it, and `cigen_gate`
+/// records the jobs that passed (`store.rs`).
+#[derive(Clone, Debug)]
+pub(crate) struct Store {
+    pub(crate) url: String,
+    pub(crate) generation: u32,
 }
 
 /// `core_version` is the version of the cigen that is generating, from the handshake.
@@ -75,6 +85,7 @@ pub(crate) fn build_circleci_fragments(
         version: core_version.to_string(),
         orbs_without_pipeline_values,
         pipeline: Default::default(),
+        store: store(schema)?,
     };
     context.pipeline = crate::pipeline_values::scan_jobs(&context)?;
 
@@ -113,6 +124,23 @@ pub(crate) fn build_circleci_fragments(
     });
 
     Ok(fragments)
+}
+
+/// The HTTP store `pass_store` names, if any. `cigen validate` refuses a bucket on CircleCI first.
+fn store(schema: &CigenSchema) -> Result<Option<Store>> {
+    let url = &schema.pass_store_url;
+    if url.is_empty() {
+        return Ok(None);
+    }
+    if url.starts_with("s3://") {
+        bail!(
+            "an S3 pass store doesn't work on CircleCI yet: use an HTTP pass-record store (`pass_store: {{ url }}`)"
+        );
+    }
+    Ok(Some(Store {
+        url: url.clone(),
+        generation: schema.pass_store_generation,
+    }))
 }
 
 pub(crate) fn validate_config_content(content: &str) -> Result<()> {

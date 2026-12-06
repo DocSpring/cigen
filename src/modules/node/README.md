@@ -45,7 +45,12 @@ jobs:
   written (or the version file) with `check-latest: true`, so it doesn't take an older Node from the runner's tool
   cache. A version file gets `check-latest: true` whatever it says, since it can hold a loose version by the time the
   job runs, and goes to `setup-node` only when the hash step's output is empty. A version cigen can't resolve (`lts/-1`,
-  `stable`) is an error. `preinstalled` is the runner's Node, outside the hash.
+  `stable`) is an error. `lts/-1` (the LTS line before the newest, as `setup-node` reads it) moves to another line
+  whenever a new LTS line starts, so name the line instead: `lts/iron`, or its major version (`20`). `preinstalled` is the runner's Node, outside the hash.
+- In a [`matrix:` job](/docs/jobs/#matrix), `version: '${{ matrix.node }}'` gives each instance its own Node. Each
+  instance's hash resolves its own version, so a new 22.x release reruns only the `22` instance, and its `setup-node`
+  installs the release its hash step resolved. A GitHub `strategy` matrix value (in a `github:` block) is known only
+  when the job runs, so cigen can't resolve it, and refuses it: use a cigen `matrix:`.
 - On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image tagged with an exact version the pin
   takes in (`cimg/node:22.12.0` for `22`), never a tag that moves (`cimg/node:22`, `node:lts`). A digest pins the
   image, so its tag only has to match. The image is in the hash, so a new tag reruns the job.

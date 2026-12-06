@@ -633,9 +633,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `schedules` are `invalid_triggers` on CircleCI for now. A workflow whose triggers leave out pull requests gets the
     `gate_without_pull_requests` warning. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
-    (`passes.rs`), and continues with the config from
-    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter or in a scheduled pipeline,
-    told apart by the one pipeline value `circleci: { scheduled_pipeline_signal: ... }` names:
+    (`passes.rs`; with `pass_store: { url }`, `cigen plan --store-url` looks them all up in one request with the
+    pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate
+    records the jobs whose containers all passed with one hash: `store.rs`, no recorder jobs), and continues with the
+    config from `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter or in a
+    scheduled pipeline, told apart by the one pipeline value `circleci: { scheduled_pipeline_signal: ... }` names:
     `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server, read from a quoted heredoc since
     CircleCI pastes a schedule's name in raw; neither checked against real
     CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing the pipeline's
@@ -870,13 +872,21 @@ What the code does today, checked against the code in December 2026. Where cigen
   days), workspaces (layers from upstream jobs, none from a job that failed first), setup workflows that continue once
   with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
   what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
+- `tests/circleci_http_pass_store.rs`: `pass_store: { url }` on CircleCI against the reference store: `main` records its
+  jobs' passes in the gate and its next pipeline skips them, until a changed input runs them again; a branch skips on
+  `main`'s passes and records into its own scope, which `main` never reads; the store down, slow, garbled, answering the
+  wrong key or a 500, a project it doesn't serve (403) and no token each run every job with the gate green; a fork build
+  runs everything and records nothing; a `parallelism` job with a failed container, or whose containers hashed
+  differently, records nothing; a job whose own token doesn't say `ssh-rerun: false` (true, missing, the string
+  `"false"`) records nothing while the gate's token does; and a hash file holding more than one hash (a job trying to
+  pass a `--job` for another) records nothing.
 - `tests/mockci_circleci_oidc.rs` and `crates/passstore/tests/circleci.rs`: mockci's `circleci run oidc get --v3`
-  against the reference store, the first step toward pass stores on CircleCI (cigen doesn't use one there yet; see
-  DIRECTION's "Pass stores on CircleCI"). `main`'s job records a trusted pass that a branch reads; a branch's record,
+  against the reference store (DIRECTION's "Pass stores on CircleCI"). `main`'s job records a trusted pass that a branch reads; a branch's record,
   whatever its body says, goes to its own scope, so `main` at the same commit has no pass; only a checkout and a config
   both from the default branch are trusted (not `main` checked out under a branch's config); a token whose checkout or
   config comes from another repository (a fork build, even from the fork's `main`), another organization, or a project
-  the store doesn't serve is refused, and a job rerun with SSH may read but not record; nothing is trusted until the
+  the store doesn't serve is refused, and a job rerun with SSH (a token whose `ssh-rerun` is missing or anything but
+  `false`) may read but not record; nothing is trusted until the
   project's default branch is set; projects, and a project and a GitHub repository, never share passes; a job's
   `environment:` can't change its claims; a job's token ends with it; a fork build gets no token and no project
   variables; and the command refuses claims other than `aud`, versions other than V3 and `--aud` with `--claims`, and
@@ -1164,6 +1174,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   fetch gives a hash used once; an exact version isn't fetched; `explain` and `hash` agree; replay reruns after a
   release by commit date, `--no-resolve` doesn't, and replay without the release list fails naming `--no-resolve`. No
   test reaches the network.
+- `tests/floating_node_matrix.rs`: in a cigen `matrix:` job, the `node` module's `version: '${{ matrix.node }}'`
+  resolves per instance (a new 22.x release changes only the `22` instance's hash), each instance's `setup-node` takes
+  its own hash step's release, and a GitHub `strategy` matrix value is refused rather than hashed as text.
 - `tests/floating_node.rs`: with a `file://` release index, a new release that the `node` module's loose version takes
   in (`.nvmrc` `22`, `lts/*`, `lts/iron`, an `engines.node` range, `version:`) changes the hash, and one it doesn't
   take in, or any release for an exact version or on CircleCI, doesn't; an unreachable index warns and gives a hash
@@ -1365,8 +1378,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 28. On CircleCI, anyone who can push can write a pass that `main` will trust. Pass keys name the branch, and a pipeline
     looks up its own branch's and then `main`'s, so a pass recorded by an ordinary branch build never counts on `main`
     (until #73 the key had no branch, and a pass on any branch was reused on `main`). But CircleCI's cache is shared
-    by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
-    `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
+    by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. An HTTP pass store
+    (`pass_store: { url }`) closes this: only a pipeline whose checkout and config both come from the default branch
+    writes trusted passes (DIRECTION.md, "Pass stores on CircleCI"); S3 on CircleCI isn't built. The default branch
     is always `main`. The same holds for the kache module's remote on CircleCI: a branch that edits its own config can
     drop the read-only setting, so with write keys the bucket's policy is the only boundary. Restricting them to
     `save_branch` with a context doesn't work: cigen attaches a job's contexts to every run, and a context restricted
