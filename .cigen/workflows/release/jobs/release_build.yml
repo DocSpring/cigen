@@ -15,7 +15,7 @@ steps:
     with:
       script: |
         const script = require('./.github/wait-for-checks.js');
-        await script({ github, context, core });
+        await script({ github, context, core, checks: ["cigen_gate"] });
 
   - run:
       name: Install Rust
