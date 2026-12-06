@@ -63,6 +63,10 @@ Each release's section is its GitHub release notes.
   CircleCI, every other branch reads only, and the bucket's policy is the only boundary. A fork's pull request gets
   no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
   `refs/heads/` prefix is refused.
+- On GitHub, the `kache` remote's `bucket`, `region`, `endpoint` and `prefix` can each be exactly `${{ vars.NAME }}`
+  or `${{ secrets.NAME }}`, and `remote.access_key_secret` and `remote.secret_key_secret` name the secrets holding
+  the keys, for a repository that already keeps them under other names. `manifest_key` sets kache-action's
+  `manifest-key`. On CircleCI they're errors.
 
 ### Docs
 

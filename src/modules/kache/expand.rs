@@ -25,11 +25,6 @@ use std::collections::BTreeMap;
 const ACTION: &str = "kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029";
 const STEP_ID: &str = "kache";
 
-/// The secrets holding the remote's keys, named as kache names their variables. On GitHub, the
-/// repository's are read-only keys and `write_environment`'s are write keys.
-const ACCESS_KEY: &str = "KACHE_S3_ACCESS_KEY";
-const SECRET_KEY: &str = "KACHE_S3_SECRET_KEY";
-
 /// A store kept with a `target/` from an earlier run (the rust module caches it) needs kache's
 /// adaptive incremental mode off, or it neither stores nor uploads the crates that changed.
 pub(super) const ENV: &str = "KACHE_ADAPTIVE_INCREMENTAL=0";
@@ -61,11 +56,11 @@ impl Kache {
             }
             with.insert(
                 "s3-access-key-id".to_string(),
-                Value::from(format!("${{{{ secrets.{ACCESS_KEY} }}}}")),
+                Value::from(format!("${{{{ secrets.{} }}}}", remote.access_key_secret)),
             );
             with.insert(
                 "s3-secret-access-key".to_string(),
-                Value::from(format!("${{{{ secrets.{SECRET_KEY} }}}}")),
+                Value::from(format!("${{{{ secrets.{} }}}}", remote.secret_key_secret)),
             );
         }
         // kache-action keeps the store in the Actions cache only without a remote (at the pinned
@@ -76,6 +71,9 @@ impl Kache {
                 "cache-key-prefix".to_string(),
                 Value::from(format!("kache-{}", self.job)),
             );
+        }
+        if let Some(key) = &self.manifest_key {
+            with.insert("manifest-key".to_string(), Value::from(key.clone()));
         }
         with.insert("pr-comment".to_string(), Value::from("false"));
         let mut setup = uses("Set up kache", ACTION, with);

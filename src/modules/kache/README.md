@@ -16,12 +16,13 @@ jobs:
 
 ## Parameters
 
-| Parameter           | Default                                            | Meaning                                                                                                                                                         |
-| ------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`)              | a kache release, such as `2.5.0`                                                                                                                                |
-| `save_branch`       | `main`                                             | the only branch that saves the kache store; other branches read it                                                                                              |
-| `remote`            | none: the store is kept in the CI provider's cache | an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`) |
-| `write_environment` | `kache-write`, when `remote` is set                | GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none                                               |
+| Parameter           | Default                                            | Meaning                                                                                                                                                                                                     |
+| ------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`)              | a kache release, such as `2.5.0`                                                                                                                                                                            |
+| `save_branch`       | `main`                                             | the only branch that saves the kache store; other branches read it                                                                                                                                          |
+| `remote`            | none: the store is kept in the CI provider's cache | an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); see [the remote](#an-s3-compatible-remote) |
+| `write_environment` | `kache-write`, when `remote` is set                | GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none                                                                                           |
+| `manifest_key`      | none: kache-action's own                           | GitHub: kache-action's `manifest-key`, the name of the list of what the job compiled, which the next run prefetches                                                                                         |
 
 The module installs the release it pins, never "latest", so a job runs the same kache on every commit. A new cigen
 version may pin a newer release, and `version:` picks another one.
@@ -103,8 +104,29 @@ Whoever can write the bucket decides what every build restores, and a poisoned c
   can drop the read-only setting (STATUS known problem 28). Give CircleCI read-only keys if only `save_branch` may write
   (another writer, such as the GitHub side, fills the bucket), or accept that any branch can write.
 
-The remote is part of the job's hash, so changing the bucket, region, endpoint, prefix or environment reruns the job.
-It's never read to decide a skip.
+On GitHub, `bucket`, `region`, `endpoint` and `prefix` may each be a repository variable or secret, written exactly as
+`${{ vars.NAME }}` or `${{ secrets.NAME }}`, and passed to kache-action as written. A longer expression is refused.
+cigen can't check that an endpoint from a variable is `https://`, but kache refuses plain HTTP itself.
+`access_key_secret` and `secret_key_secret` name the secrets holding the keys, when they aren't `KACHE_S3_ACCESS_KEY`
+and `KACHE_S3_SECRET_KEY`: the same names in the repository's secrets (read-only) and the write environment's
+(read-write).
+`manifest_key` sets kache-action's `manifest-key`, the name of the list of what the job compiled, which the next run
+prefetches; jobs that build the same crates can share one. On CircleCI, all of these are errors: write the values out.
+
+```yaml
+- kache:
+    remote:
+      bucket: ${{ vars.KACHE_BUCKET }}
+      endpoint: ${{ vars.KACHE_ENDPOINT }}
+      region: auto
+      access_key_secret: KACHE_RW_ACCESS_KEY
+      secret_key_secret: KACHE_RW_SECRET_KEY
+    manifest_key: rust-test
+```
+
+The remote is part of the job's hash, so changing the bucket, region, endpoint, prefix, secret names, manifest key or
+environment reruns the job. For a value from a variable, the hash covers the expression, not the variable's value:
+changing the variable reruns nothing, which is safe, since the remote is never read to decide a skip.
 
 ## A cache never decides a skip
 
