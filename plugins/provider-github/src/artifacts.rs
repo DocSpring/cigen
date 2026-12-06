@@ -14,7 +14,6 @@
 use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen::planning::{SELF_DECIDED, downloads_artifacts, unplanned_reason};
 use cigen::plugin::protocol::{Diagnostic, JobDefinition, diagnostic};
-use std::collections::BTreeSet;
 
 pub(crate) const CODE: &str = "GITHUB_ARTIFACT_FROM_SKIPPING_JOB";
 
@@ -104,25 +103,4 @@ fn self_decided_warning(
     })
 }
 
-/// Every job `job` needs, directly or through other jobs, in the order first found. A need names
-/// a job's id, or the config id its matrix instances share.
-pub(crate) fn needs_of<'a>(
-    job: &JobDefinition,
-    jobs: &'a [JobDefinition],
-) -> Vec<&'a JobDefinition> {
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut found = Vec::new();
-    let mut queue: Vec<&str> = job.needs.iter().map(String::as_str).collect();
-    while let Some(need) = queue.pop() {
-        let matches = jobs
-            .iter()
-            .filter(|candidate| candidate.id == need || candidate.config_id == need);
-        for candidate in matches {
-            if seen.insert(candidate.id.as_str()) {
-                found.push(candidate);
-                queue.extend(candidate.needs.iter().map(String::as_str));
-            }
-        }
-    }
-    found
-}
+pub(crate) use cigen::planning::producers::needs_of;

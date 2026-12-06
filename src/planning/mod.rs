@@ -8,6 +8,7 @@ mod downloads;
 mod install;
 pub mod local;
 mod os;
+pub mod producers;
 pub mod warnings;
 
 pub use downloads::{downloads_artifacts, may_pass_on_nothing};
