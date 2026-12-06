@@ -148,14 +148,20 @@ pub(crate) fn render_job(
     let skip_flow = if !job.skip_flow || planned {
         None
     } else {
-        Some(build_skip_flow(
+        let mut flow = build_skip_flow(
             &job.id,
             scripts,
             &job.config_id,
             &context.config_flag,
             &job.modules_digest,
             &matrix,
-        ))
+        );
+        if cigen::planning::condition::configured_condition(job)?
+            .is_some_and(|own| cigen::planning::condition::decides_itself(&own))
+        {
+            flow.record_only_when_needs_succeeded();
+        }
+        Some(flow)
     };
 
     // Check what dependencies are actually needed

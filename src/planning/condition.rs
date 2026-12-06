@@ -80,6 +80,13 @@ pub fn decides_itself(expression: &str) -> bool {
         .any(|(name, _, _)| *name != "success")
 }
 
+/// Whether `expression` calls `failure()`: the job runs because something failed.
+pub fn calls_failure(expression: &str) -> bool {
+    status_calls(expression)
+        .iter()
+        .any(|(name, _, _)| *name == "failure")
+}
+
 /// `expression` with every `success()` call replaced by `replacement` (in parentheses), or
 /// `None` when it has none.
 pub fn replace_success(expression: &str, replacement: &str) -> Option<String> {

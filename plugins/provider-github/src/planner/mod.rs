@@ -19,7 +19,7 @@ use anyhow::{Result, bail};
 use cigen::planning::{SELF_DECIDED, workflow_planning};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub(crate) const PLAN_JOB: &str = "cigen_plan";
 const GATE_JOB: &str = "cigen_gate";
@@ -95,9 +95,6 @@ pub(crate) struct Planning<'a> {
     /// The jobs the planner doesn't plan, which always run, with the reason. Every job one of
     /// them needs runs too.
     always: BTreeMap<&'a str, &'static str>,
-    /// Jobs whose own `if` calls `failure()`, `always()` or `cancelled()`: the planner doesn't plan them, leaves their
-    /// `if` alone, and doesn't run their needs for them.
-    self_decided: BTreeSet<&'a str>,
     install_job: Option<&'a str>,
     gate: String,
     /// The planner's own checkout options: those every planned job sets that change the files.
@@ -113,16 +110,15 @@ impl<'a> Planning<'a> {
     ) -> Result<Option<Self>> {
         let mut planned = BTreeMap::new();
         let mut always = BTreeMap::new();
-        let mut self_decided = BTreeSet::new();
         let planning = workflow_planning(jobs, install_job)?;
         for job in jobs {
             match planning.reasons[job.id.as_str()] {
                 None => {
                     planned.insert(job.id.as_str(), job);
                 }
-                Some(SELF_DECIDED) => {
-                    self_decided.insert(job.id.as_str());
-                }
+                // Its `if` decides itself: left out, with its `if` alone (`guard`), and its
+                // needs don't run for it.
+                Some(SELF_DECIDED) => {}
                 Some(reason) => {
                     always.insert(job.id.as_str(), reason);
                 }
@@ -141,7 +137,6 @@ impl<'a> Planning<'a> {
             jobs,
             planned,
             always,
-            self_decided,
             install_job,
             gate,
             checkout: planning.checkout,
@@ -216,10 +211,11 @@ impl<'a> Planning<'a> {
     /// depends on, directly or not, so `cigen_plan` failing (or a planned job's plan being
     /// `skip`) would otherwise skip it. A job whose own `if` decides for itself keeps it.
     pub(crate) fn guard(&self, job: &'a JobDefinition, job_map: &mut Mapping) -> Result<()> {
-        if self.is_planned(&job.id)
-            || self.self_decided.contains(job.id.as_str())
-            || !self.follows_a_planned_job(job)
-        {
+        // A job whose own `if` decides for itself keeps it as written: one left out for that,
+        // or a downloader that would be planned for it but always runs (`planned_despite_status`).
+        let decides_itself = condition::configured_condition(job)?
+            .is_some_and(|own| condition::decides_itself(&own));
+        if self.is_planned(&job.id) || decides_itself || !self.follows_a_planned_job(job) {
             return Ok(());
         }
         self.set_condition(job, job_map, None)
@@ -235,8 +231,23 @@ impl<'a> Planning<'a> {
         plan: Option<String>,
     ) -> Result<()> {
         let own = condition::own_condition(&job.id, job_map.remove("if").as_ref())?;
-        // Jobs that decide for themselves are left alone (`unplanned_reason`, `guard`).
-        debug_assert!(!own.as_deref().is_some_and(condition::decides_itself));
+        if let Some(own) = own.as_deref().filter(|own| condition::decides_itself(own)) {
+            // A planned downloader whose `if` decides for itself (`planned_despite_status`): its
+            // own `if` says how its needs' results count, and the plan whether it runs. Other
+            // jobs that decide for themselves never get here (`guard`).
+            let Some(plan) = plan else {
+                bail!(
+                    "job '{}': cigen would rewrite an `if` that decides for itself",
+                    job.id
+                );
+            };
+            let clauses = [format!("({own})"), plan];
+            job_map.insert(
+                "if".into(),
+                Value::String(format!("${{{{ {} }}}}", clauses.join(" && "))),
+            );
+            return Ok(());
+        }
         let mut clauses = vec!["!cancelled()".to_string()];
         clauses.extend(plan);
         // `!cancelled()` turns off GitHub's rule that a job whose need failed is skipped (so a

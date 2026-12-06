@@ -1,7 +1,7 @@
 //! What the planner asks of the job graph: which jobs a job waits for, and whether hashing it
 //! meets a planned job, a module or an action ref.
 
-use super::Planning;
+use super::{PASSED, Planning, condition};
 use crate::job::cigen_from;
 use cigen::plugin::protocol::JobDefinition;
 use std::collections::{BTreeMap, BTreeSet};
@@ -57,6 +57,54 @@ impl<'a> Planning<'a> {
             }
         }
         false
+    }
+
+    /// Every job `job` waits for, directly or through other jobs, by generated id: a need
+    /// names a job's id, or the config id its matrix instances share.
+    pub(super) fn all_needs(&self, job: &'a JobDefinition) -> BTreeSet<&'a str> {
+        let mut found = BTreeSet::new();
+        let mut queue = self.needs(job);
+        while let Some(need) = queue.pop() {
+            for candidate in self
+                .jobs
+                .iter()
+                .filter(|candidate| candidate.id == need || candidate.config_id == need)
+            {
+                if found.insert(candidate.id.as_str()) {
+                    queue.extend(self.needs(candidate));
+                }
+            }
+        }
+        found
+    }
+
+    /// What else job `name` needs before the gate records its pass. A planned job whose own `if`
+    /// decides for itself (a downloader with `!cancelled()` or `always()`) can succeed while a job
+    /// it needs failed or was cancelled: it then passed on a broken job's output, and records
+    /// nothing. Every job it waits for, directly or not, must have passed or been skipped (by
+    /// the plan, or because a job it needs didn't pass, which that job's clause catches).
+    pub(crate) fn needs_passed(&self, name: &str) -> Option<String> {
+        let job = self.planned.get(name)?;
+        let own = condition::configured_condition(job).ok().flatten()?;
+        if !condition::decides_itself(&own) {
+            return None;
+        }
+        let clauses: Vec<String> = self
+            .all_needs(job)
+            .into_iter()
+            .map(|need| {
+                if self.is_planned(need) {
+                    format!(
+                        "(needs.{need}.result == 'skipped' || needs.{need}.outputs.{PASSED} == 'true')"
+                    )
+                } else {
+                    format!(
+                        "(needs.{need}.result == 'success' || needs.{need}.result == 'skipped')"
+                    )
+                }
+            })
+            .collect();
+        (!clauses.is_empty()).then(|| clauses.join(" && "))
     }
 
     pub(crate) fn is_planned(&self, id: &str) -> bool {
