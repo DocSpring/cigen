@@ -376,13 +376,18 @@ What the code does today, checked against the code in December 2026. Where cigen
     generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a
     form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
     package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
-  - `playwright` (GitHub only): reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
+  - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
     the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
     it, under a key named for those packages, so it follows the mirror, and each set of browsers has its own caches. Root runs apt without `sudo`, step ids carry
     `path`, and a workspace member takes the package manager from the workspace root. It adds `package.json`,
     `playwright.config.*` and the lockfile to the job's inputs. `chrome` and `msedge` install the vendor's current
-    stable globally, and apt's package versions aren't pinned: neither is in the hash.
+    stable globally, and apt's package versions aren't pinned: neither is in the hash. On CircleCI
+    (`playwright/circleci.rs`) the version step writes the key parts to files the keys `checksum`, in the job's checkout
+    (`path`'s `node_modules/.cache/cigen-playwright`), and both
+    caches are saved per branch (`<prefix><branch>~`) and restored from the job's branch, then `save_branch`'s;
+    `tests/module_playwright_circleci.rs` runs it in mockci (a new Playwright reruns the job and restores no browsers,
+    and feature branches never restore each other's caches).
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). The install
     step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
@@ -416,10 +421,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. GitHub: kache-action's `s3-*` inputs; the job names
     `write_environment` (`kache-write`, `null` for none) only on a push to `save_branch`, with `deployment: false`, so
     that environment's write keys replace the repository's read-only ones there alone, and `save-cache` (which turns S3
-    uploads off) follows the same condition, with no `github-cache` or `cache-key-prefix` (kache-action uses no Actions
-    cache with a remote); a module key the job's own `github:` sets is refused
+    uploads off) follows the same condition, with `github-cache: false` and no `cache-key-prefix` (kache-action reads
+    an empty `s3-bucket`, such as a secret's on a fork's pull request, as no S3, and would fall back to one Actions
+    cache key every job shares); a module key the job's own `github:` sets is refused
     (`Expansion::github_job`). CircleCI: a `KACHE_CONFIG` file with the remote, read-only (and
-    `KACHE_REMOTE_READONLY=1`) off `save_branch`. No other remote stores, and no Windows yet.
+    `KACHE_REMOTE_READONLY=1`) off `save_branch`. GitHub only (CircleCI refuses them, `Remote::github_only`): a remote
+    value may be exactly `${{ vars.NAME }}` or `${{ secrets.NAME }}`, passed as written and hashed as the expression,
+    not its value (`expression`); `remote.access_key_secret`/`secret_key_secret` rename the key secrets, and
+    `manifest_key` (only with `remote`) sets kache-action's `manifest-key`, both in the hash only when set, so other
+    jobs hash as before (`src/modules/kache/remote_tests.rs`, `tests/module_kache_remote.rs`). No other remote stores,
+    and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
     or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
@@ -1006,7 +1017,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
   writes. Formatting isn't a CI check: the commit hook formats staged files (rustfmt, prettier, biome) and fixes their
   typos. CI's `lint` job (and `task lint`) checks spelling with typos (`_typos.toml` lists the words spelled so on
-  purpose) and the workflows with actionlint, and the docs build checks every link inside the built site, anchors
+  purpose), the workflows with actionlint and the scripts in `.github/` with `biome lint` (not `docs/` yet, which has
+  lint errors of its own), and the docs build checks every link inside the built site, anchors
   included, with lychee offline; `scripts/tool` pins all three.
 
 ## Known problems
@@ -1245,10 +1257,26 @@ What the code does today, checked against the code in December 2026. Where cigen
 46. Partly resolved (issue #258): a runner cigen hashes as unresolved (an expression runner with no `runner_platform`,
     or a stated one reading GitHub's `matrix`, `needs` or `env`) that moved from x64 to arm64 on the same OS found the
     old pass and skipped, as the in-job skip key named only the OS. The key is now
-    `job-skip-<runner.os>-<runner.arch>-<job>-<hash>`, so it runs (`tests/runner_arch_key.rs`). Planned jobs were never
-    affected: the planner plans an expression runner only when it states `runner_platform` and reads `github`, `vars`
-    or `inputs`, and hashes what it resolved to. What remains: moving such a runner to another label on the same OS
-    and architecture (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job.
+    `job-skip-<runner.os>-<runner.arch>-<job>-<hash>`, so it runs (`tests/runner_arch_key.rs`). A planned job's move
+    from one label to another (`ubuntu-24.04` to `ubuntu-24.04-arm`) already ran: the planner plans an expression
+    runner only when it states `runner_platform` and reads `github`, `vars` or `inputs`, and hashes the label it
+    resolved to. Its platform check only catches a move off the stated platform, and one without an architecture
+    (`linux`) allows both. What remains: moving such a runner to another label on the same OS and architecture
+    (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job, and a label that two architectures serve is 48.
+47. On CircleCI, the generated steps write their files to `${TMPDIR:-/tmp}` (mockci gives each job its own `/tmp`
+    through `TMPDIR`), but a cache key's `checksum` reads the path it names literally. The pass keys read
+    `{{ checksum "/tmp/cigen/hashes/<job>" }}` (`plugins/provider-circleci/src/passes.rs`) for a file the hash step
+    writes to `${TMPDIR:-/tmp}/cigen/hashes/<job>`. In an image that sets `TMPDIR` to anything but `/tmp`, the key
+    checksums a file that isn't there. What CircleCI renders for a missing file isn't checked: if it's a constant,
+    every hash of that job shares one key, and a pass would skip a changed job. Writing to `/tmp` literally needs
+    mockci's literal `/tmp` writes mapped to the job's `/tmp` first.
+48. A planned job keeps its pass under `cigen/1/0/<job>/<hash>`, with no architecture, and its hash covers its runner's
+    labels, not the machine they land on. A label set that both x64 and arm64 machines serve reuses one architecture's
+    pass on the other: a self-hosted pool (`[self-hosted, linux]`), a `runner_platform` without an architecture
+    (`linux`), or a hosted label whose architecture changes (`macos-latest` moving from Intel to arm64). The plan
+    looks a pass up before the job has a runner, so the key can't name the architecture the job lands on. The fix is
+    to name the architecture in the labels or `runner_platform` (`linux-x64`). CircleCI hashes the `resource_class`,
+    so only a self-hosted resource class served by both architectures has the same problem there.
 
 ## Next
 

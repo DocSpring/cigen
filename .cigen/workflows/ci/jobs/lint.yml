@@ -2,6 +2,10 @@ image: ubuntu-latest
 inputs: "@lint"
 
 # Formatting isn't checked here: the commit hook formats staged files (rustfmt, prettier, biome) and stages the result.
+# Node and the root's frozen install, for biome and the ultracite config it extends.
+modules:
+  - node: { version: "24" }
+
 steps:
   - run:
       name: Spelling
@@ -12,3 +16,9 @@ steps:
   - run:
       name: Changelog
       command: sh scripts/changelog check
+  # The hook's `ultracite fix` lints only staged files, and can't fix a lint error, so one can still reach main
+  # (.github/wait-for-checks.js did). The scripts the workflows `require` are linted here. docs/ isn't yet: it
+  # has lint errors of its own.
+  - run:
+      name: JavaScript
+      command: pnpm exec biome lint .github

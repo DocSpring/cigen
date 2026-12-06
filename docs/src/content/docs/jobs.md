@@ -141,7 +141,9 @@ refuses a stated runner that reads `vars` when any job whose hash covers it (the
 directly or through others) has an `environment`, in either skip mode: give it a literal `runs-on`, have it read only
 `github` or `inputs`, or move the `environment` off. A runner the planner can't evaluate is hashed as unresolved, so a
 new value on the same OS and architecture doesn't rerun its job. Its pass is kept per OS and architecture
-(`runner.os` and `runner.arch` in its skip key), so a move to another architecture runs it.
+(`runner.os` and `runner.arch` in its skip key), so a move to another architecture runs it. Under the planner a pass is
+kept per label, not per machine: a label that both x64 and arm64 machines serve (a self-hosted pool, or
+`runner_platform: linux`) shares one pass between them, so name the architecture (in its labels, or `runner_platform: linux-x64`).
 
 The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
 record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an
