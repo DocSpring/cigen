@@ -4,8 +4,8 @@ use crate::workflow::Job;
 
 impl Job {
     /// `runner.os` and `RUNNER_OS` for the job's runner labels: `Windows` when one is
-    /// `windows-*` (a self-hosted runner's `Windows` label included), `macOS` for `macos-*`,
-    /// otherwise `Linux`.
+    /// `windows-*` (a self-hosted runner's `Windows` label included), `macOS` for `macos-*` or
+    /// `xcode-*`, otherwise `Linux`.
     pub fn runner_os(&self) -> &'static str {
         let has = |prefix: &str| {
             self.runs_on
@@ -14,11 +14,34 @@ impl Job {
         };
         if has("windows") {
             "Windows"
-        } else if has("macos") {
+        } else if has("macos") || has("xcode-") {
             "macOS"
         } else {
             "Linux"
         }
+    }
+
+    /// `runner.arch` and `RUNNER_ARCH` for the job's runner labels, as GitHub's hosted runners
+    /// name them: `ARM64` for a `-arm` label (`ubuntu-24.04-arm`), a macOS label from 14 on
+    /// (`macos-latest`, `xcode-*`; not `macos-13`, a `-large` or an `-intel` one), or a
+    /// self-hosted runner's `ARM64` label; otherwise `X64`. mockci runs the job on its own host
+    /// either way.
+    pub fn runner_arch(&self) -> &'static str {
+        let arm = self.runs_on.iter().any(|label| {
+            let label = label.trim().to_ascii_lowercase();
+            let apple = label
+                .strip_prefix("macos-")
+                .or_else(|| label.strip_prefix("xcode-"));
+            label.ends_with("-arm")
+                || label == "arm64"
+                || apple.is_some_and(|rest| {
+                    rest != "13"
+                        && !rest.starts_with("13-")
+                        && !rest.ends_with("-large")
+                        && !rest.ends_with("-intel")
+                })
+        });
+        if arm { "ARM64" } else { "X64" }
     }
 }
 

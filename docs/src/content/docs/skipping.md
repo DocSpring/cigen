@@ -23,7 +23,7 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
    `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. An entry already there counts, even on a
    line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step.
-2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
+2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
@@ -55,7 +55,7 @@ The generated steps look like this (trimmed):
   uses: actions/cache/restore@v4
   with:
     path: .cigen/skip-cache/test
-    key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
+    key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
 - name: Skip job (cached)
   if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
   run: echo 'Job cache hit; skipping remaining steps.' && exit 0
@@ -726,9 +726,10 @@ job it needs, directly or through other jobs, that checks its own pass in the jo
 Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
 ```
 
-It's a warning, not an error: a job can download an artifact it doesn't depend on. A job with such a download that
-checks its own pass in the job never records it: with a `continue-on-error` download it could have passed on nothing,
-so it does its work on every run.
+It's a warning, not an error: a job can download an artifact it doesn't depend on. Under the planner, the gate never
+records the pass of a planned job that downloads from such a job: with a `continue-on-error` download it could have
+passed on nothing, so it does its work on every push until the planner plans the job it downloads from. A downloader
+that checks its own pass in the job never records it either, and does its work on every run.
 
 ## Jobs that need a job without inputs
 

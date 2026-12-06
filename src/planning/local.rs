@@ -177,12 +177,12 @@ pub fn plan_workflow(
             .filter(|_| !job.extra.contains_key("strategy"));
         let (verdict, key, runs_if, reason) = if let Some(reason) = running.get(id) {
             // A `skip: in_job` job checks its own pass once it has a runner, under a key that
-            // holds the runner's OS.
+            // holds the runner's OS and architecture.
             let in_job = reasons[id] == Some("`skip: in_job`");
             let key = hash_value
                 .as_ref()
                 .filter(|_| in_job && job.skip_flow)
-                .map(|hash| format!("job-skip-<runner.os>-{id}-{hash}"));
+                .map(|hash| format!("job-skip-<runner.os>-<runner.arch>-{id}-{hash}"));
             let reason = if key.is_some() {
                 format!(
                     "{reason}: it starts, then skips its steps if a pass is recorded under its key"
