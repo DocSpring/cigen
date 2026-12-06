@@ -61,7 +61,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   and with it no job's hash or definition changes (`tests/github_pass_store.rs`).
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
-  the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
+  the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run; the provider
+  declares the boolean `cigen_force` input on a planned workflow's `workflow_dispatch` trigger,
+  `planner/force_input.rs`). The GitHub provider generates the planner for a workflow with `skip: planner`
   (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest`; its run steps and the gate's say
   `shell: bash`, so a workflow's `defaults.run.shell` can't change them) hashes the planned jobs, looks each
   up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;

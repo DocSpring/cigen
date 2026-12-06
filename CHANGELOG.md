@@ -6,6 +6,10 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- A workflow with `skip: planner` and a `workflow_dispatch` trigger now declares the planner's `cigen_force` input
+  (boolean, off by default) on that trigger, beside the workflow's own inputs. The planner always read it, but with the
+  input undeclared, a manual run couldn't set it and actionlint rejected the workflow. A `cigen_force` the workflow
+  declares itself is kept, and no workflow gains a trigger.
 - The step that puts cigen on the runner adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` (where an
   install job's cigen lands) to the repository's `.git/info/exclude`, so a job step that fails on untracked files
   (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether

@@ -2,13 +2,19 @@
 # Source: cigen.yml
 # Regenerate with: cigen generate
 #
-name: CI
 on:
   merge_group: {}
   pull_request: {}
   push:
     branches:
     - main
+  workflow_dispatch:
+    inputs:
+      cigen_force:
+        description: Run every job, even one that passed before with the same inputs
+        type: boolean
+        default: false
+name: CI
 jobs:
   cigen_plan:
     runs-on: ubuntu-latest

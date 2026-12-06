@@ -4,6 +4,13 @@ provider: github
 workflows:
   ci:
     skip: planner
+    # A manual run gets a `cigen_force` input: cigen declares it, and `true` runs every job.
+    github:
+      on:
+        merge_group: {}
+        pull_request: {}
+        push: { branches: [main] }
+        workflow_dispatch: {}
     jobs:
       build:
         image: rust:latest
