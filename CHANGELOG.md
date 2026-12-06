@@ -20,6 +20,10 @@ Each release's section is its GitHub release notes.
   only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
+- When the planner fails, is cancelled, times out or never runs, `cigen_gate` warns that skipping was off for the run,
+  with a `::warning::` annotation and a note in the run's summary. Every job still runs and the gate still passes or
+  fails on their results alone, but a broken planner no longer goes unnoticed. On CircleCI, the setup job prints a
+  warning when `cigen plan` fails and the pipeline continues with every job.
 
 ### Install
 

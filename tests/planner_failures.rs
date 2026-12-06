@@ -391,3 +391,80 @@ fn the_planner_and_gate_keep_bash_under_a_default_shell() {
     green(&again);
     assert!(ran(&again).is_empty(), "{again}");
 }
+
+const WARN: &str = "Warn if the planner made no plan";
+const WARNING: &str = "::warning title=Skipping was off::cigen_plan made no plan for this run";
+
+/// The gate passes on the jobs' own results when the planner fails, but says skipping was off,
+/// with an annotation, so a broken planner doesn't go unnoticed. A planner that works, whether
+/// its plan runs jobs or skips them all, gets no warning.
+#[test]
+fn the_gate_warns_when_the_planner_made_no_plan() {
+    let breakages = [
+        (
+            "        cigen plan --github-hashes",
+            "        exit 3\n        cigen plan --github-hashes",
+        ),
+        (
+            "        cigen plan --github-decide",
+            "        exit 3\n        cigen plan --github-decide",
+        ),
+        ("  cigen_plan:\n", "  cigen_plan:\n    if: ${{ false }}\n"),
+    ];
+    for (from, to) in breakages {
+        let repo = fixture();
+        let mut sim = simulator(&repo);
+        let first = run(&mut sim, &push(&repo.commit("initial")));
+        green(&first);
+        assert!(!first.job("cigen_gate").ran(WARN), "{first}");
+        let skipped = run(&mut sim, &push(&repo.commit("again")));
+        green(&skipped);
+        assert!(ran(&skipped).is_empty(), "{skipped}");
+        assert!(!skipped.job("cigen_gate").ran(WARN), "{skipped}");
+
+        let sha = break_planner(&repo, from, to);
+        let broken = run(&mut sim, &push(&sha));
+        green(&broken);
+        assert_eq!(ran(&broken), PLANNED, "{to}\n{broken}");
+        let gate = broken.job("cigen_gate");
+        assert!(gate.ran(WARN), "{to}\n{broken}");
+        assert!(gate.step(WARN).log.contains(WARNING), "{to}\n{broken}");
+    }
+}
+
+/// A planner that times out made no plan either.
+#[test]
+fn the_gate_warns_when_the_planner_times_out() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+    let sha = break_planner(
+        &repo,
+        "  cigen_plan:\n",
+        "  cigen_plan:\n    timeout-minutes: 5\n",
+    );
+    sim.time_out_during("cigen_plan", "Plan the jobs");
+    let timed_out = run(&mut sim, &push(&sha));
+    green(&timed_out);
+    let gate = timed_out.job("cigen_gate");
+    assert!(gate.step(WARN).log.contains(WARNING), "{timed_out}");
+}
+
+/// A job that fails while the planner is broken still fails the gate: the warning never
+/// replaces the check.
+#[test]
+fn a_failing_job_still_fails_the_gate_when_the_planner_made_no_plan() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+    repo.write("tests/test.sh", "echo failing; exit 1\n");
+    let sha = break_planner(
+        &repo,
+        "        cigen plan --github-hashes",
+        "        exit 3\n        cigen plan --github-hashes",
+    );
+    let broken = run(&mut sim, &push(&sha));
+    let gate = broken.job("cigen_gate");
+    assert!(gate.ran(WARN), "{broken}");
+    assert_eq!(gate.result, Outcome::Failure, "{broken}");
+}
