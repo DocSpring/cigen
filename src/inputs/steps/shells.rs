@@ -2,7 +2,7 @@
 //! what cigen can't place.
 
 use super::{BACKSLASH, Walk};
-use crate::inputs::paths::{Place, ROOT, Shell, unquote};
+use crate::inputs::paths::{self, Place, ROOT, Shell, unquote};
 use crate::schema::Job;
 
 /// Variables that change what a step's shell runs before its script (`BASH_ENV`, `ENV`), where
@@ -13,11 +13,22 @@ const SHELL_VARIABLES: &[&str] = &[
 ];
 
 impl Walk<'_> {
-    /// Notes the job as unplaced for each of `keys` (an `env:` block's) that its shell reads.
-    pub(super) fn env_keys<'k>(&mut self, keys: impl IntoIterator<Item = &'k str>) {
-        for key in keys {
+    /// Notes the job as unplaced for each of `vars` (an `env:` block's names and values, None
+    /// for one that isn't a string) that its shell reads, or that names a program another
+    /// program runs (`RUSTC_WRAPPER`) set to one that may be in the project.
+    pub(super) fn env_vars<'k>(
+        &mut self,
+        vars: impl IntoIterator<Item = (&'k str, Option<&'k str>)>,
+    ) {
+        for (key, value) in vars {
             if SHELL_VARIABLES.contains(&key) {
                 self.unplaced.insert(format!("`{key}` set in an `env:`"));
+            }
+            let rooted = |text: &str| self.rules.rooted(text);
+            if !paths::wrapper_safe(key, value.unwrap_or(""), &rooted) {
+                self.unplaced.insert(format!(
+                    "`{key}`, a program another one runs, set in an `env:`"
+                ));
             }
         }
     }

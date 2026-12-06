@@ -211,10 +211,17 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
   where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). `PATH` may gain only
-  runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path outside the checkout), whether
-  the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
+  runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path under a system or home
+  directory), whether the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
   (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
-  lets a bare command name run a script. Anything outside the allow-list makes the job always run: a here-doc or a
+  lets a bare command name run a script. A `work` directory under a home directory (where GitHub's runners check out)
+  and a self-hosted runner's `_work` are refused however they're written (`$HOME/work/…`, `/home/runner//work/…`). A
+  variable that makes a program run another one (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CARGO_TARGET_<triple>_RUNNER` or
+  `_LINKER`, `CARGO_HOME`, and flags such as `RUSTFLAGS` and `GOFLAGS=-toolexec=…`) may name only a program by name or
+  one outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`): `RUSTC_WRAPPER=sccache` is
+  read, `RUSTC_WRAPPER=$W/check.sh` isn't. After a write to a file cigen can't name (`> "$T"`; `$GITHUB_OUTPUT` and its
+  kin are fine) or to one a program reads without being told (a `Makefile`, `.cargo/config.toml`, `Cargo.toml`,
+  `go.mod`, `package.json` and the like), only a command that runs nothing or a filter may follow. Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
   command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
@@ -290,12 +297,10 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash. The value itself is in the hash.
 - A `cd` in a script the step runs isn't seen.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
-  `node -e`, `perl -e`) isn't seen, nor a file one step writes and a later step runs, nor a write to a target cigen
-  can't see (`> "$T"`) that a later command runs. Put such logic in a script file the step names.
-- Some programs on the allow-list run a script a variable or a file names, and cigen doesn't see it: `RUSTC_WRAPPER`,
-  `CARGO_TARGET_<triple>_RUNNER` or `GOFLAGS` set in the step or in `env:`, and a configuration file the step writes
-  (`.cargo/config.toml`, a `Makefile`). The `PATH` check doesn't catch the checkout written another way either
-  (`$HOME/work/<repo>/<repo>`, `/home/runner/./work`, `//`, or a self-hosted runner's `_work` directory).
+  `node -e`, `perl -e`) isn't seen, nor a file one step writes and a later step runs. Put such logic in a script file
+  the step names.
+- A program can still run a script through a variable cigen doesn't list (`NODE_OPTIONS`, `PYTHONSTARTUP`) or a source
+  file the step writes and then builds, and a `PATH` directory that's a symbolic link into the checkout isn't seen.
 - A command that runs something in another directory through its own option (`sudo -D`, PowerShell's
   `Start-Process -WorkingDirectory`; only `env -C`, `make -C`, `git -C`, `pnpm -C` and `docker run -w` are handled)
   isn't seen. Declare the files it uses in `inputs`.

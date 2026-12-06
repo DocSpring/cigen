@@ -13,7 +13,19 @@ const ADVICE: &[(&str, &str)] = &[
     ),
     (
         "a change to `PATH`",
-        "Run the script by its path (`sh tools/check.sh`): only runner directories (`$HOME/…`, `$RUNNER_TEMP/…`, an absolute path outside the checkout) may join `PATH`.",
+        "Run the script by its path (`sh tools/check.sh`): only runner directories (`$HOME/…`, `$RUNNER_TEMP/…`, an absolute path under a system or home directory, never the checkout's `work` or `_work`) may join `PATH`.",
+    ),
+    (
+        "a program another one runs",
+        "Set it to a program by name (`RUSTC_WRAPPER=sccache`) or one outside the checkout: a program cargo, go or a compiler runs from the project is a script cigen can't see named. Run a project script by its path in the step instead.",
+    ),
+    (
+        "a write to a file cigen can't name",
+        "Write to a literal path, or to `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`: cigen can't tell what runs a file whose name it can't see.",
+    ),
+    (
+        "a write to a file a program reads unnamed",
+        "Commit the file instead of writing it in the step: `make`, cargo, go and npm read it without being told, and can run what it names.",
     ),
     (
         "a file the step wrote",
@@ -109,6 +121,9 @@ mod tests {
                 "a here-doc (`cat <<EOF`)",
                 "a command after a pipe that may run what it reads (`curl -sSf https://x | sh`)",
                 "`$APP`",
+                "a variable naming a program another one runs (`RUSTC_WRAPPER=$W/x.sh cargo`)",
+                "a command after a write to a file cigen can't name (`sh gen.sh`)",
+                "a command after a write to a file a program reads unnamed (`make`)",
             ]),
             "github",
         );
@@ -120,6 +135,9 @@ mod tests {
             "download a pinned file, check its checksum",
             "Name each script literally (`sh tools/check.sh`), or move the logic into a script file the step names.",
             "Write each directory as a path in the project, or as `${{ github.workspace }}/<path>`",
+            "Set it to a program by name",
+            "Write to a literal path",
+            "Commit the file instead",
         ] {
             assert!(warning.contains(advice), "{advice}: {warning}");
         }

@@ -2,15 +2,23 @@
 //! (`PATH="$PWD/tools:$PATH" run_me.sh`, or `echo "$GITHUB_WORKSPACE/tools" >> "$GITHUB_PATH"`
 //! for later steps) runs a script cigen never sees named. A change to `PATH` is read only when
 //! every entry is outside the project: `$PATH` itself, or a runner directory (`$HOME`,
-//! `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`) or an absolute path, with a plain rest.
+//! `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`) or an absolute path under a system root, with a plain
+//! rest. The checkout can be spelled many ways (`$HOME/work/<repo>/<repo>` on GitHub's hosted
+//! runners, `/home/runner//work/…`, a self-hosted runner's `_work` anywhere), so the path is
+//! read with `.` and doubled slashes dropped, and any `work` under the home directory or `_work`
+//! component is refused, as is an absolute path outside [`SYSTEM_ROOTS`].
 
 use crate::inputs::paths::ROOT;
 
 /// Variables an entry may start with: directories the runner sets, outside the checkout.
 const RUNNER_DIRECTORIES: &[&str] = &["HOME", "RUNNER_TEMP", "RUNNER_TOOL_CACHE"];
 
-/// Where the checkout lives on a runner, written out: an absolute path under one is the project.
-const CHECKOUTS: &[&str] = &["/home/runner/work", "/__w", "/github/workspace"];
+/// The roots an absolute entry may start under: system and home directories. A runner's
+/// checkout is elsewhere (`/__w`, `/github/workspace`, a self-hosted runner's own directory), or
+/// under a home directory's `work`, which [`entry`] refuses.
+const SYSTEM_ROOTS: &[&str] = &[
+    "usr", "opt", "bin", "sbin", "snap", "nix", "root", "home", "Users", "Library",
+];
 
 /// Whether `value` (a `PATH` value, or a line for `$GITHUB_PATH` with `single`) only adds
 /// directories outside the project, `rooted` reading the workspace's spellings as [`ROOT`].
@@ -54,15 +62,52 @@ fn entry(part: &str, rooted: &dyn Fn(&str) -> String) -> bool {
             rest
         }
         None if part.starts_with('/') => {
-            if CHECKOUTS.iter().any(|checkout| part.starts_with(checkout)) {
+            let components = components(part);
+            let root = components.first().copied().unwrap_or("");
+            if !SYSTEM_ROOTS
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(root))
+            {
+                return false;
+            }
+            // `/home/<user>/work`, `/Users/<user>/work`: a hosted runner's checkouts.
+            let under_home = ["home", "Users"]
+                .iter()
+                .any(|home| home.eq_ignore_ascii_case(root));
+            if under_home && components.get(2).is_some_and(|dir| is_work(dir)) {
                 return false;
             }
             part
         }
         None => return false,
     };
-    rest.chars()
+    if !rest
+        .chars()
         .all(|c| c.is_ascii_alphanumeric() || "_-./+@".contains(c))
+    {
+        return false;
+    }
+    let components = components(rest);
+    // `$HOME/work/<repo>/<repo>` is the checkout on GitHub's hosted runners.
+    let home = part.starts_with("$HOME") || part.starts_with("${HOME}");
+    if home && components.first().is_some_and(|dir| is_work(dir)) {
+        return false;
+    }
+    !components
+        .iter()
+        .any(|dir| dir.eq_ignore_ascii_case("_work"))
+}
+
+/// The directories of `path`, without empty ones (`//`) or `.`.
+fn components(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|dir| !dir.is_empty() && *dir != ".")
+        .collect()
+}
+
+/// `work`, in any case: a runner's work directory (macOS reads names case-insensitively).
+fn is_work(dir: &str) -> bool {
+    dir.eq_ignore_ascii_case("work")
 }
 
 #[cfg(test)]
@@ -79,6 +124,11 @@ mod tests {
             "\"${HOME}/.local/bin:$PATH\"",
             "$RUNNER_TOOL_CACHE/go/bin:$PATH",
             "/usr/local/go/bin:$PATH",
+            "/opt/hostedtoolcache/node/bin:$PATH",
+            "/root/.cargo/bin:$PATH",
+            "/home/runner/.local/bin:$PATH",
+            "$HOME/go/bin:$PATH",
+            "/Users/runner/.cargo/bin:$PATH",
         ] {
             assert!(safe(value, false, &rooted), "{value}");
         }
@@ -94,6 +144,19 @@ mod tests {
             "$HOME/../runner/work/x/tools:$PATH",
             "/home/runner/work/x/x/tools:$PATH",
             "$X:$PATH",
+            "$HOME/work/x/x/tools:$PATH",
+            "${HOME}/./work/x/x/tools:$PATH",
+            "$HOME//Work/x/x/tools:$PATH",
+            "/home/runner//work/x/x/tools:$PATH",
+            "/home/runner/./work/x/x/tools:$PATH",
+            "/Users/runner/work/x/x/tools:$PATH",
+            "/opt/actions-runner/_work/x/x/tools:$PATH",
+            "$HOME/actions-runner/_work/x/x/tools:$PATH",
+            "$RUNNER_TEMP/../_work/x:$PATH",
+            "/__w/x/x/tools:$PATH",
+            "/github/workspace/tools:$PATH",
+            "/builds/x/tools:$PATH",
+            "//home/runner/work/x/x/tools:$PATH",
         ] {
             assert!(!safe(value, false, &rooted), "{value}");
         }

@@ -1215,8 +1215,14 @@ What the code does today, checked against the code in December 2026. Where cigen
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
    `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, a change to `PATH` or a
-   `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths outside the
-   checkout may join it, `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), a program that runs what it's
+   `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
+   home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
+   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), a variable that makes a program run another one set to
+   anything but a program by name or one outside the checkout, or named without a value (`strict/wrappers.rs`:
+   `RUSTC_WRAPPER`, `CC`, `CARGO_TARGET_<triple>_RUNNER`, `RUSTFLAGS`, `GOFLAGS` and others; in `$GITHUB_ENV` and
+   `env:` too), any command but one that runs nothing or a filter after a write to a target cigen can't name or to a
+   file a program reads unnamed (`Makefile`, `.cargo/config.toml`, `go.mod`, `package.json`: `strict/written.rs`), a
+   program that runs what it's
    given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
    `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
    so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
@@ -1246,10 +1252,9 @@ What the code does today, checked against the code in December 2026. Where cigen
    hashed. A `cd` in a script the step runs isn't seen, nor a command that runs in another directory through its own
    option (`sudo -D`, `Start-Process -WorkingDirectory`), nor inline interpreter code that builds a script's path
    (`python3 -c "os.system('sh tools/' + 'x.sh')"`, `node -e`, `perl -e`), nor a file one step writes and a later step
-   runs, nor a write to a target cigen can't see (`> "$T"`) that a later command runs, nor a variable or file that makes
-   an allowed program run a script (`RUSTC_WRAPPER`, `CARGO_TARGET_<triple>_RUNNER`, `GOFLAGS`, a step-written
-   `.cargo/config.toml` or `Makefile`), nor the checkout on `PATH` written another way (`$HOME/work/<repo>/<repo>`,
-   `/./`, `//`, a self-hosted runner's `_work`; follow-ups in #244), and a `cd` through a symbolic link is followed by
+   runs, nor a variable cigen doesn't list that makes a program run a script (`NODE_OPTIONS`, `PYTHONSTARTUP`), nor a
+   source file the step writes and then builds, nor a `PATH` directory that's a symbolic link into the checkout, and a
+   `cd` through a symbolic link is followed by
    name, not to where the link points (a `..` after one is unplaced, but a link the job creates itself isn't seen).
    Image tags (`rust:latest`) resolve to the digest their registry gives when the job hashes
    (`src/hashing/floating/image.rs`), with these limits: the job pulls its image before its hash step asks, so a tag

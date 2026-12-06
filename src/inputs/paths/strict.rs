@@ -13,6 +13,7 @@ mod expansions;
 mod lex;
 mod path_var;
 mod programs;
+mod wrappers;
 mod written;
 
 use super::Rules;
@@ -20,6 +21,8 @@ use super::moves::{
     CHANGES_DIRECTORY, Move, changes_directory_otherwise, directory_move, sets_errexit,
 };
 use lex::{Kind, Token};
+
+pub(in crate::inputs) use wrappers::safe as wrapper_safe;
 
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
@@ -102,6 +105,7 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         windows,
         rules,
         written: Vec::new(),
+        unseen_write: None,
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -147,6 +151,9 @@ struct Parser<'a> {
     rules: &'a Rules,
     /// Files the step wrote, by name (`written`)
     written: Vec<String>,
+    /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
+    /// reads without being told. After one, only a command that runs nothing may follow.
+    unseen_write: Option<&'static str>,
 }
 
 impl Parser<'_> {

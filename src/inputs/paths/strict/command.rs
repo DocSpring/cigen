@@ -224,6 +224,9 @@ impl Parser<'_> {
         if context == Context::Piped && !programs::reads_piped(&name, rest) {
             return Err(("a command after a pipe that may run what it reads", at));
         }
+        if let Some(why) = self.after_unseen_write(&name) {
+            return Err((why, at));
+        }
         if self.runs_written(&name, rest, &redirects) {
             return Err((
                 "a file the step wrote, run or read by a command that may run it",

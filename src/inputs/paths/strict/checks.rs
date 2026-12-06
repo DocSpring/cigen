@@ -6,6 +6,7 @@ use super::Refusal;
 use super::env_files;
 use super::lex::Word;
 use super::path_var;
+use super::wrappers;
 
 /// Command words that start a construct the grammar doesn't read, or change how later commands
 /// run (an alias or trap can hold a move; `shopt` and `set -o` change what a pipe or a word
@@ -91,6 +92,14 @@ pub(super) fn check_words(
             || value == "PATH";
         if changes_path {
             return Err(("a change to `PATH` that may name a project directory", at));
+        }
+        // A program another program runs (`RUSTC_WRAPPER`, `GOFLAGS=-toolexec=…`), named or
+        // set to anything but programs outside the project.
+        let changes_program = (wrappers::names_a_program(name)
+            && !(text.contains('=') && wrappers::safe(name, value, rooted)))
+            || wrappers::names_a_program(value);
+        if changes_program {
+            return Err(("a variable naming a program another one runs", at));
         }
         if STARTUP_VARIABLES.contains(&name) || STARTUP_VARIABLES.contains(&value) {
             return Err((

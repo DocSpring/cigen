@@ -238,7 +238,7 @@ pub(super) fn trusted(name: &str) -> bool {
 }
 
 /// Whether `word` is one of the files GitHub gives a step for its summary and outputs, quoted.
-fn runner_file(word: &Word) -> bool {
+pub(super) fn runner_file(word: &Word) -> bool {
     !word.split
         && word.expansions.len() == 1
         && ["GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_STATE"]
