@@ -7,15 +7,15 @@
 //!   cigen can't resolve) can't run its cigen build, so it can't skip: `cigen generate` refuses
 //!   such a job's inputs. With the release install, every run can, except on Windows when the
 //!   release replay models has no Windows build (before 0.2.1).
-//! - A job whose `github:` block has an `if:`, and every job that needs it, is left out: replay
-//!   can't evaluate the condition, and many (pull requests only, tags only) never hold on a push.
+//! - A job whose `github:` block has an `if:` that's false on a push (pull requests only, tags
+//!   only), or that replay can't tell (`github.actor`, a job's outputs), is left out, with every
+//!   job that needs it. One that holds on every push (`github.event_name != 'pull_request'`)
+//!   counts.
 
 use crate::schema::{
     CigenConfig, Job, Platform, RunnerOs, build_platform, can_run_build, matrix_entries,
     runner_platforms,
 };
-use serde_yaml::Value;
-use std::collections::BTreeMap;
 
 /// A job's runs on one push: `count` in all, `no_cigen` of them on a runner that can't run the
 /// cigen their skip steps would get, and `unresolved` on a runner cigen can't resolve (an
@@ -160,44 +160,6 @@ pub fn instances(config: &CigenConfig, job_id: &str) -> anyhow::Result<Vec<Insta
             })
         })
         .collect()
-}
-
-/// Jobs that don't run on a push to the branch as far as replay can tell, with why: those whose
-/// `github:` block has an `if:`, and every job that needs one of them, directly or not.
-pub fn left_out_jobs(config: &CigenConfig) -> BTreeMap<String, String> {
-    let mut left_out: BTreeMap<String, String> = config
-        .jobs
-        .iter()
-        .filter_map(|(id, job)| {
-            let condition = job.github.as_ref()?.get("if")?;
-            let text = match condition {
-                Value::String(text) => text.clone(),
-                other => serde_yaml::to_string(other)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string(),
-            };
-            Some((
-                id.clone(),
-                format!("its `if: {text}` may not hold on a push"),
-            ))
-        })
-        .collect();
-    loop {
-        let more: Vec<(String, String)> = config
-            .jobs
-            .iter()
-            .filter(|(id, _)| !left_out.contains_key(*id))
-            .filter_map(|(id, job)| {
-                let need = job.needs.iter().find(|need| left_out.contains_key(*need))?;
-                Some((id.clone(), format!("it needs `{need}`, which is left out")))
-            })
-            .collect();
-        if more.is_empty() {
-            return left_out;
-        }
-        left_out.extend(more);
-    }
 }
 
 #[cfg(test)]

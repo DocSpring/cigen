@@ -124,7 +124,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   It counts only what generated CI could skip: GitHub workflows whose `on` runs them on every push to the replayed
   branch (`src/replay/triggers.rs`: path filters, tags only, other branches and no `push` are left out and listed,
   unless named with `--workflow`), and jobs with a skip flow (`cigen::skip_flow`). A job whose `github:` block has an
-  `if:`, and every job that needs it, is left out and listed (`src/replay/runs.rs`). Each instance of a cigen
+  `if:` that's false on a push, or that replay can't tell (`src/replay/push_condition.rs` reads it as a push to the
+  replayed branch whose jobs pass: `github.event_name`, `github.ref`, `pull_request` null, status functions, string
+  functions; `github.actor`, job outputs and `vars` can't be told), and every job that needs it, is left out and listed
+  (`src/replay/left_out.rs`; a cigen `matrix:` job's `if:` is read per instance after its values are filled in, and an
+  instance left out takes out the jobs that need it). In a `skip: planner` workflow a job that would skip counts as ran when a running job needs it,
+  or one the planner leaves out does (`src/replay/planner.rs`, from `cigen plan`'s `plan_workflow`, matching
+  its generated names to replay's config ids, so jobs in a subdirectory or a stage count). A job left out for its `if:`
+  counts as never running, so never passing, and is still planned there: it runs its needs on every push. A workflow
+  replay can't read as the planner would (a config `cigen generate` refuses) counts every run at that commit as ran,
+  with a note in the report (`src/replay/notes.rs`). Under
+  `skip: in_job` each job checks its own pass. Each instance of a cigen
   `matrix:` job counts as a job of its own, hashed with its entry, a GitHub `strategy.matrix` job counts one run per entry
   (dimensions, `include` and `exclude` worked out as GitHub does; one from an expression counts as one and is named),
   and a run that can't run the cigen its skip steps would get never skips (`runs::CigenSource`, with
@@ -375,7 +385,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. `cigen replay` asks the same function. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -417,7 +427,7 @@ What the code does today, checked against the code in December 2026. Where cigen
       release's `.sha256`, and puts it on `PATH`; a checksum mismatch fails the job. `cigen_install: { job: <id> }`
       instead makes every other job in that workflow `need` that job and take cigen from the `cigen-bin` artifact it
       uploads. The job must exist and share a workflow with the jobs that skip. Only a job whose every run is on the
-      install job's platform takes it (`cigen::planning::install_job`, which `cigen plan --local` shares, with
+      install job's platform takes it (`cigen::planning::install_job`, which `cigen plan` shares, with
       `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one; `${{ matrix.<key> }}` in a runner
       is filled in per entry, a nested key included (`matrix.platform.runs-on`), keys ignoring case or indexed
       (`matrix['os']`), a list value becoming that many labels; a map value, a group named by an expression without
@@ -751,9 +761,21 @@ What the code does today, checked against the code in December 2026. Where cigen
   marked as always running, each cigen matrix instance counts as a job, a GitHub matrix counts its entries (Windows
   entries skip too; one from an expression counts as one and says so), without a Windows release (before 0.2.1) Windows
   runs always run, with an install job a run on another OS or architecture, or any but a Linux run when the install
-  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no entries none), a job with an `if:`
-  and the jobs that need it are left out, and a nested matrix runner resolves per entry while a compound one never
-  skips.
+  job's platform can't be told, always runs, a container job counts every entry of its matrix (and a matrix with no
+  entries none), and a nested matrix runner resolves per entry while a compound one never skips.
+- `tests/replay_needs_and_if.rs`: a job whose need always runs always runs, a job with an `if:` that's false on a push
+  or can't be told and the jobs that need it are left out, one whose `if:` holds on every push counts, and under the
+  planner a job that a running job needs, or that one the planner leaves out needs, runs, while under `skip: in_job` it
+  still skips.
+- `tests/artifact_from_skipping_job.rs`: `cigen generate` warns once when a job downloads artifacts from a job it
+  needs, directly or two levels up, that skips its own steps (`skip: in_job`), and not under `skip: planner` unless the
+  planner leaves that job out (a GitHub `strategy.matrix`, a Windows runner, `if: always()`); the action's name in any
+  case.
+- `tests/replay_left_out_stages.rs`: a job in a stage that needs the stage of a job left out for its `if:` is left
+  out too.
+- `tests/replay_planner_closure.rs`: under `skip: planner`, replay runs a job when a job that needs it runs, for a job
+  in a subdirectory and one in a stage, and on every push when a job it leaves out for its `if:` needs it (one false on
+  a push, one it can't tell, either way round, and a matrix instance whose `if:` is false once filled in).
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
   hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against

@@ -2,6 +2,7 @@
 use anyhow::Result;
 use cigen::plugin::protocol::*;
 
+mod artifacts;
 mod context;
 mod hash_step;
 mod install;
