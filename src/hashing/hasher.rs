@@ -191,6 +191,31 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             ));
         }
 
+        // The actions cigen writes into the job's generated steps (`crate::actions`), so a pin
+        // bump reruns the jobs that use it.
+        let module_entries: Vec<&str> = derived
+            .config
+            .iter()
+            .filter(|(label, _)| label.starts_with("module:"))
+            .map(|(_, json)| json.as_str())
+            .collect();
+        let github = config.providers.iter().any(|provider| provider == "github");
+        let pins = crate::actions::used_by(crate::actions::ALL, github, &module_entries);
+        for (_, uses, _) in &pins {
+            hasher.update(b"\0action-pin\0");
+            hasher.update(uses.as_bytes());
+        }
+        if !pins.is_empty() {
+            let named: Vec<String> = pins
+                .iter()
+                .map(|(_, uses, tag)| format!("`{}` {tag}", uses.split('@').next().unwrap_or(uses)))
+                .collect();
+            also_hashed.push(format!(
+                "the actions cigen writes for it: {}",
+                named.join(", ")
+            ));
+        }
+
         // What each floating pin resolves to now: a new release changes the hash.
         let mut node_releases = std::collections::BTreeMap::new();
         let mut release_outputs = std::collections::BTreeMap::new();

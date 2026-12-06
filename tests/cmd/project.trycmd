@@ -29,9 +29,10 @@ Also hashed:
   cigen [..]
   the job's definition (workflows.ci.jobs.test)
   the settings of workflow `ci`
+  the actions cigen writes for it: `actions/checkout` v7.0.1
   image `rust:latest` (sha256:0000000000000000000000000000000000000000000000000000000000000000, the digest its registry gives now)
 
-Hash: 5b44ec82960e34de9a073b9136b9ef5dc49aca64aaa12373dd10c780d47fadc7
+Hash: 2e33b18a39fd63d109bae01c13178902f78c88c45b8be2fc7935765dfcc4f2f9
 
 ```
 
@@ -92,11 +93,12 @@ $ cigen explain test --format json
     "cigen [..]",
     "the job's definition (workflows.ci.jobs.test)",
     "the settings of workflow `ci`",
+    "the actions cigen writes for it: `actions/checkout` v7.0.1",
     "image `rust:latest` (sha256:0000000000000000000000000000000000000000000000000000000000000000, the digest its registry gives now)"
   ],
   "runs_matrix": false,
   "matrix_entry": null,
-  "hash": "5b44ec82960e34de9a073b9136b9ef5dc49aca64aaa12373dd10c780d47fadc7"
+  "hash": "2e33b18a39fd63d109bae01c13178902f78c88c45b8be2fc7935765dfcc4f2f9"
 }
 
 ```

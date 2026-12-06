@@ -1413,15 +1413,14 @@ its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that
 
 ### Actions pinned to commits
 
-- One table in the GitHub provider names every action cigen writes itself (checkout, the skip cache's restore and
-  save, the artifact steps the install job uses): the full commit SHA, with the release tag beside it
-  (`actions/checkout@<sha> # <tag>` in the generated output, written as a YAML comment). Modules keep their own pins
-  and move into the same table, so one place lists every action cigen emits.
-- Renovate (or Dependabot) keeps the table current, from the tag in the comment, with a 7-day cooldown
-  (`minimumReleaseAge`, or Dependabot's `cooldown`), so a release that's withdrawn within a week never lands.
-- A test generates every fixture and fails on any `uses:` cigen wrote that isn't a full commit SHA. A user's own
-  `uses:` stays as written: cigen doesn't rewrite them, and zizmor on the user's side reports them.
-- Users update pins by upgrading cigen: a cigen release carries the table it was tested with.
+Built (#32 part 1; STATUS.md has the details): one table, `src/actions/action.yml`, pins every action cigen writes,
+Dependabot keeps it current with a 7-day cooldown, a fixture test refuses an unpinned one, and each job's hash covers
+the pins its steps use. Planned (#32 part 2): a config that pins or replaces an entry
+(`github: { actions: { <role>: owner/repo@ref } }`), with the ref in the hash of each job that uses it (a tag or branch
+resolved like a user's `uses:`), and two guards against a replacement that could make a false skip: with a replaced
+checkout, the hash step checks that `HEAD` is `$GITHUB_SHA` and the tree is clean before hashing, and with a replaced
+cache restore, the skip step checks that the restored marker holds the job's hash
+([design](https://github.com/DocSpring/cigen/issues/32#issuecomment-7465345289)).
 
 ### Checkouts that don't keep the token
 

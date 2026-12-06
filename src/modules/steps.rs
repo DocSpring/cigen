@@ -6,9 +6,9 @@ use serde_yaml::Value;
 use std::collections::BTreeMap;
 
 /// `actions/cache` v6.1.0, and its `restore` and `save` halves.
-pub const CACHE: &str = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
-pub const CACHE_RESTORE: &str = "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
-pub const CACHE_SAVE: &str = "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+pub const CACHE: &str = crate::actions::CACHE;
+pub const CACHE_RESTORE: &str = crate::actions::CACHE_RESTORE;
+pub const CACHE_SAVE: &str = crate::actions::CACHE_SAVE;
 
 /// A run step named `name`.
 pub fn run(name: &str, command: impl Into<String>) -> Step {

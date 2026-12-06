@@ -40,7 +40,7 @@ in GitHub's cache:
       --cache .cigen/cache/file-hashes.json
 - name: Restore skip cache
   id: job_skip_cache
-  uses: actions/cache/restore@v4
+  uses: actions/cache/restore@<commit> # v6.1.0
   with:
     path: .cigen/skip-cache/test
     key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
