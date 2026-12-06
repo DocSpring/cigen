@@ -83,7 +83,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   all against `crates/s3fake` (s3s, with SigV4 checks and a read key that can't write).
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, through a left-out job whose own `if` decides for
-  itself when a running job needs it (`decide::running`), with reasons in
+  itself when a running job needs it (`decide::running`; not one that runs only on `failure()` or `cancelled()`, whose
+  edges the provider leaves out of `--needs`), with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run; the provider
   declares the boolean `cigen_force` input on a planned workflow's `workflow_dispatch` trigger,
   `planner/force_input.rs`). The GitHub provider generates the planner for a workflow with `skip: planner`
@@ -171,7 +172,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   provider's own path (`orchestrator::expand_instances`, the modules, `config_to_proto`), the planned set from
   `cigen::planning::unplanned_reason`, which the GitHub provider now calls too (with the job-condition parsing in
   `cigen::planning::condition`), and the hashes from `job_hashes`, as `--github-hashes`. Each job is `looks_up` its key
-  (with the planned jobs that need it as `runs_if`, through any job whose own `if` decides for itself, as
+  (with the planned jobs that need it as `runs_if`, through any job whose own `if` decides for itself but for one
+  that runs only on `failure()` or `cancelled()`, as
   `decide::running` closes the plan), `runs` (with the reason: never planned, can't hash, or a job that
   always runs needs it, closed under `needs`, or a workflow that runs only on `schedule`), or `decides_itself`; never
   "skips". Keys come from `cigen::planning::pass_key`, which the provider's lookups use too. A job with GitHub's own
@@ -526,7 +528,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     gate checks nothing out) sets `persist-credentials: false` unless the job's `checkout:` sets it
     (`setup.rs`, `checkout_options`), so the token isn't left in `.git/config` for later steps
     (`tests/checkout_credentials.rs` checks every fixture workflow). The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. A job with such a download records only when each of those jobs ran its steps (`plugins/provider-github/src/producers.rs`): one that may upload (an `actions/upload-artifact` step or a command) outputs `cigen_ran` (its skip condition), the gate requires `needs.<job>.outputs.cigen_ran == 'true'` for a planned downloader (`Planning::needs_passed`), and an in-job downloader's record and save steps require it of its direct needs (`producers::guard_record`). One it can't read (a GitHub matrix, or a producer reached only through another job for an in-job downloader) means it never records (known problem 50), and the gate writes no record step for it (`Planning::records`). In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. A download that names a fixed artifact with no `if`, `continue-on-error` or other option fails when the artifact is missing, so it needs nothing more (`cigen::planning::may_pass_on_nothing`, `src/planning/downloads.rs`). A job with any other download records only when each of those jobs ran its steps (`plugins/provider-github/src/producers.rs`): one that may upload (any action but `actions/checkout`, `actions/download-artifact`, `actions/cache*` and `actions/setup-*`, or a command) outputs `cigen_ran` (its skip condition) when a downloader reads it, the gate requires `needs.<job>.outputs.cigen_ran == 'true'` for a planned downloader (`Planning::needs_passed`), and an in-job downloader's record and save steps require it of its direct needs (`producers::guard_record`). One it can't read (a GitHub matrix, or a producer reached only through another job for an in-job downloader) means it never records (known problem 50), and the gate writes no record step for it (`Planning::records`). In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -978,8 +980,15 @@ What the code does today, checked against the code in December 2026. Where cigen
   same commit runs it again. When the producer ran, the downloader records (`needs.build.outputs.cigen_ran`), skips
   with it, with a plain download too and on an unrelated commit, and reruns when the producer's input changes. A job
   without a download still records; a planned producer, a `failure()` producer, the `cigen_install` job (no skip
-  flow) and a producer that uploads nothing don't count, and an upload in a command does; a producer behind another
-  job, or a GitHub matrix, means it never records.
+  flow) and a producer that uploads nothing don't count, and an upload in a command or a third-party action does; a
+  producer behind another job, or a GitHub matrix, means it never records. A plain download behind either records
+  all the same, and skips with its producer (its download fails if the producer uploaded nothing).
+- `tests/strict_download_records.rs` (#284 recheck): a plain download (a named artifact, no `if` or
+  `continue-on-error`) behind a producer that checks its own pass in the job and that the downloader can't read (one
+  reached through another job, by default and under the planner; a GitHub matrix, from the generated workflow) records
+  and skips with it on the same commit and an unrelated one. A job the planner always runs that needs a `failure()`
+  job doesn't make the jobs behind it run. Unit tests: `src/planning/downloads.rs` (which downloads may pass on
+  nothing), `planning::local` (`a_failure_job_runs_nothing_it_needs`).
 - `tests/status_job_in_job_record.rs`: a job whose own `if` decides for itself and checks its own pass in the job
   (`skip: in_job`, or a `failure()` job under the planner) records only when every job it needs succeeded
   (`SkipFlow::record_only_when_needs_succeeded`: `!contains(needs.*.result, …)` for `failure`, `cancelled` and
@@ -1388,12 +1397,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     looks a pass up before the job has a runner, so the key can't name the architecture the job lands on. The fix is
     to name the architecture in the labels or `runner_platform` (`linux-x64`). CircleCI hashes the `resource_class`,
     so only a self-hosted resource class served by both architectures has the same problem there.
-50. On GitHub, a downloader behind a job that checks its own pass in the job and that it can't read never records its
-    pass: a GitHub `strategy.matrix` producer (its instances share one set of outputs, so `cigen_ran` says nothing),
-    or, for a downloader that checks its own pass in the job, a producer it reaches only through another job
-    (GitHub's `needs` names only direct needs). It runs on every push, and when the producer finds its pass a plain
-    download fails. `GITHUB_ARTIFACT_FROM_SKIPPING_JOB` warns. `cigen replay` doesn't model which downloaders record,
-    so it overstates their skips (#285). Let the planner plan the producer, or name it in `needs`.
+50. On GitHub, a downloader whose download may pass on nothing (`continue-on-error`, an `if`, a `pattern`...) behind a
+    job that checks its own pass in the job and that it can't read never records its pass: a GitHub `strategy.matrix`
+    producer (its instances share one set of outputs, so `cigen_ran` says nothing), or, for a downloader that checks
+    its own pass in the job, a producer it reaches only through another job (GitHub's `needs` names only direct
+    needs). It runs on every push. `GITHUB_ARTIFACT_FROM_SKIPPING_JOB` warns. `cigen replay` doesn't model which
+    downloaders record, so it overstates their skips (#285). Let the planner plan the producer, or name it in
+    `needs`.
 
 ## Next
 

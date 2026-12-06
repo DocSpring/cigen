@@ -78,7 +78,9 @@ pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
 /// The jobs that run: those the planner doesn't plan, the planned ones the plan runs, and a job
 /// left out because its own `if` decides for itself (in neither) when a running job needs it.
 /// Such a job runs whenever its `if` says so, so a running job that needs it may read what its
-/// own needs made (an artifact it passes on, an output): they run too, through it.
+/// own needs made (an artifact it passes on, an output): they run too, through it. One that runs
+/// only when something failed or was cancelled never runs on a green run: the provider leaves
+/// its edges out of `--needs`, so it makes nothing run.
 fn running<'a>(lookups: &'a Lookups, plan: &'a BTreeMap<String, Decision>) -> BTreeSet<&'a str> {
     let mut running: BTreeSet<&str> = lookups
         .always

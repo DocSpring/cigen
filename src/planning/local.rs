@@ -147,10 +147,19 @@ pub fn plan_workflow(
             }
         }
     }
+    // Not one that runs only when something failed or was cancelled: it never runs on a green
+    // run, so it makes nothing it needs run (as `cigen plan-github` leaves out its edges).
     let decides_itself = |id: &str| {
         reasons
             .get(id)
             .is_some_and(|reason| *reason == Some(SELF_DECIDED))
+            && !jobs.iter().any(|job| {
+                job.id == id
+                    && super::condition::configured_condition(job)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|own| super::condition::runs_only_on_failure_or_cancel(&own))
+            })
     };
     // A planned job runs if a job that needs it runs. So does a job whose own `if` decides for
     // itself, as far as the jobs it needs go: a running job that needs it may read what they

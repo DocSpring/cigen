@@ -7,6 +7,7 @@ use crate::install::{download_cigen_step, install_release_step, prepare_cigen_st
 use crate::scripts::StepScripts;
 use crate::setup::build_checkout_step;
 use anyhow::{Result, bail};
+use cigen::planning::condition::{configured_condition, runs_only_on_failure_or_cancel};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
@@ -226,7 +227,13 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
         ));
     }
     for job in planning.jobs {
-        for need in planning.needs(job) {
+        // A job that runs only when something failed or was cancelled never runs on a green run,
+        // so it makes nothing it needs run (`decide::running`): its edges stay out.
+        let failure_only = configured_condition(job)
+            .ok()
+            .flatten()
+            .is_some_and(|own| runs_only_on_failure_or_cancel(&own));
+        for need in planning.needs(job).into_iter().filter(|_| !failure_only) {
             args.push(format!(
                 "--needs {}",
                 shell_quote(&format!("{}={need}", job.id))

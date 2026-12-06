@@ -112,6 +112,30 @@ fn a_planned_job_runs_the_needs_of_a_job_that_decides_itself() {
     assert_eq!(plan["low"].reason, "`mid` needs it and runs");
 }
 
+/// A job that runs only when something failed never runs on a green run, so a job that always
+/// runs and needs it doesn't run what it needs.
+#[test]
+fn a_failure_job_runs_nothing_it_needs() {
+    let mut notify = job("notify", &["build"]);
+    notify.extra.insert("if".into(), "failure()".into());
+    let mut always = job("always", &["notify"]);
+    always.skip_flow = false;
+    let jobs = [job("build", &[]), notify, always];
+    let plan = plan_with(&jobs, &hashes(&jobs));
+    assert_eq!(plan["notify"].verdict, Verdict::DecidesItself);
+    assert_eq!(
+        plan["build"].verdict,
+        Verdict::LooksUp,
+        "{}",
+        plan["build"].reason
+    );
+    assert!(
+        plan["build"].runs_if.is_empty(),
+        "{:?}",
+        plan["build"].runs_if
+    );
+}
+
 #[test]
 fn an_in_job_job_checks_its_own_key_once_it_starts() {
     let mut own = job("own", &[]);

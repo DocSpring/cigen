@@ -761,18 +761,20 @@ runner, an `if: always()`: `cigen plan` says why) checks its own pass in the job
 job it needs, directly or through other jobs, that checks its own pass in the job:
 
 ```text
-Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
+Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs, or name `build` in `test`'s own `needs`, so it records its pass only when `build` ran its steps
 ```
 
-It's a warning, not an error: a job can download an artifact it doesn't depend on. On GitHub, a job that checks its own
-pass in the job and may upload artifacts (an `actions/upload-artifact` step, or a command) says whether it ran its
-steps, in a `cigen_ran` output. A job that downloads artifacts records its pass only when each such job it waits for
-ran: otherwise it ran on an empty download (with `continue-on-error`) and must run again. Under the planner, the gate
+It's a warning, not an error: a job can download an artifact it doesn't depend on. A download that names a fixed
+artifact, with no `if:` and no `continue-on-error`, fails when the artifact is missing, so a job that passes with it
+got the artifact. On GitHub, any other download (`continue-on-error`, an `if:`, a `pattern` or no `name`, a name
+that's an expression, another run's artifacts) may pass on nothing. For a job with one, each job it waits for that
+checks its own pass in the job and may upload artifacts (any action but a few that never upload, such as
+`actions/checkout`, or a command) says whether it ran its steps, in a `cigen_ran` output, and the downloader records its
+pass only when each one ran: otherwise it ran on an empty download and must run again. Under the planner, the gate
 reads every job the downloader waits for. A downloader that checks its own pass in the job reads only the jobs it
-needs directly, through GitHub's `needs`. A downloader behind such a job it can't read (a GitHub `strategy.matrix`,
-whose instances share one set of outputs, or one it reaches only through another job) never records: it runs on every
-push, and a plain download fails when that job skips. Let the planner plan the job it downloads from, or name it in
-`needs`.
+needs directly, through GitHub's `needs`. One behind such a job it can't read (a GitHub `strategy.matrix`, whose
+instances share one set of outputs, or one it reaches only through another job) never records, and runs on every push.
+Let the planner plan the job it downloads from, or name it in `needs`.
 
 ## Jobs that need a job without inputs
 

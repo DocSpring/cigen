@@ -215,6 +215,18 @@ fn a_producer_that_checks_its_own_pass_must_have_run_its_steps() {
             1,
         );
     assert!(record_if(&command).contains("cigen_ran"));
+    // So does any action but a few that never upload: a composite or third-party one may.
+    let action = config("", "").replace(
+        "          - uses: actions/upload-artifact@v4\n            with: { name: bin, path: out }\n",
+        "          - uses: some-org/upload-bin@v1\n",
+    );
+    assert!(record_if(&action).contains("cigen_ran"));
+    // A plain download fails when the artifact is missing, so it needs no `cigen_ran`.
+    let plain = config("", "").replace(PLAIN_FROM, PLAIN_TO);
+    assert!(!record_if(&plain).contains("cigen_ran"));
+    let repo = repo_with(&plain);
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(!workflow.contains("cigen_ran:"), "{workflow}");
 }
 
 #[test]

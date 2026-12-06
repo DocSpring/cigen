@@ -6,5 +6,5 @@
   `cancelled()`. The gate writes no record step for a planned job it can never record.
 - GitHub only: #273's fix (unreleased) left a planned downloader behind such a job never recording, so the next push ran
   it while that job skipped, and a plain download failed; it now records when that job ran. And the plan runs the
-  jobs behind a job it leaves out for its own `if` (`always()`) when a running job needs that job, so a downloader
-  reached through one finds its artifact.
+  jobs behind a job it leaves out for its own `if` (`always()`, not `failure()`) when a running job needs that job, so
+  a downloader reached through one finds its artifact.

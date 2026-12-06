@@ -295,7 +295,7 @@ pub(crate) fn render_job(
 
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {
-        crate::producers::add_ran_output(job, &flow, &mut job_map)?;
+        crate::producers::add_ran_output(job, &flow, &mut job_map, jobs, planning)?;
         steps.push(Value::Mapping(with_shell(shell, flow.record_step)));
         steps.push(Value::Mapping(flow.save_step));
     }

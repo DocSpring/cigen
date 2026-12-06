@@ -206,12 +206,17 @@ mod tests {
         )
     }
 
-    /// Planned `report`'s record clause, and whether the gate may record it at all.
+    /// Planned `report`'s record clause, and whether the gate may record it at all. Its
+    /// download names no artifact, so it may pass on nothing.
     fn report(build: JobDefinition) -> (Option<String>, bool) {
         let report = with_action(
             job("report", &["build"], "planner", true),
             "actions/download-artifact@v4",
         );
+        records(build, report)
+    }
+
+    fn records(build: JobDefinition, report: JobDefinition) -> (Option<String>, bool) {
         let jobs = [build, report];
         let planning = Planning::new(&jobs, None, "cigen_gate".into())
             .unwrap()
@@ -244,6 +249,16 @@ mod tests {
         build
             .extra
             .insert("strategy".into(), "matrix: { rust: [stable] }".into());
-        assert!(!report(build).1);
+        assert!(!report(build.clone()).1);
+        // A download of a named artifact fails when it's missing: it records all the same.
+        let mut named = job("report", &["build"], "planner", true);
+        named.steps.push(Step {
+            step_type: Some(StepType::Uses(UsesStep {
+                module: "actions/download-artifact@v4".into(),
+                with: [("name".to_string(), "bin".to_string())].into(),
+                ..UsesStep::default()
+            })),
+        });
+        assert_eq!(records(build, named), (None, true));
     }
 }

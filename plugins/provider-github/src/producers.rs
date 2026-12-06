@@ -1,14 +1,15 @@
 //! Jobs a downloader waits for that may upload nothing: they check their own pass in the job
 //! (`skip: in_job`, or a job the planner leaves out) and skip their steps when they find it.
-//! Each says whether it ran its steps (`cigen_ran`), and a downloader records its pass only when
-//! every such job it waits for did (#273, #279, #280): otherwise a `continue-on-error` download
-//! could let it pass on nothing.
+//! When one of the downloader's downloads can pass on nothing (`continue-on-error`...), each
+//! such job says whether it ran its steps (`cigen_ran`), and the downloader records its pass
+//! only when every one did (#273, #279, #280). A download that fails when its artifact is
+//! missing needs none of this: the downloader passing proves the artifact was there.
 
 use crate::planner::Planning;
 use crate::skip::SkipFlow;
 use anyhow::{Result, bail};
 use cigen::planning::condition::{configured_condition, runs_only_on_failure_or_cancel};
-use cigen::planning::downloads_artifacts;
+use cigen::planning::may_pass_on_nothing;
 use cigen::plugin::protocol::{JobDefinition, step::StepType};
 use serde_yaml::{Mapping, Value};
 
@@ -16,16 +17,25 @@ use serde_yaml::{Mapping, Value};
 /// `false` when it found its pass and skipped them.
 pub(crate) const RAN_OUTPUT: &str = "cigen_ran";
 
-/// Whether `job` may upload artifacts: an `actions/upload-artifact` step, or a step cigen
-/// expands (a command, a step group) that may hold one. An upload in a script goes unseen.
+/// Actions that never upload an artifact; any other action may (a composite or third-party
+/// action can call `actions/upload-artifact` itself).
+const NEVER_UPLOAD: [&str; 4] = [
+    "actions/checkout@",
+    "actions/download-artifact@",
+    "actions/cache",
+    "actions/setup-",
+];
+
+/// Whether `job` may upload artifacts: an action other than those that never do (among them
+/// `actions/upload-artifact`), or a step cigen expands (a command, a step group) that may hold
+/// one. An upload in a script goes unseen.
 pub(crate) fn may_upload(job: &JobDefinition) -> bool {
     job.steps.iter().any(|step| match &step.step_type {
         // GitHub reads an action's owner and name in any case.
-        Some(StepType::Uses(uses)) => uses
-            .module
-            .trim()
-            .to_ascii_lowercase()
-            .starts_with("actions/upload-artifact@"),
+        Some(StepType::Uses(uses)) => {
+            let module = uses.module.trim().to_ascii_lowercase();
+            !NEVER_UPLOAD.iter().any(|prefix| module.starts_with(prefix))
+        }
         Some(StepType::Custom(_)) => true,
         _ => false,
     })
@@ -37,13 +47,18 @@ pub(crate) fn reports_ran(job: &JobDefinition) -> bool {
     may_upload(job) && !job.extra.contains_key("strategy")
 }
 
-/// Adds `RAN_OUTPUT` to a job with skip flow `flow`, when it reports it.
+/// Adds `RAN_OUTPUT` to a job with skip flow `flow`, when a job in `jobs` reads it.
 pub(crate) fn add_ran_output(
     job: &JobDefinition,
     flow: &SkipFlow,
     job_map: &mut Mapping,
+    jobs: &[JobDefinition],
+    planning: Option<&Planning>,
 ) -> Result<()> {
-    if !reports_ran(job) {
+    let read = jobs.iter().any(|other| {
+        producers(other, jobs, planning).is_some_and(|ids| ids.contains(&job.id.as_str()))
+    });
+    if !read {
         return Ok(());
     }
     let outputs = job_map
@@ -68,14 +83,15 @@ pub(crate) fn add_ran_output(
 /// The jobs whose `RAN_OUTPUT` must be `true` before `job` records its pass: each job it waits
 /// for, directly or not, that may upload, checks its own pass in the job (a skip flow, and not
 /// planned), and doesn't run only on `failure()` or `cancelled()` (it skips on every green run,
-/// the only kind that records). Empty when `job` downloads nothing. `None` when one of them
-/// can't say (a GitHub matrix), so `job` never records.
+/// the only kind that records). Empty when none of `job`'s downloads can pass on nothing (or it
+/// downloads nothing). `None` when one of them can't say (a GitHub matrix), so `job` never
+/// records.
 pub(crate) fn producers<'a>(
     job: &JobDefinition,
     jobs: &'a [JobDefinition],
     planning: Option<&Planning>,
 ) -> Option<Vec<&'a str>> {
-    if !downloads_artifacts(job) {
+    if !may_pass_on_nothing(job) {
         return Some(Vec::new());
     }
     let mut found = Vec::new();
