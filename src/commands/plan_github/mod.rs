@@ -164,22 +164,28 @@ fn hashes(
     if let Some(name) = entries.keys().next() {
         bail!("`--github-matrix {name}=...` names no `--github-job`");
     }
-    let mut hashes = job_hashes(
+    let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(
         base_dir,
         config,
         &requests,
         &cigen::hashing::PipelineValues::default(),
-    )
-    .unwrap_or_else(|error| {
-        println!(
-            "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
-        );
-        Vec::new()
-    })
-    .into_iter();
+    ) {
+        Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
+        Ok(hashes) => bail!(
+            "cigen plan hashed {} jobs of {}: this is a cigen bug, please report it",
+            hashes.len(),
+            jobs.len()
+        ),
+        Err(error) => {
+            println!(
+                "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
+            );
+            jobs.iter().map(|_| None).collect::<Vec<_>>()
+        }
+    };
     let mut outputs = Vec::new();
-    for (name, id, _) in jobs {
-        let hash = match hashes.next() {
+    for ((name, id, _), hash) in jobs.into_iter().zip(hashes) {
+        let hash = match hash {
             Some(Ok(job_hash)) => {
                 // The releases the plan hashed, which the job then hashes and installs too.
                 if !job_hash.node_releases.is_empty() {
@@ -210,7 +216,7 @@ fn hashes(
                 );
                 super::unplanned::value(Some(super::unplanned::Reason::CantHash))
             }
-            None => super::unplanned::value(None),
+            None => super::unplanned::value(Some(super::unplanned::Reason::ConfigDidntLoad)),
         };
         outputs.push((format!("hash_{name}"), hash));
     }

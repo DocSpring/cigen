@@ -62,8 +62,8 @@ fn a_job_the_planner_didnt_plan_says_why_and_carries_on() {
         output,
         format!(
             "::notice title=cigen ran a job the planner didn't plan::job `test` ran because the \
-             planner didn't plan it: it couldn't hash the job (the planner's log says why). It \
-             records its pass under {own}.\n{own}\n"
+             planner didn't plan it: it couldn't hash the job (the planner's log says why). If \
+             it passes, it records under {own}.\n{own}\n"
         )
     );
 }

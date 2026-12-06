@@ -8,20 +8,24 @@
 pub enum Reason {
     /// It couldn't hash the job; its log says why.
     CantHash,
+    /// The config didn't load, so it planned no job.
+    ConfigDidntLoad,
 }
 
 impl Reason {
-    const ALL: [Self; 1] = [Self::CantHash];
+    const ALL: [Self; 2] = [Self::CantHash, Self::ConfigDidntLoad];
 
     fn slug(self) -> &'static str {
         match self {
             Self::CantHash => "cant-hash",
+            Self::ConfigDidntLoad => "config-didnt-load",
         }
     }
 
     fn says(self) -> &'static str {
         match self {
             Self::CantHash => "it couldn't hash the job (the planner's log says why)",
+            Self::ConfigDidntLoad => "the config didn't load (the planner's log says why)",
         }
     }
 }
@@ -40,7 +44,8 @@ pub fn value(reason: Option<Reason>) -> String {
 
 /// Why the planner didn't plan the job an `unplanned-…` value was given, as the end of "the
 /// planner didn't plan it: …"; `None` for a value that isn't unplanned. A reason this cigen
-/// doesn't know (a newer planner's) is shown as written.
+/// doesn't know (a newer planner's) is shown as written, but only if it's words of `a`–`z`: the
+/// value comes from outside, and the job prints it as a workflow command.
 pub fn reason_of(value: &str) -> Option<String> {
     let rest = value.strip_prefix("unplanned")?;
     if !(rest.is_empty() || rest.starts_with('-')) {
@@ -52,10 +57,13 @@ pub fn reason_of(value: &str) -> Option<String> {
         .take_while(|word| !word.is_empty() && !word.bytes().all(|b| b.is_ascii_digit()))
         .collect();
     let slug = words.join("-");
+    let readable = words
+        .iter()
+        .all(|word| word.bytes().all(|byte| byte.is_ascii_lowercase()));
     Some(
         match Reason::ALL.into_iter().find(|reason| reason.slug() == slug) {
             Some(reason) => reason.says().to_string(),
-            None if slug.is_empty() => "it gave no reason".to_string(),
+            None if slug.is_empty() || !readable => "it gave no reason".to_string(),
             None => format!("`{slug}`"),
         },
     )
@@ -80,6 +88,19 @@ mod tests {
             reason_of("unplanned-a-newer-reason-1-2").as_deref(),
             Some("`a-newer-reason`")
         );
+        assert_eq!(
+            reason_of(&value(Some(Reason::ConfigDidntLoad))).as_deref(),
+            Some("the config didn't load (the planner's log says why)")
+        );
+        // A reason is printed in a workflow command, so anything but lowercase words isn't.
+        for injected in [
+            "unplanned-x\n::error title=pwned::injected-1-2",
+            "unplanned-a%0A::error::b-1-2",
+            "unplanned-Upper-1-2",
+            "unplanned-a b-1-2",
+        ] {
+            assert_eq!(reason_of(injected).as_deref(), none, "{injected:?}");
+        }
         assert_eq!(reason_of("unplannedx-1"), None);
         assert_eq!(reason_of("3f9a0c"), None);
         assert_eq!(reason_of(""), None);

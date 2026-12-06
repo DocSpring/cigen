@@ -14,7 +14,7 @@ Each release's section is its GitHub release notes.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
 - A job the planner didn't plan says why: `cigen hash --expect` given the planner's `unplanned-…` value prints a
-  notice with the planner's reason (it couldn't hash the job), where it printed a warning that called the difference a
+  notice with the planner's reason (it couldn't hash the job, or the config didn't load), where it printed a warning that called the difference a
   cigen bug or blamed a moved image tag.
 
 ### Install

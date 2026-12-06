@@ -93,7 +93,7 @@ pub(super) fn expect_warning(
     if let Some(why) = super::super::unplanned::reason_of(expect) {
         return Some(format!(
             "::notice title=cigen ran a job the planner didn't plan::job `{job_id}` ran because \
-             the planner didn't plan it: {why}. It records its pass under {hash}."
+             the planner didn't plan it: {why}. If it passes, it records under {hash}."
         ));
     }
     (expect != hash).then(|| {
@@ -185,13 +185,13 @@ mod tests {
         assert_eq!(
             notice("unplanned-cant-hash-12-345"),
             "::notice title=cigen ran a job the planner didn't plan::job `test` ran because the \
-             planner didn't plan it: it couldn't hash the job (the planner's log says why). It \
-             records its pass under abc."
+             planner didn't plan it: it couldn't hash the job (the planner's log says why). If \
+             it passes, it records under abc."
         );
         assert_eq!(
             notice("unplanned-4821"),
             "::notice title=cigen ran a job the planner didn't plan::job `test` ran because the \
-             planner didn't plan it: it gave no reason. It records its pass under abc."
+             planner didn't plan it: it gave no reason. If it passes, it records under abc."
         );
     }
 
