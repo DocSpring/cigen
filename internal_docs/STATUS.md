@@ -833,6 +833,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   days), workspaces (layers from upstream jobs, none from a job that failed first), setup workflows that continue once
   with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
   what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
+- `tests/mockci_circleci_oidc.rs` and `crates/passstore/tests/circleci.rs`: mockci's `circleci run oidc get --v3`
+  against the reference store, the first step toward pass stores on CircleCI (cigen doesn't use one there yet; see
+  DIRECTION's "Pass stores on CircleCI"). `main`'s job records a trusted pass that a branch reads; a branch's record,
+  whatever its body says, goes to its own scope, so `main` at the same commit has no pass; only a checkout and a config
+  both from the default branch are trusted (not `main` checked out under a branch's config); a token whose checkout or
+  config comes from another repository (a fork build, even from the fork's `main`), another organization, or a project
+  the store doesn't serve is refused, and a job rerun with SSH may read but not record; nothing is trusted until the
+  project's default branch is set; projects, and a project and a GitHub repository, never share passes; a job's
+  `environment:` can't change its claims; a job's token ends with it; a fork build gets no token and no project
+  variables; and the command refuses claims other than `aud`, versions other than V3 and `--aud` with `--claims`, and
+  defaults the audience to the organization's id.
 - `tests/mockci_circleci_parallelism.rs`: a job with `parallelism` runs every step in each container, with its own
   `CIRCLE_NODE_INDEX` and `/tmp`; one failed container fails the job and blocks what requires it; a `save_cache` that
   fails partway stores nothing.

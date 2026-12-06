@@ -2,6 +2,8 @@
 //! from the caller's OIDC token, never from its body:
 //!
 //! - **trusted:** a `push` to the repository's default branch, or to a ref listed as trusted;
+//!   on CircleCI, a job whose checkout and config (`checkout-ref`, `config-ref`) both come from
+//!   the project's default branch;
 //! - **ref:** every other run, each ref in its own scope (`refs/pull/1/merge`).
 //!
 //! A repository whose default branch the store hasn't been told has no trusted scope until it
@@ -12,12 +14,16 @@
 //!
 //! A lookup reads the caller's own scope, then trusted. A record goes to the caller's own scope
 //! only, so a pull request reads `main`'s passes but `main` never reads a pull request's. Only
-//! the events in `RECORDING_EVENTS` may record. Repositories are told apart by `repository_id`,
-//! never by name.
+//! the events in `RECORDING_EVENTS` may record (a CircleCI token names no event, so any CircleCI
+//! job may, into its own scope). Repositories are told apart by `repository_id`, CircleCI projects
+//! by `project-id`, never by name. A CircleCI token carries no commit, so its passes have no `sha`.
 
 use crate::http::{Request, Response};
 use crate::tokens::Tokens;
-use cigen_mockci::OidcClaims;
+use caller::Caller;
+pub use caller::{CircleciProject, Repository};
+
+mod caller;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,11 +64,12 @@ impl Scope {
 /// A pass the store holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pass {
-    pub repository_id: u64,
+    pub repository: Repository,
     pub scope: Scope,
     pub key: String,
     pub job: String,
-    /// What the recording run's token said, not what its body claimed
+    /// What the recording run's token said, not what its body claimed (empty from CircleCI,
+    /// whose token names no commit)
     pub sha: String,
     pub git_ref: String,
     pub run_url: String,
@@ -74,18 +81,32 @@ pub struct Pass {
 #[derive(Default)]
 pub struct State {
     pub tokens: Tokens,
-    default_branches: BTreeMap<u64, String>,
+    default_branches: BTreeMap<Repository, String>,
     public: BTreeSet<u64>,
-    trusted_refs: BTreeMap<u64, BTreeSet<String>>,
+    trusted_refs: BTreeMap<Repository, BTreeSet<String>>,
+    /// CircleCI projects the store serves, by `project-id`: their organization and repository.
+    circleci_projects: BTreeMap<String, CircleciProject>,
     /// By repository, scope and key
-    passes: BTreeMap<(u64, Scope, String), Pass>,
+    passes: BTreeMap<(Repository, Scope, String), Pass>,
     clock: u64,
 }
 
 impl State {
     pub fn set_default_branch(&mut self, repository_id: u64, branch: &str) {
         self.default_branches
-            .insert(repository_id, branch.to_string());
+            .insert(Repository::Github(repository_id), branch.to_string());
+    }
+
+    pub fn add_circleci_project(&mut self, project_id: &str, project: CircleciProject) {
+        self.circleci_projects
+            .insert(project_id.to_string(), project);
+    }
+
+    pub fn set_circleci_default_branch(&mut self, project_id: &str, branch: &str) {
+        self.default_branches.insert(
+            Repository::Circleci(project_id.to_string()),
+            branch.to_string(),
+        );
     }
 
     pub fn set_public(&mut self, repository_id: u64) {
@@ -94,7 +115,7 @@ impl State {
 
     pub fn trust_ref(&mut self, repository_id: u64, git_ref: &str) {
         self.trusted_refs
-            .entry(repository_id)
+            .entry(Repository::Github(repository_id))
             .or_default()
             .insert(git_ref.to_string());
     }
@@ -120,41 +141,20 @@ impl State {
     fn authorized(
         &mut self,
         request: &Request,
-        handler: fn(&mut Self, &OidcClaims, Scope, &Value) -> Response,
+        handler: fn(&mut Self, &Caller, &Value) -> Response,
     ) -> Response {
         let claims = match self.tokens.claims(request, AUDIENCE) {
             Ok(claims) => claims,
             Err(refused) => return refused,
         };
-        let Some(scope) = self.scope_of(&claims) else {
-            return Response::error(403, "the token's `ref` isn't a ref");
+        let caller = match self.caller(&claims) {
+            Ok(caller) => caller,
+            Err(refused) => return refused,
         };
         let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
             return Response::error(400, "body isn't JSON");
         };
-        handler(self, &claims, scope, &body)
-    }
-
-    /// The caller's own scope, or `None` if its token's `ref` doesn't start with `refs/`.
-    fn scope_of(&self, claims: &OidcClaims) -> Option<Scope> {
-        let git_ref = &claims.git_ref;
-        if !git_ref.starts_with("refs/") {
-            return None;
-        }
-        let repository = claims.repository_id;
-        let default = self
-            .default_branches
-            .get(&repository)
-            .is_some_and(|branch| *git_ref == format!("refs/heads/{branch}"));
-        let listed = self
-            .trusted_refs
-            .get(&repository)
-            .is_some_and(|refs| refs.contains(git_ref));
-        Some(if claims.event_name == "push" && (default || listed) {
-            Scope::Trusted
-        } else {
-            Scope::Ref(git_ref.clone())
-        })
+        handler(self, &caller, &body)
     }
 
     /// A lookup without a token: trusted passes of a public repository named in the body.
@@ -168,15 +168,19 @@ impl State {
         if !self.public.contains(&repository_id) {
             return Response::error(401, "no token, and the repository isn't public");
         }
-        self.passes_for(repository_id, &[Scope::Trusted], &body)
+        self.passes_for(&Repository::Github(repository_id), &[Scope::Trusted], &body)
     }
 
-    fn lookup(&mut self, claims: &OidcClaims, own: Scope, body: &Value) -> Response {
-        self.passes_for(claims.repository_id, &[own, Scope::Trusted], body)
+    fn lookup(&mut self, caller: &Caller, body: &Value) -> Response {
+        self.passes_for(
+            &caller.repository,
+            &[caller.scope.clone(), Scope::Trusted],
+            body,
+        )
     }
 
     /// The passes for `body`'s keys in `repository`, looking in `scopes` in order.
-    fn passes_for(&self, repository: u64, scopes: &[Scope], body: &Value) -> Response {
+    fn passes_for(&self, repository: &Repository, scopes: &[Scope], body: &Value) -> Response {
         let Some(keys) = body["keys"].as_array() else {
             return Response::error(400, "`keys` must be a list");
         };
@@ -190,7 +194,7 @@ impl State {
             };
             let found = scopes.iter().find_map(|scope| {
                 self.passes
-                    .get(&(repository, scope.clone(), key.to_string()))
+                    .get(&(repository.clone(), scope.clone(), key.to_string()))
             });
             if let Some(pass) = found {
                 passed.push(json!({
@@ -207,9 +211,9 @@ impl State {
         Response::json(200, &json!({ "passed": passed }))
     }
 
-    fn record(&mut self, claims: &OidcClaims, scope: Scope, body: &Value) -> Response {
-        if !RECORDING_EVENTS.contains(&claims.event_name.as_str()) {
-            return Response::error(403, "this event may not record passes");
+    fn record(&mut self, caller: &Caller, body: &Value) -> Response {
+        if let Some(reason) = caller.refuse_record {
+            return Response::error(403, reason);
         }
         let (Some(key), Some(job)) = (body["key"].as_str(), body["job"].as_str()) else {
             return Response::error(400, "`key` and `job` are required");
@@ -217,7 +221,11 @@ impl State {
         if !valid_key(key) {
             return Response::error(400, &format!("`{key}` isn't a cigen key"));
         }
-        let id = (claims.repository_id, scope.clone(), key.to_string());
+        let id = (
+            caller.repository.clone(),
+            caller.scope.clone(),
+            key.to_string(),
+        );
         if self.passes.contains_key(&id) {
             // A record is never changed.
             return Response::json(200, &json!({ "recorded": true }));
@@ -225,12 +233,12 @@ impl State {
         self.clock += 1;
         let text = |field: &str| body[field].as_str().unwrap_or_default().to_string();
         let pass = Pass {
-            repository_id: claims.repository_id,
-            scope,
+            repository: caller.repository.clone(),
+            scope: caller.scope.clone(),
             key: key.to_string(),
             job: job.to_string(),
-            sha: claims.sha.clone(),
-            git_ref: claims.git_ref.clone(),
+            sha: caller.sha.clone(),
+            git_ref: caller.git_ref.clone(),
             run_url: text("run_url"),
             cigen_version: text("cigen_version"),
             recorded_at: self.clock,

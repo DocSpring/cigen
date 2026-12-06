@@ -3,7 +3,7 @@
 
 mod common;
 
-use cigen_passstore::{RECORDING_EVENTS, Scope};
+use cigen_passstore::{RECORDING_EVENTS, Repository, Scope};
 use common::{KEY, claims, lookup, record, send, send_anonymous, send_authorization, store, token};
 use serde_json::json;
 
@@ -95,7 +95,7 @@ fn repositories_are_kept_apart_and_trust_must_be_configured() {
         store
             .passes()
             .iter()
-            .any(|pass| pass.repository_id == 2
+            .any(|pass| pass.repository == Repository::Github(2)
                 && pass.scope == Scope::Ref("refs/heads/main".into()))
     );
     let pr = token(
