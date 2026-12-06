@@ -221,6 +221,13 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
                 shell_quote(&format!("{}={need}", job.id))
             ));
         }
+        // The edges it consumes nothing over: a job in its `after` may skip while it runs.
+        for after in &job.after {
+            args.push(format!(
+                "--after {}",
+                shell_quote(&format!("{}={after}", job.id))
+            ));
+        }
     }
     let mut env = Mapping::new();
     env.insert(

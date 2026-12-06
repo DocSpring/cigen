@@ -160,6 +160,9 @@ cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows
 runner's labels); any other runner, a named runner group without `labels:` included, counts as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
+Depot's runner labels read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as `ubuntu-24.04-arm`,
+`depot-windows-2025` as Windows x64, and `depot-macos-15` as an Arm Mac. Only the labels Depot documents are read; any
+other `depot-` label (`depot-macos-13`, `depot-ubuntu-24.04-gpu`) is a runner cigen can't resolve.
 A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the install
 job's own platform (its runner is an expression, or a matrix over several), only Linux jobs may take its build:
 `cigen generate` refuses `inputs` on any other job.
@@ -197,7 +200,8 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   the hash each job's own `cigen hash --job` gives). It looks each hash up with a lookup-only `actions/cache/restore`
   under `cigen/1/0/<job>/<hash>`, then writes `run` or `skip` for every job at once (`cigen plan --github-decide`), with
   the reasons in the step summary. A job that a running job needs runs too, since a skipped job leaves no outputs or
-  artifacts behind. "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
+  artifacts behind, unless it's in the running job's [`after`](/docs/jobs/#after), which takes nothing from it.
+  "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
   code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
   `on:`.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow. It fails when any

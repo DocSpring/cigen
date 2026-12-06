@@ -143,7 +143,8 @@ message JobDefinition {
   string config_id = 20;               // The job's id in the config (`build/test`), which `cigen hash --job` takes; `id` is the name it's generated as (`test`)
   string matrix_entry = 21;            // A cigen `matrix:` instance's entry as JSON, which `cigen hash --matrix` takes; empty otherwise
   string skip_mode = 22;               // How a job with `skip_flow` skips: "planner" (its workflow's planner job decides) or "in_job" (it checks its own pass)
-  string runner_platform = 23;         // GitHub: the platform a job whose `runs-on` cigen can't resolve states (`linux-x64`); empty otherwise
+  repeated string after = 23;          // The subset of `needs` the job consumes nothing from (its `after`): a planned run may skip one while this job runs
+  string runner_platform = 24;         // GitHub: the platform a job whose `runs-on` cigen can't resolve states (`linux-x64`); empty otherwise
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

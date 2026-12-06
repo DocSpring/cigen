@@ -153,6 +153,7 @@ fn job_to_proto(
     JobDefinition {
         id: id.to_string(),
         needs: job.needs.clone(),
+        after: job.after.clone(),
         matrix: matrix_dimensions_map,
         matrix_rows: matrix_rows_vec,
         steps: job.steps.iter().map(step_to_proto).collect(),

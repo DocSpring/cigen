@@ -1,0 +1,94 @@
+//! Whether a restored cache key could find what a save wrote, compared as text. Expressions
+//! (`${{ … }}` on GitHub, `{{ … }}` and `<< … >>` on CircleCI) are compared by their normalized
+//! text: the same expression matches itself, and anything cigen can't compare (two different
+//! expressions, an expression against plain text) counts as a match, so an unknown is refused
+//! rather than allowed.
+
+#[derive(Debug, PartialEq)]
+enum Item {
+    Char(char),
+    Expr(String),
+}
+
+const DELIMITERS: [(&str, &str); 3] = [("${{", "}}"), ("{{", "}}"), ("<<", ">>")];
+
+fn items(text: &str) -> Vec<Item> {
+    let text = text.trim();
+    let mut items = Vec::new();
+    let mut rest = text;
+    'outer: while let Some(c) = rest.chars().next() {
+        for (open, close) in DELIMITERS {
+            if let Some(body) = rest.strip_prefix(open)
+                && let Some(end) = body.find(close)
+            {
+                let inner = body[..end].split_whitespace().collect::<Vec<_>>().join(" ");
+                items.push(Item::Expr(inner));
+                rest = &body[end + close.len()..];
+                continue 'outer;
+            }
+        }
+        items.push(Item::Char(c));
+        rest = &rest[c.len_utf8()..];
+    }
+    items
+}
+
+/// Whether `restore` could find the cache `save` wrote: the same key, or with `prefix` (a
+/// `restore-keys` entry, or any CircleCI key), a key `save`'s starts with.
+pub(crate) fn could_match(restore: &str, save: &str, prefix: bool) -> bool {
+    let restore = items(restore);
+    let save = items(save);
+    for (index, wanted) in restore.iter().enumerate() {
+        match (wanted, save.get(index)) {
+            (Item::Char(a), Some(Item::Char(b))) if a == b => {}
+            (Item::Char(_), Some(Item::Char(_))) => return false,
+            (Item::Expr(a), Some(Item::Expr(b))) if a == b => {}
+            // Ran out of the saved key: only an expression in the restore key could still match.
+            (Item::Char(_), None) => return false,
+            (Item::Expr(_), None) => return true,
+            // Two expressions that differ, or an expression against text: unknown.
+            _ => return true,
+        }
+    }
+    prefix || restore.len() == save.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::could_match;
+
+    #[test]
+    fn plain_keys_match_exactly_or_by_prefix() {
+        assert!(could_match("deps-v1", "deps-v1", false));
+        assert!(!could_match("deps-v1", "deps-v2", false));
+        assert!(!could_match("deps-", "deps-v1", false));
+        assert!(could_match("deps-", "deps-v1", true));
+        assert!(!could_match("deps-v1-x", "deps-v1", true));
+        assert!(could_match("  deps-v1 ", "deps-v1", false));
+    }
+
+    #[test]
+    fn the_same_expression_matches_and_unknowns_count_as_matches() {
+        let save = "${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}";
+        assert!(could_match(
+            "${{runner.os}}-cargo-${{  hashFiles('Cargo.lock') }}",
+            save,
+            false
+        ));
+        assert!(!could_match("${{ runner.os }}-npm-", save, true));
+        assert!(could_match("${{ runner.os }}-cargo-", save, true));
+        assert!(could_match("Linux-cargo-x", save, false));
+        assert!(could_match("${{ env.KEY }}", save, false));
+        assert!(could_match(
+            "v1-{{ checksum \"a\" }}",
+            "v1-{{ .Branch }}",
+            true
+        ));
+        assert!(!could_match(
+            "v2-{{ checksum \"a\" }}",
+            "v1-{{ .Branch }}",
+            true
+        ));
+        assert!(could_match("v1-<< parameters.x >>", "v1-b", true));
+    }
+}

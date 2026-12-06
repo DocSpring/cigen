@@ -95,7 +95,13 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
         };
-        return plan_circleci::continue_config(main, passed, args.hash_dir.as_deref(), output);
+        return plan_circleci::continue_config(
+            main,
+            passed,
+            args.hash_dir.as_deref(),
+            &args.github.after,
+            output,
+        );
     }
     if let Some(flag) = args.github.ci_only_flag() {
         bail!("`{flag}` needs `--github-hashes` or `--github-decide`");

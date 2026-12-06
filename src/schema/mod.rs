@@ -18,6 +18,7 @@ mod runner_os;
 mod runs_on_value;
 mod step;
 mod step_parse;
+mod vendor_labels;
 mod workflow;
 
 pub use command::{CommandDefinition, CommandParameter};

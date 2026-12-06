@@ -41,7 +41,19 @@ pub(crate) fn build_setup_job(
         steps.push(hash_jobs_step(&planned, context));
         steps.extend(planned.iter().map(|job| lookup_step(job)));
     }
-    steps.push(plan_step());
+    // The edges a job consumes nothing over: a job in its `after` may stay out while it runs.
+    // Job names are only letters, digits, `_` and `-`, so they need no quoting.
+    let after: Vec<String> = job_variants
+        .iter()
+        .flat_map(|variant| {
+            variant
+                .job
+                .after
+                .iter()
+                .map(|after| format!(" --after {}={after}", variant.variant_name))
+        })
+        .collect();
+    steps.push(plan_step(&after.concat()));
     steps.extend(build_continuation_steps(&context.raw_config)?);
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
@@ -96,17 +108,19 @@ cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan fail
 }
 
 /// Writes the config to continue with. `skip_cache` (or a failed plan) continues with every job.
-fn plan_step() -> Value {
-    let command = r#"set -eu
+fn plan_step(after: &str) -> Value {
+    let command = format!(
+        r#"set -eu
 if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
 else
-  cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --hash-dir "${TMPDIR:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
-    || { echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }
+  cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
+    || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}
 fi
-"#;
-    run_step("Plan jobs", command, None)
+"#
+    );
+    run_step("Plan jobs", &command, None)
 }
 
 pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
