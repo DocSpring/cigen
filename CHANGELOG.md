@@ -20,6 +20,19 @@ Each release's section is its GitHub release notes.
   only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
+- A job's `after:` lists jobs that must succeed first but give it nothing it uses: no outputs, artifacts, caches or
+  workspace. They're generated and hashed like `needs`, but under the planner (`skip: planner`, and skipping CircleCI
+  pipelines) a job that runs no longer makes a passed job in its `after` run too: a frontend build that needs its e2e
+  tests and runs after the unit-test shards no longer reruns the shards when only the e2e tests changed. The commands
+  `cigen generate` and `cigen validate`, and `cigen plan` for GitHub workflows, refuse an `after` job the dependent
+  can be seen to take something from (`after_consumed`: a `needs.<job>` read; an artifact download or a cache
+  restore that could find what it, or a job upstream of it, uploads or saves; the `cigen_install` job; or on CircleCI
+  an attached workspace it persists), and say to move it to `needs`. On CircleCI, `generate` and `validate` also
+  refuse an approval upstream of an `after` job that the dependent doesn't need itself (`after_approval`), which
+  would be left out with it and let the dependent run unapproved; an approval in `after` itself still holds the job
+  back. The command `cigen explain` lists `after` jobs apart from needs, the plan says why one skipped while its
+  dependent ran, and `cigen replay` lets a job in a running job's `after` skip, and lists each job that ran for a job
+  that needs it (`ran_for`) and each that skipped while a job with it in its `after` ran (`skipped_while`).
 - When the planner fails, is cancelled, times out or never runs, `cigen_gate` warns that skipping was off for the run,
   with a `::warning::` annotation and a note in the run's summary. The plan skips no job, and the gate still passes or
   fails on the jobs' results alone, but a broken planner no longer goes unnoticed. On CircleCI, the setup job prints a

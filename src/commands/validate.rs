@@ -39,7 +39,16 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     let result = path
         .as_ref()
         .map_err(Clone::clone)
-        .and_then(|path| load(path).map(|config| (path, config)));
+        .and_then(|path| load(path).map(|config| (path, config)))
+        .and_then(|(path, config)| {
+            let refused =
+                cigen::orchestrator::after_checks::check_providers(&config, &project_root(path));
+            if refused.is_empty() {
+                Ok((path, config))
+            } else {
+                Err(ConfigErrors(refused))
+            }
+        });
     let warnings = match &result {
         Ok((path, config)) => {
             let config_file = path
