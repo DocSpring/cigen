@@ -1,6 +1,8 @@
 //! The job-level `if` the planner writes for the jobs it touches. What it reads from a job's own
 //! `if` is in `cigen::planning::condition`, which `cigen plan` shares.
-pub(super) use cigen::planning::condition::{decides_itself, own_condition, replace_success};
+pub(super) use cigen::planning::condition::{
+    configured_condition, decides_itself, own_condition, replace_success,
+};
 
 #[cfg(test)]
 mod planned_tests {
