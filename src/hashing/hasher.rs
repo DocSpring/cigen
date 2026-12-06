@@ -110,7 +110,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         hasher.update([0u8]);
         hasher.update(workflow.as_bytes());
         hasher.update([0u8]);
-        hasher.update(inputs::canonical_json(job)?.as_bytes());
+        // A services module's registry login stays out (see `services::hashed_job`).
+        let hashed = crate::modules::services::hashed_job(job);
+        hasher.update(inputs::canonical_json(hashed.as_ref())?.as_bytes());
 
         // The workflow's settings (environment, provider blocks) can change what the job does.
         let workflow_settings = config

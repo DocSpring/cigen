@@ -106,9 +106,14 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
                 "job `{job_id}` names service `{name}`, which isn't defined under the top-level `services`; define it there, or use the services module in this job"
             );
         };
+        // A registry login doesn't change what runs, and rotating it mustn't rerun the job.
+        let mut definition = definition.clone();
+        if let serde_yaml::Value::Mapping(map) = &mut definition {
+            map.remove("credentials");
+        }
         derived
             .config
-            .push((format!("service:{name}"), canonical_json(definition)?));
+            .push((format!("service:{name}"), canonical_json(&definition)?));
     }
     for (provider, block) in [("github", &config.github), ("circleci", &config.circleci)] {
         if let Some(block) = block {

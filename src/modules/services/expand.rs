@@ -33,6 +33,7 @@ impl Services {
                     image: service.image.clone(),
                     environment: service.env.clone(),
                     ports: vec![port.to_string()],
+                    credentials: service.credentials.clone(),
                     options: Some(format!(
                         "--health-cmd \"{}\" --health-interval {HEALTH_INTERVAL_SECONDS}s --health-timeout 5s --health-retries {HEALTH_RETRIES}",
                         service.kind.health
@@ -78,6 +79,7 @@ impl Services {
                     environment: service.env.clone(),
                     ports: Vec::new(),
                     options: None,
+                    credentials: service.credentials.clone(),
                 },
             );
             for (key, value) in self.exports(service, "127.0.0.1", &port)? {
