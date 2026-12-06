@@ -238,7 +238,9 @@ workflows:
 | `save_branch` | `main`       | the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache   |
 | `path`        | `.`          | the directory whose `package.json` depends on Playwright                                                  |
 
-It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release. On Linux,
+It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release. On macOS,
+where Playwright keeps its browsers in `~/Library/Caches/ms-playwright`, it links that directory to the cached one first,
+and the OS release is macOS's major and minor version. On Linux,
 it tells apt to keep the `.deb` files it downloads for `playwright install-deps` in a cached directory, prunes that
 directory to the packages installed, and on GitHub saves it only from `save_branch`, under a key named for the browsers
 and those packages, so pull requests and other branches read `main`'s packages and never write a cache of their own. A workspace member takes

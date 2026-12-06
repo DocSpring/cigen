@@ -39,6 +39,10 @@ pub(crate) fn build_jobs_mapping(
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     if let Some(planning) = &planning {
+        for (name, mut job) in planning.behind_jobs(context)? {
+            pin_steps(&mut job, context);
+            mapping.insert(name.into(), Value::Mapping(job));
+        }
         let mut gate = planning.gate_job(context)?;
         pin_steps(&mut gate, context);
         mapping.insert(planning.gate_name().into(), Value::Mapping(gate));
@@ -46,8 +50,8 @@ pub(crate) fn build_jobs_mapping(
     Ok(mapping)
 }
 
-/// Starts every `run:` step of the planner or the gate (all of them cigen's) in the workspace
-/// root, when the workflow sets a default working directory.
+/// Starts every `run:` step of the planner, a job behind a deciding need or the gate (all of
+/// them cigen's) in the workspace root, when the workflow sets a default working directory.
 fn pin_steps(job: &mut Mapping, context: &Context) {
     if !context.workflow_working_directory {
         return;

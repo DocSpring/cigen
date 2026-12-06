@@ -9,6 +9,7 @@
 //! Actions cache's version hashes the compression method (zstd where the runner has it, gzip
 //! where it doesn't), so a marker saved from a container without zstd would never match the
 //! planner's lookup.
+mod behind;
 mod condition;
 mod force_input;
 mod gate;
@@ -20,8 +21,10 @@ use anyhow::{Result, bail};
 use cigen::planning::{SELF_DECIDED, workflow_planning};
 use cigen::plugin::protocol::JobDefinition;
 pub(crate) use force_input::declare_force_input;
+use graph::{add_need, need_planner};
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const PLAN_JOB: &str = "cigen_plan";
 const GATE_JOB: &str = "cigen_gate";
@@ -101,6 +104,9 @@ pub(crate) struct Planning<'a> {
     gate: String,
     /// The planner's own checkout options: those every planned job sets that change the files.
     checkout: BTreeMap<String, String>,
+    /// The deciding needs whose `cigen_behind_<need>` check a rendered job's condition reads
+    /// (`behind.rs`).
+    checked: RefCell<BTreeSet<String>>,
 }
 
 impl<'a> Planning<'a> {
@@ -142,6 +148,7 @@ impl<'a> Planning<'a> {
             install_job,
             gate,
             checkout: planning.checkout,
+            checked: RefCell::default(),
         }))
     }
 
@@ -224,8 +231,10 @@ impl<'a> Planning<'a> {
     }
 
     /// Replaces the job's `if` with `!cancelled()`, then `plan`, then a clause for each job it
-    /// needs, then its own `if`. A `success()` in its own `if` becomes those clauses instead:
-    /// GitHub's `success()` is false when a need was skipped, including one the plan skipped.
+    /// needs (and, when a need's `if` decides for itself, one that no job behind it failed:
+    /// `behind.rs`), then its own `if`. A `success()` in its own `if` becomes those
+    /// clauses instead: GitHub's `success()` is false when a need was skipped, including one the
+    /// plan skipped.
     fn set_condition(
         &self,
         job: &'a JobDefinition,
@@ -266,6 +275,13 @@ impl<'a> Planning<'a> {
                 format!("needs.{need}.result == 'success'")
             });
         }
+        // Behind a need whose `if` decides for itself, a check that no job behind it failed
+        // (`behind.rs`).
+        let deciding = self.deciding_needs(job);
+        passed.extend(deciding.iter().map(|need| behind::clause(need)));
+        self.checked
+            .borrow_mut()
+            .extend(deciding.iter().map(|need| need.to_string()));
         let passed = if passed.is_empty() {
             "true".to_string()
         } else {
@@ -292,20 +308,9 @@ impl<'a> Planning<'a> {
         if reads_plan {
             need_planner(job_map);
         }
+        for need in deciding {
+            add_need(job_map, &behind::check_job(need));
+        }
         Ok(())
-    }
-}
-
-/// Adds the planner to a rendered job's `needs`, once, after the job's own.
-fn need_planner(job_map: &mut Mapping) {
-    match job_map.get_mut("needs") {
-        Some(Value::Sequence(needs)) => {
-            if !needs.iter().any(|need| need.as_str() == Some(PLAN_JOB)) {
-                needs.push(PLAN_JOB.into());
-            }
-        }
-        _ => {
-            job_map.insert("needs".into(), Value::Sequence(vec![PLAN_JOB.into()]));
-        }
     }
 }

@@ -156,7 +156,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner, a left-out `always()` job whose needs the plan skipped records nothing in the job either (a plan skip reads
   as `skipped`): it loses its in-job skip, never a false one. A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
-  skipped a need. Each instance of a
+  skipped a need. Those clauses read only direct needs, so for each need whose `if:` decides for itself the job also
+  needs a generated `cigen_behind_<need>` job and checks it was skipped (`planner/behind.rs`, #272): such a need can
+  succeed after a failure behind it, and GitHub's `needs` context shows only direct needs. The check job needs every
+  job behind the need (never `cigen_plan`, so a failed planner still runs everything), runs only when one of them
+  failed or was cancelled, and fails; a plan-skipped job reads `skipped` and passes. One job per need keeps the `needs`
+  and `if` after it short however wide the workflow. Each instance of a
   cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
   job resolve a floating Rust channel separately, so a release between the two (or a fetch only one of them could
   make) gives the job a different hash: it warns (`--expect`), runs, and records under its own hash. (PR #90.)
@@ -415,7 +420,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
     package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
   - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
-    the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
+    the OS release (macOS's major and minor version on macOS, where the version step links
+    `~/Library/Caches/ms-playwright` to the cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
     it, under a key named for those packages, so it follows the mirror, and each set of browsers has its own caches. Root runs apt without `sudo`, step ids carry
     `path`, and a workspace member takes the package manager from the workspace root. It adds `package.json`,
