@@ -107,11 +107,16 @@ fn cant_run_build(job: &JobDefinition, builder: &JobDefinition, id: &str) -> Str
 /// The install job `job` takes cigen from and waits for: the workflow's install job, unless
 /// `job` is that job, or a run of it is on another platform (`can_run_build`), since it couldn't run
 /// that build. Such a job gets no cigen; one that checks its inputs is an error (`install_job`).
+/// A job that calls a reusable workflow (`uses:`) runs no steps, so it takes none either: its
+/// generated `needs` is its own, and the planner's conditions must read only those.
 pub fn cigen_from<'a>(
     job: &JobDefinition,
     jobs: &[JobDefinition],
     install_job: Option<&'a str>,
 ) -> Option<&'a str> {
+    if job.extra.contains_key("uses") {
+        return None;
+    }
     let install = install_job?;
     let builder = jobs.iter().find(|builder| builder.id == install)?;
     (job.id != install && can_run_build(job, builder)).then_some(install)

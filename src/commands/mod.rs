@@ -1,6 +1,7 @@
 mod check_toolchains;
 mod expand;
 mod explain;
+mod gate_check;
 mod generate;
 mod hash;
 mod modules;
@@ -20,6 +21,7 @@ mod validate;
 pub use check_toolchains::{CheckToolchainsArgs, check_toolchains_command};
 pub use expand::{DocumentFormat, ExpandArgs, expand_command};
 pub use explain::{ExplainArgs, explain_command};
+pub use gate_check::{GateCheckArgs, gate_check_command};
 pub use generate::generate_command;
 pub use hash::{HashArgs, hash_command};
 pub use modules::{ModulesCommand, modules_command};

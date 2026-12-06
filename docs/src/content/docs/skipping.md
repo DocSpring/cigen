@@ -203,8 +203,16 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
   code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
   `on:`.
-- **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow. It fails when any
-  of them failed or was cancelled. When a run is cancelled, GitHub cancels every job that hadn't started yet (unless
+- **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow and the planner.
+  It fails when any job failed or was cancelled, and when one was skipped for no reason a skip may have. A job may skip
+  when the plan skipped it, when its own `if` (anything but `success()` or `true`) may be false, or when a job it needs,
+  directly or through others, has such an `if`: on a pull request, a deploy that runs only on main skips, and so do
+  the jobs after it. A job skipped because a job it needs failed fails the gate through that need. Any other skip, of a
+  job whose plan was `run` or of a job the planner leaves out, means a condition went wrong and the job never ran, so
+  the gate fails and names it. The planner failing or timing out never fails the gate: with no plan, every job runs,
+  and the gate judges them. The check is `cigen gate-check`, so the gate puts cigen on its runner (from the
+  [install job](#installing-cigen-on-the-runner)'s artifact, or the release); if that fails, the gate fails and says
+  so. When a run is cancelled, GitHub cancels every job that hadn't started yet (unless
   its `if` has `always()` or `cancelled()`) rather than skipping it, so a cancelled run never shows a green gate. It's
   never skipped itself. It also records the pass of each planned job that passed, under the hash that job computed, on
   the same triggers that record in the per-job flow. A planned job passed when its last step, `Mark the job passed`

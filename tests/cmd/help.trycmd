@@ -16,6 +16,7 @@ Commands:
   record            Record the passes a GitHub Actions run earned in an HTTP pass-record store
   replay            Estimate how many job runs cigen would have skipped over the project's git history
   check-toolchains  Check a job installed the Rust toolchains its hash covered, before it records its pass
+  gate-check        Fail `cigen_gate` when a job failed, was cancelled, or skipped for no reason it may skip
   unclaimed         List the tracked files no job's hash reads, so a missing input shows before it skips a job
   validate          Check the config and list every problem in it
   help              Print this message or the help of the given subcommand(s)
@@ -132,10 +133,10 @@ Options:
           The hash the planner computed for this job. If this job's hash differs, it prints a warning annotation (naming the reason when it knows one, such as a moved image tag) and carries on with the hash it computed. Empty means no plan
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --rust-channels <RUST_CHANNELS>
           The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --toolchains <FILE>
           Write the checksum each of the job's own Rust channels resolved to here, as JSON, for `cigen check-toolchains` to compare with the toolchains the job installs
   -h, --help
@@ -189,10 +190,10 @@ Options:
           Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide
           Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --github-job <NAME[:ID][=DIGEST]>
           A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one. `--github-decide` needs only the name
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --github-matrix <NAME=JSON>
           The matrix entry of a planned job that is one instance of a cigen `matrix:` job: `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
       --hit <NAME=VALUE>

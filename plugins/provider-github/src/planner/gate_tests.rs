@@ -1,0 +1,178 @@
+use super::super::Planning;
+use crate::context::{Context, Install, PassStore};
+use cigen::plugin::protocol::JobDefinition;
+use serde_yaml::{Mapping, Value};
+use std::collections::BTreeMap;
+
+fn context(pass_store: Option<PassStore>) -> Context<'static> {
+    static COMMANDS: BTreeMap<String, cigen::plugin::protocol::CommandDefinition> = BTreeMap::new();
+    Context {
+        commands: &COMMANDS,
+        services: Mapping::new(),
+        workflow_defaults: Mapping::new(),
+        config_file: "cigen.yml".into(),
+        config_flag: String::new(),
+        install: Install::Release {
+            version: "0.2.0".into(),
+        },
+        pass_store,
+        planner_runners: BTreeMap::new(),
+    }
+}
+
+fn job(id: &str) -> JobDefinition {
+    JobDefinition {
+        id: id.into(),
+        config_id: id.into(),
+        skip_mode: "planner".into(),
+        skip_flow: true,
+        ..JobDefinition::default()
+    }
+}
+
+/// A job the planner leaves out: no inputs, so no skip flow.
+fn left_out(id: &str, needs: &[&str]) -> JobDefinition {
+    JobDefinition {
+        id: id.into(),
+        config_id: id.into(),
+        skip_mode: "planner".into(),
+        needs: needs.iter().map(|need| need.to_string()).collect(),
+        ..JobDefinition::default()
+    }
+}
+
+fn steps(gate: &Mapping) -> &Vec<Value> {
+    gate["steps"].as_sequence().unwrap()
+}
+
+fn named<'g>(gate: &'g Mapping, name: &str) -> &'g Value {
+    steps(gate)
+        .iter()
+        .find(|step| step["name"].as_str() == Some(name))
+        .unwrap_or_else(|| panic!("no step `{name}`: {gate:?}"))
+}
+
+#[test]
+fn the_gate_needs_every_job_and_the_planner_and_checks_them_with_cigen() {
+    let jobs = [job("build"), job("test"), left_out("images", &["build"])];
+    let planning = Planning::new(&jobs, None, "cigen_gate".into())
+        .unwrap()
+        .unwrap();
+    let gate = planning.gate_job(&context(None)).unwrap();
+    assert_eq!(gate["if"], Value::from("${{ always() }}"));
+    assert_eq!(
+        gate["needs"],
+        Value::Sequence(vec![
+            "build".into(),
+            "test".into(),
+            "images".into(),
+            "cigen_plan".into()
+        ])
+    );
+
+    let warn = &steps(&gate)[0];
+    assert_eq!(
+        warn["if"],
+        Value::from("${{ contains(needs.*.outputs.cigen_unplanned, 'true') }}")
+    );
+    assert_eq!(warn["continue-on-error"], Value::Bool(true));
+    assert!(
+        warn["run"]
+            .as_str()
+            .unwrap()
+            .starts_with("echo \"::warning title=Skipping was off::cigen_plan made no plan")
+    );
+
+    // cigen is installed on every run, and an install that fails never stops the steps after it.
+    let install = &steps(&gate)[1];
+    assert_eq!(install["if"], Value::from("${{ !cancelled() }}"));
+    assert_eq!(install["continue-on-error"], Value::Bool(true));
+
+    let record = named(&gate, "Record build");
+    assert_eq!(
+        record["if"]
+            .as_str()
+            .unwrap()
+            .split(" && ")
+            .take(2)
+            .collect::<Vec<_>>(),
+        [
+            "needs.build.result == 'success'",
+            "needs.build.outputs.cigen_passed == 'true'"
+        ]
+    );
+
+    let check = steps(&gate).last().unwrap();
+    assert_eq!(check["name"], Value::from("Check the jobs' results"));
+    assert_eq!(check["if"], Value::from("${{ !cancelled() }}"));
+    let env = check["env"].as_mapping().unwrap();
+    assert_eq!(
+        env["CIGEN_GATE_RESULT_0"],
+        Value::from("${{ needs.build.result }}")
+    );
+    assert_eq!(
+        env["CIGEN_GATE_PLAN_0"],
+        Value::from("${{ needs.cigen_plan.outputs.plan_build }}")
+    );
+    assert_eq!(
+        env["CIGEN_GATE_RESULT_2"],
+        Value::from("${{ needs.images.result }}")
+    );
+    assert!(
+        !env.contains_key("CIGEN_GATE_PLAN_2"),
+        "a left-out job has no plan"
+    );
+    let script = check["run"].as_str().unwrap();
+    assert!(
+        script.starts_with("if ! command -v cigen >/dev/null 2>&1; then"),
+        "{script}"
+    );
+    assert!(script.contains("exit 1\nfi\ncigen gate-check"), "{script}");
+    for job in ["build=plan", "test=plan", "images=never"] {
+        assert!(script.contains(&format!("--job {job}")), "{script}");
+    }
+    // No job's result or outputs is ever written into the script.
+    assert!(!script.contains("${{"), "{script}");
+}
+
+/// With a pass store, the gate records with one `cigen record`, `continue-on-error` and only
+/// under a recording event, before the check that alone fails it; it gets the OIDC token.
+#[test]
+fn with_a_pass_store_the_gate_records_through_cigen_and_never_fails_on_it() {
+    let jobs = [job("build"), job("test")];
+    let planning = Planning::new(&jobs, None, "cigen_gate".into())
+        .unwrap()
+        .unwrap();
+    let store = PassStore {
+        url: "https://store.example/cigen".into(),
+        generation: 2,
+    };
+    let gate = planning.gate_job(&context(Some(store))).unwrap();
+    assert_eq!(gate["permissions"]["id-token"], Value::from("write"));
+    let record = named(&gate, "Record the jobs that passed");
+    assert_eq!(record["continue-on-error"], Value::Bool(true));
+    assert!(record["if"].as_str().unwrap().contains("github.event_name"));
+    for step in steps(&gate) {
+        assert!(
+            step.get("uses")
+                .is_none_or(|uses| !uses.as_str().unwrap().contains("cache")),
+            "{step:?}"
+        );
+    }
+    let script = record["run"].as_str().unwrap();
+    assert!(
+        script.starts_with("cigen record --store-url https://store.example/cigen --generation 2"),
+        "{script}"
+    );
+    assert!(script.contains("--job \"test=$CIGEN_HASH_1\""), "{script}");
+    assert_eq!(
+        record["env"]["CIGEN_HASH_0"],
+        Value::from(
+            "${{ needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && needs.build.outputs.cigen_hash || '' }}"
+        )
+    );
+    assert_eq!(
+        steps(&gate).last().unwrap()["name"],
+        Value::from("Check the jobs' results")
+    );
+}

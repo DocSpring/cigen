@@ -6,6 +6,16 @@ Each release's section is its GitHub release notes.
 
 ### Skipping
 
+- `cigen_gate` fails when a job was skipped for no reason a skip may have, naming the job. Before, it took any skip as
+  fine, so a job that a generated condition skipped by mistake left the gate green while it never ran. A job may skip
+  when the plan skipped it, when its own `if` may be false, or when a job it needs has such an `if`; a skip behind a
+  failed job fails the gate through the failure. The gate now needs `cigen_plan` too, to read the plans, and puts
+  cigen on its runner for the new `cigen gate-check`, with or without a pass store: from the install job's artifact,
+  or the release. If cigen can't be installed, the gate fails and says so. The planner failing still never fails the
+  gate.
+- A job that calls a reusable workflow, in a planned workflow with a `cigen_install` job, runs again when it follows a
+  planned job. Its condition read the install job's result, which wasn't among its needs (it runs no steps, so it takes
+  no cigen), and so it never ran, while the gate passed. It no longer counts the install job as a need.
 - The step that puts cigen on the runner adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` (where an
   install job's cigen lands) to the repository's `.git/info/exclude`, so a job step that fails on untracked files
   (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
