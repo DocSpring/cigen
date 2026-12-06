@@ -59,6 +59,15 @@ fn exact_versions_dont_float_and_unreadable_ones_are_errors() {
     }
 }
 
+#[test]
+fn a_relative_lts_line_says_to_name_the_line() {
+    let error = parse_spec("lts/-1").unwrap_err().to_string();
+    assert!(
+        error.contains("the LTS line 1 before the newest") && error.contains("`lts/iron`"),
+        "{error}"
+    );
+}
+
 /// nodejs.org lists the next major's prereleases first. setup-node never installs one for a
 /// loose version, so hashing one would hold the hash while the Node it installs moves on.
 #[test]
