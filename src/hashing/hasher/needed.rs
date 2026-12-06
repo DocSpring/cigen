@@ -31,14 +31,17 @@ impl JobHasher<'_, '_> {
         let (base_dir, chain, pipeline) = (self.base_dir, &self.chain, self.pipeline);
         let files = &mut *self.files;
         let mut image_tags = std::collections::BTreeSet::new();
+        let mut action_tags = std::collections::BTreeSet::new();
         let digest = super::super::matrix::instances_digest(self.config, job_id, |config| {
             let mut hasher = JobHasher::new(config, base_dir, files).with_pipeline_values(pipeline);
             hasher.chain = chain.clone();
             let digest = hasher.compute(job_id, None, None)?.0;
             image_tags.append(&mut hasher.image_tags);
+            action_tags.append(&mut hasher.action_tags);
             Ok(digest)
         });
         self.image_tags.append(&mut image_tags);
+        self.action_tags.append(&mut action_tags);
         digest
     }
 

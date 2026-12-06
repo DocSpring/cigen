@@ -35,24 +35,19 @@ that entry. A floating value resolves per instance, so a new stable release reru
 
 ## What it adds to a job
 
-Both providers get a run step that installs the toolchain (GitHub's runners and the Rust images ship rustup):
+Both providers get a run step that installs the toolchain (GitHub's runners and the Rust images ship rustup). With
+a toolchain file it runs `rustup toolchain install`, then `rustup update --no-self-update` on the active toolchain and
+`rustup component add` for the extra components; without one, `rustup toolchain install stable --profile minimal
+--component clippy` and `rustup default stable`. With `path`, the step starts with `cd <path>`.
 
-```yaml
-# With a toolchain file
-- name: Install Rust toolchain
-  run: |
-    rustup toolchain install
-    rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
-    rustup component add clippy
-
-# Without one
-- name: Install Rust toolchain
-  run: |
-    rustup toolchain install stable --profile minimal --component clippy
-    rustup default stable
-```
-
-With `path`, the step starts with `cd <path>`.
+rustup can fail on a runner image that already holds part of the toolchain ("detected conflict:
+'bin/cargo-clippy'"), or finish with a tool missing ("'cargo' is not installed for the toolchain"). So after
+installing, the step runs `rustc`, `cargo` and the tools of the components the job asked for (`cargo-clippy`,
+`rustfmt`, `rust-analyzer`, `cargo-miri`) through `rustup run`. If the install or a tool fails, it prints a warning,
+uninstalls the toolchain, and installs it once more. When the uninstall fails too, it removes the toolchain's directory
+under `toolchains/`, never for a name that starts with `.` or holds a `/` (the module refuses such a `toolchain:`). If
+the second attempt fails as well, the step fails with "<toolchain> still isn't installed whole after a second
+attempt".
 
 The cache, when `cache` is true:
 
