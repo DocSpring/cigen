@@ -254,6 +254,10 @@
           "description": "Jobs that must succeed first (or have passed before), from which the job consumes nothing:\nno outputs, artifacts, caches or workspace. Generated like `needs`, and still in the\njob's hash, but a planned run may skip one while this job runs. Loading adds them to\n`needs` as well, so everything that waits on `needs` waits on them.",
           "$ref": "#/$defs/OneOrMany"
         },
+        "always_run": {
+          "description": "Run on every push, even when nothing the job hashes changed: it never skips on a pass,\nand never records one. It isn't in the job's hash, so the jobs that need it still skip\non theirs. Under the planner it also runs the jobs it `needs` (not those only in its\n`after`). It doesn't run after a failure: a job it needs that fails still stops it.",
+          "type": "boolean"
+        },
         "artifacts": {
           "description": "Artifacts to store",
           "type": "array",
