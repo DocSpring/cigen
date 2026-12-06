@@ -29,6 +29,8 @@ Each release's section is its GitHub release notes.
   leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
   it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
   unseen.
+- The lines that add cigen's state to `.git/info/exclude` are shorter (387 bytes, from 603), so a job that carries
+  them inline grows less, and an entry already on a line ending in CRLF counts, so a rerun no longer adds it again.
 
 ### Install
 
