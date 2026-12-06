@@ -38,7 +38,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/app
-        key: job-skip-${{ runner.os }}-app-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-app-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -101,7 +101,7 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/app
-        key: job-skip-${{ runner.os }}-app-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-app-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   clippy:
     runs-on: ubuntu-latest
@@ -133,7 +133,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/clippy
-        key: job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -194,7 +194,7 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/clippy
-        key: job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   fmt:
     runs-on: ubuntu-latest
@@ -226,7 +226,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/fmt
-        key: job-skip-${{ runner.os }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -284,5 +284,5 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/fmt
-        key: job-skip-${{ runner.os }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'

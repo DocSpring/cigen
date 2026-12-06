@@ -43,7 +43,7 @@ in GitHub's cache:
   uses: actions/cache/restore@v4
   with:
     path: .cigen/skip-cache/test
-    key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
+    key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
   if: ${{ env.ACT != 'true' }}
 - run: cargo test --locked
   if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'

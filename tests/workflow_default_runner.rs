@@ -240,8 +240,8 @@ fn an_expression_runs_on_with_a_stated_platform_reruns_when_it_moves() {
 /// A container job taking an expression `runs_on` runs its image on whatever runner the
 /// expression picks: Linux, but on an architecture cigen can't tell. With `runner_platform`, its
 /// hash covers what the expression resolves to, so a move from x64 to arm64 reruns it. Without,
-/// the planner leaves it out, as it does a job's own expression `runs-on` (it checks its own pass,
-/// under STATUS known problem 46). A job's own `github: { container }` under an expression
+/// the planner leaves it out, as it does a job's own expression `runs-on`, and it checks its own
+/// pass, under a key that names the runner's architecture. A job's own `github: { container }` under an expression
 /// `runs-on` may state its platform too.
 #[test]
 fn a_container_job_on_an_expression_runner_never_reuses_another_archs_pass() {
@@ -285,4 +285,47 @@ fn a_container_job_on_an_expression_runner_never_reuses_another_archs_pass() {
                image: rust:latest\n        steps:\n          - run: echo boxed\n";
     let (ok, errors) = validate(own);
     assert!(ok, "{errors:?}");
+}
+
+/// Without `runner_platform`, the jobs taking an expression `runs_on` are left out of the plan
+/// and check their own pass, under a key that names the runner's OS and architecture: moving the
+/// expression from an x64 runner to an arm64 one reruns them, a container job included.
+#[test]
+fn an_expression_runs_on_without_a_platform_reruns_on_another_arch() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    \
+         runs_on: \"${{ vars.RUNNER || 'ubuntu-latest' }}\"\n    jobs:\n      \
+         plain:\n        inputs: ['src/**']\n        steps:\n          - run: { name: Plain, command: echo plain }\n      \
+         boxed:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
+         - run: { name: Boxed, command: echo boxed }\n",
+    )
+    .write("src/lib.txt", "x\n")
+    .generate();
+    for job in ["plain", "boxed"] {
+        assert_eq!(reason_of(&repo, job).0, "runs", "{job}");
+    }
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    // Nothing is planned, so there's no gate: each job passes or skips in itself.
+    let passed = |report: &RunReport| {
+        for job in ["plain", "boxed"] {
+            assert_eq!(report.job(job).result, Outcome::Success, "{job}\n{report}");
+        }
+    };
+    passed(&run(&mut sim, &push(&sha)));
+    let again = run(&mut sim, &push(&sha));
+    passed(&again);
+    let moved_jobs = |report: &RunReport| {
+        [("plain", "Plain"), ("boxed", "Boxed")]
+            .into_iter()
+            .filter(|(job, step)| report.job(job).ran(step))
+            .count()
+    };
+    assert_eq!(moved_jobs(&again), 0, "both skip in the job\n{again}");
+    sim.var("RUNNER", "ubuntu-24.04-arm");
+    let moved = run(&mut sim, &push(&sha));
+    passed(&moved);
+    assert_eq!(moved_jobs(&moved), 2, "both run on arm64\n{moved}");
 }
