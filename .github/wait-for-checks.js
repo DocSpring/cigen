@@ -88,8 +88,14 @@ module.exports = async function waitForChecks({
   const repo = context.repo.repo;
   // On pull requests context.sha is the merge commit, but check runs belong to the head commit.
   const ref = context.payload.pull_request?.head?.sha ?? context.sha;
-  const desiredChecks =
-    Array.isArray(checks) && checks.length > 0 ? checks : ["test"];
+  // No default: a check name that no workflow runs (CI's old `test` job, now sharded) would
+  // wait out every attempt and fail. Say which checks to wait for, such as ["cigen_gate"].
+  if (!Array.isArray(checks) || checks.length === 0) {
+    throw new Error(
+      'wait-for-checks: pass `checks`, the check runs to wait for, such as ["cigen_gate"]'
+    );
+  }
+  const desiredChecks = checks;
   const checkSet = new Set(desiredChecks);
   const { maxAttempts, intervalMs } = readSettings();
 

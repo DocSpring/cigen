@@ -387,7 +387,7 @@
                   "description": "the directory whose `package.json` depends on Playwright (default: `.`)"
                 },
                 "save_branch": {
-                  "description": "the only branch that saves the `.deb` cache; other branches read it (default: `main`)"
+                  "description": "the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache (default: `main`)"
                 },
                 "system_deps": {
                   "description": "install the system packages the browsers need (`--with-deps`) (default: `true`)"
