@@ -2,8 +2,9 @@
 # any left. Each word below is spelled this way on purpose.
 
 [default]
-# "ANDed": a condition ANDed onto another.
-extend-ignore-re = ["ANDed"]
+# "ANDed": a condition ANDed onto another. Hex digests in generated config (`4ba506510eccbeb7`), which typos
+# would otherwise split into words.
+extend-ignore-re = ["ANDed", "\\b[0-9a-f]{16,}\\b"]
 
 [default.extend-words]
 # Node's LTS codename for 22.x.
