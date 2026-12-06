@@ -11,6 +11,21 @@ pub const START: i64 = 1_767_225_600; // 2026-01-01
 pub const IMAGE: &str =
     "image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'";
 
+/// Three commits: c1 adds everything, c2 and c3 change only the README, so every job with
+/// `src/**` inputs could skip on c2 and c3.
+pub fn history(config: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", config)
+        .write("src/lib.rs", "v1")
+        .write("README.md", "v1");
+    repo.commit_at("c1", START);
+    repo.write("README.md", "v2");
+    repo.commit_at("c2", START + DAY);
+    repo.write("README.md", "v3");
+    repo.commit_at("c3", START + 2 * DAY);
+    repo
+}
+
 pub fn job(id: &str, extra: &str) -> String {
     format!(
         "      {id}:\n        {IMAGE}\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"

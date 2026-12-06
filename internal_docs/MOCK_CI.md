@@ -183,7 +183,8 @@ what GitHub would do with it.
   `HOME`-based `CARGO_HOME` and `RUSTUP_HOME`, so a fake that keeps state there gets its own directory instead:
   `Simulator::scratch_dir` (the fake `rustup` in `tests/support/mod.rs` uses one for `RUSTUP_HOME`). The skip tests point
   `CIGEN_RELEASE_URL` at a fake release on disk (`tests/support/release.rs`), so the generated install step downloads
-  cigen and checks its checksum as it would from GitHub.
+  cigen and checks its checksum as it would from GitHub. A release folder missing its archive or checksum (CI's
+  `Swatinem/rust-cache` restores `target/` with files taken out) is rebuilt and replaced (`tests/release_support.rs`).
 - **Environments:** a job's `environment` (a name, or `{ name, url, deployment }`) is evaluated as an expression when
   the job starts, and a name that comes to `''` names none, as on GitHub (cigen-dev/kache-env-probe runs 47546197557
   and 47546197708). `Simulator::environment_secret` gives an environment secrets that replace the repository's of the
