@@ -2,13 +2,23 @@
 //! from them.
 
 use anyhow::{Context, Result, bail};
-use globset::GlobBuilder;
+use cigen_filterpattern::Patterns;
 use serde_yaml::Value as Yaml;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
 pub enum Event {
     /// A push of `sha` to `branch`.
     Push { branch: String, sha: String },
+    /// A push of the tag `tag`, at `sha`: GitHub's `push` event on `refs/tags/<tag>`.
+    TagPush { tag: String, sha: String },
+    /// A run started by hand (`workflow_dispatch`) on `branch` at `sha`, with the inputs given,
+    /// which the run reads as `github.event.inputs` (strings, as GitHub gives them there).
+    Dispatch {
+        branch: String,
+        sha: String,
+        inputs: BTreeMap<String, String>,
+    },
     /// A pull request from `head` into `base`. `sha` is the commit the run checks out: on
     /// GitHub, the merge of head into base.
     PullRequest {
@@ -54,7 +64,8 @@ pub enum Event {
 impl Event {
     pub fn name(&self) -> &str {
         match self {
-            Event::Push { .. } => "push",
+            Event::Push { .. } | Event::TagPush { .. } => "push",
+            Event::Dispatch { .. } => "workflow_dispatch",
             Event::PullRequest { .. } => "pull_request",
             Event::MergeGroup { .. } => "merge_group",
             Event::PullRequestTarget { .. } => "pull_request_target",
@@ -65,6 +76,8 @@ impl Event {
     pub fn sha(&self) -> &str {
         match self {
             Event::Push { sha, .. }
+            | Event::TagPush { sha, .. }
+            | Event::Dispatch { sha, .. }
             | Event::PullRequest { sha, .. }
             | Event::MergeGroup { sha, .. }
             | Event::PullRequestTarget { sha, .. }
@@ -76,7 +89,9 @@ impl Event {
         match self {
             Event::Push { branch, .. }
             | Event::PullRequestTarget { branch, .. }
+            | Event::Dispatch { branch, .. }
             | Event::OnBranch { branch, .. } => format!("refs/heads/{branch}"),
+            Event::TagPush { tag, .. } => format!("refs/tags/{tag}"),
             Event::PullRequest { number, .. } => format!("refs/pull/{number}/merge"),
             Event::MergeGroup { .. } => format!("refs/heads/{}", self.ref_name()),
         }
@@ -87,7 +102,9 @@ impl Event {
         match self {
             Event::Push { branch, .. }
             | Event::PullRequestTarget { branch, .. }
+            | Event::Dispatch { branch, .. }
             | Event::OnBranch { branch, .. } => branch.clone(),
+            Event::TagPush { tag, .. } => tag.clone(),
             Event::PullRequest { number, .. } => format!("{number}/merge"),
             Event::MergeGroup { number, base, sha } => {
                 format!("gh-readonly-queue/{base}/pr-{number}-{sha}")
@@ -131,13 +148,18 @@ impl Event {
                 bail!("mockci doesn't support `{key}` trigger filters yet");
             }
         }
+        if let Event::TagPush { tag, .. } = self {
+            return tag_triggers(filters, tag);
+        }
         // A pull request's and a merge group's branch filters match the branch they merge into.
         let branch = match self {
+            Event::TagPush { .. } => unreachable!("handled above"),
             Event::Push { branch, .. } => branch,
             Event::PullRequest { base, .. }
             | Event::MergeGroup { base, .. }
             | Event::PullRequestTarget { base, .. } => base,
-            Event::OnBranch { name, .. } => {
+            Event::Dispatch { .. } | Event::OnBranch { .. } => {
+                let name = self.name();
                 // Their filters (`types`, `inputs`, `workflows`, `cron`) don't decide anything
                 // mockci models; branch filters mean different things for each.
                 if filters
@@ -150,10 +172,10 @@ impl Event {
             }
         };
         if let Some(patterns) = filters.get("branches") {
-            return any_match(patterns, branch);
+            return any_match(patterns, branch, false);
         }
         if let Some(patterns) = filters.get("branches-ignore") {
-            return Ok(!any_match(patterns, branch)?);
+            return Ok(!any_match(patterns, branch, true)?);
         }
         // A push filter that names only tags never runs for a branch push.
         Ok(!(matches!(self, Event::Push { .. })
@@ -161,22 +183,32 @@ impl Event {
     }
 }
 
-/// GitHub's branch filter globs: `*` stops at `/`, `**` doesn't.
-fn any_match(patterns: &Yaml, branch: &str) -> Result<bool> {
+/// Whether a `push` trigger's filters start a run for a push of `tag`. With only branch filters,
+/// a tag push never runs (GitHub: a filter for one kind of ref leaves the other kind out).
+fn tag_triggers(filters: &serde_yaml::Mapping, tag: &str) -> Result<bool> {
+    if let Some(patterns) = filters.get("tags") {
+        return any_match(patterns, tag, false);
+    }
+    if let Some(patterns) = filters.get("tags-ignore") {
+        return Ok(!any_match(patterns, tag, true)?);
+    }
+    Ok(!(filters.contains_key("branches") || filters.contains_key("branches-ignore")))
+}
+
+/// Whether GitHub's branch filter patterns select `branch`: in order, the last that matches
+/// decides (`cigen_filterpattern`). In `branches-ignore`, mockci models no `!` pattern.
+fn any_match(patterns: &Yaml, branch: &str, ignore: bool) -> Result<bool> {
     let Yaml::Sequence(patterns) = patterns else {
         bail!("branch filters must be a list");
     };
-    for pattern in patterns {
-        let pattern = pattern.as_str().context("branch filters must be strings")?;
-        if pattern.starts_with('!') {
-            bail!("mockci doesn't support negated branch patterns yet: `{pattern}`");
-        }
-        let glob = GlobBuilder::new(pattern).literal_separator(true).build()?;
-        if glob.compile_matcher().is_match(branch) {
-            return Ok(true);
-        }
+    let patterns = patterns
+        .iter()
+        .map(|pattern| pattern.as_str().context("branch filters must be strings"))
+        .collect::<Result<Vec<_>>>()?;
+    if ignore && let Some(pattern) = patterns.iter().find(|p| p.starts_with('!')) {
+        bail!("mockci doesn't model a negative pattern in `branches-ignore`: `{pattern}`");
     }
-    Ok(false)
+    Ok(Patterns::parse(patterns)?.is_match(branch))
 }
 
 #[cfg(test)]
@@ -201,6 +233,43 @@ mod tests {
         assert!(push("release/1").triggers(&on).unwrap());
         assert!(!push("release/1/x").triggers(&on).unwrap());
         assert!(!push("feature").triggers(&on).unwrap());
+    }
+
+    #[test]
+    fn negative_branch_patterns_follow_githubs_order() {
+        let ordered =
+            on("push:\n  branches: ['release/**', '!release/old/**', release/old/keep]\n");
+        assert!(push("release/new/1").triggers(&ordered).unwrap());
+        assert!(!push("release/old/1").triggers(&ordered).unwrap());
+        assert!(push("release/old/keep").triggers(&ordered).unwrap());
+        let ignore = on("push:\n  branches-ignore: ['!main']\n");
+        let error = push("main").triggers(&ignore).unwrap_err().to_string();
+        assert!(error.contains("branches-ignore"), "{error}");
+        let only_negative = on("push:\n  branches: ['!main']\n");
+        assert!(push("main").triggers(&only_negative).is_err());
+    }
+
+    #[test]
+    fn a_tag_push_runs_only_where_the_push_trigger_takes_tags() {
+        let tag = |name: &str| Event::TagPush {
+            tag: name.into(),
+            sha: "abc".into(),
+        };
+        let tags = on("push:\n  tags: ['v*', '!v0*']\n");
+        assert!(tag("v1.0").triggers(&tags).unwrap());
+        assert!(!tag("v0.9").triggers(&tags).unwrap());
+        assert!(
+            !push("main").triggers(&tags).unwrap(),
+            "tags only: no branch pushes"
+        );
+        let branches = on("push:\n  branches: [main]\n");
+        assert!(
+            !tag("v1.0").triggers(&branches).unwrap(),
+            "branches only: no tag pushes"
+        );
+        assert!(tag("v1.0").triggers(&on("push: {}\n")).unwrap());
+        assert!(tag("v1.0").triggers(&on("[push]")).unwrap());
+        assert_eq!(tag("v1.0").git_ref(), "refs/tags/v1.0");
     }
 
     #[test]

@@ -102,7 +102,9 @@ what GitHub would do with it.
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
   in `5432:5432`, else the next free port from 32768, as Docker picks), so a step that finds a service by them sees
   what it would on a runner.
-- **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
+- **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters, matched as GitHub
+  documents them by `crates/filterpattern` (in order, a `!` pattern excluding what an earlier one matched; no `!` in
+  `branches-ignore`). Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
   and whose branch filters match its base branch, as a pull request's do. `Event::PullRequestTarget` runs as GitHub
   has run `pull_request_target` since 8 December 2025
@@ -245,8 +247,8 @@ mockci fails instead of guessing, so a test can't pass because something was sil
   commit) other than a composite one whose steps are `run` steps with `shell:` (and `name`, `env`) or other local
   actions: inputs, `if:` and expressions other than `${{ github.action_path }}` are refused
   (`crates/mockci/src/local_action.rs`);
-- running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
-  branch patterns and glob cache paths, which it doesn't model yet.
+- running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, a negated
+  pattern in `branches-ignore` and glob cache paths, which it doesn't model yet.
 
 ## CircleCI mode
 
@@ -272,7 +274,9 @@ empty, and the throwaway-project check (sc-8527) settles which.
   CircleCI's API and writes to `/tmp` on the host. It models what the orb (version 1.0.0) checks: the continuation key,
   `parameters` as JSON or as a path to a JSON file. It also models what the continue API refuses: a second
   continuation, a setup config, and parameters the continued config doesn't declare or that have the wrong type. The
-  continued config then runs with those parameters, and a workflow whose `when` is false is left out.
+  continued config then runs with those parameters, and a workflow whose `when` is false is left out. A workflow's
+  `when` takes CircleCI's logic statements (`and`, `or`, `not`, `equal`, and `matches`, a whole-value regex), with
+  CircleCI's truthiness (`circleci/logic.rs`).
 - **Jobs and steps:** workflow `requires` order, with statuses (`build: failed`, `build: [success, failed]`,
   `build: terminal`; plain `build` means `success`). A job whose requirements aren't met is blocked, reported as
   skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
@@ -334,7 +338,7 @@ with `~`. A step that writes to a literal `/tmp` path reaches the host's: config
 the host since the job started (anything under it, allowing 2 seconds for filesystems that stamp files with a coarse
 clock) is an error that says so. It also fails on unknown keys, orbs other
 than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular expressions in branch
-filters, logic statements in `when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't
+filters, logic statements in a step's `when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't
 render. The `docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this, and

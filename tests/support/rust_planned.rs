@@ -120,4 +120,4 @@ pub fn circleci_log(report: &PipelineReport) -> String {
 /// A step that deletes the file the hash step wrote for `cigen check-toolchains`, wherever it
 /// is, as a `git clean -xdf` or a step that empties a temporary directory would.
 pub const DELETES_THE_TOOLCHAINS_FILE: &str = "          - run:\n              name: Clean up\n              \
-     command: rm -f .cigen/toolchains.json \"$RUNNER_TEMP/cigen-toolchains.json\"\n";
+     command: T=$RUNNER_TEMP/cigen-toolchains.json; rm -f .cigen/toolchains.json \"$T\"\n";

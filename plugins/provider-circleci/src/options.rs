@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 pub(crate) struct ServiceDefinition {
     pub(crate) image: String,
     pub(crate) environment: Option<Mapping>,
+    /// The registry login (`credentials: { username, password }`), rendered as the image's
+    /// `auth`.
+    pub(crate) credentials: Option<Mapping>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -115,12 +118,17 @@ pub(crate) fn extract_services(raw_config: &Value) -> BTreeMap<String, ServiceDe
             .get(&Value::String("environment".into()))
             .and_then(Value::as_mapping)
             .cloned();
+        let credentials = definition
+            .get(&Value::String("credentials".into()))
+            .and_then(Value::as_mapping)
+            .cloned();
 
         services.insert(
             name.to_string(),
             ServiceDefinition {
                 image: image.to_string(),
                 environment,
+                credentials,
             },
         );
     }

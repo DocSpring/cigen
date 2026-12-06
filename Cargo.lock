@@ -384,6 +384,7 @@ dependencies = [
  "assert_cmd",
  "assert_fs",
  "base64 0.22.1",
+ "cigen-filterpattern",
  "cigen-mockci",
  "cigen-passstore",
  "cigen-s3fake",
@@ -426,13 +427,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cigen-filterpattern"
+version = "0.1.0"
+dependencies = [
+ "regex",
+]
+
+[[package]]
 name = "cigen-mockci"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "cigen-filterpattern",
  "globset",
  "hex",
+ "regex",
  "rusqlite",
  "serde_json",
  "serde_yaml",

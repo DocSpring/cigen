@@ -1,5 +1,7 @@
 //! The `services` module: Postgres, Redis and MySQL as service containers with health checks,
 //! and the variables a job connects to them with.
+mod credentials;
+pub use credentials::{check_top_level, hashed_job};
 mod database_url;
 mod expand;
 mod kinds;
@@ -13,7 +15,8 @@ use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const SERVICE: &str = "a version (the official image's tag), or `{ version | image, name, env }`";
+const SERVICE: &str =
+    "a version (the official image's tag), or `{ version | image, name, env, credentials }`";
 
 pub const SPEC: ModuleSpec = ModuleSpec {
     name: "services",
@@ -56,6 +59,8 @@ struct Configured {
     image: String,
     /// The defaults with `env` over them.
     env: BTreeMap<String, String>,
+    /// The registry login that pulls `image`, if it's private.
+    credentials: Option<super::Credentials>,
 }
 
 struct Services {
@@ -118,8 +123,10 @@ fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {
     };
     for key in settings.keys() {
         let key = key.as_str().unwrap_or_default();
-        if !["version", "image", "name", "env"].contains(&key) {
-            bail!("unknown setting `{key}`; a service takes `version`, `image`, `name` and `env`");
+        if !["version", "image", "name", "env", "credentials"].contains(&key) {
+            bail!(
+                "unknown setting `{key}`; a service takes `version`, `image`, `name`, `env` and `credentials`"
+            );
         }
     }
     let version = settings.remove("version").map(version_tag).transpose()?;
@@ -178,11 +185,16 @@ fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {
     }
     // Check the connection variables now, so `cigen validate` reports a bad credential.
     kind.exports(&env, "host", "1")?;
+    let credentials = settings
+        .remove("credentials")
+        .map(|value| credentials::parse(&value))
+        .transpose()?;
     Ok(Configured {
         kind,
         name,
         image,
         env,
+        credentials,
     })
 }
 
@@ -275,6 +287,12 @@ impl Module for Services {
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {
+        for service in &self.services {
+            if let Some(login) = &service.credentials {
+                credentials::check(login, provider)
+                    .with_context(|| format!("`{}`'s `credentials`", service.kind.name))?;
+            }
+        }
         match provider {
             "github" => self.github(),
             "circleci" => self.circleci(),
