@@ -14,8 +14,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
-  test; a provider plugin's error is `provider_error` with its own code in `provider_code`; any other failure is `error`). `generate --format json` prints `{files, warnings}`, warnings
-  coded through `src/report.rs`.
+  test; a provider plugin's error is `provider_error` with its own code in `provider_code`; any other failure is `error`). `generate --format json` prints `{files, removed, warnings}`, warnings
+  coded through `src/report.rs`. `src/generated.rs` holds the header every generated GitHub workflow and CircleCI config
+  starts with (`header`, naming the config and the regenerate command) and decides which files cigen owns (`owned`):
+  everything in `.github/cigen/`, and a top-level `.github/workflows/*.yml|yaml`, `.circleci/config.yml` or `main.yml`
+  whose header names this config. `generate` removes an owned file it no longer writes (an orphan) and lists it in
+  `removed`; a file without the header, or naming another config, is never touched. `generate --check`
+  (`src/commands/generate/check.rs`) renders in memory, writes nothing, and exits 1 when a file is changed (a unified
+  diff, `similar`, CRLF on disk read as LF), missing or an orphan, ending with the `cigen generate` command (with the
+  run's `--config` and `--output`, shell-quoted) that fixes them; `--format json` prints
+  `{fresh, stale: [{path, kind, diff?}], fix, warnings}`. Tested by `tests/generate_check.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
   by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module

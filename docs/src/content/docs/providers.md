@@ -40,6 +40,9 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   several), the one job to make a required check. Each job with `parallelism` and `inputs` gets a `cigen_record_<job>`
   job that records its pass once every container has passed.
 
+Both start with the header a GitHub workflow has, naming the config and the command that regenerates them (see
+[the files cigen owns](/docs/cli/#the-files-cigen-owns)).
+
 Jobs check out with CircleCI's `checkout` step, or with the shallow-checkout command when the top-level `circleci:`
 block sets `checkout: { shallow: true }`. The shallow checkout fetches the pipeline's commit (`$CIRCLE_SHA1`) and fails
 if it can't check it out, as when the commit was force-pushed away or is deeper than `fetch_options` reach: the branch's

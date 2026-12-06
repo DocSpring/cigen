@@ -76,6 +76,8 @@ pub(crate) fn build_circleci_fragments(
     crate::tags::check(&setup_config, ".circleci/config.yml")?;
     // CircleCI reads YAML 1.1: quote the strings it would read as booleans or numbers.
     let setup_yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&setup_config)?)?;
+    // The same header as a GitHub workflow's, which also marks the file as cigen's.
+    let header = cigen::generated::header(&schema.config_file, &context.config_flag);
 
     if let Err(e) = validate_config_content(&setup_yaml) {
         bail!("Validation failed for setup config\nError: {}", e);
@@ -83,7 +85,7 @@ pub(crate) fn build_circleci_fragments(
 
     fragments.push(Fragment {
         path: ".circleci/config.yml".to_string(),
-        content: setup_yaml,
+        content: format!("{header}{setup_yaml}"),
         strategy: 0, // Replace
         format: "yaml".to_string(),
         order: 0,
@@ -97,7 +99,7 @@ pub(crate) fn build_circleci_fragments(
 
     fragments.push(Fragment {
         path: ".circleci/main.yml".to_string(),
-        content: main_yaml,
+        content: format!("{header}{main_yaml}"),
         strategy: 0, // Replace
         format: "yaml".to_string(),
         order: 0,
