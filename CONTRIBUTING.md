@@ -15,16 +15,21 @@ open an issue first so we can agree on the approach.
 - [Task](https://taskfile.dev) runs the checks.
 - Node and pnpm, then `pnpm install`. It installs the git hooks (lefthook) and the formatters they run (prettier and
   biome). The hooks format staged files and run the checks before each commit. Never skip them with `--no-verify`; fix
-  what they report.
+  what they report. Each git worktree needs its own `pnpm install`: in one without it, the hook fails and says so.
 
 ## The dev loop
 
 1. Write a test that fails first, then make it pass.
-2. Run `task ci`, which runs `cargo fmt --all --check`, clippy with warnings as errors, and `cargo test --workspace`.
-   It must pass with no warnings.
+2. Run `task ci`, which runs the lint (typos and actionlint, at the versions `scripts/tool` pins), clippy with warnings
+   as errors, and `cargo test --workspace`. It must pass with no warnings. Formatting isn't checked there or in CI: the
+   commit hook formats staged files and stages the result.
 3. If you changed behaviour, update `internal_docs/STATUS.md` in the same commit. It describes the code as it is; plans
    go in DIRECTION.md.
 4. Open a pull request against `main` with what you changed and how you tested it.
+
+Dev and test builds carry line tables only (file and line in backtraces) for cigen's own crates and no debug info for
+dependencies, which keeps each test binary small. To step through code in a debugger, build with
+`CARGO_PROFILE_DEV_DEBUG=true` (`CARGO_PROFILE_DEV_DEBUG=true cargo test --test cli --no-run`).
 
 ### Generated files
 

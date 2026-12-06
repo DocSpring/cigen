@@ -2,6 +2,81 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const DEFAULT_MAX_ATTEMPTS = 180;
 const DEFAULT_INTERVAL_MS = 10_000;
 const MILLISECONDS_IN_SECOND = 1000;
+// GitHub's API sometimes answers a poll with a 5xx or drops the connection
+// ("fetch failed", reported as status 500). Such a poll counts as one attempt;
+// this many in a row means GitHub is really down, and the gate fails.
+const MAX_CONSECUTIVE_ERRORS = 6;
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_SERVER_ERROR = 500;
+
+function isTransient(error) {
+  const status = error?.status;
+  return (
+    typeof status !== "number" ||
+    status === HTTP_TOO_MANY_REQUESTS ||
+    status >= HTTP_SERVER_ERROR
+  );
+}
+
+function seconds(intervalMs) {
+  return (intervalMs / MILLISECONDS_IN_SECOND).toFixed(1);
+}
+
+function readSettings() {
+  const maxAttempts = Number.parseInt(
+    process.env.CIGEN_WAIT_CHECKS_ATTEMPTS || String(DEFAULT_MAX_ATTEMPTS),
+    10
+  );
+  const intervalMs = Number.parseInt(
+    process.env.CIGEN_WAIT_CHECKS_INTERVAL_MS || String(DEFAULT_INTERVAL_MS),
+    10
+  );
+  return { maxAttempts, intervalMs };
+}
+
+// The checks on `ref`, or null when the call failed in a way worth retrying.
+// Throws when it isn't, or when it has failed MAX_CONSECUTIVE_ERRORS times in a row.
+async function listChecks({ github, core, owner, repo, ref, poll }) {
+  try {
+    const { data } = await github.rest.checks.listForRef({ owner, repo, ref });
+    poll.consecutiveErrors = 0;
+    return data;
+  } catch (error) {
+    poll.consecutiveErrors += 1;
+    if (
+      !isTransient(error) ||
+      poll.consecutiveErrors >= MAX_CONSECUTIVE_ERRORS
+    ) {
+      throw error;
+    }
+    core.warning(
+      `Attempt ${poll.attempt}/${poll.maxAttempts}: listing checks failed (${error.status ?? "no status"}: ${error.message}). Retrying in ${seconds(
+        poll.intervalMs
+      )}s...`
+    );
+    return null;
+  }
+}
+
+// True when every wanted check completed successfully, false while any is missing or
+// running. Throws when one completed without success.
+function allPassed(data, checkSet) {
+  const runs = data.check_runs.filter((run) => checkSet.has(run.name));
+  if (runs.length !== checkSet.size) {
+    return false;
+  }
+  if (runs.some((run) => run.status !== "completed")) {
+    return false;
+  }
+  const failures = runs.filter((run) => run.conclusion !== "success");
+  if (failures.length > 0) {
+    const summary = failures
+      .map((run) => `${run.name} -> ${run.conclusion}`)
+      .join(", ");
+    throw new Error(`Checks failed: ${summary}`);
+  }
+  return true;
+}
 
 module.exports = async function waitForChecks({
   github,
@@ -16,49 +91,28 @@ module.exports = async function waitForChecks({
   const desiredChecks =
     Array.isArray(checks) && checks.length > 0 ? checks : ["test"];
   const checkSet = new Set(desiredChecks);
-
-  const maxAttempts = Number.parseInt(
-    process.env.CIGEN_WAIT_CHECKS_ATTEMPTS || String(DEFAULT_MAX_ATTEMPTS),
-    10
-  );
-  const intervalMs = Number.parseInt(
-    process.env.CIGEN_WAIT_CHECKS_INTERVAL_MS || String(DEFAULT_INTERVAL_MS),
-    10
-  );
+  const { maxAttempts, intervalMs } = readSettings();
 
   core.info(
     `Waiting for checks [${desiredChecks.join(", ")}] on ${owner}/${repo}@${ref}`
   );
 
+  const poll = { attempt: 0, maxAttempts, intervalMs, consecutiveErrors: 0 };
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const { data } = await github.rest.checks.listForRef({
-      owner,
-      repo,
-      ref,
-    });
-
-    const runs = data.check_runs.filter((run) => checkSet.has(run.name));
-
-    if (runs.length === checkSet.size) {
-      const incomplete = runs.filter((run) => run.status !== "completed");
-      if (incomplete.length === 0) {
-        const failures = runs.filter((run) => run.conclusion !== "success");
-        if (failures.length > 0) {
-          const summary = failures
-            .map((run) => `${run.name} -> ${run.conclusion}`)
-            .join(", ");
-          throw new Error(`Checks failed: ${summary}`);
-        }
-
-        core.info("All required checks completed successfully.");
-        return;
-      }
+    poll.attempt = attempt;
+    const data = await listChecks({ github, core, owner, repo, ref, poll });
+    if (data === null) {
+      await sleep(intervalMs);
+      continue;
     }
-
+    if (allPassed(data, checkSet)) {
+      core.info("All required checks completed successfully.");
+      return;
+    }
     core.info(
-      `Attempt ${attempt}/${maxAttempts}: checks not complete yet. Sleeping ${(
-        intervalMs / MILLISECONDS_IN_SECOND
-      ).toFixed(1)}s...`
+      `Attempt ${attempt}/${maxAttempts}: checks not complete yet. Sleeping ${seconds(
+        intervalMs
+      )}s...`
     );
     await sleep(intervalMs);
   }

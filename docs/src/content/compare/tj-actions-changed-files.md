@@ -91,6 +91,5 @@ workflows:
 
 ## What cigen can't do yet
 
-cigen is being rebuilt in the open. On GitHub Actions a skipped job still takes a runner and a checkout until the
-planned planner job exists. Pass records live in the GitHub Actions cache: scoped by branch and expired after 7 days
+cigen is being rebuilt in the open. On GitHub Actions a skipped job still takes a runner and a checkout, unless its workflow uses the [planner](/docs/skipping/#the-planner) (`skip: planner`, from 0.2.1). Pass records live in the GitHub Actions cache: scoped by branch and expired after 7 days
 unused. See the [roadmap](/docs/roadmap/).

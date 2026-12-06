@@ -10,11 +10,15 @@
 //!
 //! Every key may be defined in one place only.
 
+use super::code::ErrorCode;
 use super::error::ConfigError;
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
+
+mod files;
+
+use files::*;
 
 type Result<T> = std::result::Result<T, ConfigError>;
 
@@ -39,9 +43,14 @@ impl Document {
     }
 
     /// An error about the value at `path`, in the file that defined it.
-    pub fn error_at<S: AsRef<str>>(&self, path: &[S], message: impl Into<String>) -> ConfigError {
+    pub fn error_at<S: AsRef<str>>(
+        &self,
+        code: ErrorCode,
+        path: &[S],
+        message: impl Into<String>,
+    ) -> ConfigError {
         let refs: Vec<&str> = path.iter().map(AsRef::as_ref).collect();
-        ConfigError::new(message)
+        ConfigError::new(code, message)
             .in_file(self.source(&refs))
             .at(path)
     }
@@ -56,11 +65,14 @@ impl Document {
             map = match entry {
                 Value::Mapping(inner) => inner,
                 _ => {
-                    let mut error = ConfigError::new(format!(
-                        "`{}` isn't a mapping, but {} adds keys to it",
-                        path[..=depth].join("."),
-                        file.display()
-                    ))
+                    let mut error = ConfigError::new(
+                        ErrorCode::NotAMapping,
+                        format!(
+                            "`{}` isn't a mapping, but {} adds keys to it",
+                            path[..=depth].join("."),
+                            file.display()
+                        ),
+                    )
                     .at(&path[..=depth])
                     .suggest("Make it a mapping, or define it in one file.");
                     if let Some(source) = self.sources.get(&path[..=depth]) {
@@ -99,12 +111,15 @@ impl Document {
 
     fn conflict(&self, path: &[String], file: &Path) -> ConfigError {
         let refs: Vec<&str> = path.iter().map(String::as_str).collect();
-        ConfigError::new(format!(
-            "`{}` is defined in both {} and {}",
-            path.join("."),
-            self.source(&refs).display(),
-            file.display()
-        ))
+        ConfigError::new(
+            ErrorCode::DefinedTwice,
+            format!(
+                "`{}` is defined in both {} and {}",
+                path.join("."),
+                self.source(&refs).display(),
+                file.display()
+            ),
+        )
         .in_file(file)
         .at(path)
         .suggest("Keep one of them.")
@@ -140,11 +155,12 @@ pub fn parse(text: &str, label: &str) -> Result<Document> {
 fn read_directory(dir: &Path) -> Result<Document> {
     let config_file = dir.join("config.yml");
     if !config_file.is_file() {
-        return Err(
-            ConfigError::new(format!("{} has no config.yml", dir.display()))
-                .in_file(dir)
-                .suggest("A .cigen/ directory needs a config.yml, with at least `provider:`."),
-        );
+        return Err(ConfigError::new(
+            ErrorCode::MissingConfigFile,
+            format!("{} has no config.yml", dir.display()),
+        )
+        .in_file(dir)
+        .suggest("A .cigen/ directory needs a config.yml, with at least `provider:`."));
     }
     let mut document = Document {
         root: Mapping::new(),
@@ -192,7 +208,12 @@ fn read_jobs(document: &mut Document, workflow: &str, jobs_dir: &Path) -> Result
     let mut files: Vec<PathBuf> = walkdir::WalkDir::new(jobs_dir)
         .into_iter()
         .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|error| ConfigError::new(format!("reading {}: {error}", jobs_dir.display())))?
+        .map_err(|error| {
+            ConfigError::new(
+                ErrorCode::Unreadable,
+                format!("reading {}: {error}", jobs_dir.display()),
+            )
+        })?
         .into_iter()
         .map(|entry| entry.into_path())
         .filter(|path| path.is_file() && is_yaml(path))
@@ -212,85 +233,4 @@ fn read_jobs(document: &mut Document, workflow: &str, jobs_dir: &Path) -> Result
 
 fn path(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| s.to_string()).collect()
-}
-
-fn read_value(file: &Path) -> Result<Value> {
-    let text = fs::read_to_string(file)
-        .map_err(|error| ConfigError::new(format!("can't read it: {error}")).in_file(file))?;
-    Ok(match parse_yaml(&text, file)? {
-        Value::Null => Value::Mapping(Mapping::new()),
-        other => other,
-    })
-}
-
-fn parse_yaml(text: &str, file: &Path) -> Result<Value> {
-    serde_yaml::from_str(text).map_err(|error| {
-        let mut config_error = ConfigError::new(format!("invalid YAML: {error}")).in_file(file);
-        if let Some(location) = error.location() {
-            config_error = config_error.on_line(location.line());
-        }
-        config_error
-    })
-}
-
-fn not_a_mapping(file: &Path) -> ConfigError {
-    ConfigError::new("must be a YAML mapping")
-        .in_file(file)
-        .suggest("Write `key: value` pairs at the top of the file.")
-}
-
-fn read_mapping(file: &Path) -> Result<Mapping> {
-    match read_value(file)? {
-        Value::Mapping(map) => Ok(map),
-        _ => Err(not_a_mapping(file)),
-    }
-}
-
-fn key_string(key: &Value) -> Result<String> {
-    key.as_str()
-        .map(str::to_string)
-        .ok_or_else(|| ConfigError::new(format!("config keys must be strings, found {key:?}")))
-}
-
-fn is_yaml(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|ext| ext.to_str()),
-        Some("yml" | "yaml")
-    )
-}
-
-fn sorted_entries(dir: &Path) -> Result<Vec<PathBuf>> {
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let read_error =
-        |error: std::io::Error| ConfigError::new(format!("can't read it: {error}")).in_file(dir);
-    let mut entries = fs::read_dir(dir)
-        .map_err(read_error)?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<std::io::Result<Vec<_>>>()
-        .map_err(read_error)?;
-    entries.sort();
-    Ok(entries)
-}
-
-fn yaml_files(dir: &Path) -> Result<Vec<PathBuf>> {
-    Ok(sorted_entries(dir)?
-        .into_iter()
-        .filter(|path| path.is_file() && is_yaml(path))
-        .collect())
-}
-
-fn file_name(path: &Path) -> Result<String> {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .map(str::to_string)
-        .ok_or_else(|| ConfigError::new("the name isn't valid UTF-8").in_file(path))
-}
-
-fn stem(path: &Path) -> Result<String> {
-    path.file_stem()
-        .and_then(|name| name.to_str())
-        .map(str::to_string)
-        .ok_or_else(|| ConfigError::new("the name isn't valid UTF-8").in_file(path))
 }

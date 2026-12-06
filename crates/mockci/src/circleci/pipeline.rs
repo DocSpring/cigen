@@ -38,8 +38,9 @@ impl Simulator {
         )
         .with_context(|| format!("reading {CONFIG_PATH} at {}", event.sha()))?;
         let config = config::parse(&text).with_context(|| format!("in {CONFIG_PATH}"))?;
+        let id = super::env::pipeline_id();
         let (values, resolved) =
-            pipeline_values(&config, &parameters, event, self.circleci_integration)?;
+            pipeline_values(&config, &parameters, event, self.circleci_integration, &id)?;
         trigger::check_known(&text, &values).with_context(|| format!("in {CONFIG_PATH}"))?;
         let mut report = PipelineReport {
             setup: None,
@@ -64,7 +65,7 @@ impl Simulator {
             }) => {
                 let config = config::parse(&text).context("in the continued config")?;
                 let (values, resolved) =
-                    pipeline_values(&config, &parameters, event, self.circleci_integration)?;
+                    pipeline_values(&config, &parameters, event, self.circleci_integration, &id)?;
                 trigger::check_known(&text, &values).context("in the continued config")?;
                 report.parameters = resolved;
                 report.workflows = self.run_workflows(&config, &values, event, None)?;
@@ -141,6 +142,8 @@ impl Simulator {
                     steps: Vec::new(),
                     outputs: BTreeMap::new(),
                     cache_events: Vec::new(),
+                    environment: None,
+                    error: None,
                 }
             } else {
                 let job = &config.jobs[&entry.job];
@@ -189,7 +192,7 @@ impl Simulator {
                     }
                     let template_env = env.clone();
                     for (key, value) in &job.environment {
-                        env.insert(key.clone(), params::substitute(value, values)?);
+                        env.insert(key.clone(), params::substitute_env(value, values)?);
                     }
                     let mut run = JobRun {
                         sim: self,
@@ -244,5 +247,6 @@ fn status(report: &JobReport) -> &'static str {
         Outcome::Success => "success",
         Outcome::Failure => "failed",
         Outcome::Skipped => "not_run",
+        Outcome::Cancelled => "canceled",
     }
 }

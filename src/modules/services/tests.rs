@@ -10,6 +10,7 @@ fn services(params: &str, image: &str) -> Result<Box<dyn Module>> {
             root: &root,
             image,
             job: "test",
+            hashed: false,
         },
     )
 }
@@ -97,7 +98,7 @@ fn circleci_runs_them_beside_the_job_and_waits_for_their_ports() {
     assert!(!wait.contains("MYSQL_PWD"), "{wait}");
 
     // No image, or a runner label (the default), leaves nothing for services to run beside.
-    for image in ["", "ubuntu-latest", "ubuntu-24.04"] {
+    for image in ["", "ubuntu-latest", "ubuntu-24.04", "depot-ubuntu-24.04"] {
         let module = services("{redis: \"7.4\"}", image).unwrap();
         let message = format!("{:#}", module.expand("circleci").unwrap_err());
         assert!(
@@ -203,3 +204,5 @@ fn mistakes_fail_with_a_fix() {
     // A whole number is a tag as it is.
     assert!(services("{redis: 7}", "").is_ok());
 }
+
+mod database_url;

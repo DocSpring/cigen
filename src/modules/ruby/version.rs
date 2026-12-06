@@ -1,0 +1,171 @@
+//! Which Ruby a job uses: `version:`, else `.ruby-version` or `.tool-versions` in `path` or the
+//! nearest folder above it.
+//!
+//! A version without a patch (`3.4`, `jruby`) hashes as written on GitHub Actions, where
+//! `ruby/setup-ruby` picks it from the version list in the commit the module pins, and that commit
+//! is in the hash. On CircleCI the job's image decides, so the image's tag must name an exact
+//! version (`expand::circleci_image_error`): a tag like `3.4` moves to each new patch release
+//! under the same text. A nightly build (`head`, `ruby-debug`) changes from day to day under one
+//! name, so it's refused rather than hashed as a word, and so is `system`, which names whatever
+//! the machine has.
+use crate::modules::{in_path, paths, shell};
+use anyhow::{Result, bail};
+use std::path::Path;
+
+/// The builds `ruby/setup-ruby` treats as nightly (`isHeadVersion`), alone or after an engine
+/// (`ruby-head`, `jruby-head`).
+const NIGHTLY: &[&str] = &["head", "debug", "mingw", "ucrt", "asan", "asan-release"];
+
+/// Where Ruby's version comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Version {
+    /// A version file, relative to the project root, and the version it holds.
+    File {
+        file: String,
+        version: String,
+    },
+    Given(String),
+    /// The Ruby the image or runner already has.
+    Preinstalled,
+}
+
+impl Version {
+    /// The version to install, unless it's the preinstalled one.
+    pub(super) fn pinned(&self) -> Option<&str> {
+        match self {
+            Self::File { version, .. } | Self::Given(version) => Some(version),
+            Self::Preinstalled => None,
+        }
+    }
+
+    /// Whether the version comes from a file in `path` itself, which `ruby/setup-ruby` reads
+    /// from its working directory.
+    pub(super) fn file_in(&self, path: &str) -> bool {
+        match self {
+            Self::File { file, .. } => {
+                let dir = file.rsplit_once('/').map_or(".", |(dir, _)| dir);
+                dir == path
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn resolved(&self) -> serde_json::Value {
+        match self {
+            Self::File { file, version } => {
+                serde_json::json!({ "file": file, "version": version })
+            }
+            Self::Given(version) => serde_json::json!({ "given": version }),
+            Self::Preinstalled => serde_json::json!("preinstalled"),
+        }
+    }
+}
+
+/// The version for a job whose module has `path` and `version: given`.
+pub(super) fn detect(root: &Path, path: &str, given: Option<&str>) -> Result<Version> {
+    let version = match given {
+        Some("preinstalled") => return Ok(Version::Preinstalled),
+        Some(version) => {
+            if let Some((file, _)) = version_file(root, path)? {
+                bail!("`version: {version}` and `{file}` both pin Ruby; remove one");
+            }
+            check(version, "`version:`")?;
+            Version::Given(version.to_string())
+        }
+        None => match version_file(root, path)? {
+            Some((file, version)) => {
+                check(&version, &format!("`{file}`"))?;
+                Version::File { file, version }
+            }
+            None => bail!(
+                "nothing pins Ruby's version: add `.ruby-version` (such as `3.4.1`) or a `ruby` line in `.tool-versions`, or set `version:` (a version, or `preinstalled` for the image's Ruby)"
+            ),
+        },
+    };
+    Ok(version)
+}
+
+/// Fails for a version that can't go into a shell command or hashes as a word for a moving build.
+fn check(version: &str, source: &str) -> Result<()> {
+    if shell::check_token("version", version, "").is_err() {
+        bail!(
+            "{source} names `{version}`, but a Ruby version can only contain letters, digits and `._+-`, because it goes into a shell command; write a version such as `3.4.1`"
+        );
+    }
+    if version == "preinstalled" {
+        bail!(
+            "{source} names `preinstalled`, which only the module's `version:` parameter takes; set `version: preinstalled` and remove the version from the file, or write a version such as `3.4.1`"
+        );
+    }
+    if version == "system" {
+        bail!(
+            "{source} names `system`, which is whatever Ruby the machine has, so cigen can't hash it; pin a version (such as `3.4.1`), or set `version: preinstalled` to use the image's or runner's Ruby"
+        );
+    }
+    let nightly = NIGHTLY
+        .iter()
+        .any(|build| version == *build || version.ends_with(&format!("-{build}")));
+    if nightly {
+        bail!(
+            "{source} names `{version}`, a nightly build that changes under the same name, so cigen could skip a job that would fail on today's build; pin a release (such as `3.4.1`), and run nightly Ruby in a job without the module"
+        );
+    }
+    Ok(())
+}
+
+/// The version file in `path`, else in the nearest folder above it, up to the root (the folders
+/// whose version files are inputs), and the version it holds. In one directory, `.ruby-version`
+/// and a `ruby` line in `.tool-versions` together are an error.
+fn version_file(root: &Path, path: &str) -> Result<Option<(String, String)>> {
+    for dir in paths::dirs_up(path) {
+        let mut found = Vec::new();
+        let ruby_version = in_path(&dir, ".ruby-version");
+        if let Ok(text) = std::fs::read_to_string(root.join(&ruby_version)) {
+            let version = text.lines().next().unwrap_or("").trim().to_string();
+            if version.is_empty() {
+                bail!("`{ruby_version}` is empty; write a Ruby version in it");
+            }
+            found.push((ruby_version, version));
+        }
+        let tool_versions = in_path(&dir, ".tool-versions");
+        if let Ok(text) = std::fs::read_to_string(root.join(&tool_versions))
+            && let Some(version) = tool_versions_ruby(&text, &tool_versions)?
+        {
+            found.push((tool_versions, version));
+        }
+        match found.len() {
+            0 => continue,
+            1 => return Ok(found.pop()),
+            _ => bail!(
+                "`{}` and `{}` both pin Ruby; keep one",
+                found[0].0,
+                found[1].0
+            ),
+        }
+    }
+    Ok(None)
+}
+
+/// The version on `.tool-versions`' `ruby` line. asdf's fallbacks (`ruby 3.4.1 system`) aren't
+/// something cigen can install, so more than one version is an error.
+fn tool_versions_ruby(text: &str, file: &str) -> Result<Option<String>> {
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("");
+        let mut words = line.split_whitespace();
+        if words.next() != Some("ruby") {
+            continue;
+        }
+        let versions: Vec<&str> = words.collect();
+        return match versions.as_slice() {
+            [version] => Ok(Some(version.to_string())),
+            [] => {
+                bail!("`{file}` has a `ruby` line with no version; add one, such as `ruby 3.4.1`")
+            }
+            _ => bail!(
+                "`{file}` lists more than one Ruby (`{}`); keep one version on its `ruby` line",
+                versions.join(" ")
+            ),
+        };
+    }
+    Ok(None)
+}

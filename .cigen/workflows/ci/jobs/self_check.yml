@@ -9,7 +9,10 @@ steps:
       command: |
         # The checkout belongs to another user inside the container; git refuses it otherwise.
         git config --global --add safe.directory "$PWD"
-        if ! git diff --exit-code .github/workflows/; then
+        # `git status`, not `git diff`: a generated file nobody committed is out of sync too.
+        if [ -n "$(git status --porcelain -- .github/workflows/ .github/cigen/)" ]; then
+          git status --short -- .github/workflows/ .github/cigen/
+          git diff -- .github/workflows/ .github/cigen/
           echo "ERROR: Generated workflows are out of sync with .cigen config"
           echo "Please run 'cargo build --workspace && cargo run -- generate' and commit the changes"
           exit 1

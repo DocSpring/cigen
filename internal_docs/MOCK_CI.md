@@ -10,13 +10,92 @@ what GitHub would do with it.
 - **Real work:** each run clones the repository at the event's commit, runs `run:` steps with the shell GitHub would
   use (`bash -e {0}` by default, `bash --noprofile --norc -eo pipefail {0}` for `shell: bash`, `sh -e {0}`), and
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
-  is recorded but not used. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with `CARGO_HOME` and
-  `RUSTUP_HOME` still pointing at the host's Rust toolchain.
+  is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*`:
+  `macOS`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
+  of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Its `actions/checkout` clones
+  with `core.autocrlf=true`, as GitHub's Windows images set it, so text files have CRLF unless `.gitattributes` says
+  otherwise. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with
+  `CARGO_HOME` and `RUSTUP_HOME` still pointing at the host's Rust toolchain.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
-  `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`.
-- **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, a job skipped when a job it needs didn't
-  succeed, `continue-on-error` on steps and jobs, `defaults.run.shell`.
+  `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
+  values or an array's items, then a property of each item that has it).
+- **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, `continue-on-error` on steps and jobs,
+  `defaults.run.shell` and `defaults.run.working-directory`, each the job's, else the workflow's. A `run` step runs in
+  its own `working-directory`, else that default, relative to `GITHUB_WORKSPACE` (`tests/mockci_working_directory.rs`).
+  `defaults.run` refuses other keys, as GitHub does, and expressions, which GitHub evaluates but mockci doesn't yet.
+  A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
+  say ("a failure or skip applies to all jobs in the dependency chain from the point of failure or skip onwards";
+  "`failure()` returns true if any ancestor job fails"): a job with no status function is skipped when any ancestor,
+  not only a job it needs directly, failed or was skipped, even if the jobs between succeeded under `always()`. A job
+  with job-level `continue-on-error` that fails gives its dependents `needs.<job>.result == 'success'` (and `failure()`
+  false), and the run concludes `success`, while its check run says `failure` (`JobReport::check_conclusion`). Observed
+  in https://github.com/DocSpring/cigen/actions/runs/47341914933.
+- **Background steps and step groups** (`src/job/background.rs`): a step with `background: true` (or an expression
+  that is true when it starts), and `wait:`, `wait-all:`, `cancel:` and `parallel:`, as GitHub's workflow syntax
+  documents them. A background step's result reaches the job only at a `wait` or `wait-all` that includes it: its
+  outputs and `steps.<id>` context, its `GITHUB_ENV` and `GITHUB_PATH`, and its failure, which fails that wait step
+  (unless the background step has `continue-on-error`). An implicit `wait-all` runs before the post steps, so a
+  background failure nothing waited for still fails the job. `parallel:` runs its steps as background steps, then
+  waits for them; its own report is named `Run <n> steps in parallel`. mockci runs a background step's work at the
+  wait that includes it, not when it starts, with the scope, environment and `PATH` the job had when it started, on a
+  copy of the workspace and `HOME` as they were then (`src/job/snapshot.rs`): on GitHub it runs beside later steps, so
+  neither side can count on what the other does before the wait. In mockci a later step that reads its files, or a
+  server it starts, fails, and so does the background step if it reads what a later step or another background step
+  (`parallel:` included) wrote, where GitHub would race. At the wait, what it changed merges back into the job's files;
+  a path both it and the job changed fails it, naming the path, and none of what it changed merges back: the job's
+  files stay as they were (`continue-on-error` doesn't hide that). So does a directory one side removed, or replaced
+  with a file, while the other changed something in it. A background server the job's steps use can't be simulated.
+  `cancel:` runs a step not yet waited for and stops it where GitHub would: once it has run as long as it had been
+  running when the cancel came, its process group gets `SIGTERM`, then `SIGKILL` 3 seconds later. One that ended
+  before the cancel keeps its result (a failure fails the cancel step); one still running then counts as cancelled,
+  even if it exits within the grace period (a `trap` on `TERM` that cleans up runs), its files kept but not its
+  outputs or environment. A cancel of a step already waited for leaves it as it ended, failure included. A cancelled
+  run or timed-out job cancels its pending background steps without running their work, even a step that would have
+  finished before the timeout on GitHub. A background step's own `timeout-minutes` running out
+  (`Simulator::time_out_during` naming the background step) lets the steps after it run, and fails it at the wait that
+  includes it, with GitHub's timeout message; its work never runs. Processes a step leaves running (`cmd &`) live on
+  for the steps after it and are killed when the job ends, as GitHub's runner kills them: mockci records every run
+  step's process group and sends each `SIGKILL` then. Costs and gaps of this model: each background step copies the
+  whole workspace and `HOME` (a 200 MB workspace of 20,000 files took 13.6 s against 1.6 s without the copy); a race
+  where both sides only read isn't detected; a process the step starts with `setsid` leaves its process group, so it
+  outlives a cancel and the job's end; since every step runs in its own process group, Ctrl-C on the test run doesn't
+  reach a step's processes; GitHub runs at most 10 background steps at once and queues the rest until one ends, which
+  mockci doesn't model (each runs at its wait, so a step queued behind others on GitHub starts later there); and a
+  background step that never ends hangs the run at its wait, as a foreground one does. A step that fails to run after
+  starting a process (a bad `GITHUB_OUTPUT` line) has its process group killed at once, and the job keeps only the
+  groups that still have a process when their step ends, so a group id reused since isn't killed.
+  A `wait` or `cancel` naming a step that ran in the foreground or that its `if` skipped does nothing; one naming an
+  id no step has had is an error. `background` takes `true`, `false`, `'true'`, `'false'` or an expression.
+  `continue-on-error` is honoured on the background step (its failure doesn't fail the wait) and on the `wait` or
+  `wait-all` step itself (a failure it brings in doesn't fail the job). Assumptions the docs don't state, where
+  mockci errs strict: a step group refuses `if:` (`parallel:` included), any key but `name`, `id` and
+  `continue-on-error` (`timeout-minutes` and `env` included), and a `parallel:` inside another.
+  `tests/mockci_background_steps.rs`, `mockci_background_cancel.rs`, `mockci_background_files.rs` and
+  `mockci_step_processes.rs` cover each rule.
+- **Cancelling a run:** `Simulator::cancel_during(job, step)` cancels the run while that step runs, modelling what
+  GitHub did with the same workflow in https://github.com/DocSpring/cigen/actions/runs/47341295798
+  (`tests/mockci_cancel.rs` replays it). The running step ends `cancelled`; the job's later steps run only with
+  `always()` or `cancelled()` (no `if`, `!cancelled()` and `failure()` are skipped), `job.status` is `cancelled`, and
+  the job's result is `cancelled`. Jobs that haven't started yet run if their `if` has `always()` or `cancelled()`;
+  every other one ends **`cancelled`, not skipped**, with no steps, so a gate that reads `needs.<job>.result` sees
+  `cancelled`. Inside a job that starts after the cancel, a step's `cancelled()` is false (GitHub ran plain steps and
+  skipped an `if: cancelled()` step there). The run concludes `cancelled`. "Re-run failed jobs" refuses a run with a
+  cancelled job, since GitHub doesn't document which jobs it would run. GitHub re-evaluates a running job's `if` on
+  cancel and force-stops it after 5 minutes; mockci cancels at once.
+- **Timeouts:** `Simulator::time_out_during(job, step)` makes a `timeout-minutes` run out while that step runs,
+  modelling https://github.com/DocSpring/cigen/actions/runs/47341295662 (`tests/mockci_timeouts.rs` replays it). The
+  step's own `timeout-minutes` fails the step (`##[error]The action '<step>' has timed out after <n> minutes.`;
+  `continue-on-error` makes its conclusion `success`), and the job goes on as after any failure. Otherwise the job's
+  runs out: the step and the job end `cancelled`, and the job's later steps run only with `always()` or
+  `cancelled()` (`job.status` is `cancelled`). The run isn't cancelled: jobs that need the timed-out job are skipped
+  unless their `if` has `always()` or `!cancelled()`, and the run concludes `failure`. A job with job-level
+  `continue-on-error` that times out reports `success` to the jobs that need it, as one that fails does (checked on
+  GitHub); its check run is taken to say `cancelled`, which hasn't been checked. Only a step that starts can be
+  stopped: interrupting (by cancel or time-out) a step its `if` skips is an error. `timeout-minutes` must be a number
+  of minutes above 0 or an expression; mockci doesn't evaluate an expression there, so it can't time one out. GitHub's
+  default 360-minute job timeout isn't modelled: a time-out where neither the step nor its job sets `timeout-minutes`
+  is an error. Nothing is timed: mockci never stops a slow step.
 - **Service containers** (`src/services.rs`): a job's `services` are parsed strictly (each needs an `image`; `ports`
   must be ports), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
@@ -24,15 +103,34 @@ what GitHub would do with it.
   what it would on a runner.
 - **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
-  and whose branch filters match its base branch, as a pull request's do. Any other trigger is `Event::OnBranch`
-  (`issue_comment`, `schedule`, `pull_request_target`, …), run from a branch you name, whose ref and cache scope are that
-  branch's; branch filters on those are an error.
+  and whose branch filters match its base branch, as a pull request's do. `Event::PullRequestTarget` runs as GitHub
+  has run `pull_request_target` since 8 December 2025
+  ([changelog](https://github.blog/changelog/2025-11-07-actions-pull_request_target-and-environment-branch-protections-changes/)): from the default branch (the event's `branch` and `sha`: the
+  workflow file, `GITHUB_REF`, `GITHUB_SHA`, the cache scope and what a plain checkout gets), whatever the pull
+  request's base, with secrets and OIDC tokens even for a fork's pull request. Its branch filters match the base;
+  `github.head_ref`, `github.base_ref` and `github.event.pull_request` (`number`, `head.ref`, `head.sha`, `base.ref`)
+  describe the pull request, so a step can build its head with `ref: ${{ github.event.pull_request.head.sha }}`. Any
+  other trigger is `Event::OnBranch` (`issue_comment`, `schedule`, `workflow_run`, …), run from a branch you name,
+  whose ref and cache scope are that branch's; branch filters on those are an error. Every event's payload
+  (`github.event`) has `repository` (`default_branch`, always `main`, and `id`),
+  and the pull request's fields where there is one; jobs find it as JSON at `GITHUB_EVENT_PATH`
+  (`$RUNNER_TEMP/_github_workflow/event.json`), as on GitHub.
+- **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
+  the step names one; a `ref` that doesn't exist fails the step. A second checkout in the same job fetches and checks
+  out with `--force`, then cleans, as the action's `clean: true` does. `sparse-checkout` checks out only its
+  patterns (cone mode, which keeps every file at the root, unless `sparse-checkout-cone-mode: false`), and a later
+  checkout without it gets every file again. Its inputs are checked: `ref`, the sparse-checkout options, and
+  `fetch-depth` (mockci clones the whole history), `fetch-tags`, `persist-credentials`, `clean`, `lfs`, `submodules`,
+  `filter`, `show-progress`, `set-safe-directory` and `token`, which are ignored. `path` and `repository` are
+  refused.
 - **The cache service** (`src/cache.rs`), as `actions/cache` sees it: lookups search the run's ref, then a pull
   request's base branch, then the default branch (a merge group: its own ref, then the default branch), each by exact key, then prefix; `cache-hit` is `'true'` only for an
   exact match; entries are immutable; saves happen in a post step only when the job succeeded and the key wasn't an
   exact hit, and go to the run's own ref; entries unused for 7 days are evicted. Paths are relative to the workspace,
   or to the job's `HOME` when they start with `~/`. Symlinks are cached as symlinks, and a restore never writes through
-  a symlink to outside the workspace or `HOME`. `actions/cache/restore` and `actions/cache/save` work too.
+  a symlink to outside the workspace or `HOME`. A save when none of its paths exists saves nothing and logs the
+  action's warning ("Path Validation Error: … hence no cache is being saved"). `actions/cache/restore` and
+  `actions/cache/save` work too.
   `lookup-only: true` sets the same outputs (`cache-hit` and `cache-matched-key` on a match, nothing on a miss, as the
   action's source does) and downloads nothing; it's recorded as a `lookup` event and, like a restore, counts as a use
   for eviction (GitHub doesn't document whether it does).
@@ -46,7 +144,7 @@ what GitHub would do with it.
   results and outputs, and the jobs that run again use them. A run that never started, or has no failed job, can't be
   re-run that way. Job-level `if:` sees the `github` context, so `if: github.run_attempt != '1'` works.
 - **Checks:** `RunReport::checks()` and `Checks::from_runs(&[...])` give what branch protection sees for a commit: each
-  check run by name (a job's `name:`, or its id) as `Success`, `Skipped`, `Failure` or `Pending` (nothing reported it,
+  check run by name (a job's `name:`, or its id) as `Success`, `Skipped`, `Failure`, `Cancelled` or `Pending` (nothing reported it,
   such as a workflow that didn't start). A later run's check of a name replaces an earlier one's. `Checks::satisfies`
   counts `Skipped` as passing, as GitHub does, which is why a scenario should assert a required check is never
   skipped.
@@ -57,6 +155,15 @@ what GitHub would do with it.
   `Simulator::repository_ids` sets the ids. The grant stops working when the job ends (`OidcProvider::revoke`), failed
   or not. `permissions` are parsed strictly: an unknown scope, or a level GitHub rejects (`id-token: read`), is an
   error, never a silent "no token".
+- **Fork pull requests:** after `Simulator::fork_pull_requests(true)`, `pull_request` runs come from a fork, as GitHub
+  runs them for a contributor without write access: `secrets.*` is empty and no job gets an OIDC token request, even
+  with `id-token: write`. Pushes and other events are unchanged; as on GitHub, `pull_request_target` and `workflow_run`
+  for a fork's pull request keep secrets and tokens, since they run the default branch's workflow
+  (`tests/mockci_pull_request_target.rs`). Every job sees
+  `GITHUB_REPOSITORY_ID` and `${{ github.repository_id }}` (and `github.repository_owner_id`), from
+  `Simulator::repository_ids`. Not modelled: the fork's read-only `GITHUB_TOKEN` (there's no `GITHUB_TOKEN`),
+  `pull_request_review` and `pull_request_review_comment` from forks, and a private repository's "send secrets to
+  workflows from fork pull requests" setting.
 - **A reference pass store** (`crates/passstore`, package `cigen-passstore`, test-only): an HTTP server on a random
   localhost port speaking the protocol in DIRECTION.md (`POST /v1/lookup`, `POST /v1/record`). It's also the OIDC
   provider (`store.oidc()`), so it knows every token's claims and decides scopes from them, never from a request's body:
@@ -68,13 +175,36 @@ what GitHub would do with it.
   the store remembers (not signed JWTs), and end with their job. A client has 2 seconds to send its request and 16 KiB
   of headers. `set_mode` switches `/v1/` to `Down` (closes the connection unanswered), `Slow(duration)`, `Garbage` (a
   200 that isn't JSON), `WrongKey` (a lookup's 200 names a key nobody asked about), `Error` (a 500 whose body is a hit for every key asked about),
-  `OverQuota` (records get 429) or `NotRecorded` (records get `{"recorded": false}`); the token endpoint keeps working.
+  `OverQuota` (records get 429), `NotRecorded` (records get `{"recorded": false}`) or `AcceptAll` (every record gets 201 unchecked, so only the client can refuse one); the token endpoint keeps working, except in `OidcDown` (it answers 500). `token_requests` and `record_requests` count what clients sent.
+  A lookup without a token, as a fork's job sends, names its `repository_id` in the body: once `set_public` lists that
+  repository, it gets the repository's trusted passes and nothing else; otherwise, and for any tokenless record, a 401.
+  A malformed `Authorization` header is refused, never read as no token.
+- **Repository variables:** `Simulator::var` sets a `vars.<name>`, read by expressions in `if:`, steps and a job's
+  `runs-on`. A `runs-on` expression is evaluated with `github`, `vars` and an empty `inputs` before the job picks
+  its runner (`fromJSON(vars.RUNNER || '"ubuntu-latest"')`); one that reads anything else stays as written.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
-  sets an environment variable for every step, the way a runner's own environment would. The skip tests point
+  sets an environment variable for every step, the way a runner's own environment would. Steps get the host's
+  `HOME`-based `CARGO_HOME` and `RUSTUP_HOME`, so a fake that keeps state there gets its own directory instead:
+  `Simulator::scratch_dir` (the fake `rustup` in `tests/support/mod.rs` uses one for `RUSTUP_HOME`). The skip tests point
   `CIGEN_RELEASE_URL` at a fake release on disk (`tests/support/release.rs`), so the generated install step downloads
-  cigen and checks its checksum as it would from GitHub.
+  cigen and checks its checksum as it would from GitHub. A release folder missing its archive or checksum (CI's
+  `Swatinem/rust-cache` restores `target/` with files taken out) is rebuilt and replaced (`tests/release_support.rs`).
+- **Environments:** a job's `environment` (a name, or `{ name, url, deployment }`) is evaluated as an expression when
+  the job starts, and a name that comes to `''` names none, as on GitHub (cigen-dev/kache-env-probe runs 47546197557
+  and 47546197708). `Simulator::environment_secret` gives an environment secrets that replace the repository's of the
+  same name in that job only, and the job's report says which environment it ran in. `Simulator::environment_var`
+  gives it variables that replace the repository's in that job's `vars`, in its steps and its `runs-on` (whose
+  environment name is evaluated first); a job's `if:` still sees the repository's. A fork's pull request still gets
+  no secrets at all. `Simulator::environment_branches` gives an environment deployment branches ("Selected
+  branches": `*` stops at `/`, `**` doesn't). A job whose run's ref matches none fails before its first step, its
+  report's `error` says `Branch "<branch>" is not allowed to deploy to <environment> due to environment protection
+rules.`, and the environment's secrets never reach it. That's `deployment: false` or not, and a pull request's
+  `refs/pull/<n>/merge` is refused too (cigen-dev/env-branch-probe runs 47611909815, 47611909543 and 47612106422).
+  `pull_request_target` runs on the default branch's ref, so that branch's rule lets it in. mockci doesn't model
+  tag rules, required reviewers, wait timers, or the deployments GitHub creates without `deployment: false`.
+  `tests/mockci_environments.rs`.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
 - **Cleanup:** the state directory (`mockci-*` in the temp directory, with each job's workspace and a copy of cigen,
@@ -97,10 +227,17 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 - a `runs-on` that looks like a container image (`ubuntu:latest`);
 - `needs` naming a job that doesn't exist, or a cycle;
 - an `if:` with text outside `${{ }}`, which GitHub treats as an always-true string;
+- a status function (`cancelled()`, `success()`, …) in a `${{ }}` outside `if:` (a step's `run`, `with`, `env` or
+  name, a job's `env` or `outputs`), for which GitHub rejects the whole workflow file, even in a step that never runs;
 - unknown inputs to the actions it simulates;
 - any other action, unless the test stubs it with `Simulator::stub_action` (which succeeds with the outputs given) or
   `Simulator::stub_failing_action` (which fails after exporting the variables given, as an action whose setup breaks
-  halfway does). A stub logs each input it got, after `${{ }}`, as `with.<name>: <value>`;
+  halfway does; `tests/planner_scenarios.rs` stubs `actions/cache/restore` failing, as a cache service that's down
+  fails every lookup). A stub logs each input it got, after `${{ }}`, as `with.<name>: <value>`;
+- a local action (`uses: ./path` from the workspace, `uses: $/path` from a clone of the repository at the run's
+  commit) other than a composite one whose steps are `run` steps with `shell:` (and `name`, `env`) or other local
+  actions: inputs, `if:` and expressions other than `${{ github.action_path }}` are refused
+  (`crates/mockci/src/local_action.rs`);
 - running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
   branch patterns and glob cache paths, which it doesn't model yet.
 
@@ -139,7 +276,11 @@ empty, and the throwaway-project check (sc-8527) settles which.
   `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
   `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
-  or without spaces; a name with no value is an error.
+  or without spaces; a name with no value is an error. `\<<` is CircleCI's escape: it stays a literal `<<`, without
+  the backslash. Under `environment:`, an empty pipeline value becomes `<nil>`, as CircleCI's pipeline values reference
+  says. mockci applies that under any key named `environment` and to a tag inside a longer value; CircleCI's docs show
+  only a whole value in a job's `environment`, so both are on the throwaway-project checklist (sc-8527). `pipeline.id`
+  is new for each pipeline, and the same in its continued config.
 - **Each job gets its own home directory and its own `/tmp`**, and the working directory defaults to `~/project` inside
   the home. Steps reach the job's `/tmp` through `TMPDIR`; cache paths, `checksum` files and step directories under
   `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on CircleCI. A job sees
@@ -154,7 +295,8 @@ empty, and the throwaway-project check (sc-8527) settles which.
   (every branch shares it); each key in order matches as a prefix, newest save first; caches are immutable and expire 15
   days after they're saved; files restore to the paths they were saved from. A save that fails partway (it meets a FIFO,
   socket or device, which mockci refuses to copy) fails its step and stores nothing, so no key points at half a cache. Keys support `{{ checksum "file" }}`
-  (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}` and `{{ epoch }}`.
+  (base64 of the file's SHA-256), `{{ .Branch }}`, `{{ .Revision }}`, `{{ .Environment.NAME }}`, `{{ epoch }}` and `{{ arch }}`
+  (the host's OS and CPU, the same for every job).
   `.Environment` sees only CircleCI's own variables and the project's: a job's or an image's `environment:`, or an
   unset name, renders as `<no value>` on CircleCI and makes a constant key, so mockci refuses it.
 - **Workspaces** (`src/circleci/workspace.rs`): `persist_to_workspace` adds a layer of the job's files (`paths`
@@ -189,6 +331,13 @@ so the fork scenario sets `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME` as proje
 `cigen generate` in it, commit, then run the workflow in a `Simulator` and assert on the `RunReport`. Change files,
 commit, advance the clock with `advance_days`, and run again: the cache and the record carry over between runs.
 
+Tests that assert a planned skip need a case-sensitive temp directory. Steps see `GITHUB_ACTIONS=true`, so the planner
+checks its workspace as on a runner, and where the filesystem folds case (macOS's default, a casefold directory on
+Linux) it plans every job to run by design (`src/commands/plan_github/linux_only.rs`). Those tests start with
+`if support::case_folding::planned_skips_refused() { return; }`, so on a Mac they print why and pass without checking
+the skip. Run them on Linux or with `scripts/on-dev`. `a_planner_in_a_workspace_that_folds_case_runs_every_job` in
+`tests/planner_runner.rs` checks the guard itself there.
+
 ```rust
 let mut sim = Simulator::new(repo.path())?;
 sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
@@ -198,8 +347,12 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 
 `cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
 `tests/mockci_reruns.rs` and `tests/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
+`tests/planner_scenarios.rs` runs the generated planner (`skip: planner`) and its gate, and
+`tests/planner_cancel_scenarios.rs` cancels it, its jobs and their passes (cache and store) part way.
 `tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/` tests the store
 over HTTP (`protocol.rs` scopes, `tokens.rs` grants and tokens, `failures.rs` modes and request limits).
+`tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs` run the workflow cigen generates with
+`pass_store:` against it (`tests/support/pass_store.rs`: the store, the planner fixture and a simulator wired together).
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.
 
@@ -209,8 +362,12 @@ put back, four of the scenarios fail.
 
 ## Not modelled yet
 
-Fork pull requests (read-only permissions, no secrets, no OIDC token), matrices, `paths` filters, cancelled jobs (and so "re-run failed jobs" for them), expressions in a job's `name`, cache size limits, concurrency groups, reusable workflows, and
-running service containers. On CircleCI: artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
+A step saving to the cache other than through `actions/cache` (so mockci can't show the cache poisoning STATUS known
+problem 37 describes); `refs/pull/*` refs and `actions/checkout`'s `repository` input; `head.repo.full_name` and
+`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
+(`[self-hosted, windows]` is an error), cache size limits, concurrency groups (mockci runs one run at a time; a `cancel-in-progress` is `cancel_during` on
+the run it cancels), reusable workflows, and
+running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
 environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
 default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same

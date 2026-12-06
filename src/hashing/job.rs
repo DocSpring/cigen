@@ -4,11 +4,13 @@
 use super::files::FileHasher;
 use super::hasher::JobHasher;
 use super::matrix;
+use super::pipeline::PipelineValues;
 use crate::config::{ConfigError, suggest};
 use crate::inputs::{LOCKFILES, PACKAGE_FILES, TOOLCHAIN_PINS};
 use crate::schema::CigenConfig;
 use anyhow::Result;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A job's hash and everything it covers.
@@ -29,7 +31,42 @@ pub struct JobHash {
     pub runs_matrix: bool,
     /// The matrix entry hashed in (`--matrix`), with its keys sorted
     pub matrix_entry: Option<serde_json::Value>,
+    /// The pipeline values the job uses, hashed in (`--pipeline-value`)
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pipeline_values: BTreeMap<String, String>,
     pub hash: String,
+    /// Why the job never skips, though it has a hash: it gets no skip flow (`cigen::skip_flow`),
+    /// so it runs on every commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub always_runs: Option<String>,
+    /// The exact Node release each Node version resolved to (`22` → `22.12.0`), which the
+    /// planner hands the job. `cigen explain` names it in `also_hashed`.
+    #[serde(skip)]
+    pub node_releases: std::collections::BTreeMap<String, String>,
+    /// The same releases by the hash step's output that setup-node reads
+    /// (`node_release_<digest>` → `22.12.0`).
+    #[serde(skip)]
+    pub release_outputs: std::collections::BTreeMap<String, String>,
+    /// The image references that name a tag (`rust:latest`), not a digest, that the job and the
+    /// jobs it needs run in or beside: their digests were resolved, and can move.
+    #[serde(skip)]
+    pub image_tags: Vec<String>,
+    /// The actions by tag or branch (`actions/setup-node@v4`), not commit, that the job and the
+    /// jobs it needs use: their commits were resolved, and can move.
+    #[serde(skip)]
+    pub action_tags: Vec<String>,
+    /// The checksum each Rust channel resolved to while hashing the job, its needed jobs'
+    /// included (`stable` → sha256), which the planner hands the job (`CIGEN_RUST_CHANNELS`).
+    #[serde(skip)]
+    pub rust_channels: std::collections::BTreeMap<String, String>,
+    /// The job's own Rust channels among them: the toolchains it installs, which
+    /// `cigen check-toolchains` compares with what rustup installed before the job records.
+    #[serde(skip)]
+    pub own_rust_channels: std::collections::BTreeMap<String, String>,
+    /// The commit each action's tag or branch resolved to, its needed jobs' included
+    /// (`actions/setup-node@v4` → commit), which the planner hands the job (`CIGEN_ACTION_REFS`).
+    #[serde(skip)]
+    pub action_refs: std::collections::BTreeMap<String, String>,
 }
 
 /// One entry of a job's `inputs`.
@@ -46,6 +83,17 @@ pub struct PatternFiles {
     pub pattern: String,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
+    /// Submodules it counts, each by the commit it's pinned to, sorted
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<Submodule>,
+}
+
+/// A submodule an input counts: its path relative to the project root, and the commit the
+/// index pins it to.
+#[derive(Debug, Clone, Serialize)]
+pub struct Submodule {
+    pub path: String,
+    pub pin: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -65,6 +113,10 @@ pub struct DerivedPattern {
     pub reason: &'static str,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
+    /// Submodules it names itself, each by its pin: a pattern cigen adds never reaches inside
+    /// one
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<Submodule>,
 }
 
 impl DerivedPattern {
@@ -78,6 +130,7 @@ impl DerivedPattern {
             pattern: found.pattern,
             reason,
             files: found.files,
+            submodules: found.submodules,
         }
     }
 }
@@ -107,6 +160,10 @@ impl DerivedFile {
 pub struct NeededJob {
     pub job: String,
     pub hash: String,
+    /// It's in the job's `after`: hashed like a need, but the job consumes nothing from it, so a
+    /// planned run may skip it while the job runs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub after: bool,
 }
 
 /// Hashes `job_id`. `base_dir` is the project root, where patterns and step paths are looked up.
@@ -114,7 +171,8 @@ pub struct NeededJob {
 /// passes (`--modules-digest`); without it, the digest this cigen computes is used. Either way
 /// it goes into the hash, with a warning when the generated one differs. `matrix_entry` is the
 /// job's matrix entry as JSON (`--matrix`), mixed into its hash; for a cigen `matrix:` job, the
-/// job is hashed as that entry's instance runs it (see `matrix`).
+/// job is hashed as that entry's instance runs it (see `matrix`). `pipeline` holds the pipeline
+/// values each job uses, mixed into its own digest (see `pipeline`).
 pub fn hash_job(
     config: &CigenConfig,
     job_id: &str,
@@ -122,7 +180,9 @@ pub fn hash_job(
     files: &mut FileHasher,
     modules_digest: Option<&str>,
     matrix_entry: Option<&str>,
+    pipeline: &PipelineValues,
 ) -> Result<JobHash> {
+    pipeline.check_jobs(config)?;
     let Some(job) = config.jobs.get(job_id) else {
         return Err(unknown_job(config, job_id).into());
     };
@@ -135,8 +195,22 @@ pub fn hash_job(
         }
         _ => config,
     };
-    let (digest, mut explained) =
-        JobHasher::new(config, base_dir, files).explain(job_id, modules_digest)?;
+    // A GitHub matrix entry fills in `${{ matrix.<key> }}` in the job's images.
+    let github_entry = match matrix_entry {
+        Some(entry) if !cigen_matrix => serde_json::from_str::<serde_json::Value>(entry)
+            .ok()
+            .and_then(|value| value.as_object().cloned()),
+        _ => None,
+    };
+    // Forget what an earlier job resolved, so the record is this job's and its needs' alone.
+    let _ = super::floating::take_resolved_rust_channels();
+    let _ = super::floating::take_resolved_action_refs();
+    let (digest, mut explained) = JobHasher::new(config, base_dir, files)
+        .with_pipeline_values(pipeline)
+        .with_github_matrix_entry(github_entry)
+        .explain(job_id, modules_digest)?;
+    explained.rust_channels = super::floating::take_resolved_rust_channels();
+    explained.action_refs = super::floating::take_resolved_action_refs();
     explained.runs_matrix |= cigen_matrix;
     if let Some(entry) = matrix_entry {
         explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);
@@ -154,16 +228,25 @@ pub(super) fn warn_on_stale_modules(job_id: &str, generated: &str, current: &str
     } else {
         current
     };
-    eprintln!(
-        "warning: job `{job_id}`'s CI config was generated with modules digest {generated}, \
-         but this cigen expands its modules to {current}. Regenerate the CI config with the cigen \
-         version CI runs. The job's hash covers both, so it won't reuse a pass meanwhile."
+    let message = format!(
+        "job `{job_id}`'s CI config was generated with modules digest {generated}, \
+         but its modules now generate different steps (digest {current}). Regenerate the CI \
+         config with the cigen version CI runs; until then the job runs the steps generated \
+         before."
+    );
+    crate::report::warn(
+        "stale_modules",
+        message.clone(),
+        format!("warning: {message}"),
     );
 }
 
 fn unknown_job(config: &CigenConfig, job_id: &str) -> ConfigError {
     let ids: Vec<&str> = config.jobs.keys().map(String::as_str).collect();
-    let error = ConfigError::new(format!("there's no job named `{job_id}`"));
+    let error = ConfigError::new(
+        crate::config::ErrorCode::UnknownJob,
+        format!("there's no job named `{job_id}`"),
+    );
     match suggest::closest(job_id, &ids) {
         Some(close) => error.suggest(format!("did you mean `{close}`?")),
         None => error.suggest(format!("Jobs: {}.", ids.join(", "))),

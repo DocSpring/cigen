@@ -1,12 +1,19 @@
 //! `cigen plan`: what a setup job needs to skip jobs that already passed. On CircleCI it
 //! hashes the jobs (`--hash-dir`), and then writes the config to continue with, without the jobs
-//! whose passes the setup job restored (`--circleci-continue`). It fails open: a job it can't
-//! hash, or a config it can't plan, means jobs run.
+//! whose passes the setup job restored (`--circleci-continue`). On GitHub Actions it's the
+//! planner job's two steps (`--github-hashes`, `--github-decide`; see `plan_github`). It fails
+//! open: a job it can't hash, or a config it can't plan, means jobs run. Run locally, with none
+//! of those flags, it prints what the GitHub planner would do with each job (`plan_local`).
 
-use super::hash::job_hashes;
+use super::hash::{ToHash, job_hashes};
+use super::pipeline_args::PipelineValueArgs;
 use super::plan_circleci;
+use super::plan_github::{self, GithubPlanArgs};
+use super::plan_local;
+use super::report::OutputFormat;
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Args)]
@@ -20,6 +27,15 @@ pub struct PlanArgs {
     /// hash step passes (`test:build/test=4f1c`)
     #[arg(long = "job", value_name = "NAME[:ID][=DIGEST]")]
     pub jobs: Vec<String>,
+
+    /// The matrix entry, as JSON, of a `--job` that is one instance of a cigen `matrix:` job, as
+    /// its own hash step passes it to `cigen hash --matrix` (`build-linux={"os":"linux"}`)
+    #[arg(long = "matrix", value_name = "NAME=JSON", requires = "jobs")]
+    pub matrix: Vec<String>,
+
+    /// The pipeline values the jobs use, as their own hash steps pass them to `cigen hash`
+    #[command(flatten)]
+    pub pipeline: PipelineValueArgs,
 
     /// The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
     #[arg(long = "config")]
@@ -44,18 +60,71 @@ pub struct PlanArgs {
     /// Where to write the planned config
     #[arg(long = "output", value_name = "FILE", requires = "circleci_continue")]
     pub output: Option<PathBuf>,
+
+    #[command(flatten)]
+    pub github: GithubPlanArgs,
+
+    /// Run locally (none of the flags above): plan only this workflow
+    #[arg(
+        long = "workflow",
+        value_name = "NAME",
+        conflicts_with_all = ["hash_dir", "circleci_continue", "github_hashes", "github_decide"]
+    )]
+    pub workflow: Option<String>,
+
+    /// Run locally: the plan's format
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = OutputFormat::Text,
+        conflicts_with_all = ["hash_dir", "circleci_continue", "github_hashes", "github_decide"]
+    )]
+    pub format: OutputFormat,
 }
 
 pub fn plan_command(args: PlanArgs) -> Result<()> {
+    if args.github.requested() {
+        return plan_github::run(
+            &args.github,
+            &args.pipeline.runs_on,
+            &args.base_dir,
+            args.config.as_deref(),
+        );
+    }
     if let Some(main) = &args.circleci_continue {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
         };
-        return plan_circleci::continue_config(main, passed, args.hash_dir.as_deref(), output);
+        return plan_circleci::continue_config(
+            main,
+            passed,
+            args.hash_dir.as_deref(),
+            &args.github.after,
+            output,
+        );
+    }
+    if let Some(flag) = args.github.ci_only_flag() {
+        bail!("`{flag}` needs `--github-hashes` or `--github-decide`");
     }
     let Some(dir) = &args.hash_dir else {
-        bail!(
-            "say what to plan: `--hash-dir <dir> --job <id>...` hashes jobs, `--circleci-continue <file> --passed <dir> --output <file>` writes the config to continue with"
+        if !args.jobs.is_empty() {
+            bail!("`--job` needs `--hash-dir <dir>`");
+        }
+        if !args.pipeline.values.is_empty() || !args.pipeline.uses.is_empty() {
+            bail!(
+                "a local `cigen plan` plans GitHub Actions workflows, which have no pipeline values: leave out `--pipeline-value` and `--uses-pipeline-value`"
+            );
+        }
+        if !args.pipeline.runs_on.is_empty() {
+            bail!(
+                "a local `cigen plan` can't tell what a `runs-on` resolves to in a run: leave out `--runs-on`"
+            );
+        }
+        return plan_local::run(
+            &args.base_dir,
+            args.config.as_deref(),
+            args.workflow.as_deref(),
+            args.format,
         );
     };
     if args.jobs.is_empty() {
@@ -86,39 +155,79 @@ fn parse_job(arg: &str) -> PlannedJob {
     }
 }
 
+/// `--matrix NAME=JSON`s by job name. Names never hold `=`, so the first one splits exactly.
+fn matrix_entries(args: &PlanArgs, jobs: &[PlannedJob]) -> Result<BTreeMap<String, String>> {
+    let mut entries = BTreeMap::new();
+    for arg in &args.matrix {
+        let Some((name, entry)) = arg.split_once('=') else {
+            bail!("`--matrix {arg}` must be `<job name>=<entry as JSON>`");
+        };
+        if !jobs.iter().any(|job| job.name == name) {
+            bail!("`--matrix {name}=...` names no `--job`");
+        }
+        entries.insert(name.to_string(), entry.to_string());
+    }
+    Ok(entries)
+}
+
 fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     let jobs: Vec<PlannedJob> = args.jobs.iter().map(|job| parse_job(job)).collect();
-    let to_hash: Vec<(String, Option<String>)> = jobs
+    let mut entries = matrix_entries(args, &jobs)?;
+    let pipeline = args.pipeline.parse()?;
+    let to_hash: Vec<ToHash> = jobs
         .iter()
-        .map(|job| (job.config_id.clone(), job.digest.clone()))
+        .map(|job| ToHash {
+            config_id: job.config_id.clone(),
+            modules_digest: job.digest.clone(),
+            matrix_entry: entries.remove(&job.name),
+        })
         .collect();
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let mut hashes = match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash) {
-        Ok(hashes) => hashes,
-        Err(error) => {
-            eprintln!("warning: cigen plan can't load the config, so every job runs: {error:#}");
-            Default::default()
-        }
-    };
+    let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> =
+        match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash, &pipeline) {
+            Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
+            Ok(hashes) => bail!(
+                "cigen plan hashed {} jobs of {}: this is a cigen bug, please report it",
+                hashes.len(),
+                jobs.len()
+            ),
+            Err(error) => {
+                eprintln!(
+                    "warning: cigen plan can't load the config, so every job runs: {error:#}"
+                );
+                jobs.iter().map(|_| None).collect()
+            }
+        };
     // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
-    for job in jobs {
+    for ((job, hash), planned) in jobs.into_iter().zip(hashes).zip(&to_hash) {
         let id = job.name;
-        let hash = hashes
-            .remove(&job.config_id)
-            .unwrap_or_else(|| Err(anyhow::anyhow!("the config didn't load")));
         let value = match hash {
-            Ok(job_hash) => {
-                if job_hash.runs_matrix {
+            // The config didn't load, which the warning above said once for every job.
+            None => super::unplanned::value(Some(super::unplanned::Reason::ConfigDidntLoad)),
+            Some(Ok(job_hash)) => {
+                if job_hash.runs_matrix && planned.matrix_entry.is_none() {
                     eprintln!(
-                        "warning: job `{id}` runs a matrix, and `cigen plan` has no `--matrix`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
+                        "warning: job `{id}` runs a matrix, and `cigen plan` got no `--matrix {id}=...`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
                     );
                 }
                 println!("{id} {}", job_hash.hash);
+                // The manifests its Rust channels resolved to, which the continued config
+                // hands the job, so it hashes them without fetching.
+                if !job_hash.rust_channels.is_empty() {
+                    let json = serde_json::to_string(&job_hash.rust_channels)
+                        .expect("a map of strings serializes");
+                    let channels = dir.join(super::plan_circleci::channels::DIR);
+                    if let Err(error) = write_hash(&channels, &format!("{id}.json"), &json) {
+                        eprintln!(
+                            "warning: cigen plan can't write job `{id}`'s Rust channels, so it resolves them itself: {error:#}"
+                        );
+                    }
+                }
                 job_hash.hash
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 eprintln!("warning: cigen plan can't hash job `{id}`, so it runs: {error:#}");
-                unplanned()
+                super::unplanned::value(Some(super::unplanned::Reason::CantHash))
             }
         };
         if let Err(error) = write_hash(dir, &id, &value) {
@@ -146,14 +255,6 @@ fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
             .with_context(|| format!("creating {}", parent.display()))?;
     }
     std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))
-}
-
-/// A value no job records a pass under, so the job's lookup misses and it runs.
-fn unplanned() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("unplanned-{}-{nanos}", std::process::id())
 }
 
 #[cfg(test)]

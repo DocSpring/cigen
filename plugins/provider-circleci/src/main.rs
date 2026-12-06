@@ -12,6 +12,7 @@ mod commands;
 mod conditions;
 mod context;
 mod gate;
+mod heredoc;
 mod install;
 mod job;
 mod job_keys;
@@ -24,6 +25,7 @@ mod setup_config;
 mod setup_job;
 mod steps;
 mod tags;
+mod toolchains;
 mod yaml;
 
 use context::build_circleci_fragments;

@@ -1,14 +1,17 @@
 //! Checking a config document against the schema and flattening it into a `CigenConfig`.
 
+use super::code::ErrorCode;
 use super::error::{ConfigError, ConfigErrors};
 use super::layout::Document;
 use super::parse::{parse, parse_all};
 use super::suggest;
-use crate::schema::{
-    CigenConfig, CigenInstall, CommandDefinition, ConfigDocument, Job, WorkflowConfig,
-};
+use crate::schema::{CigenConfig, CommandDefinition, ConfigDocument, Job, WorkflowConfig};
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod checks;
+
+use checks::{check_cigen_install, check_input_groups, check_pass_store, check_unclaimed};
 
 const PROVIDERS: &[&str] = &["github", "circleci"];
 
@@ -27,8 +30,11 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Vec::new()
         }),
         input_groups: top.input_groups,
+        unclaimed: top.unclaimed,
         services: top.services,
         cigen_install: top.cigen_install,
+        pass_store: top.pass_store,
+        planner: top.planner,
         github: top.github,
         circleci: top.circleci,
         ..CigenConfig::default()
@@ -55,7 +61,11 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         let Value::Mapping(mut settings) = value.clone() else {
             errors.push(
                 document
-                    .error_at(&["workflows", &name], "a workflow must be a mapping")
+                    .error_at(
+                        ErrorCode::NotAMapping,
+                        &["workflows", &name],
+                        "a workflow must be a mapping",
+                    )
                     .suggest("Give it `jobs:` and any workflow settings."),
             );
             continue;
@@ -65,6 +75,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Some(Value::Mapping(jobs)) => jobs,
             Some(_) => {
                 errors.push(document.error_at(
+                    ErrorCode::NotAMapping,
                     &["workflows", &name, "jobs"],
                     "`jobs` must be a mapping of job ids to jobs",
                 ));
@@ -89,6 +100,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 errors.push(
                     document
                         .error_at(
+                            ErrorCode::DefinedTwice,
                             &at,
                             format!(
                                 "job id `{id}` is used in workflow `{other}` and workflow `{name}`"
@@ -102,7 +114,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             if id.starts_with("cigen_") || leaf.starts_with("cigen_") {
                 errors.push(
                     document
-                        .error_at(&at, format!("job id `{id}` starts with `cigen_`"))
+                        .error_at(ErrorCode::ReservedName, &at, format!("job id `{id}` starts with `cigen_`"))
                         .suggest(
                             "Names starting with `cigen_` are reserved for the jobs cigen adds (`cigen_gate`): rename the job.",
                         ),
@@ -129,8 +141,13 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
 
     resolve_sibling_needs(&mut config.jobs, &broken);
     errors.extend(check_input_groups(&config));
+    errors.extend(check_unclaimed(&config));
+    errors.extend(super::skip_mode::check(&config));
+    errors.extend(super::planner_runner::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
+    errors.extend(check_pass_store(&config, document));
+    merge_after(&mut config.jobs);
     let errors: Vec<ConfigError> = errors
         .into_iter()
         .map(|error| locate(error, document))
@@ -162,7 +179,11 @@ fn name_of(
     if name.is_none() {
         errors.push(
             document
-                .error_at(parent, format!("names must be strings, found {key:?}"))
+                .error_at(
+                    ErrorCode::NonStringKey,
+                    parent,
+                    format!("names must be strings, found {key:?}"),
+                )
                 .suggest("Quote the name."),
         );
     }
@@ -173,6 +194,7 @@ fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>, 
     let list_error = || {
         document
             .error_at(
+                ErrorCode::InvalidValue,
                 &["provider"],
                 "`provider` must be a name or a list of names",
             )
@@ -184,7 +206,11 @@ fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>, 
     let names: Vec<String> = match value {
         None => {
             return Err(document
-                .error_at(&[] as &[&str], "no CI provider configured")
+                .error_at(
+                    ErrorCode::NoProvider,
+                    &[] as &[&str],
+                    "no CI provider configured",
+                )
                 .suggest("Add `provider: github` or `provider: circleci`."));
         }
         Some(Value::String(name)) => vec![name.clone()],
@@ -202,7 +228,11 @@ fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>, 
                 None => format!("cigen supports: {}.", PROVIDERS.join(", ")),
             };
             return Err(document
-                .error_at(&["provider"], format!("unknown provider `{name}`"))
+                .error_at(
+                    ErrorCode::UnknownProvider,
+                    &["provider"],
+                    format!("unknown provider `{name}`"),
+                )
                 .suggest(suggestion));
         }
     }
@@ -217,7 +247,7 @@ fn resolve_sibling_needs(jobs: &mut BTreeMap<String, Job>, broken: &BTreeSet<Str
         let Some((dir, _)) = id.rsplit_once('/') else {
             continue;
         };
-        for need in &mut job.needs {
+        for need in job.needs.iter_mut().chain(job.after.iter_mut()) {
             let sibling = format!("{dir}/{need}");
             if !ids.contains(need) && ids.contains(&sibling) {
                 *need = sibling;
@@ -226,56 +256,15 @@ fn resolve_sibling_needs(jobs: &mut BTreeMap<String, Job>, broken: &BTreeSet<Str
     }
 }
 
-/// The job `cigen_install` names must exist (a job that failed to parse has its own error).
-fn check_cigen_install(config: &CigenConfig, broken: &BTreeSet<String>) -> Option<ConfigError> {
-    let CigenInstall::Job(job) = &config.cigen_install else {
-        return None;
-    };
-    if config.jobs.contains_key(job) || broken.contains(job) {
-        return None;
-    }
-    Some(
-        ConfigError::new(format!(
-            "`cigen_install` names job `{job}`, which isn't defined"
-        ))
-        .at(&["cigen_install", "job"])
-        .suggest(
-            "Name the job that builds cigen and uploads it as the `cigen-bin` artifact, or use `cigen_install: release`.",
-        ),
-    )
-}
-
-fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
-    let mut errors = Vec::new();
-    for name in config.input_groups.keys() {
-        if let Err(error) = config.input_group_patterns(name) {
-            errors.push(ConfigError::new(error.to_string()).at(&["input_groups", name]));
-        }
-    }
-    let groups: Vec<&str> = config.input_groups.keys().map(String::as_str).collect();
-    for (id, job) in &config.jobs {
-        let workflow = job.workflow.as_deref().unwrap_or_default();
-        for group in job
-            .inputs
-            .iter()
-            .filter_map(|entry| entry.strip_prefix('@'))
-        {
-            if config.input_groups.contains_key(group) {
-                continue;
+/// Adds each job's `after` to its `needs`, once checked: an `after` job is waited for, generated
+/// and hashed exactly like a need. Only the planner's closure, and the checks that the job
+/// consumes nothing from it, read `after` on its own.
+fn merge_after(jobs: &mut BTreeMap<String, Job>) {
+    for job in jobs.values_mut() {
+        for after in &job.after {
+            if !job.needs.contains(after) {
+                job.needs.push(after.clone());
             }
-            let error =
-                ConfigError::new(format!("job `{id}` uses `@{group}`, which isn't defined")).at(&[
-                    "workflows",
-                    workflow,
-                    "jobs",
-                    id,
-                    "inputs",
-                ]);
-            errors.push(match suggest::closest(group, &groups) {
-                Some(close) => error.suggest(format!("did you mean `@{close}`?")),
-                None => error.suggest(format!("Define `{group}` under `input_groups`.")),
-            });
         }
     }
-    errors
 }

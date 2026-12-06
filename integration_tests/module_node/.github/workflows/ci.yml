@@ -15,45 +15,11 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        case "$(uname -s)" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
-        esac
-        case "$(uname -m)" in
-          x86_64 | amd64) arch=x86_64 ;;
-          aarch64 | arm64) arch=aarch64 ;;
-          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-        esac
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        if [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
-          exit 1
-        fi
-        tar -xzf "$dir/$asset" -C "$dir/bin"
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -63,7 +29,8 @@ jobs:
         cigen hash \
           --job docs \
           --base-dir . \
-          --modules-digest 6309559df8466e00 \
+          --modules-digest b2ee5229903f1717 \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -79,11 +46,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
@@ -95,17 +58,14 @@ jobs:
     - run: cd docs && npm run build
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        set -e
-        HASH="${JOB_HASH}"
-        if [ -z "$HASH" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          exit 0
         fi
-        MARKER=.cigen/skip-cache/docs/$HASH
-        mkdir -p "$(dirname "$MARKER")"
-        date > "$MARKER"
+        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" docs
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
@@ -113,7 +73,7 @@ jobs:
       with:
         path: .cigen/skip-cache/docs
         key: job-skip-${{ runner.os }}-docs-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   lint:
     runs-on: ubuntu-latest
     container:
@@ -121,45 +81,11 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        case "$(uname -s)" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
-        esac
-        case "$(uname -m)" in
-          x86_64 | amd64) arch=x86_64 ;;
-          aarch64 | arm64) arch=aarch64 ;;
-          *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-        esac
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        if [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
-          exit 1
-        fi
-        tar -xzf "$dir/$asset" -C "$dir/bin"
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -169,7 +95,8 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --modules-digest fe1690dbdc5677cc \
+          --modules-digest 7d0441b4bce10084 \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
@@ -185,11 +112,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -198,7 +121,9 @@ jobs:
       with:
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
-        node-version-file: .nvmrc
+        check-latest: true
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
+        node-version-file: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
@@ -206,17 +131,14 @@ jobs:
     - run: pnpm lint
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
+      id: cigen_record
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        set -e
-        HASH="${JOB_HASH}"
-        if [ -z "$HASH" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          exit 0
         fi
-        MARKER=.cigen/skip-cache/lint/$HASH
-        mkdir -p "$(dirname "$MARKER")"
-        date > "$MARKER"
+        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" lint
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
@@ -224,4 +146,4 @@ jobs:
       with:
         path: .cigen/skip-cache/lint
         key: job-skip-${{ runner.os }}-lint-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'

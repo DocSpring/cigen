@@ -13,11 +13,13 @@ pub mod node;
 mod paths;
 pub mod playwright;
 mod problem;
+pub mod ruby;
 pub mod rust;
 mod service;
 pub mod services;
-mod shell;
+pub(crate) mod shell;
 mod steps;
+mod versions;
 
 pub use expand::{JobModules, expand_jobs, for_job};
 pub use problem::Problem;
@@ -36,6 +38,7 @@ pub const REGISTRY: &[ModuleSpec] = &[
     kache::SPEC,
     node::SPEC,
     playwright::SPEC,
+    ruby::SPEC,
     rust::SPEC,
     services::SPEC,
 ];
@@ -64,6 +67,9 @@ pub struct Context<'a> {
     /// The name the job is generated as (a matrix instance's own name), for keys that must
     /// differ from job to job.
     pub job: &'a str,
+    /// Whether the job, generated for GitHub, has a hash step (`steps.compute_hash`, from its
+    /// skip flow or the planner), whose outputs a module's steps can read.
+    pub hashed: bool,
 }
 
 impl<'a> Context<'a> {
@@ -73,6 +79,7 @@ impl<'a> Context<'a> {
             root,
             image: "",
             job: "test",
+            hashed: false,
         }
     }
 }
@@ -93,8 +100,13 @@ pub trait Module {
     /// The steps the module adds for `provider`.
     fn expand(&self, provider: &str) -> Result<Expansion>;
     /// Pins that name a moving target (`toolchain: stable`), which the hash resolves to what
-    /// they name at `root` now (see `crate::hashing::floating`).
-    fn floating(&self, _root: &Path) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+    /// they name at `root` now (see `crate::hashing::floating`), for a config that generates
+    /// for `providers`.
+    fn floating(
+        &self,
+        _root: &Path,
+        _providers: &[String],
+    ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
         Ok(Vec::new())
     }
 }
@@ -108,6 +120,10 @@ pub struct Expansion {
     /// Left out of the hash entry when empty, so modules without services hash as before.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub services: BTreeMap<String, Service>,
+    /// Keys the module sets on the GitHub job itself (kache's `environment`), refused if the
+    /// job's own `github:` sets them. Left out of the hash entry when empty, like `services`.
+    #[serde(skip_serializing_if = "serde_yaml::Mapping::is_empty")]
+    pub github_job: serde_yaml::Mapping,
 }
 
 /// The module registered as `name`, or an error naming the closest one.
@@ -115,12 +131,14 @@ pub fn spec(name: &str) -> Result<&'static ModuleSpec> {
     find(name).map_err(|problem| anyhow::anyhow!("{problem}"))
 }
 
-fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
+/// The module registered as `name`, or the problem, with the closest name as its suggestion.
+pub fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
     if let Some(spec) = REGISTRY.iter().find(|spec| spec.name == name) {
         return Ok(spec);
     }
     let names: Vec<&str> = REGISTRY.iter().map(|spec| spec.name).collect();
-    let problem = Problem::new(&[], format!("there's no module named `{name}`"));
+    let problem = Problem::new(&[], format!("there's no module named `{name}`"))
+        .with_code(crate::config::ErrorCode::UnknownModule);
     Err(match closest(name, &names) {
         Some(candidate) => problem.suggest(format!("did you mean `{candidate}`?")),
         None => problem.suggest(format!("the modules are {}", quoted(&names))),
@@ -146,7 +164,8 @@ pub fn check(
                 .suggest(format!("the parameters are {}", quoted(&names))));
         };
         if !names.contains(&key.as_str()) {
-            let problem = Problem::new(&[name, key], format!("unknown parameter `{key}`"));
+            let problem = Problem::new(&[name, key], format!("unknown parameter `{key}`"))
+                .with_code(crate::config::ErrorCode::UnknownModuleParameter);
             return Err(match closest(key, &names) {
                 Some(candidate) => problem.suggest(format!("did you mean `{candidate}`?")),
                 None => problem.suggest(format!("the parameters are {}", quoted(&names))),
@@ -187,9 +206,21 @@ pub fn module_path(path: &str, project_root: &Path) -> Result<String> {
     };
     shell::check_token("path", &normalized, "/")?;
     if !project_root.join(&normalized).is_dir() {
+        if let Some(error) = in_unchecked_submodule(project_root, &normalized) {
+            return Err(error);
+        }
         bail!("`path: {normalized}` isn't a directory in the project");
     }
     Ok(normalized)
+}
+
+/// The error for a module whose `path` is inside a submodule that isn't checked out, so its
+/// manifest and lockfile can't be read: hashing needs submodules checked out first.
+pub fn in_unchecked_submodule(project_root: &Path, path: &str) -> Option<anyhow::Error> {
+    let submodule = crate::pathspec::unchecked_submodule(project_root, path)?;
+    Some(anyhow::anyhow!(
+        "`path: {path}` is inside the submodule `{submodule}`, which isn't checked out: check submodules out before the hash step (`submodules: true` on `actions/checkout`)"
+    ))
 }
 
 /// `file` inside the module's `path`, relative to the project root.
@@ -232,7 +263,9 @@ mod tests {
         assert!(error.contains("did you mean `rust`?"), "{error}");
         let error = spec("elixir").err().unwrap().to_string();
         assert!(
-            error.contains("the modules are `kache`, `node`, `playwright`, `rust`, `services`"),
+            error.contains(
+                "the modules are `kache`, `node`, `playwright`, `ruby`, `rust`, `services`"
+            ),
             "{error}"
         );
     }

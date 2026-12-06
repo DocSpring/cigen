@@ -43,6 +43,10 @@ pub fn check_event(event: &Event) -> Result<()> {
         Event::OnBranch { name, .. } if name != "schedule" => bail!(
             "`{name}` is a GitHub trigger; CircleCI pipelines start from a push, a pull request or a schedule"
         ),
+        Event::PullRequestTarget { .. } => bail!(
+            "`{}` is a GitHub trigger; CircleCI pipelines start from a push, a pull request or a schedule",
+            event.name()
+        ),
         _ => Ok(()),
     }
 }

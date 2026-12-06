@@ -3,7 +3,7 @@ use crate::context::{CircleciContext, JobVariant};
 use crate::gate::marker_steps;
 use crate::install::install_step;
 use crate::options::CheckoutConfig;
-use crate::passes::{hash_step, record_steps, records_itself};
+use crate::passes::{ToolchainCheck, hash_step, record_steps, records_itself};
 use crate::steps::convert_steps_list;
 use crate::yaml::parse_yaml_value;
 use anyhow::{Result, bail};
@@ -29,12 +29,20 @@ pub(crate) fn convert_job(
     let planned = records_itself(job, context)?;
     if planned {
         steps.push(install_step(&context.version));
-        steps.push(hash_step(job, &context.config_flag));
+        steps.push(hash_step(job, context));
     }
     steps.extend(convert_steps_list(&job.steps)?);
     steps.extend(marker_steps(job));
     if planned {
-        steps.extend(record_steps(job));
+        let check = if job.modules_digest.is_empty() {
+            ToolchainCheck::None
+        } else {
+            ToolchainCheck::Own
+        };
+        steps.extend(record_steps(job, check));
+    } else if crate::recorder::has_recorder(job, context)? && !job.modules_digest.is_empty() {
+        // Its recorder checks each container's toolchains.
+        steps.extend(crate::toolchains::persist_steps(job));
     }
     map.insert(Value::String("steps".into()), Value::Sequence(steps));
 

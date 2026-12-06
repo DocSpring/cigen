@@ -1,11 +1,11 @@
 //! Taking jobs out of a CircleCI config: their workflow entries, their names in `requires`,
-//! and the gates' lists of jobs to check.
+//! and the gates' lists of jobs to check; and adding the approvals a job must now require.
 
 use super::GATE_JOBS;
 use super::entries::{entry, key, required_name, workflows};
 use anyhow::{Result, bail};
-use serde_yaml::Value;
-use std::collections::BTreeSet;
+use serde_yaml::{Mapping, Value};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `root` without the `leaving` entries.
 pub fn without(
@@ -32,6 +32,57 @@ pub fn without(
         }
     }
     trim_gates(root, leaving, gates);
+    Ok(())
+}
+
+/// Adds to each job's entry (by the name `requires` call it) the jobs `gained` gives it, after
+/// those it has.
+pub fn add_requires(root: &mut Value, gained: &BTreeMap<String, BTreeSet<String>>) -> Result<()> {
+    if gained.is_empty() {
+        return Ok(());
+    }
+    let Some(Value::Mapping(workflows)) = root.get_mut("workflows") else {
+        return Ok(());
+    };
+    for (_, workflow) in workflows.iter_mut() {
+        let Some(Value::Sequence(jobs)) = workflow.get_mut("jobs") else {
+            continue;
+        };
+        for item in jobs.iter_mut() {
+            let (job, name) = {
+                let entry = entry(item)?;
+                (entry.job, entry.name)
+            };
+            let Some(adding) = gained.get(&name) else {
+                continue;
+            };
+            if let Value::String(_) = item {
+                let mut single = Mapping::new();
+                single.insert(key(&job), Value::Mapping(Mapping::new()));
+                *item = Value::Mapping(single);
+            }
+            let Value::Mapping(single) = item else {
+                continue;
+            };
+            let settings = single.values_mut().next().expect("one entry");
+            if settings.is_null() {
+                *settings = Value::Mapping(Mapping::new());
+            }
+            let Value::Mapping(settings) = settings else {
+                continue;
+            };
+            let requires = settings
+                .entry(key("requires"))
+                .or_insert_with(|| Value::Sequence(Vec::new()));
+            let Value::Sequence(items) = requires else {
+                bail!("job `{name}`'s `requires` must be a list");
+            };
+            let have: BTreeSet<String> = items.iter().map(required_name).collect::<Result<_>>()?;
+            for required in adding.iter().filter(|required| !have.contains(*required)) {
+                items.push(key(required));
+            }
+        }
+    }
     Ok(())
 }
 

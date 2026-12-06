@@ -3,23 +3,11 @@ image: ubuntu-latest
 needs:
   - ci_gate
 
+# Node 24, pnpm at docs/package.json's packageManager, a frozen install and pnpm's cache.
+modules:
+  - node: { path: docs, version: "24" }
+
 steps:
-  - name: Setup pnpm
-    uses: pnpm/action-setup@v4
-    with:
-      version: 10
-
-  - name: Setup Node.js
-    uses: actions/setup-node@v4
-    with:
-      node-version: "24"
-      cache: pnpm
-      cache-dependency-path: docs/pnpm-lock.yaml
-
-  - run:
-      name: Install site dependencies
-      command: pnpm --dir docs install --frozen-lockfile
-
   - run:
       name: Type-check the site
       command: pnpm --dir docs check
@@ -32,10 +20,19 @@ steps:
       name: Check titles, canonical URLs, social cards, JSON-LD and the sitemap
       command: pnpm --dir docs check:seo
 
+  - run:
+      name: Check every page has a Markdown copy
+      command: pnpm --dir docs check:markdown
+
+  - run:
+      name: Check the site's links
+      # Offline: every link inside the built site, anchors included. External links aren't fetched.
+      command: sh scripts/tool lychee --offline --include-fragments --root-dir "$PWD/docs/dist" --index-files index.html --no-progress docs/dist
+
   - name: Configure Pages
-    uses: actions/configure-pages@v5
+    uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 
   - name: Upload artifact
-    uses: actions/upload-pages-artifact@v3
+    uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
     with:
       path: docs/dist

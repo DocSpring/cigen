@@ -27,6 +27,7 @@ fn node_on(params: &str, dir: &TempDir, image: &str) -> Result<Box<dyn Module>> 
             root: dir.path(),
             image,
             job: "test",
+            hashed: false,
         },
     )
 }
@@ -57,7 +58,7 @@ fn summary(steps: &[Step]) -> Vec<String> {
                 save_cache.key.as_deref().unwrap(),
                 save_cache.paths.join(",")
             ),
-            Step::Custom(_) => "custom".to_string(),
+            Step::Custom(_) | Step::Modules { .. } => "custom".to_string(),
         })
         .collect()
 }
@@ -72,6 +73,7 @@ const PNPM: &[(&str, &str)] = &[
 ];
 
 mod circleci;
+mod hashed;
 
 #[test]
 fn pnpm_on_github() {
@@ -82,7 +84,7 @@ fn pnpm_on_github() {
         [
             format!("Install pnpm: {PNPM_SETUP} {{}}"),
             format!(
-                "Set up Node: {SETUP_NODE} {{\"cache\":\"pnpm\",\"cache-dependency-path\":\"pnpm-lock.yaml\",\"node-version-file\":\".nvmrc\"}}"
+                "Set up Node: {SETUP_NODE} {{\"cache\":\"pnpm\",\"cache-dependency-path\":\"pnpm-lock.yaml\",\"check-latest\":true,\"node-version-file\":\".nvmrc\"}}"
             ),
             "Install dependencies: pnpm install --frozen-lockfile".to_string(),
         ]
@@ -102,7 +104,7 @@ fn npm_needs_no_corepack_and_yarn_installs_by_major_version() {
         summary(&module.expand("github").unwrap().before),
         [
             format!(
-                "Set up Node: {SETUP_NODE} {{\"node-version-file\":\"web/.node-version\",\"package-manager-cache\":false}}"
+                "Set up Node: {SETUP_NODE} {{\"check-latest\":true,\"node-version-file\":\"web/.node-version\",\"package-manager-cache\":false}}"
             ),
             "Install dependencies: cd web && npm ci".to_string(),
         ]
@@ -194,18 +196,21 @@ fn without_a_version_file_engines_pins_node() {
     );
     let steps = summary(&module.expand("github").unwrap().before);
     assert!(
-        steps
-            .iter()
-            .any(|step| step.starts_with("Set up Node")
-                && step.contains(r#""node-version":">=20 <23""#)),
+        steps.iter().any(|step| step.starts_with("Set up Node")
+            && step.contains(r#""node-version":">=20 <23""#)
+            && step.contains(r#""check-latest":true"#)),
         "{steps:?}"
     );
-    // A range can't be checked against a CircleCI image.
-    let circleci = node_on("{}", &dir, "cimg/node:22.11")
-        .unwrap()
-        .expand("circleci");
-    let message = format!("{:#}", circleci.expect_err("an error"));
-    assert!(message.contains("pin a version number"), "{message}");
+    // On CircleCI, the image's exact version must be one the range takes in.
+    for (image, ok) in [
+        ("cimg/node:22.11.0", true),
+        ("cimg/node:20.18.0", true),
+        ("cimg/node:23.0.0", false),
+        ("cimg/node:22.11", false),
+    ] {
+        let circleci = node_on("{}", &dir, image).unwrap().expand("circleci");
+        assert_eq!(circleci.is_ok(), ok, "{image}");
+    }
     let dir = project(&[
         (
             "package.json",
@@ -213,7 +218,7 @@ fn without_a_version_file_engines_pins_node() {
         ),
         ("pnpm-lock.yaml", ""),
     ]);
-    let module = node_on("{}", &dir, "cimg/node:22.11").unwrap();
+    let module = node_on("{}", &dir, "cimg/node:22.11.0").unwrap();
     assert!(module.expand("circleci").is_ok());
 
     // A version file wins: it's the exact version, engines the range the package accepts.

@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use crate::plugin::protocol::{
     self, CigenSchema, CommandDefinition as ProtoCommandDefinition,
     CommandParameter as ProtoCommandParameter, CustomStep, JobDefinition, MatrixRow, MatrixValue,
-    RestoreCacheStep, RunStep, SaveCacheStep, Step, StringList, UsesStep,
-    WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
+    RestoreCacheStep, RunStep, S3PassStore as ProtoS3PassStore, SaveCacheStep, Step, StringList,
+    UsesStep, WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
 };
 use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
@@ -31,6 +31,7 @@ pub fn config_to_proto(
         }
     }
 
+    let skip_flows = crate::skip_flow::SkipFlows::new(config);
     CigenSchema {
         version: "1".to_string(),
         project: None,
@@ -38,7 +39,7 @@ pub fn config_to_proto(
         jobs: config
             .jobs
             .iter()
-            .map(|(id, job)| job_to_proto(config, id, job, provider))
+            .map(|(id, job)| job_to_proto(config, &skip_flows, id, job, provider))
             .collect(),
         caches: BTreeMap::new(),
         runners: BTreeMap::new(),
@@ -46,7 +47,7 @@ pub fn config_to_proto(
         workflows: config
             .workflows
             .iter()
-            .map(|(id, workflow)| workflow_to_proto(id, workflow, provider))
+            .map(|(id, workflow)| workflow_to_proto(config, id, workflow, provider))
             .collect(),
         source_file_groups: config
             .input_groups
@@ -72,6 +73,25 @@ pub fn config_to_proto(
             schema::CigenInstall::Release => String::new(),
             schema::CigenInstall::Job(job) => job.clone(),
         },
+        pass_store_url: config
+            .pass_store
+            .as_ref()
+            .map(schema::PassStoreConfig::store_url)
+            .unwrap_or_default(),
+        pass_store_s3: config
+            .pass_store
+            .as_ref()
+            .and_then(|store| store.s3.as_ref())
+            .map(|s3| ProtoS3PassStore {
+                region: s3.region.clone(),
+                endpoint: s3.endpoint.clone().unwrap_or_default(),
+                trusted_branches: s3.trusted_branches.clone().unwrap_or_default(),
+                write_environment: s3.write_environment.clone(),
+            }),
+        pass_store_generation: config
+            .pass_store
+            .as_ref()
+            .map_or(0, |store| store.generation),
     }
 }
 
@@ -107,6 +127,7 @@ fn command_parameter_to_proto(parameter: &schema::CommandParameter) -> ProtoComm
 
 fn job_to_proto(
     config: &schema::CigenConfig,
+    skip_flows: &crate::skip_flow::SkipFlows,
     id: &str,
     job: &schema::Job,
     provider: &str,
@@ -142,6 +163,7 @@ fn job_to_proto(
     JobDefinition {
         id: id.to_string(),
         needs: job.needs.clone(),
+        after: job.after.clone(),
         matrix: matrix_dimensions_map,
         matrix_rows: matrix_rows_vec,
         steps: job.steps.iter().map(step_to_proto).collect(),
@@ -168,17 +190,36 @@ fn job_to_proto(
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
-        skip_flow: crate::skip_flow::skip_flow(config, id, provider).is_ok(),
+        skip_flow: skip_flows.of(id, provider).is_ok(),
+        skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
+        runner_platform: job.runner_platform.clone().unwrap_or_default(),
         matrix_entry: if job.matrix_entry.is_empty() {
             String::new()
         } else {
             serde_json::to_string(&job.matrix_entry).expect("a map of strings serializes")
         },
+        // Set by the orchestrator, which knows the project root (`inputs::resolves_action_refs`).
+        action_refs: false,
+    }
+}
+
+/// How a job skips: its own `skip` (only ever `in_job`, to leave a plan), else its workflow's.
+fn skip_mode(config: &schema::CigenConfig, job: &schema::Job) -> &'static str {
+    let workflow = job
+        .workflow
+        .as_deref()
+        .and_then(|name| config.workflows.get(name))
+        .map(schema::WorkflowConfig::skip_mode)
+        .unwrap_or_default();
+    match job.skip.unwrap_or(workflow) {
+        schema::SkipMode::Planner => "planner",
+        schema::SkipMode::InJob => "in_job",
     }
 }
 
 fn workflow_to_proto(
+    config: &schema::CigenConfig,
     id: &str,
     workflow: &schema::WorkflowConfig,
     provider: &str,
@@ -195,6 +236,7 @@ fn workflow_to_proto(
             .iter()
             .map(workflow_condition_to_proto)
             .collect(),
+        planner_runs_on: config.planner_runs_on(id),
     }
 }
 
@@ -220,7 +262,8 @@ fn workflow_condition_to_proto(
     }
 }
 
-fn step_to_proto(step: &schema::Step) -> Step {
+/// A config step as the plugin protocol carries it.
+pub fn step_to_proto(step: &schema::Step) -> Step {
     match step {
         schema::Step::Run(run) => Step {
             step_type: Some(protocol::step::StepType::Run(run_step_to_proto(run))),
@@ -267,6 +310,11 @@ fn step_to_proto(step: &schema::Step) -> Step {
                     .collect(),
             })),
         },
+        schema::Step::Modules { .. } => {
+            unreachable!(
+                "`expand_jobs` replaces every `- modules:` step, and validation refuses the rest"
+            )
+        }
         schema::Step::Custom(value) => {
             let kind = step_kind(value);
             Step {

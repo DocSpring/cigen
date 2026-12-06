@@ -53,7 +53,8 @@ the push. It also supports merge queues, can list the matching files for later s
   repository with a few obvious areas, that's often all you need.
 - A job whose `if:` is false never gets a runner. cigen on GitHub Actions still starts each job and skips its steps
   after the checkout ([limits today](/docs/skipping/#limits-today)), so today paths-filter saves more runner time per
-  skipped job.
+  skipped job. From 0.2.1, the [planner](/docs/skipping/#the-planner) closes that gap for the
+  jobs it plans: a planned job whose pass exists gets no runner.
 - `list-files` hands the matching files to a linter or formatter, so a job can check only what changed. cigen doesn't do
   test or file selection inside a job, and doesn't plan to.
 - A job skipped by `if:` reports "Success", so it doesn't leave a required check pending the way a workflow-level
@@ -107,7 +108,7 @@ derives with `cigen hash --job test` ([CLI](/docs/cli/)).
 
 ## What cigen can't do yet
 
-cigen is being rebuilt in the open. A skipped job still takes a runner and a checkout until the planned planner job
-exists. Pass records live in the GitHub Actions cache: scoped by branch (a pull request can reuse `main`'s passes, not
-the reverse) and expired after 7 days unused. See the
-[roadmap](/docs/roadmap/).
+cigen is being rebuilt in the open. On GitHub Actions a skipped job still takes a runner and a checkout, unless its
+workflow uses the [planner](/docs/skipping/#the-planner) (`skip: planner`, from 0.2.1). Pass
+records live in the GitHub Actions cache: scoped by branch (a pull request can reuse `main`'s passes, not the reverse)
+and expired after 7 days unused. See the [roadmap](/docs/roadmap/).

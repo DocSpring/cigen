@@ -13,7 +13,7 @@ pub fn call(name: &str, args: &[Value], scope: &Scope) -> Result<Value> {
         "success" => Value::Bool(scope.status == Status::Success),
         "failure" => Value::Bool(scope.status == Status::Failure),
         "always" => Value::Bool(true),
-        "cancelled" => Value::Bool(false),
+        "cancelled" => Value::Bool(scope.cancelled),
         "contains" => {
             let [search, item] = two(name, args)?;
             Value::Bool(match search {
@@ -165,7 +165,7 @@ fn hash_files(args: &[Value], scope: &Scope) -> Result<Value> {
     Ok(Value::String(hex::encode(outer.finalize())))
 }
 
-fn to_json(value: &Value) -> serde_json::Value {
+pub(crate) fn to_json(value: &Value) -> serde_json::Value {
     match value {
         Value::Null => serde_json::Value::Null,
         Value::Bool(b) => serde_json::Value::Bool(*b),

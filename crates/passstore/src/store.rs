@@ -7,6 +7,9 @@
 //! A repository whose default branch the store hasn't been told has no trusted scope until it
 //! is: every run gets a ref scope, which never skips on `main` but is safe.
 //!
+//! A lookup with no token (a fork pull request's) names its repository in the body, and gets
+//! trusted passes only, and only if the repository is public (`set_public`).
+//!
 //! A lookup reads the caller's own scope, then trusted. A record goes to the caller's own scope
 //! only, so a pull request reads `main`'s passes but `main` never reads a pull request's. Only
 //! the events in `RECORDING_EVENTS` may record. Repositories are told apart by `repository_id`,
@@ -72,6 +75,7 @@ pub struct Pass {
 pub struct State {
     pub tokens: Tokens,
     default_branches: BTreeMap<u64, String>,
+    public: BTreeSet<u64>,
     trusted_refs: BTreeMap<u64, BTreeSet<String>>,
     /// By repository, scope and key
     passes: BTreeMap<(u64, Scope, String), Pass>,
@@ -82,6 +86,10 @@ impl State {
     pub fn set_default_branch(&mut self, repository_id: u64, branch: &str) {
         self.default_branches
             .insert(repository_id, branch.to_string());
+    }
+
+    pub fn set_public(&mut self, repository_id: u64) {
+        self.public.insert(repository_id);
     }
 
     pub fn trust_ref(&mut self, repository_id: u64, git_ref: &str) {
@@ -99,6 +107,10 @@ impl State {
         let path = request.path().to_string();
         match (request.method.as_str(), path.as_str()) {
             ("GET", path) if path.starts_with("/_oidc/") => self.tokens.mint(request, &path[7..]),
+            // No `Authorization` header at all: a malformed one is refused like a bad token.
+            ("POST", "/v1/lookup") if !request.has_header("authorization") => {
+                self.anonymous_lookup(request)
+            }
             ("POST", "/v1/lookup") => self.authorized(request, Self::lookup),
             ("POST", "/v1/record") => self.authorized(request, Self::record),
             _ => Response::error(404, "no such endpoint"),
@@ -145,7 +157,26 @@ impl State {
         })
     }
 
+    /// A lookup without a token: trusted passes of a public repository named in the body.
+    fn anonymous_lookup(&mut self, request: &Request) -> Response {
+        let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
+            return Response::error(400, "body isn't JSON");
+        };
+        let Some(repository_id) = body["repository_id"].as_u64() else {
+            return Response::error(401, "no token, and no `repository_id`");
+        };
+        if !self.public.contains(&repository_id) {
+            return Response::error(401, "no token, and the repository isn't public");
+        }
+        self.passes_for(repository_id, &[Scope::Trusted], &body)
+    }
+
     fn lookup(&mut self, claims: &OidcClaims, own: Scope, body: &Value) -> Response {
+        self.passes_for(claims.repository_id, &[own, Scope::Trusted], body)
+    }
+
+    /// The passes for `body`'s keys in `repository`, looking in `scopes` in order.
+    fn passes_for(&self, repository: u64, scopes: &[Scope], body: &Value) -> Response {
         let Some(keys) = body["keys"].as_array() else {
             return Response::error(400, "`keys` must be a list");
         };
@@ -157,9 +188,9 @@ impl State {
             let Some(key) = key.as_str().filter(|key| valid_key(key)) else {
                 return Response::error(400, &format!("{key} isn't a cigen key"));
             };
-            let found = [own.clone(), Scope::Trusted].into_iter().find_map(|scope| {
+            let found = scopes.iter().find_map(|scope| {
                 self.passes
-                    .get(&(claims.repository_id, scope, key.to_string()))
+                    .get(&(repository, scope.clone(), key.to_string()))
             });
             if let Some(pass) = found {
                 passed.push(json!({

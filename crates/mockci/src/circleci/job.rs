@@ -99,9 +99,7 @@ impl JobRun<'_> {
         );
         let path = self.bin.join("circleci");
         std::fs::write(&path, script)?;
-        let mut permissions = std::fs::metadata(&path)?.permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(&path, permissions)?;
+        crate::make_executable(&path)?;
         Ok(())
     }
 
@@ -150,6 +148,8 @@ impl JobRun<'_> {
             steps: reports,
             outputs: BTreeMap::new(),
             cache_events: self.sim.db.cache_events(self.job_row)?,
+            environment: None,
+            error: None,
         })
     }
 

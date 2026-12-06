@@ -1,19 +1,40 @@
 version: "3"
 
 tasks:
-  # Run all CI checks (same as what runs in CI)
+  # Run all CI checks (same as what runs in CI). Formatting isn't one: the commit hook formats staged files.
   ci:
     desc: Run all CI checks (linters + tests)
     cmds:
-      - task: fmt-check
+      - task: lint
       - task: clippy
       - task: test
+
+  # Spelling and workflow lint, as the CI job `lint` does, with the versions scripts/tool pins.
+  lint:
+    desc: Check spelling (typos), workflows (actionlint), changelog fragments and the workflows' scripts (biome)
+    cmds:
+      - sh scripts/tool typos
+      - sh scripts/tool actionlint
+      - sh scripts/changelog check
+      - pnpm exec biome lint .github
 
   # Check code formatting
   fmt-check:
     desc: Check code formatting
     cmds:
       - cargo fmt --all --check
+
+  # Check YAML and Markdown formatting, as the CI job `prettier` does. .prettierignore leaves out
+  # the generated files. The install is the lockfile's, without lifecycle scripts, so it neither
+  # installs git hooks nor touches a shared clone's.
+  prettier-check:
+    desc: Check YAML and Markdown formatting with prettier
+    env:
+      # Corepack installs the pnpm `packageManager` pins without asking.
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    cmds:
+      - pnpm install --frozen-lockfile --ignore-scripts --silent
+      - pnpm exec prettier --check '**/*.{yml,yaml,md}'
 
   # Format code
   fmt:

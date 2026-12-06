@@ -113,6 +113,8 @@ fn check_instance(
             root: project_root,
             image: &job.image,
             job: &instance.name,
+            // Checking a module doesn't depend on its job's hash step.
+            hashed: false,
         };
         let loaded = match crate::modules::check(module, &context) {
             Ok(loaded) => loaded,
@@ -182,7 +184,7 @@ pub fn job_path(id: &str, job: &Job) -> Vec<String> {
 pub fn report(document: &Document, path: &[String], problem: Problem) -> ConfigError {
     let mut at = path.to_vec();
     at.extend(problem.at);
-    let error = document.error_at(&at, problem.message);
+    let error = document.error_at(problem.code, &at, problem.message);
     match problem.suggestion {
         Some(suggestion) => error.suggest(suggestion),
         None => error,

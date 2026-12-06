@@ -10,6 +10,8 @@ pub enum Outcome {
     Success,
     Failure,
     Skipped,
+    /// A cancelled run stopped it (`Simulator::cancel_during`).
+    Cancelled,
 }
 
 impl Outcome {
@@ -18,6 +20,7 @@ impl Outcome {
             Outcome::Success => "success",
             Outcome::Failure => "failure",
             Outcome::Skipped => "skipped",
+            Outcome::Cancelled => "cancelled",
         }
     }
 }
@@ -44,10 +47,17 @@ pub struct JobReport {
     pub id: String,
     /// The check run's name: the job's `name:`, or its id.
     pub name: String,
+    /// The result dependent jobs see as `needs.<id>.result`. For a job with job-level
+    /// `continue-on-error` that failed, this is `success`, while its check run says `failure`
+    /// ([`JobReport::check_conclusion`]).
     pub result: Outcome,
     pub steps: Vec<StepReport>,
     pub outputs: BTreeMap<String, String>,
     pub cache_events: Vec<CacheEvent>,
+    /// The environment the job ran in, if its `environment` named one (GitHub only).
+    pub environment: Option<String>,
+    /// Why GitHub failed the job before its first step (an environment's protection rules).
+    pub error: Option<String>,
 }
 
 impl JobReport {
@@ -56,6 +66,27 @@ impl JobReport {
             .iter()
             .find(|step| step.name == name)
             .unwrap_or_else(|| panic!("job `{}` has no step named `{name}`\n{self}", self.id))
+    }
+
+    /// The job's check run conclusion. It differs from [`JobReport::result`] only for a job with
+    /// job-level `continue-on-error` that failed or timed out. One that failed: GitHub reports
+    /// its check run (and the job, in the API) as `failure`, while dependents see `success` and
+    /// the run concludes `success`
+    /// (https://github.com/DocSpring/cigen/actions/runs/47341914933). One that timed out:
+    /// dependents see `success` (checked on GitHub); its check run is taken to say `cancelled`,
+    /// as the job's own steps do, which hasn't been checked.
+    pub fn check_conclusion(&self) -> Outcome {
+        if self.result != Outcome::Success {
+            return self.result;
+        }
+        let stopped = |outcome| self.steps.iter().any(|step| step.conclusion == outcome);
+        if stopped(Outcome::Cancelled) {
+            Outcome::Cancelled
+        } else if stopped(Outcome::Failure) {
+            Outcome::Failure
+        } else {
+            Outcome::Success
+        }
     }
 
     /// True when the named step ran (wasn't skipped by its `if`).
@@ -67,6 +98,9 @@ impl JobReport {
 impl fmt::Display for JobReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "job {}: {}", self.id, self.result)?;
+        if let Some(error) = &self.error {
+            writeln!(f, "  error: {error}")?;
+        }
         for step in &self.steps {
             writeln!(f, "  [{}] {}", step.conclusion, step.name)?;
             for line in step.log.lines() {

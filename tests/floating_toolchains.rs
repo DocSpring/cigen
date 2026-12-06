@@ -4,6 +4,8 @@
 
 mod support;
 
+use support::FakeRustup;
+
 use std::path::Path;
 use support::fixture_repo::FixtureRepo;
 
@@ -229,9 +231,8 @@ fn replay_without_the_release_list_fails_with_the_fix() {
         &["--last", "3"],
         &[("CIGEN_RUST_DIST_URL", env.as_str())],
     );
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("--no-resolve"), "{stderr}");
+    let message = support::replay::error_message(&output);
+    assert!(message.contains("--no-resolve"), "{message}");
 }
 
 /// End to end in mockci: the job passes and then skips, until a new stable is published.
@@ -253,8 +254,7 @@ fn a_generated_job_reruns_after_a_stable_release() {
     let mut sim = support::skip::simulator(&repo);
     sim.runner_env("CIGEN_RUST_DIST_URL", &dist_env(dist.path()))
         .stub_action("Swatinem/rust-cache", [])
-        .provide_command("rustup", "echo \"rustup $*\"\n")
-        .unwrap()
+        .fake_rustup()
         .provide_command("cargo", "echo \"cargo $*\"\n")
         .unwrap();
     let run = |sim: &mut cigen_mockci::Simulator| {

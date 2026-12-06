@@ -1,61 +1,80 @@
 # Lefthook configuration for cigen
 # https://github.com/evilmartians/lefthook
 
+# Makes the hook fail, not skip, in a checkout without lefthook (a worktree without node_modules).
+rc: scripts/lefthook-rc
+
+# Every worktree shares one .git/hooks. Left on, lefthook rewrites those hooks in place whenever it runs with a
+# lefthook.yml that differs from the one they came from (a branch older or newer than another worktree's), and a
+# commit in another worktree that runs the hook mid-rewrite fails with a syntax error. `pnpm install` (lefthook
+# install) still writes them.
+no_auto_install: true
+
 pre-commit:
   jobs:
-    - name: trim-trailing-whitespace
-      run: sh scripts/trim-trailing-whitespace.sh {staged_files}
-      file_types:
-        - text
-      stage_fixed: true
-    - run: pnpm exec ultracite fix {staged_files}
-      exclude: "^schemas/v1/"
-      glob:
-        - "*.js"
-        - "*.jsx"
-        - "*.ts"
-        - "*.tsx"
-        - "*.json"
-        - "*.jsonc"
-        - "*.css"
-        - "**/*.js"
-        - "**/*.jsx"
-        - "**/*.ts"
-        - "**/*.tsx"
-        - "**/*.json"
-        - "**/*.jsonc"
-        - "**/*.css"
-      stage_fixed: true
-    - run: pnpm exec prettier --write {staged_files}
-      exclude: "^AGENTS\\.md$"
-      glob:
-        - "*.yml"
-        - "*.yaml"
-        - "*.md"
-        - "**/*.yml"
-        - "**/*.yaml"
-        - "**/*.md"
-      stage_fixed: true
+    # The jobs that rewrite staged files run one after another, so two never edit one file at once.
+    - name: fix staged files
+      group:
+        piped: true
+        jobs:
+          - name: trim-trailing-whitespace
+            run: sh scripts/trim-trailing-whitespace.sh {staged_files}
+            file_types:
+              - text
+            stage_fixed: true
+          - run: pnpm exec ultracite fix {staged_files}
+            exclude: "^schemas/v1/"
+            glob:
+              - "*.js"
+              - "*.jsx"
+              - "*.ts"
+              - "*.tsx"
+              - "*.json"
+              - "*.jsonc"
+              - "*.css"
+              - "**/*.js"
+              - "**/*.jsx"
+              - "**/*.ts"
+              - "**/*.tsx"
+              - "**/*.json"
+              - "**/*.jsonc"
+              - "**/*.css"
+            stage_fixed: true
+          - name: typos
+            run: sh scripts/tool typos -w --force-exclude {staged_files}
+            file_types:
+              - text
+            stage_fixed: true
+          - run: pnpm exec prettier --write {staged_files}
+            exclude: "^AGENTS\\.md$"
+            glob:
+              - "*.yml"
+              - "*.yaml"
+              - "*.md"
+              - "**/*.yml"
+              - "**/*.yaml"
+              - "**/*.md"
+            stage_fixed: true
   parallel: true
   commands:
     fmt:
       glob: "*.rs"
       run: cargo fmt --all
       stage_fixed: true
+    # With a .dev-host (internal_docs/REMOTE_BUILDS.md), these build on a remote box: scripts/on-dev.
     clippy:
       glob: "*.rs"
-      run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      run: |
+        if [ -f .dev-host ]; then
+          sh scripts/on-dev cargo clippy --workspace --all-targets --all-features -- -D warnings
+        else
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+        fi
     test:
       glob: "*.rs"
-      run: cargo test --workspace
+      run: |
+        if [ -f .dev-host ]; then sh scripts/on-dev cargo test --workspace; else cargo test --workspace; fi
+    # Through scripts/tool, which fetches the pinned version CI runs.
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"
-      run: |
-        if ! command -v actionlint > /dev/null 2>&1; then
-          echo "actionlint not found. Please install it:"
-          echo "  brew install actionlint"
-          echo "  or"
-          echo "  go install github.com/rhysd/actionlint/cmd/actionlint@latest"
-          exit 1
-        fi
-        actionlint {staged_files}
+      run: sh scripts/tool actionlint {staged_files}

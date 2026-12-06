@@ -1,12 +1,13 @@
 //! The setup job: installs cigen, hashes the planned jobs, looks up their passes and continues
 //! with the main config minus the jobs that passed (`cigen plan`, `passes.rs`).
 use crate::context::{CircleciContext, JobVariant};
+use crate::heredoc::read_value;
 use crate::install::install_step;
 use crate::job::build_checkout_invocation;
 use crate::options::{ScheduledSignal, SelfCheckOptions};
-use crate::passes::{is_planned, lookup_step, plan_job_arg};
+use crate::passes::{is_planned, lookup_step, pipeline_value_args, plan_job_arg};
 use crate::yaml::run_step;
-use anyhow::Result;
+use anyhow::{Result, bail};
 use serde_yaml::{Mapping, Value};
 
 /// The setup job's and the gate's image, and the one a job with no `image` runs on: CircleCI's
@@ -37,11 +38,23 @@ pub(crate) fn build_setup_job(
         steps.push(build_self_check_step(self_check));
     }
     if !planned.is_empty() {
-        steps.push(hash_jobs_step(&planned, &context.config_flag));
+        steps.push(hash_jobs_step(&planned, context));
         steps.extend(planned.iter().map(|job| lookup_step(job)));
     }
-    steps.push(plan_step(context.scheduled_signal));
-    steps.push(build_continuation_step(&context.raw_config));
+    // The edges a job consumes nothing over: a job in its `after` may stay out while it runs.
+    // Job names are only letters, digits, `_` and `-`, so they need no quoting.
+    let after: Vec<String> = job_variants
+        .iter()
+        .flat_map(|variant| {
+            variant
+                .job
+                .after
+                .iter()
+                .map(|after| format!(" --after {}={after}", variant.variant_name))
+        })
+        .collect();
+    steps.push(plan_step(context.scheduled_signal, &after.concat()));
+    steps.extend(build_continuation_steps(&context.raw_config)?);
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
@@ -69,13 +82,19 @@ pub(crate) fn setup_executor(context: &CircleciContext) -> Mapping {
 
 /// Writes each planned job's hash for the lookups. If `cigen plan` fails, every job gets a
 /// value no pass is recorded under, so each lookup misses and the jobs run.
-fn hash_jobs_step(planned: &[&cigen::plugin::protocol::JobDefinition], config_flag: &str) -> Value {
+fn hash_jobs_step(
+    planned: &[&cigen::plugin::protocol::JobDefinition],
+    context: &CircleciContext,
+) -> Value {
+    let config_flag = &context.config_flag;
     let args: Vec<String> = planned.iter().map(|job| plan_job_arg(job)).collect();
+    let config_ids: Vec<&str> = planned.iter().map(|job| job.config_id.as_str()).collect();
+    let (read, values) = pipeline_value_args(context, &config_ids);
     let mut command = format!(
         "set -eu
-dir=\"${{TMPDIR:-/tmp}}/cigen/hashes\"
+{read}dir=\"${{TMPDIR:-/tmp}}/cigen/hashes\"
 mkdir -p \"$dir\"
-cigen plan --hash-dir \"$dir\" {}{config_flag} || echo \"cigen plan failed, so every job runs\"
+cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan failed, so every job runs\"
 ",
         args.join(" ")
     );
@@ -90,21 +109,21 @@ cigen plan --hash-dir \"$dir\" {}{config_flag} || echo \"cigen plan failed, so e
 
 /// Writes the config to continue with. `skip_cache`, a scheduled pipeline (which exists to catch
 /// what changed outside the inputs, so it never skips) or a failed plan continues with every job.
-fn plan_step(scheduled: ScheduledSignal) -> Value {
+fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
     let command = format!(
         r#"set -eu
 if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
-elif {}; then
+elif {scheduled}; then
   echo "A scheduled pipeline, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
 else
-  cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes" --output .circleci/planned.yml \
-    || cp .circleci/main.yml .circleci/planned.yml
+  cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
+    || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}
 fi
 "#,
-        scheduled.test()
+        scheduled = scheduled.test()
     );
     run_step("Plan jobs", &command, None)
 }
@@ -146,7 +165,19 @@ pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
     Value::Mapping(wrapper)
 }
 
-pub(crate) fn build_continuation_step(raw_config: &Value) -> Value {
+/// Where the setup job writes the pipeline's parameters for the continuation orb, which reads a
+/// `parameters` value that names a file as that file's JSON.
+const PARAMETERS_PATH: &str = ".circleci/parameters.json";
+
+/// The steps that continue the pipeline with `planned.yml`: when the config declares pipeline
+/// parameters, one that writes their values as JSON first, so the continued pipeline gets the
+/// same values. CircleCI can't escape a value for JSON or a shell, and sets an empty value under
+/// `environment:` to `<nil>`, so each value is read from a quoted heredoc (`\<<`, CircleCI's
+/// escape for a literal `<<`), which keeps quotes, backslashes and `$` as they are, and goes to
+/// `jq` as an argument. The `printf .` keeps the value's trailing newlines, which `$(...)` would
+/// drop; then the dot and the heredoc's own last newline come off.
+pub(crate) fn build_continuation_steps(raw_config: &Value) -> Result<Vec<Value>> {
+    let mut steps = Vec::new();
     let mut params = Mapping::new();
     params.insert(
         Value::String("configuration_path".into()),
@@ -155,17 +186,37 @@ pub(crate) fn build_continuation_step(raw_config: &Value) -> Value {
 
     let parameters = extract_parameters(raw_config);
     if !parameters.is_empty() {
-        let mut json_parts = Vec::new();
-        for (name, type_) in parameters {
-            let val = if type_ == "string" || type_ == "enum" {
-                format!("\"<< pipeline.parameters.{name} >>\"")
+        let mut command = String::from("set -eu\n");
+        let mut jq = String::from("jq -n");
+        for (index, (name, type_)) in parameters.iter().enumerate() {
+            if name.is_empty()
+                || !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                bail!(
+                    "pipeline parameter `{name}`: CircleCI parameter names hold only letters, digits, `_` and `-`"
+                );
+            }
+            let variable = format!("v{index}");
+            command.push_str(&read_value(
+                &variable,
+                &format!("pipeline.parameters.{name}"),
+            ));
+            // Booleans and integers are JSON as CircleCI writes them; anything else is a string.
+            let flag = if type_ == "boolean" || type_ == "integer" {
+                "--argjson"
             } else {
-                format!("<< pipeline.parameters.{name} >>")
+                "--arg"
             };
-            json_parts.push(format!("\"{}\": {}", name, val));
+            jq.push_str(&format!(" {flag} '{name}' \"${variable}\""));
         }
-        let json_str = format!("{{ {} }}", json_parts.join(", "));
-        params.insert(Value::String("parameters".into()), Value::String(json_str));
+        command.push_str(&format!("{jq} '$ARGS.named' > {PARAMETERS_PATH}\n"));
+        steps.push(run_step("Write pipeline parameters", &command, None));
+        params.insert(
+            Value::String("parameters".into()),
+            Value::String(PARAMETERS_PATH.into()),
+        );
     }
 
     let mut wrapper = Mapping::new();
@@ -173,7 +224,8 @@ pub(crate) fn build_continuation_step(raw_config: &Value) -> Value {
         Value::String("continuation/continue".into()),
         Value::Mapping(params),
     );
-    Value::Mapping(wrapper)
+    steps.push(Value::Mapping(wrapper));
+    Ok(steps)
 }
 
 pub(crate) fn extract_parameters(raw: &Value) -> Vec<(String, String)> {

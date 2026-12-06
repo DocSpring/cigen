@@ -2,11 +2,16 @@
 use anyhow::Result;
 use cigen::plugin::protocol::*;
 
+mod artifacts;
 mod context;
+mod hash_step;
 mod install;
 mod job;
 mod params;
+mod planner;
 mod runner;
+mod runs_on;
+mod scripts;
 mod services;
 mod setup;
 mod skip;

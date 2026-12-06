@@ -2,7 +2,7 @@
 title: GitHub Actions vs CircleCI, from one cigen config
 description:
   One cigen config generates both. What carries over, what stays provider-only, and what each can skip. GitHub Actions
-  skipping is in 0.2.0, and CircleCI skipping comes in 0.2.1.
+  skipping is in 0.2.0, and CircleCI skipping in 0.2.1.
 alternative: GitHub Actions and CircleCI
 alternativeUrl: https://docs.github.com/en/actions
 published: 2026-12-04
@@ -11,7 +11,7 @@ checked: 2026-12-04
 
 This page isn't a general review of two CI services. It's about choosing between them, or running both, when cigen
 writes the config: what one cigen file gives you on each, and how far skipping works on each. The short answer is that
-GitHub Actions skipping is in the 0.2.0 release, and CircleCI skipping works on `main` and comes in 0.2.1.
+GitHub Actions skipping is in the 0.2.0 release, and CircleCI skipping in 0.2.1.
 
 ## One config, two providers
 
@@ -45,15 +45,15 @@ GitHub workflow, fails generation and names the job and step.
 
 |                                | GitHub Actions                                                                                                                                   | CircleCI                                                                                         |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| Skip a job whose inputs passed | Yes                                                                                                                                              | From 0.2.1 (unreleased, on `main`); not in 0.2.0                                                 |
+| Skip a job whose inputs passed | Yes                                                                                                                                              | From 0.2.1                                                                                       |
 | How                            | Each job hashes its inputs, restores a pass marker from the Actions cache by exact key, and skips its remaining steps on a hit                   | A setup workflow hashes every job and continues the pipeline with only the jobs that need to run |
-| Cost of a skipped job          | It still starts: runner, checkout, installing cigen, hashing. In cigen's own CI, a median 28 s over its last 74 skips, which bills as one minute | Nothing: skipped jobs never start. One setup job per pipeline hashes every job                   |
+| Cost of a skipped job          | It still starts: runner, checkout, install, hashing (a median 28 s in cigen's CI, billed as one minute). From 0.2.1, `skip: planner` avoids this | Nothing: skipped jobs never start. One setup job per pipeline hashes every job                   |
 | Where passes are stored        | GitHub Actions cache                                                                                                                             | CircleCI cache (pass markers, keyed by branch)                                                   |
 
 From 0.2.1, on CircleCI, a setup job installs cigen, looks up each job's pass and continues the pipeline without the
 jobs that already passed, and `cigen_gate` stands for them in branch protection
-([how skipping works](/docs/skipping/#on-circleci)). In 0.2.0 the setup job can't run end to end, so CircleCI jobs
-don't skip.
+([how skipping works](/docs/skipping/#on-circleci)). In 0.2.0 the setup job can't run end to end, so CircleCI jobs don't
+skip.
 
 ## How the caches differ
 
@@ -70,17 +70,16 @@ So on GitHub, a pass recorded on a feature branch doesn't help a sibling branch,
 
 ## Where each provider is the better choice
 
-- **GitHub Actions**, if you're on GitHub: cigen's skipping is in the current release, public repositories get standard
-  hosted runners free, and pull request checks need no extra integration.
-- **CircleCI**: a setup workflow decides the whole pipeline before any job starts, so a skipped job costs nothing. That
-  comes in 0.2.1; on 0.2.0, use CircleCI's own [path filtering](/compare/circleci-dynamic-config/) for skipping, with
-  cigen generating the config.
+- **GitHub Actions**, if you're on GitHub: cigen's skipping has been in every release since 0.2.0, public repositories
+  get standard hosted runners free, and pull request checks need no extra integration.
+- **CircleCI**: a setup workflow decides the whole pipeline before any job starts, so a skipped job costs nothing (from
+  0.2.1).
 - **Both**: moving from one to the other, or running both during a migration, with one config to maintain.
 
 ## What cigen can't do yet
 
-CircleCI skipping isn't released yet (0.2.1). When it is, a job that uses pipeline values, and
-each instance of a cigen `matrix:` job always run, and anyone who can push can write a pass that `main` trusts, since
-CircleCI's cache is shared by every branch ([limits](/docs/skipping/#on-circleci)). Modules and other parity with
-GitHub Actions come after the GitHub work on the [roadmap](/docs/roadmap/). On GitHub Actions a skipped job still takes
-a runner and a checkout until the planned planner job exists.
+On CircleCI, some jobs always run (one that uses `<< pipeline.id >>` or an
+unlisted orb, and a few other uses), and anyone who can push can write a pass that `main` trusts, since CircleCI's cache
+is shared by every branch ([limits](/docs/skipping/#on-circleci)). Modules and other parity with GitHub Actions come
+after the GitHub work on the [roadmap](/docs/roadmap/). On GitHub Actions a skipped job still takes a runner and a
+checkout, unless its workflow uses the [planner](/docs/skipping/#the-planner) (`skip: planner`, from 0.2.1).

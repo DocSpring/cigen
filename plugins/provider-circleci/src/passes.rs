@@ -23,11 +23,38 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 /// Whether `job` takes part: the core gives it a skip flow (`cigen::skip_flow`: it has inputs,
-/// and isn't a cigen `matrix:` job or the install job), and it uses no pipeline values, since one
-/// that does could run differently with the same hash (`pipeline_values.rs`). The setup job looks
-/// its pass up, and `cigen plan` can leave it out.
+/// and isn't the install job; each instance of a cigen `matrix:` job hashes with its entry), and
+/// the pipeline-value scanner can vouch for it (`pipeline_values.rs`: no `pipeline.number`, no
+/// unlisted orb step, and no job it needs that always runs). The setup job looks its pass up,
+/// and `cigen plan` can leave it out.
 pub(crate) fn is_planned(job: &JobDefinition, context: &CircleciContext) -> bool {
-    job.skip_flow && !context.uses_pipeline_values.contains(&job.id)
+    job.skip_flow && !context.pipeline.always_runs.contains(&job.id)
+}
+
+/// The pipeline values hashing `config_ids` mixes in: shell lines reading each value from a
+/// quoted heredoc, and the `--pipeline-value` and `--uses-pipeline-value` arguments, the same
+/// for `cigen hash` in a job and `cigen plan` in the setup job.
+pub(crate) fn pipeline_value_args(
+    context: &CircleciContext,
+    config_ids: &[&str],
+) -> (String, String) {
+    let pairs = context.pipeline.hashed(config_ids);
+    let names: std::collections::BTreeSet<&str> =
+        pairs.iter().map(|(_, name)| name.as_str()).collect();
+    let mut read = String::new();
+    let mut args = String::new();
+    for (index, name) in names.iter().enumerate() {
+        let variable = format!("pv{index}");
+        read.push_str(&crate::heredoc::read_value(&variable, name));
+        args.push_str(&format!(" --pipeline-value \"{name}=${variable}\""));
+    }
+    for (job, name) in &pairs {
+        args.push_str(&format!(
+            " --uses-pipeline-value {}",
+            shell_quote(&format!("{job}={name}"))
+        ));
+    }
+    (read, args)
 }
 
 /// Whether a planned job records its own pass, after its steps. A job with `parallelism` can't:
@@ -66,14 +93,42 @@ fn pass_key(job: &str, branch: &str) -> String {
     format!("cigen-pass-v2-{job}-{{{{ checksum \"/tmp/cigen/hashes/{job}\" }}}}-branch:{branch}:")
 }
 
-/// `cigen hash --job <config id>` as the job runs it, with its modules digest. A job in a
+/// `cigen hash --job <config id>` as the job runs it, with its modules digest and, for one
+/// instance of a cigen `matrix:` job, its entry, so each instance has its own hash. A job in a
 /// subdirectory runs as `test` but is `build/test` in the config, which is all `cigen hash` knows.
-fn hash_command(job: &JobDefinition, config_flag: &str) -> String {
-    let mut command = format!("cigen hash --job {}{config_flag}", job.config_id);
+fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String {
+    let mut command = format!("cigen hash --job {}{config_flag}{values}", job.config_id);
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --modules-digest {}", job.modules_digest));
     }
+    if !job.matrix_entry.is_empty() {
+        command.push_str(&format!(
+            " --matrix {}",
+            shell_quote(&literal(&job.matrix_entry))
+        ));
+    }
+    if !job.modules_digest.is_empty() {
+        command.push_str(&format!(" --toolchains \"{}\"", toolchains_file(job)));
+    }
     command
+}
+
+/// Where a job with modules writes its Rust channels and the manifests it hashed
+/// (`cigen hash --toolchains`), for `cigen check-toolchains` before it records.
+pub(crate) fn toolchains_file(job: &JobDefinition) -> String {
+    format!("${{TMPDIR:-/tmp}}/cigen/toolchains/{}.json", job.id)
+}
+
+/// `value` with each `<<` escaped as `\<<`, which CircleCI turns back into `<<` when it compiles
+/// the config, so a matrix value holding a pipeline tag (`<< pipeline.git.branch >>`) or a bare
+/// `<<` reaches `cigen hash` as written, not filled in.
+fn literal(value: &str) -> String {
+    value.replace("<<", "\\<<")
+}
+
+/// `value` as one single-quoted shell word.
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 /// `--job <name>[:<config id>][=<digest>]` for `cigen plan`, matching `hash_command`: it hashes
@@ -86,24 +141,62 @@ pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
     if !job.modules_digest.is_empty() {
         arg.push_str(&format!("={}", job.modules_digest));
     }
+    if !job.matrix_entry.is_empty() {
+        let entry = format!("{}={}", job.id, job.matrix_entry);
+        arg.push_str(&format!(" --matrix {}", shell_quote(&literal(&entry))));
+    }
     arg
 }
 
 /// Before the job's own steps: its hash, from the files as checked out, written with no
 /// newline, as `cigen plan --hash-dir` writes the setup job's copy, so both have one checksum.
-pub(crate) fn hash_step(job: &JobDefinition, config_flag: &str) -> Value {
+pub(crate) fn hash_step(job: &JobDefinition, context: &CircleciContext) -> Value {
     let id = &job.id;
+    let (read, values) = pipeline_value_args(context, &[job.config_id.as_str()]);
     let command = format!(
-        "set -eu\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/hashes\"\nhash=$({})\nprintf '%s' \"$hash\" > \"${{TMPDIR:-/tmp}}/cigen/hashes/{id}\"\necho \"Hash: $hash\"\n",
-        hash_command(job, config_flag)
+        "set -eu\n{read}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/hashes\"\nhash=$({})\nprintf '%s' \"$hash\" > \"${{TMPDIR:-/tmp}}/cigen/hashes/{id}\"\necho \"Hash: $hash\"\n",
+        hash_command(job, &context.config_flag, &values)
     );
     run_step("Hash inputs", &command, None)
 }
 
-/// After every step succeeded: the pass record, unless this is a fork build.
-pub(crate) fn record_steps(job: &JobDefinition) -> Vec<Value> {
+/// Which Rust toolchains a job checks before it records (`cigen check-toolchains`).
+pub(crate) enum ToolchainCheck {
+    /// A job without modules hashes none.
+    None,
+    /// A job with modules that records itself checks the toolchains it installed.
+    Own,
+    /// A recorder checks the toolchains each of its job's containers installed, from the
+    /// workspace (`toolchains.rs`); a container that left none fails the check.
+    Containers(u64),
+}
+
+/// After every step succeeded: the pass record, unless this is a fork build. A job with
+/// modules records only when the Rust toolchains it installed are the ones its hash covered;
+/// otherwise it halts with its result kept, records nothing, and runs again next time.
+pub(crate) fn record_steps(job: &JobDefinition, check: ToolchainCheck) -> Vec<Value> {
+    let file = toolchains_file(job);
+    let hash = format!(
+        "--hash \"$(cat \"${{TMPDIR:-/tmp}}/cigen/hashes/{}\")\"",
+        job.id
+    );
+    let halt = "  circleci step halt\n  exit 0\n";
+    let check = match check {
+        ToolchainCheck::None => String::new(),
+        ToolchainCheck::Own => {
+            format!("if ! cigen check-toolchains \"{file}\" {hash}; then\n{halt}fi\n")
+        }
+        ToolchainCheck::Containers(containers) => {
+            let nodes: Vec<String> = (0..containers).map(|node| node.to_string()).collect();
+            format!(
+                "for node in {}; do\n  if ! RUSTUP_HOME=\"{}/$node\" cigen check-toolchains \"{file}\" {hash}; then\n    circleci step halt\n    exit 0\n  fi\ndone\n",
+                nodes.join(" "),
+                crate::toolchains::CONTAINERS_DIR.replace("{job}", &job.id),
+            )
+        }
+    };
     let command = format!(
-        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
+        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\n{check}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
         job.id
     );
     let mut save = Mapping::new();

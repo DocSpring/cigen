@@ -12,7 +12,7 @@ workflows:
   ci:
     jobs:
       test:
-        image: rust:latest
+        image: ubuntu-latest
         inputs: ['src/**']
         steps:
           - run: cargo test
@@ -41,6 +41,19 @@ fn worktrees(repo: &FixtureRepo) -> Vec<String> {
         .filter_map(|line| line.strip_prefix("worktree "))
         .map(str::to_string)
         .collect()
+}
+
+/// How many worktrees `git worktree list` shows while the replay may be adding one. `git worktree
+/// add` creates `.git/worktrees/<name>/` before it writes `commondir` there, and a list in between
+/// fails ("failed to read .git/worktrees/tree/commondir"), so a failed list counts as not added yet.
+fn worktrees_while_adding(repo: &FixtureRepo) -> usize {
+    cigen_mockci::git::run(&["worktree", "list", "--porcelain"], repo.path())
+        .map(|out| {
+            out.lines()
+                .filter(|line| line.starts_with("worktree "))
+                .count()
+        })
+        .unwrap_or(0)
 }
 
 #[test]
@@ -118,13 +131,13 @@ fn sigterm_stops_the_replay_and_removes_its_worktree() {
     let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("cigen"))
         .args(["replay", "--last", "200", "--format", "json"])
         .current_dir(repo.path())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     // Wait until the replay has its worktree, then stop it.
     let started = std::time::Instant::now();
-    while worktrees(&repo).len() < 2 {
+    while worktrees_while_adding(&repo) < 2 {
         assert!(
             started.elapsed().as_secs() < 30,
             "replay never added a worktree"
@@ -137,9 +150,9 @@ fn sigterm_stops_the_replay_and_removes_its_worktree() {
         .status()
         .unwrap();
     let output = child.wait_with_output().unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("interrupted"), "{stderr}");
+    // Run with --format json, so the error is JSON on stdout.
+    let message = support::replay::error_message(&output);
+    assert!(message.contains("interrupted"), "{message}");
     assert_eq!(worktrees(&repo).len(), 1, "{:?}", worktrees(&repo));
 }
 

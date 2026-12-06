@@ -4,13 +4,12 @@
 
 use crate::db::Db;
 use crate::event::Event;
-use crate::expr::{self, Scope, Status, Value};
-use crate::graph::{job_order, needs_context};
-use crate::job::{self, JobContext};
+use crate::expr::Value;
+use crate::interrupt::{Interrupt, Interruption};
 use crate::oidc::OidcProvider;
-use crate::report::{JobReport, Outcome, RunOrigin, RunReport};
+use crate::report::{Outcome, RunOrigin, RunReport};
 use crate::workflow::{self, Workflow};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -30,6 +29,18 @@ pub struct Simulator {
     /// Actions that fail after exporting these variables.
     pub(crate) failing_stubs: BTreeMap<String, BTreeMap<String, String>>,
     pub(crate) secrets: BTreeMap<String, String>,
+    /// The repository's variables (`vars.*`), which every run sees, a fork's pull request's
+    /// included.
+    pub(crate) vars: BTreeMap<String, String>,
+    /// Each environment's secrets, by environment name: a job that names the environment sees
+    /// them in place of repository secrets of the same name.
+    pub(crate) environment_secrets: BTreeMap<String, BTreeMap<String, String>>,
+    /// Each environment's variables, by environment name: a job that names the environment sees
+    /// them in `vars` in place of repository variables of the same name.
+    pub(crate) environment_vars: BTreeMap<String, BTreeMap<String, String>>,
+    /// Each environment's deployment branches, by environment name: a job on any other ref is
+    /// refused. An environment without them takes every ref.
+    pub(crate) environment_branches: BTreeMap<String, Vec<String>>,
     /// Commands on every step's `PATH`, like tools installed in a runner image.
     pub(crate) bin_dir: PathBuf,
     /// Environment variables set on the runner itself, visible to every step.
@@ -38,6 +49,10 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
+    /// Whether pull requests come from a fork: their jobs get no secrets and no OIDC token.
+    pub(crate) fork_pull_requests: bool,
+    /// Where the next run is cancelled or times out.
+    pub(crate) interrupt: Option<Interrupt>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
     /// How CircleCI pipelines connect to the repository, which decides their trigger values.
@@ -68,10 +83,16 @@ impl Simulator {
             stubs: BTreeMap::new(),
             failing_stubs: BTreeMap::new(),
             secrets: BTreeMap::new(),
+            vars: BTreeMap::new(),
+            environment_secrets: BTreeMap::new(),
+            environment_vars: BTreeMap::new(),
+            environment_branches: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
+            fork_pull_requests: false,
+            interrupt: None,
             keep,
             circleci_integration: Default::default(),
             _state: state,
@@ -120,15 +141,75 @@ impl Simulator {
         std::fs::create_dir_all(&self.bin_dir)?;
         let path = self.bin_dir.join(name);
         std::fs::write(&path, format!("#!/bin/sh\n{script}"))?;
-        let mut permissions = std::fs::metadata(&path)?.permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        std::fs::set_permissions(&path, permissions)?;
+        crate::make_executable(&path)?;
         Ok(self)
+    }
+
+    /// A repository variable, `vars.<name>` in every job's expressions.
+    pub fn var(&mut self, name: &str, value: &str) -> &mut Self {
+        self.vars.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// The `vars` context of a job in `environment` (none: the repository's variables), whose
+    /// variables replace the repository's of the same name, as on GitHub.
+    pub(crate) fn vars_context(&self, environment: Option<&str>) -> Value {
+        let mut vars = self.vars.clone();
+        if let Some(own) = environment.and_then(|name| self.environment_vars.get(name)) {
+            vars.extend(own.clone());
+        }
+        Value::object(
+            vars.into_iter()
+                .map(|(name, value)| (name, Value::string(value))),
+        )
+    }
+
+    /// An environment's variable: a job that names `environment` sees it as `vars.<name>`, in
+    /// place of a repository variable of the same name, in its steps and its `runs-on`.
+    pub fn environment_var(&mut self, environment: &str, name: &str, value: &str) -> &mut Self {
+        self.environment_vars
+            .entry(environment.to_string())
+            .or_default()
+            .insert(name.to_string(), value.to_string());
+        self
     }
 
     pub fn secret(&mut self, name: &str, value: &str) -> &mut Self {
         self.secrets.insert(name.to_string(), value.to_string());
         self
+    }
+
+    /// A secret of the environment `environment`. A job whose `environment` names it sees this
+    /// value in place of a repository secret of the same name, as on GitHub. Its deployment
+    /// branches come from [`Simulator::environment_branches`]; reviewers and wait timers aren't
+    /// modelled.
+    pub fn environment_secret(&mut self, environment: &str, name: &str, value: &str) -> &mut Self {
+        self.environment_secrets
+            .entry(environment.to_string())
+            .or_default()
+            .insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// The environment's deployment branches ("Selected branches"): branch-name patterns, where
+    /// `*` stops at `/` and `**` doesn't. A job whose run's ref matches none is refused before its
+    /// first step and fails, with `deployment: false` too, as on GitHub. A `pull_request` run's
+    /// ref (`refs/pull/1/merge`) and a tag never match.
+    pub fn environment_branches(&mut self, environment: &str, branches: &[&str]) -> &mut Self {
+        self.environment_branches.insert(
+            environment.to_string(),
+            branches.iter().map(|branch| branch.to_string()).collect(),
+        );
+        self
+    }
+
+    /// A directory of the simulator's own, created on first use and removed with the simulator:
+    /// for state a fake tool keeps across runs, such as a fake `rustup`'s `RUSTUP_HOME`, which
+    /// would otherwise be the host's (steps get the host's `RUSTUP_HOME`).
+    pub fn scratch_dir(&self, name: &str) -> Result<PathBuf> {
+        let dir = self._state.path().join("scratch").join(name);
+        std::fs::create_dir_all(&dir)?;
+        Ok(dir)
     }
 
     /// Sets an environment variable on the runner, as a self-hosted runner's environment would.
@@ -143,9 +224,53 @@ impl Simulator {
         self
     }
 
+    /// Makes pull requests come from a fork, as GitHub runs them for a contributor without write
+    /// access: their jobs see no secrets (`secrets.*` is empty) and get no OIDC token request,
+    /// even with `id-token: write`. Pushes and other events are unchanged.
+    pub fn fork_pull_requests(&mut self, fork: bool) -> &mut Self {
+        self.fork_pull_requests = fork;
+        self
+    }
+
+    /// Whether a run of `event` is a fork pull request's.
+    pub(crate) fn is_fork_run(&self, event: &crate::Event) -> bool {
+        self.fork_pull_requests && matches!(event, crate::Event::PullRequest { .. })
+    }
+
     /// The repository's `repository_id` and `repository_owner_id`, as OIDC claims carry them.
     pub fn repository_ids(&mut self, repository_id: u64, owner_id: u64) -> &mut Self {
         self.repository_ids = (repository_id, owner_id);
+        self
+    }
+
+    /// Cancels the next run (or re-run) when job `job` reaches the step named `step`, as
+    /// someone pressing "Cancel workflow" would. That step stops, the job's later steps run only
+    /// if their `if` holds with `cancelled()` true, and the job ends `cancelled`. Jobs that
+    /// haven't started run only if their `if` holds with `cancelled()` true (`always()`,
+    /// `cancelled()`); every other one ends `cancelled` without running. Jobs that already
+    /// finished keep their results. Observed on GitHub: see MOCK_CI.md. It applies to the next
+    /// run only.
+    pub fn cancel_during(&mut self, job: &str, step: &str) -> &mut Self {
+        self.interrupt(job, step, Interruption::Cancel)
+    }
+
+    /// Times the next run (or re-run) out when job `job` reaches the step named `step`: the
+    /// step's own `timeout-minutes` runs out if it has one, else the job's, and the run fails
+    /// if neither sets one. A step that times out fails (`continue-on-error` applies). A job that
+    /// times out ends `cancelled`, its later steps running only with `always()` or `cancelled()`,
+    /// but the run isn't cancelled: jobs that need it are skipped unless their `if` has
+    /// `always()` or `!cancelled()`, and the run concludes `failure`. Observed on GitHub: see
+    /// MOCK_CI.md.
+    pub fn time_out_during(&mut self, job: &str, step: &str) -> &mut Self {
+        self.interrupt(job, step, Interruption::TimeOut)
+    }
+
+    fn interrupt(&mut self, job: &str, step: &str, kind: Interruption) -> &mut Self {
+        self.interrupt = Some(Interrupt {
+            job: job.to_string(),
+            step: step.to_string(),
+            kind,
+        });
         self
     }
 
@@ -186,123 +311,6 @@ impl Simulator {
     pub(crate) fn workflow_at(&self, workflow_path: &str, event: &Event) -> Result<Workflow> {
         let text = git_show(&self.repo, event.sha(), workflow_path)?;
         workflow::parse(&text).with_context(|| format!("in {workflow_path}"))
-    }
-
-    /// Runs one attempt of a triggered run. Jobs in `kept` aren't run again: their results and
-    /// outputs carry over, as for the jobs a "re-run failed jobs" leaves alone.
-    pub(crate) fn run_attempt(
-        &mut self,
-        workflow: &Workflow,
-        origin: RunOrigin,
-        run_id: i64,
-        attempt: u32,
-        kept: &BTreeMap<String, JobReport>,
-    ) -> Result<RunReport> {
-        let event = &origin.event;
-        if let Some(job) = workflow.jobs.values().find(|job| job.has_matrix) {
-            bail!("job `{}` uses a matrix, which mockci can't run yet", job.id);
-        }
-        let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        let github = event.github_context("", run_id, attempt);
-        for id in job_order(workflow)? {
-            if let Some(report) = kept.get(&id) {
-                reports.insert(id, report.clone());
-                continue;
-            }
-            let job = &workflow.jobs[&id];
-            let needs = needs_context(&job.needs, &reports);
-            let job_row = self.db.start_job(run_id, attempt, &id)?;
-            let report = if self.job_should_run(job, &needs, &reports, &github)? {
-                let ctx = JobContext {
-                    sim: self,
-                    event,
-                    workflow_path: &origin.workflow,
-                    run_id,
-                    attempt,
-                    job_row,
-                    workspace: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("workspace"),
-                    temp: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("temp"),
-                    home: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("home"),
-                };
-                job::run(&ctx, workflow, job, &needs)?
-            } else {
-                JobReport {
-                    id: id.clone(),
-                    name: job.check_name(),
-                    result: Outcome::Skipped,
-                    steps: Vec::new(),
-                    outputs: BTreeMap::new(),
-                    cache_events: Vec::new(),
-                }
-            };
-            for (position, step) in report.steps.iter().enumerate() {
-                self.db.record_step(
-                    job_row,
-                    position,
-                    &step.name,
-                    step.outcome.as_str(),
-                    step.conclusion.as_str(),
-                    &step.log,
-                )?;
-            }
-            self.db.finish_job(job_row, report.result.as_str())?;
-            reports.insert(id, report);
-        }
-        let conclusion = if reports.values().any(|job| job.result == Outcome::Failure) {
-            Outcome::Failure
-        } else {
-            Outcome::Success
-        };
-        self.db.finish_run(run_id, conclusion.as_str())?;
-        Ok(RunReport {
-            run_id,
-            attempt,
-            triggered: true,
-            conclusion,
-            jobs: reports,
-            origin: Some(origin),
-        })
-    }
-
-    fn job_should_run(
-        &self,
-        job: &workflow::Job,
-        needs: &Value,
-        reports: &BTreeMap<String, JobReport>,
-        github: &Value,
-    ) -> Result<bool> {
-        let all_succeeded = job
-            .needs
-            .iter()
-            .all(|need| reports[need].result == Outcome::Success);
-        let scope = Scope {
-            contexts: Value::object([
-                ("github", github.clone()),
-                ("needs", needs.clone()),
-                ("vars", Value::object::<&str>([])),
-                ("inputs", Value::object::<&str>([])),
-            ]),
-            status: if all_succeeded {
-                Status::Success
-            } else {
-                Status::Failure
-            },
-            workspace: None,
-        };
-        expr::evaluate_condition(job.condition.as_deref(), &scope)
-            .with_context(|| format!("in the `if` of job `{}`", job.id))
     }
 }
 

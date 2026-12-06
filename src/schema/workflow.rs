@@ -10,6 +10,17 @@ pub struct StageDefinition {
     pub needs: Vec<String>,
 }
 
+/// How a workflow's jobs skip work that already passed. GitHub Actions only.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SkipMode {
+    /// Each job looks up its own pass after it starts, and exits early on one
+    #[default]
+    InJob,
+    /// A planner job plans the workflow before any job starts, so a skipped job gets no runner
+    Planner,
+}
+
 /// A workflow's settings: everything about a workflow except its jobs.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +36,13 @@ pub struct WorkflowConfig {
     pub default_stage_prefix: bool,
     #[serde(default = "default_stage_prefix_separator")]
     pub stage_prefix_separator: String,
+    /// How its jobs skip work that already passed: `in_job` (the default) or `planner`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip: Option<SkipMode>,
+    /// With `skip: planner`, the planner's and the gate's settings, in place of the top-level
+    /// `planner:`: `{ runs_on: <label or labels> }`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<super::PlannerConfig>,
     /// Keys passed untouched to the GitHub Actions workflow (`on`, `permissions`, ...)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
@@ -47,6 +65,8 @@ impl Default for WorkflowConfig {
             stage_prefix: false,
             default_stage_prefix: false,
             stage_prefix_separator: default_stage_prefix_separator(),
+            skip: None,
+            planner: None,
             github: None,
             circleci: None,
         }
@@ -54,6 +74,10 @@ impl Default for WorkflowConfig {
 }
 
 impl WorkflowConfig {
+    pub fn skip_mode(&self) -> SkipMode {
+        self.skip.unwrap_or_default()
+    }
+
     /// The workflow's block for one provider, if it has one.
     pub fn provider_block(&self, provider: &str) -> Option<&Mapping> {
         match provider {

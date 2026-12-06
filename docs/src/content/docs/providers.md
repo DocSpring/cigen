@@ -15,7 +15,27 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   workflow runs on pull requests, on pushes to `main`, and on merge groups (see
   [merge queues](/docs/skipping/#merge-queues)).
 - Each job gets `runs-on` from its `image`, or runs in a container on `ubuntu-latest` (see [jobs](/docs/jobs/#image)).
-- Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`.
+- Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`, with
+  `persist-credentials: false` unless `checkout:` sets it: the job's `GITHUB_TOKEN` isn't left in `.git/config` for
+  its later steps, which security linters such as zizmor flag (`artipacked`). The planner's checkout drops it too. A
+  job whose own steps run authenticated git against the remote after the checkout (a `git push` of tags or commits,
+  fetching private submodules, a `git fetch` of other branches) fails without it, so it keeps the token with
+  `persist-credentials: true` in its `checkout:`:
+
+  ```yaml
+  # cigen.yml
+  provider: github
+  workflows:
+    release:
+      jobs:
+        tag_release:
+          image: ubuntu-latest
+          checkout:
+            persist-credentials: true
+          steps:
+            - run: git tag "v$(cat VERSION)" && git push origin --tags
+  ```
+
 - Jobs with `inputs` get the [skip steps](/docs/skipping/), after a step that
   [installs cigen](/docs/skipping/#installing-cigen-on-the-runner).
 - A job's `github:` block is merged into the generated job unchanged. The top-level `github:` block is merged into every
@@ -33,12 +53,18 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 
 - `.circleci/config.yml`: a setup workflow that hashes each job and continues with the jobs that need to run, using the
   `circleci/continuation` orb (see [skipping on CircleCI](/docs/skipping/#on-circleci)). Enable dynamic config
-  ("setup workflows") in the project's settings. Its setup job runs end to end from 0.2.1 (unreleased, on `main`); in
-  0.2.0 it can't, so CircleCI jobs don't skip.
+  ("setup workflows") in the project's settings. Its setup job runs end to end from 0.2.1; in 0.2.0
+  it can't, so CircleCI jobs don't skip.
 - `.circleci/main.yml`: the jobs and workflows, with a shallow-checkout command, your commands, and each job's services
   as extra Docker images. From 0.2.1, each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are
   several), the one job to make a required check. Each job with `parallelism` and `inputs` gets a `cigen_record_<job>`
-  job that records its pass once every container has passed, unless it uses pipeline values (then it always runs).
+  job that records its pass once every container has passed.
+
+Jobs check out with CircleCI's `checkout` step, or with the shallow-checkout command when the top-level `circleci:`
+block sets `checkout: { shallow: true }`. The shallow checkout fetches the pipeline's commit (`$CIRCLE_SHA1`) and fails
+if it can't check it out, as when the commit was force-pushed away or is deeper than `fetch_options` reach: the branch's
+tip would be another commit, and a job that tested or hashed it would report on the wrong code. A tag pipeline fails
+the same way when the tag has moved to another commit since the pipeline started.
 
 A job's `circleci:` block goes into the generated job: `working_directory`, `shell`, `resource_class`, `parallelism` and
 any other CircleCI job key, unchanged. Its `environment` merges with the job's `env:`, and a variable set in both is an
@@ -46,13 +72,14 @@ error. `context` and `serial-group` go on the job's entry in the workflow, where
 `image` unset can choose its own executor with `machine`, `macos`, `docker` or `executor`; with an `image` or
 `services`, cigen writes `docker` itself, and setting one of those too is an error. `steps`, `requires`, `name`,
 `matrix`, `filters`, `pre-steps`, `post-steps` and `override-with` are errors that say what to write instead (`filters`
-because a job it leaves out never reports to `cigen_gate`), and so is any `type` but `approval`. A
-`<< pipeline.* >>` value in any of these keys means the job always runs, as it does in steps. `parallelism` must be a
-whole number, not a parameter or a quoted string: cigen needs the count to record the job's pass and check each
-container in `cigen_gate`. The top-level `circleci:`
-block is merged into the config. Its `scheduled_pipeline_signal` names the pipeline value that tells the setup job a
-pipeline is scheduled (see [scheduled runs](/docs/skipping/#scheduled-runs)). Job ids starting with `cigen_` are reserved. `cigen_install: { job: ... }` is for
-GitHub Actions only: on CircleCI the setup job and each job download the cigen release that generated the config.
+because a job it leaves out never reports to `cigen_gate`), and so is any `type` but `approval`. A `<< pipeline.* >>`
+value in any of these keys is hashed per value, as in steps, except one that picks the executor, which makes the job
+always run ([skipping on CircleCI](/docs/skipping/#on-circleci)). `parallelism` must be a whole number, not a parameter
+or a quoted string: cigen needs the count to record the job's pass and check each container in `cigen_gate`. The
+top-level `circleci:` block is merged into the config. Its `scheduled_pipeline_signal` names the pipeline value that
+tells the setup job a pipeline is scheduled (see [scheduled runs](/docs/skipping/#scheduled-runs)). Job ids starting with `cigen_` are reserved.
+`cigen_install: { job: ... }` is for GitHub Actions only: on CircleCI the setup job and each job download the cigen
+release that generated the config.
 
 CircleCI reads YAML 1.1, where an unquoted `yes`, `off`, `1_000`, `1:20`, `0755` or `007` is a boolean or a number,
 and `2026-12-04` is a date. The provider writes every string that YAML 1.1 would read as something else in single

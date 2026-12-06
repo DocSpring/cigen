@@ -7,12 +7,16 @@ use anyhow::{Result, bail};
 use std::cmp::Ordering;
 use std::path::PathBuf;
 
-/// Whether everything before this point succeeded: earlier steps (for a step's `if`) or the
-/// jobs it needs (for a job's `if`).
+/// Whether everything before this point succeeded: earlier steps (for a step's `if`) or every
+/// job it depends on, directly or not (for a job's `if`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Success,
+    /// Something failed: `failure()` is true.
     Failure,
+    /// Something was skipped or cancelled and nothing failed: `success()` and `failure()` are
+    /// both false.
+    Incomplete,
 }
 
 /// The contexts an expression can read, plus what status functions and `hashFiles` need.
@@ -22,6 +26,9 @@ pub struct Scope {
     /// `matrix`, `inputs` and `job`.
     pub contexts: Value,
     pub status: Status,
+    /// `cancelled()`: true in a job's `if` once the run is cancelled, and in the steps of a job
+    /// that was running when it was.
+    pub cancelled: bool,
     /// Where `hashFiles` looks; None where GitHub doesn't allow it (job-level `if`).
     pub workspace: Option<PathBuf>,
 }
@@ -41,6 +48,39 @@ pub fn evaluate(expr: &Expr, scope: &Scope) -> Result<Value> {
         }
         Expr::Property(target, name) => evaluate(target, scope)?.get(name),
         Expr::Index(target, index) => evaluate(target, scope)?.index(&evaluate(index, scope)?),
+        Expr::Filter(target) => {
+            let items = match evaluate(target, scope)? {
+                // A filter of a filtered array takes each item's children.
+                Value::Array(items)
+                    if matches!(**target, Expr::Filter(_) | Expr::FilteredProperty(..)) =>
+                {
+                    items
+                        .into_iter()
+                        .flat_map(|item| match item {
+                            Value::Array(children) => children,
+                            Value::Object(children) => children.into_values().collect(),
+                            _ => Vec::new(),
+                        })
+                        .collect()
+                }
+                Value::Array(items) => items,
+                Value::Object(entries) => entries.into_values().collect(),
+                _ => Vec::new(),
+            };
+            Value::Array(items)
+        }
+        Expr::FilteredProperty(target, name) => match evaluate(target, scope)? {
+            Value::Array(items) => Value::Array(
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Object(entries) => entries.get(name).cloned(),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
+            _ => Value::Array(Vec::new()),
+        },
         Expr::Not(inner) => Value::Bool(!evaluate(inner, scope)?.is_truthy()),
         Expr::Binary(left, BinaryOp::And, right) => {
             let left = evaluate(left, scope)?;
@@ -115,7 +155,9 @@ pub fn uses_status_function(expr: &Expr) -> bool {
                 "success" | "failure" | "always" | "cancelled"
             ) || args.iter().any(uses_status_function)
         }
-        Expr::Property(target, _) => uses_status_function(target),
+        Expr::Property(target, _) | Expr::FilteredProperty(target, _) | Expr::Filter(target) => {
+            uses_status_function(target)
+        }
         Expr::Index(target, index) => uses_status_function(target) || uses_status_function(index),
         Expr::Not(inner) => uses_status_function(inner),
         Expr::Binary(left, _, right) => uses_status_function(left) || uses_status_function(right),

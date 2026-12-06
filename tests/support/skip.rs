@@ -12,7 +12,10 @@ pub const SKIP_STEP: &str = "Skip job (cached)";
 pub fn simulator(repo: &FixtureRepo) -> Simulator {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &super::release::release_url())
-        .runner_env("CIGEN_RUST_DIST_URL", &super::rust_dist_url());
+        .runner_env("CIGEN_RUST_DIST_URL", &super::rust_dist_url())
+        .runner_env("CIGEN_NODE_DIST_URL", &super::node_dist_url())
+        .runner_env("CIGEN_IMAGE_DIGESTS", &super::image_digests_url())
+        .runner_env("CIGEN_ACTION_REFS_FILE", &super::action_refs_url());
     sim
 }
 

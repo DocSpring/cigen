@@ -111,6 +111,12 @@ commands:
           else
               CHECKOUT_TARGET="HEAD"
           fi
+          # A pull request from a fork builds as branch `pull/<number>`, which the remote has as
+          # `refs/pull/<number>/head`.
+          FETCH_REF="$CHECKOUT_TARGET"
+          case "$CHECKOUT_TARGET" in
+              pull/*) [ -z "$CIRCLE_PR_NUMBER" ] || FETCH_REF="refs/pull/$CIRCLE_PR_NUMBER/head" ;;
+          esac
 
           echo "Repository: $REPO_URL"
           echo "Target: $CHECKOUT_TARGET"
@@ -149,15 +155,31 @@ commands:
               git fetch $FETCH_OPTIONS origin "$CIRCLE_TAG"
               git checkout "refs/tags/$CIRCLE_TAG"
           elif [ -n "$CIRCLE_SHA1" ]; then
-              # For specific commit
+              # The pipeline's commit, and only that: the branch's tip may be a newer commit, and a job
+              # that tested or hashed it would report on the wrong code.
               git fetch $FETCH_OPTIONS origin "$CIRCLE_SHA1" || \
-              git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET"
-              git checkout "$CIRCLE_SHA1" 2>/dev/null || git checkout "$CHECKOUT_TARGET"
+              git fetch $FETCH_OPTIONS origin "$FETCH_REF" || true
+              if ! git checkout "$CIRCLE_SHA1"; then
+                  if [ -n "$CIRCLE_BRANCH" ]; then
+                      instead="$CIRCLE_BRANCH's tip"
+                  else
+                      instead="the remote's default branch"
+                  fi
+                  echo "ERROR: can't check out $CIRCLE_SHA1, the pipeline's commit: the remote doesn't have it (was it force-pushed away?) or it's deeper than fetch_options reach. Not checking out $instead instead, since that can be another commit." >&2
+                  exit 1
+              fi
           else
               # For branch
               git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET:$CHECKOUT_TARGET" || \
               git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET"
               git checkout "$CHECKOUT_TARGET"
+          fi
+
+          # Whatever was checked out (a tag can have moved since the pipeline started), it must be
+          # the pipeline's commit.
+          if [ -n "$CIRCLE_SHA1" ] && [ "$(git rev-parse HEAD)" != "$CIRCLE_SHA1" ]; then
+              echo "ERROR: checked out $(git rev-parse HEAD), but the pipeline's commit is $CIRCLE_SHA1. ${CIRCLE_TAG:+The tag $CIRCLE_TAG has moved since the pipeline started. }Rerun the pipeline for the commit you want." >&2
+              exit 1
           fi
 
           # Show final state
@@ -208,7 +230,8 @@ jobs:
             want=1
             case "$entry" in *:*) want="${entry#*:}" ;; esac
             have=0
-            if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -type f | wc -l | tr -d ' '); fi
+            # Only the markers directly in the job's directory: its recorder's copies sit below them.
+            if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -maxdepth 1 -type f | wc -l | tr -d ' '); fi
             if [ "$have" -lt "$want" ]; then missing="$missing $job"; fi
           done
           if [ -n "$missing" ]; then

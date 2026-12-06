@@ -3,10 +3,10 @@
 
 use super::model::{Outcome, PassStore};
 use super::report::{CommitResult, HashError, JobTotals};
-use super::{runs, triggers};
+use super::{planner, runs, triggers};
 use crate::hashing::{FileHasher, hash_job};
 use crate::schema::CigenConfig;
-use crate::skip_flow::{AlwaysRuns, skip_flow};
+use crate::skip_flow::{AlwaysRuns, SkipFlows};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -25,11 +25,40 @@ pub(super) struct State {
     pub left_out_jobs: BTreeMap<String, String>,
     /// GitHub `strategy.matrix` jobs whose entries come from an expression, counted as one run
     pub unlisted_matrix: BTreeSet<String>,
-    /// Some job ran on a Windows runner, which can't run the skip steps yet
-    pub windows: bool,
+    /// Jobs that run in or beside an image by tag (`rust:latest`), or use an action by tag or
+    /// branch (`actions/setup-node@v4`), with the tags
+    pub image_jobs: BTreeMap<String, BTreeSet<String>>,
+    /// A job with an image tag runs on every commit: replay can't know a tag's past digests.
+    /// `false` with `--assume-fixed-images` or `--no-resolve`.
+    pub image_tags_run: bool,
+    /// Some run couldn't run the `cigen_install` job's build (another platform)
+    pub no_cigen: bool,
+    /// The cigen release replay models, when some Windows run couldn't install it (it has no
+    /// Windows build)
+    pub no_windows_release: Option<String>,
+    /// Why replay couldn't read a `skip: planner` workflow as the planner would, the first time
+    pub planner_unread: Option<String>,
 }
 
-const WINDOWS: &str = "Windows runners can't run the skip steps yet, DocSpring/cigen#45";
+/// One run of a job at the commit, before the planner's rule is applied.
+pub(super) struct Pending {
+    pub name: String,
+    pub entries: runs::Entries,
+    /// The run's outcome, or why it always runs
+    pub outcome: Result<Outcome, String>,
+    /// It runs in an image by tag, and `--assume-fixed-images` isn't on: every entry always runs
+    pub image_tags: bool,
+    /// Whether it counts. A job replay leaves out for its `if:` doesn't, but the planner still
+    /// plans it, so it can make the jobs it needs run.
+    pub counted: bool,
+}
+
+const UNRESOLVED: &str =
+    "cigen can't resolve its runner (an expression), so replay can't tell whether it could skip";
+const NO_CIGEN: &str = "its runner can't run the cigen the `cigen_install` job builds";
+const IMAGE_TAGS: &str = "it runs in an image by tag, or uses an action by tag or branch, whose \
+                          digest or commit at a past commit replay can't know \
+                          (`--assume-fixed-images` for the upper bound)";
 
 /// Replays `config` at one commit, checked out at `root`. `workflows` are the ones named with
 /// `--workflow` (all of them, triggers permitting, when empty). When `hashable` is false (the
@@ -47,7 +76,11 @@ pub(super) fn replay_commit(
     // File digests are cached by path, so each commit starts a fresh cache.
     let mut files = FileHasher::new(None);
     let mut result = CommitResult::new(commit);
-    let left_out_jobs = runs::left_out_jobs(config);
+    let left_out = super::left_out::left_out(config, branch);
+    let version = runs::modeled_version();
+    let source = runs::CigenSource::of(config, &version);
+    let mut pending = Vec::new();
+    let skip_flows = SkipFlows::new(config);
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or("ci");
         state.seen_workflows.insert(workflow.to_string());
@@ -59,14 +92,19 @@ pub(super) fn replay_commit(
             state.left_out.entry(workflow.to_string()).or_insert(reason);
             continue;
         }
-        if let Some(reason) = left_out_jobs.get(id) {
+        if let Some(reason) = left_out.jobs.get(id) {
             state
                 .left_out_jobs
                 .entry(id.clone())
                 .or_insert_with(|| reason.clone());
+            let instances = runs::instances(config, id)
+                .unwrap_or_else(|_| vec![runs::Instance::whole(id, job)]);
+            for instance in instances {
+                pending.push(never_runs(instance, source));
+            }
             continue;
         }
-        let eligible = skip_flow(config, id, "github");
+        let eligible = skip_flows.of(id, "github");
         // A cigen `matrix:` job is one job per instance, each hashed with its entry, as CI does.
         let instances = runs::instances(config, id).unwrap_or_else(|error| {
             result.hash_errors.push(HashError {
@@ -76,8 +114,17 @@ pub(super) fn replay_commit(
             vec![runs::Instance::whole(id, job)]
         });
         for instance in instances {
+            if let Some(reason) = left_out.instances.get(&instance.name) {
+                state
+                    .left_out_jobs
+                    .entry(instance.name.clone())
+                    .or_insert_with(|| reason.clone());
+                pending.push(never_runs(instance, source));
+                continue;
+            }
             let name = instance.name;
-            let entries = runs::entries(&instance.job);
+            let entries = runs::entries(&instance.job, source);
+            let mut image_tags = false;
             let outcome = match eligible {
                 Err(reason) => {
                     state.always_runs.insert(reason);
@@ -91,8 +138,21 @@ pub(super) fn replay_commit(
                     &mut files,
                     None,
                     instance.entry.as_deref(),
+                    &crate::hashing::PipelineValues::default(),
                 ) {
-                    Ok(hash) => Ok(state.store.run(&name, &hash.hash, commit.time)),
+                    Ok(hash) => {
+                        let tags = hash.image_tags.iter().chain(&hash.action_tags);
+                        let tags: Vec<String> = tags.cloned().collect();
+                        if !tags.is_empty() {
+                            image_tags = state.image_tags_run;
+                            state
+                                .image_jobs
+                                .entry(name.clone())
+                                .or_default()
+                                .extend(tags);
+                        }
+                        Ok(state.store.run(&name, &hash.hash, commit.time))
+                    }
                     // CI's hash step would fail too, and a failed run records no pass.
                     Err(error) => {
                         let error =
@@ -105,36 +165,104 @@ pub(super) fn replay_commit(
                     }
                 },
             };
-            if !entries.listed {
-                state.unlisted_matrix.insert(name.clone());
+            pending.push(Pending {
+                name,
+                entries,
+                outcome,
+                image_tags,
+                counted: true,
+            });
+        }
+    }
+    let mut closure = planner::Closure::default();
+    if let Err(error) = planner::run_needs(config, root, &mut pending, &mut closure) {
+        // Replay must never count a skip CI wouldn't make: without the planner's view, every run
+        // at this commit counts as ran.
+        for run in &mut pending {
+            if let Ok(Outcome::Skipped) = run.outcome {
+                run.outcome = Ok(Outcome::Ran);
             }
-            let totals = state.jobs.entry(name.clone()).or_default();
-            totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
-            let can_skip = outcome.is_ok();
-            match outcome {
-                Err(reason) => {
-                    totals.ran += entries.count;
-                    totals.always_ran += entries.count;
-                    totals.always_runs_because.insert(reason);
-                    result.ran.push(name);
-                }
-                Ok(Outcome::Ran) => {
-                    totals.ran += entries.count;
-                    result.ran.push(name);
-                }
-                Ok(Outcome::Skipped) => {
-                    // A Windows entry runs the job: the skip steps can't run there yet.
-                    totals.ran += entries.windows;
-                    totals.skipped += entries.count - entries.windows;
-                    result.skipped.push(name);
-                }
+        }
+        state.planner_unread.get_or_insert(error);
+    }
+    for Pending {
+        name,
+        entries,
+        outcome,
+        image_tags,
+        counted,
+    } in pending
+    {
+        if !counted {
+            continue;
+        }
+        if !entries.listed {
+            state.unlisted_matrix.insert(name.clone());
+        }
+        let totals = state.jobs.entry(name.clone()).or_default();
+        if let Some(dependents) = closure.ran_for.get(&name) {
+            totals.ran_for.extend(dependents.iter().cloned());
+        }
+        if let Some(dependents) = closure.skipped_while.get(&name) {
+            totals.skipped_while.extend(dependents.iter().cloned());
+        }
+        totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
+        let can_skip = outcome.is_ok();
+        match outcome {
+            Err(reason) => {
+                totals.ran += entries.count;
+                totals.always_ran += entries.count;
+                totals.always_runs_because.insert(reason);
+                result.ran.push(name);
             }
-            if entries.windows > 0 && can_skip {
-                state.windows = true;
-                totals.always_ran += entries.windows;
-                totals.always_runs_because.insert(WINDOWS.to_string());
+            Ok(Outcome::Ran) => {
+                totals.ran += entries.count;
+                result.ran.push(name);
             }
+            Ok(Outcome::Skipped) => {
+                // A run that can't run the install job's cigen build, or whose runner cigen
+                // can't resolve, can't skip.
+                let cant = entries.no_cigen + entries.unresolved;
+                totals.ran += cant;
+                totals.skipped += entries.count - cant;
+                result.skipped.push(name);
+            }
+        }
+        // Every entry already counts as always running for its image tags.
+        if image_tags {
+            totals.always_ran += entries.count;
+            totals.always_runs_because.insert(IMAGE_TAGS.to_string());
+        } else if entries.unresolved > 0 && can_skip {
+            totals.always_ran += entries.unresolved;
+            totals.always_runs_because.insert(UNRESOLVED.to_string());
+        }
+        if !image_tags && entries.no_cigen > 0 && can_skip {
+            totals.always_ran += entries.no_cigen;
+            let reason = match source {
+                runs::CigenSource::Job(_) => {
+                    state.no_cigen = true;
+                    NO_CIGEN.to_string()
+                }
+                runs::CigenSource::Release { .. } => {
+                    state.no_windows_release = Some(version.clone());
+                    format!("cigen {version} has no Windows release to install")
+                }
+            };
+            totals.always_runs_because.insert(reason);
         }
     }
     result
+}
+
+/// A run of a job left out for its `if:` ([`super::left_out`]): it isn't counted, and it never
+/// runs on a push, so it never records a pass; the planner runs it (GitHub then skips it for its
+/// `if:`), and so the jobs it needs, every time.
+fn never_runs(instance: runs::Instance, source: runs::CigenSource) -> Pending {
+    Pending {
+        entries: runs::entries(&instance.job, source),
+        name: instance.name,
+        outcome: Ok(Outcome::Ran),
+        image_tags: false,
+        counted: false,
+    }
 }

@@ -33,6 +33,8 @@ fn workflows_install_the_release_that_generated_them() {
 
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.runner_env("CIGEN_RELEASE_URL", &release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url())
+        .runner_env("CIGEN_ACTION_REFS_FILE", &support::action_refs_url());
     let first = repo.commit("initial");
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
@@ -44,6 +46,8 @@ fn a_release_that_fails_its_checksum_fails_the_job() {
     repo.generate();
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.runner_env("CIGEN_RELEASE_URL", &tampered_release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url())
+        .runner_env("CIGEN_ACTION_REFS_FILE", &support::action_refs_url());
     let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
     let job = run.job("test");
     assert_eq!(job.result, Outcome::Failure, "{run}");
@@ -68,6 +72,8 @@ fn an_install_job_builds_cigen_for_the_jobs_after_it() {
     // No release to download: the build job is the only source of cigen.
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.provide_file("prebuilt/cigen", env!("CARGO_BIN_EXE_cigen"));
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url())
+        .runner_env("CIGEN_ACTION_REFS_FILE", &support::action_refs_url());
     let first = repo.commit("initial");
     let run = sim.run(WORKFLOW, &push(&first)).unwrap();
     assert_eq!(run.job("build").result, Outcome::Success, "{run}");
@@ -104,6 +110,70 @@ fn the_install_job_must_exist_and_share_a_workflow_with_jobs_that_skip() {
     assert!(error.contains("is in another workflow"), "{error}");
 }
 
+const BUILD_JOB: &str = "image: rust:latest\nsteps:\n  - run: mkdir -p out && cp prebuilt/cigen out/\n  - uses: actions/upload-artifact@v4\n    with:\n      name: cigen-bin\n      path: out\n";
+
+/// The install job builds cigen on Linux, which a Windows runner can't run: a Windows job
+/// without inputs neither downloads that build nor waits for the job that makes it (#45).
+#[test]
+fn a_windows_job_takes_no_cigen_from_a_linux_install_job() {
+    let repo = fixture("provider: github\ncigen_install:\n  job: build\n");
+    repo.write(".cigen/workflows/ci/jobs/build.yml", BUILD_JOB)
+        .write(
+            ".cigen/workflows/ci/jobs/smoke.yml",
+            "image: windows-latest\nsteps:\n  - run:\n      name: Smoke test\n      command: echo smoke\n      shell: bash\n",
+        )
+        .generate();
+    let workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
+            .unwrap();
+    let smoke = &workflow["jobs"]["smoke"];
+    assert!(smoke.get("needs").is_none(), "{smoke:?}");
+    let steps: Vec<&str> = smoke["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter_map(|step| step["name"].as_str())
+        .collect();
+    assert!(!steps.contains(&"Download cigen binary"), "{steps:?}");
+    assert!(!steps.contains(&"Prepare cigen binary"), "{steps:?}");
+    assert_eq!(
+        workflow["jobs"]["test"]["needs"],
+        serde_yaml::from_str::<serde_yaml::Value>("[build]").unwrap()
+    );
+
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    sim.provide_file("prebuilt/cigen", env!("CARGO_BIN_EXE_cigen"));
+    let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    let smoke = run.job("smoke");
+    assert_eq!(smoke.result, Outcome::Success, "{run}");
+    assert!(smoke.ran("Smoke test"), "{run}");
+    assert!(tests_ran(&run));
+}
+
+/// A Windows job with inputs would run the Linux cigen in its hash step: `generate` refuses it
+/// and says what to do instead.
+#[test]
+fn a_windows_job_with_inputs_cannot_take_cigen_from_a_linux_install_job() {
+    let repo = fixture("provider: github\ncigen_install:\n  job: build\n");
+    repo.write(".cigen/workflows/ci/jobs/build.yml", BUILD_JOB)
+        .write(
+            ".cigen/workflows/ci/jobs/smoke.yml",
+            "image: windows-latest\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Smoke test\n      command: echo smoke\n      shell: bash\n",
+        );
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{error}");
+    assert!(
+        error.contains("job 'smoke' runs on Windows and checks its inputs"),
+        "{error}"
+    );
+    assert!(error.contains("remove its `inputs`"), "{error}");
+}
+
 /// An install job in a subdirectory is generated as `build`, but `cigen_install` names its
 /// config id. It must still be the install job, and never get a skip flow: it builds the cigen
 /// that flow would run.
@@ -123,6 +193,8 @@ fn an_install_job_in_a_subdirectory_builds_cigen() {
 
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.provide_file("prebuilt/cigen", env!("CARGO_BIN_EXE_cigen"));
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url())
+        .runner_env("CIGEN_ACTION_REFS_FILE", &support::action_refs_url());
     let first = repo.commit("initial");
     let run = sim.run(WORKFLOW, &push(&first)).unwrap();
     assert_eq!(run.job("build").result, Outcome::Success, "{run}");

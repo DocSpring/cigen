@@ -10,6 +10,99 @@ on:
     branches:
     - main
 jobs:
+  cigen_plan:
+    runs-on: ubuntu-latest
+    needs:
+    - build_cigen
+    outputs:
+      plan_clippy: ${{ steps.decide.outputs.plan_clippy }}
+      hash_clippy: ${{ steps.hashes.outputs.hash_clippy }}
+      plan_lint: ${{ steps.decide.outputs.plan_lint }}
+      hash_lint: ${{ steps.hashes.outputs.hash_lint }}
+      plan_test: ${{ steps.decide.outputs.plan_test }}
+      hash_test: ${{ steps.hashes.outputs.hash_test }}
+      node_releases_clippy: ${{ steps.hashes.outputs.node_releases_clippy }}
+      rust_channels_clippy: ${{ steps.hashes.outputs.rust_channels_clippy }}
+      node_releases_lint: ${{ steps.hashes.outputs.node_releases_lint }}
+      rust_channels_lint: ${{ steps.hashes.outputs.rust_channels_lint }}
+      node_releases_test: ${{ steps.hashes.outputs.node_releases_test }}
+      rust_channels_test: ${{ steps.hashes.outputs.rust_channels_test }}
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Download cigen binary
+      uses: actions/download-artifact@v4
+      with:
+        name: cigen-bin
+        path: .cigen/bin
+    - name: Prepare cigen binary
+      run: |
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
+      shell: bash
+    - name: Hash the planned jobs
+      id: hashes
+      run: |
+        set -euo pipefail
+        cigen plan --github-hashes \
+          --github-job clippy:clippy=e43a61ef6b42ac51 \
+          --github-job lint:lint=268379b2838b1aac \
+          --github-job test:test=e43a61ef6b42ac51
+      shell: bash
+    - name: Look up clippy
+      id: lookup_clippy
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: .cigen/skip-cache/clippy
+        key: cigen/1/0/clippy/${{ steps.hashes.outputs.hash_clippy }}
+        lookup-only: true
+    - name: Look up lint
+      id: lookup_lint
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: .cigen/skip-cache/lint
+        key: cigen/1/0/lint/${{ steps.hashes.outputs.hash_lint }}
+        lookup-only: true
+    - name: Look up test
+      id: lookup_test
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: .cigen/skip-cache/test
+        key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
+        lookup-only: true
+    - name: Plan the jobs
+      id: decide
+      env:
+        CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
+        CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
+        CIGEN_EVENT: ${{ github.event_name }}
+      run: |
+        set -euo pipefail
+        cigen plan --github-decide \
+          --run-attempt "$CIGEN_RUN_ATTEMPT" \
+          --force "$CIGEN_FORCE" \
+          --event "$CIGEN_EVENT" \
+          --github-job clippy \
+          --hit "clippy=${{ steps.lookup_clippy.outputs.cache-hit }}" \
+          --github-job lint \
+          --hit "lint=${{ steps.lookup_lint.outputs.cache-hit }}" \
+          --github-job test \
+          --hit "test=${{ steps.lookup_test.outputs.cache-hit }}" \
+          --always 'build_cigen=it builds the cigen the planner runs' \
+          --always 'self_check=it has no inputs to check' \
+          --always 'windows=it has no inputs to check' \
+          --needs clippy=build_cigen \
+          --needs lint=build_cigen \
+          --needs self_check=build_cigen \
+          --needs test=build_cigen
+      shell: bash
   build_cigen:
     runs-on: ubuntu-latest
     container:
@@ -17,24 +110,44 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
+    - name: Install Rust toolchain
+      run: |
+        cigen_rust_install() {
+          rustup toolchain install &&
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+        }
+        cigen_rust_works() {
+          rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" rustc --version &&
+          rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo --version
+        }
+        if ! { cigen_rust_install && cigen_rust_works; }; then
+          echo "warning: the toolchain file's Rust didn't install whole; uninstalling it and installing it again" >&2
+          cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
+          if [ -n "$cigen_rust_toolchain" ]; then
+            rustup toolchain uninstall "$cigen_rust_toolchain" ||
+              case "$cigen_rust_toolchain" in
+                .*|*/*) ;;
+                *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+              esac
+          fi
+          if ! { cigen_rust_install && cigen_rust_works; }; then
+            echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
+            exit 1
+          fi
         fi
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
     - name: Install build dependencies
       run: |
         set -e
         apt-get update
         apt-get install -y nodejs npm protobuf-compiler
-    - name: Restore target cache
-      uses: actions/cache@v4
-      with:
-        key: target-release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-        path: target/release
     - name: Build cigen and its providers
       run: cargo build --release -p cigen -p cigen-provider-github -p cigen-provider-circleci
     - name: Prepare artifact bundle
@@ -42,7 +155,7 @@ jobs:
         set -e
         mkdir -p .cigen/bin
         cp target/release/cigen target/release/cigen-provider-github target/release/cigen-provider-circleci .cigen/bin/
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: cigen-bin
         path: .cigen/bin
@@ -52,9 +165,12 @@ jobs:
       image: rust:latest
     needs:
     - build_cigen
+    - cigen_plan
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -62,9 +178,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -74,67 +188,78 @@ jobs:
         cigen hash \
           --job clippy \
           --base-dir . \
+          --modules-digest e43a61ef6b42ac51 \
+          --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@v4
-      with:
-        path: .cigen/skip-cache/clippy
-        key: job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      env:
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_clippy }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_clippy }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_clippy }}
     - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
+    - name: Install Rust toolchain
+      run: |
+        cigen_rust_install() {
+          rustup toolchain install &&
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+        }
+        cigen_rust_works() {
+          rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" rustc --version &&
+          rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo --version
+        }
+        if ! { cigen_rust_install && cigen_rust_works; }; then
+          echo "warning: the toolchain file's Rust didn't install whole; uninstalling it and installing it again" >&2
+          cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
+          if [ -n "$cigen_rust_toolchain" ]; then
+            rustup toolchain uninstall "$cigen_rust_toolchain" ||
+              case "$cigen_rust_toolchain" in
+                .*|*/*) ;;
+                *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+              esac
+          fi
+          if ! { cigen_rust_install && cigen_rust_works; }; then
+            echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
+            exit 1
+          fi
         fi
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
     - name: Install protobuf compiler
       run: |
         set -e
         apt-get update
         apt-get install -y protobuf-compiler
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Install clippy
-      run: rustup component add clippy
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Clippy check
       run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Record job completion
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
       run: |
-        set -e
-        HASH="${JOB_HASH}"
-        if [ -z "$HASH" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
         fi
-        MARKER=.cigen/skip-cache/clippy/$HASH
-        mkdir -p "$(dirname "$MARKER")"
-        date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    - name: Save skip cache
-      uses: actions/cache/save@v4
-      with:
-        path: .cigen/skip-cache/clippy
-        key: job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-  fmt:
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_clippy != 'skip' && needs.build_cigen.result == 'success' }}
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_clippy == '' && 'true' || '' }}
+  lint:
     runs-on: ubuntu-latest
-    container:
-      image: rust:latest
     needs:
     - build_cigen
+    - cigen_plan
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -142,9 +267,8 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
+      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -152,54 +276,59 @@ jobs:
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
-          --job fmt \
+          --job lint \
           --base-dir . \
+          --modules-digest 268379b2838b1aac \
+          --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@v4
-      with:
-        path: .cigen/skip-cache/fmt
-        key: job-skip-${{ runner.os }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      env:
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_lint }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_lint }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_lint }}
+      shell: bash
     - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
-    - name: Install rustfmt
-      run: rustup component add rustfmt
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Format check
-      run: cargo fmt --all -- --check
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Record job completion
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
+      shell: bash
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        cache: pnpm
+        cache-dependency-path: pnpm-lock.yaml
+        check-latest: true
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '24' }}
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+      shell: bash
+    - name: Spelling
+      run: sh scripts/tool typos
+    - name: Workflows
+      run: sh scripts/tool actionlint
+    - name: Changelog
+      run: sh scripts/changelog check
+    - name: JavaScript
+      run: pnpm exec biome lint .github
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
       run: |
-        set -e
-        HASH="${JOB_HASH}"
-        if [ -z "$HASH" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
         fi
-        MARKER=.cigen/skip-cache/fmt/$HASH
-        mkdir -p "$(dirname "$MARKER")"
-        date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    - name: Save skip cache
-      uses: actions/cache/save@v4
-      with:
-        path: .cigen/skip-cache/fmt
-        key: job-skip-${{ runner.os }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      shell: bash
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_lint != 'skip' && needs.build_cigen.result == 'success' }}
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_lint == '' && 'true' || '' }}
   self_check:
     runs-on: ubuntu-latest
     container:
@@ -209,6 +338,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -216,24 +347,21 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Regenerate workflows
       run: cigen generate
     - name: Check for uncommitted changes
       run: |
         # The checkout belongs to another user inside the container; git refuses it otherwise.
         git config --global --add safe.directory "$PWD"
-        if ! git diff --exit-code .github/workflows/; then
+        # `git status`, not `git diff`: a generated file nobody committed is out of sync too.
+        if [ -n "$(git status --porcelain -- .github/workflows/ .github/cigen/)" ]; then
+          git status --short -- .github/workflows/ .github/cigen/
+          git diff -- .github/workflows/ .github/cigen/
           echo "ERROR: Generated workflows are out of sync with .cigen config"
           echo "Please run 'cargo build --workspace && cargo run -- generate' and commit the changes"
           exit 1
@@ -244,9 +372,12 @@ jobs:
       image: rust:latest
     needs:
     - build_cigen
+    - cigen_plan
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -254,9 +385,7 @@ jobs:
         path: .cigen/bin
     - name: Prepare cigen binary
       run: |
-        set -e
-        chmod +x .cigen/bin/*
-        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -266,55 +395,184 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
+          --modules-digest e43a61ef6b42ac51 \
+          --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@v4
-      with:
-        path: .cigen/skip-cache/test
-        key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+      env:
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_test }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_test }}
     - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
+    - name: Install Rust toolchain
+      run: |
+        cigen_rust_install() {
+          rustup toolchain install &&
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+        }
+        cigen_rust_works() {
+          rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" rustc --version &&
+          rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo --version
+        }
+        if ! { cigen_rust_install && cigen_rust_works; }; then
+          echo "warning: the toolchain file's Rust didn't install whole; uninstalling it and installing it again" >&2
+          cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
+          if [ -n "$cigen_rust_toolchain" ]; then
+            rustup toolchain uninstall "$cigen_rust_toolchain" ||
+              case "$cigen_rust_toolchain" in
+                .*|*/*) ;;
+                *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+              esac
+          fi
+          if ! { cigen_rust_install && cigen_rust_works; }; then
+            echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
+            exit 1
+          fi
         fi
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
     - name: Install protobuf compiler
       run: |
         set -e
         apt-get update
-        apt-get install -y protobuf-compiler
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+        apt-get install -y protobuf-compiler jq
     - name: Build workspace
       run: cargo build --workspace --all-targets
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Run tests
       run: cargo test --workspace --all-features
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Record job completion
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
       run: |
-        set -e
-        HASH="${JOB_HASH}"
-        if [ -z "$HASH" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
         fi
-        MARKER=.cigen/skip-cache/test/$HASH
-        mkdir -p "$(dirname "$MARKER")"
-        date > "$MARKER"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    - name: Save skip cache
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test != 'skip' && needs.build_cigen.result == 'success' }}
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test == '' && 'true' || '' }}
+  windows:
+    runs-on: windows-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Install protobuf compiler
+      run: |
+        set -euo pipefail
+        # protoc 36.2's win64 archive, checked against the SHA-256 GitHub lists for the release
+        # asset (its `digest`, from the releases API).
+        url=https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protoc-36.2-win64.zip
+        expected=f0c128dc0d8492eceece83bb459a4c0e316764b929ffbf1aa416357fd644edd3
+        dir="$RUNNER_TEMP/protoc"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 "$url" -o "$dir/protoc.zip"
+        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp), sha256sum puts a
+        # `\` before the hash.
+        actual=$(sha256sum < "$dir/protoc.zip" | cut -d ' ' -f 1)
+        if [ "$actual" != "$expected" ]; then
+          echo "protoc archive doesn't match its pinned checksum (got $actual)" >&2
+          exit 1
+        fi
+        unzip -q "$dir/protoc.zip" -d "$dir"
+        echo "$dir/bin" >> "$GITHUB_PATH"
+      shell: bash
+    - name: Library tests
+      run: cargo test -p cigen --lib
+      shell: bash
+    - name: Glob input tests
+      run: cargo test -p cigen --test glob_inputs
+      shell: bash
+    - name: Symlink input tests
+      run: cargo test -p cigen --test symlink_inputs
+      shell: bash
+    - name: Install and hash step tests
+      run: cargo test -p cigen --test install_step_scripts
+      shell: bash
+  cigen_gate:
+    needs:
+    - build_cigen
+    - clippy
+    - lint
+    - self_check
+    - test
+    - windows
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Warn if the planner made no plan
+      if: ${{ contains(needs.*.outputs.cigen_unplanned, 'true') }}
+      continue-on-error: true
+      run: |
+        echo "::warning title=Skipping was off::cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back."
+        echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
+        echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
+      shell: bash
+    - name: Record clippy
+      if: needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.clippy.outputs.cigen_hash }}
+      run: |
+        set -e
+        mkdir -p .cigen/skip-cache/clippy
+        date > ".cigen/skip-cache/clippy/$JOB_HASH"
+      shell: bash
+    - name: Save clippy
+      if: env.ACT != 'true' && needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: .cigen/skip-cache/clippy
+        key: cigen/1/0/clippy/${{ needs.clippy.outputs.cigen_hash }}
+    - name: Record lint
+      if: needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.lint.outputs.cigen_hash }}
+      run: |
+        set -e
+        mkdir -p .cigen/skip-cache/lint
+        date > ".cigen/skip-cache/lint/$JOB_HASH"
+      shell: bash
+    - name: Save lint
+      if: env.ACT != 'true' && needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@v4
+      with:
+        path: .cigen/skip-cache/lint
+        key: cigen/1/0/lint/${{ needs.lint.outputs.cigen_hash }}
+    - name: Record test
+      if: needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.test.outputs.cigen_hash }}
+      run: |
+        set -e
+        mkdir -p .cigen/skip-cache/test
+        date > ".cigen/skip-cache/test/$JOB_HASH"
+      shell: bash
+    - name: Save test
+      if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/test
-        key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
+    - name: Fail if any job failed or was cancelled
+      if: ${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+      run: |
+        echo 'build_cigen: ${{ needs.build_cigen.result }}'
+        echo 'clippy: ${{ needs.clippy.result }}'
+        echo 'lint: ${{ needs.lint.result }}'
+        echo 'self_check: ${{ needs.self_check.result }}'
+        echo 'test: ${{ needs.test.result }}'
+        echo 'windows: ${{ needs.windows.result }}'
+        exit 1
+      shell: bash

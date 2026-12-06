@@ -54,6 +54,28 @@
       },
       "default": {}
     },
+    "pass_store": {
+      "description": "An HTTP pass-record store for `skip: planner` workflows, in place of the GitHub Actions\ncache: `{ url: https://…, generation: 0 }`",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PassStoreConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "planner": {
+      "description": "The planner's and the gate's settings for every `skip: planner` workflow, which a\nworkflow's own `planner:` replaces: `{ runs_on: <label or labels> }`",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlannerConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "provider": {
       "description": "The CI provider(s) to generate for. Required in `cigen.yml` or `.cigen/config.yml`.",
       "anyOf": [
@@ -72,6 +94,14 @@
       "additionalProperties": true,
       "default": {}
     },
+    "unclaimed": {
+      "description": "Globs of tracked files no job needs as an input, on purpose (a README, docs, generated\nCI config): `cigen unclaimed` doesn't report them. Hashes don't change with it.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "workflows": {
       "description": "Workflows, by name",
       "type": "object",
@@ -83,6 +113,13 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "AllModules": {
+      "description": "The word `all`.",
+      "type": "string",
+      "enum": [
+        "all"
+      ]
+    },
     "Artifact": {
       "description": "Artifact definition",
       "type": "object",
@@ -213,6 +250,10 @@
       "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",
       "type": "object",
       "properties": {
+        "after": {
+          "description": "Jobs that must succeed first (or have passed before), from which the job consumes nothing:\nno outputs, artifacts, caches or workspace. Generated like `needs`, and still in the\njob's hash, but a planned run may skip one while this job runs. Loading adds them to\n`needs` as well, so everything that waits on `needs` waits on them.",
+          "$ref": "#/$defs/OneOrMany"
+        },
         "artifacts": {
           "description": "Artifacts to store",
           "type": "array",
@@ -287,6 +328,13 @@
           "$ref": "#/$defs/OneOrMany",
           "default": []
         },
+        "runner_platform": {
+          "description": "GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an\nexpression (`${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}`): `linux`, `macos` or\n`windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,\nand it can take `cigen_install`'s build, as it would with a label naming that platform.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "services": {
           "description": "Service containers, by name from the top-level `services`",
           "type": "array",
@@ -294,6 +342,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "skip": {
+          "description": "`in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its\nown pass after it starts, as without a planner",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SkipMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "steps": {
           "description": "Job steps",
@@ -350,6 +409,22 @@
         }
       ]
     },
+    "ModulePlacement": {
+      "description": "The modules a `- modules:` step places: every module the job lists, or the ones named.",
+      "anyOf": [
+        {
+          "description": "`all`: every module the job lists",
+          "$ref": "#/$defs/AllModules"
+        },
+        {
+          "description": "The modules to place here, by name",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "ModuleUse": {
       "description": "A module: its name, or a one-key map from its name to its parameters",
       "oneOf": [
@@ -359,6 +434,7 @@
             "kache",
             "node",
             "playwright",
+            "ruby",
             "rust",
             "services"
           ]
@@ -373,11 +449,20 @@
                 "null"
               ],
               "properties": {
+                "manifest_key": {
+                  "description": "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload (default: none: kache-action's own)"
+                },
+                "remote": {
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`) (default: none: the store is kept in the CI provider's cache)"
+                },
                 "save_branch": {
                   "description": "the only branch that saves the kache store; other branches read it (default: `main`)"
                 },
                 "version": {
                   "description": "a kache release, such as `2.5.0` (default: the release the module pins (`2.5.0`))"
+                },
+                "write_environment": {
+                  "description": "GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none (default: `kache-write`, when `remote` is set)"
                 }
               },
               "additionalProperties": false
@@ -432,6 +517,40 @@
               },
               "additionalProperties": false
             },
+            "ruby": {
+              "description": "Installs Ruby, runs a frozen `bundle install` and caches the installed gems.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache the installed gems (default: `true`)"
+                },
+                "install": {
+                  "description": "run `bundle install` with the lockfile frozen (default: `true`)"
+                },
+                "only": {
+                  "description": "install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without` (default: `[]`)"
+                },
+                "path": {
+                  "description": "the directory holding the `Gemfile` (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "on CircleCI, the only branch whose saved gems other branches restore (default: `main`)"
+                },
+                "version": {
+                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                },
+                "with": {
+                  "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
+                },
+                "without": {
+                  "description": "Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]` (default: `[]`)"
+                }
+              },
+              "additionalProperties": false
+            },
             "rust": {
               "description": "Installs the Rust toolchain, its components and targets, and caches cargo's downloads and `target/`.",
               "type": [
@@ -464,6 +583,9 @@
                 "null"
               ],
               "properties": {
+                "database_url": {
+                  "description": "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker) (default: DATABASE_URL)"
+                },
                 "mysql": {
                   "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
                 },
@@ -495,6 +617,52 @@
             "type": "string"
           }
         }
+      ]
+    },
+    "PassStoreConfig": {
+      "description": "Where `skip: planner` workflows on GitHub Actions keep their passes, in place of the GitHub\nActions cache: an HTTP pass-record store (`url`, DIRECTION.md \"The protocol\"), such as\nVisualCI's, or an S3-compatible bucket (`s3`). Exactly one of the two.",
+      "type": "object",
+      "properties": {
+        "generation": {
+          "description": "Bump it to start over: passes recorded under another generation are never found",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        },
+        "s3": {
+          "description": "An S3-compatible bucket (AWS S3, Cloudflare R2, MinIO)",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/S3PassStoreConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "description": "The HTTP store's base URL (`https://…`): the protocol's paths are relative to it",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlannerConfig": {
+      "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",
+      "type": "object",
+      "properties": {
+        "runs_on": {
+          "description": "The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one\nlabel (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a\nself-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is\n`ubuntu-latest`.",
+          "$ref": "#/$defs/RunnerLabels"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "runs_on"
       ]
     },
     "ProviderName": {
@@ -634,6 +802,66 @@
         "command"
       ]
     },
+    "RunnerLabels": {
+      "description": "One runner label or a list of them, as written.",
+      "anyOf": [
+        {
+          "description": "One runner label",
+          "type": "string"
+        },
+        {
+          "description": "Labels a self-hosted runner must all have",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "S3PassStoreConfig": {
+      "description": "An S3-compatible bucket of passes: one object per pass. The repository's secrets\n`CIGEN_S3_ACCESS_KEY_ID` and `CIGEN_S3_SECRET_ACCESS_KEY` hold a key that may only read;\n`write_environment`'s secrets of the same names hold a key that may write, and only a push to\na trusted branch names that environment.",
+      "type": "object",
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "endpoint": {
+          "description": "The S3 API's base URL (`https://<account>.r2.cloudflarestorage.com`); AWS's regional\nendpoint when left out",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix": {
+          "description": "Put before every pass's key (`ci/`); the bucket's root when left out",
+          "type": "string"
+        },
+        "region": {
+          "description": "The bucket's region: `auto` for Cloudflare R2",
+          "type": "string"
+        },
+        "trusted_branches": {
+          "description": "The branches whose pushes record passes; the repository's default branch when left out",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "write_environment": {
+          "description": "The GitHub environment holding the write key: its deployment branches must be the\ntrusted branches. Never `null`: the write key never goes in repository secrets",
+          "type": "string",
+          "default": "cigen-pass-write"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bucket",
+        "region"
+      ]
+    },
     "SaveCacheDefinition": {
       "description": "save_cache step options",
       "type": "object",
@@ -661,6 +889,21 @@
         }
       },
       "additionalProperties": true
+    },
+    "SkipMode": {
+      "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",
+      "oneOf": [
+        {
+          "description": "Each job looks up its own pass after it starts, and exits early on one",
+          "type": "string",
+          "const": "in_job"
+        },
+        {
+          "description": "A planner job plans the workflow before any job starts, so a skipped job gets no runner",
+          "type": "string",
+          "const": "planner"
+        }
+      ]
     },
     "StageDefinition": {
       "type": "object",
@@ -713,6 +956,18 @@
           },
           "required": [
             "save_cache"
+          ]
+        },
+        {
+          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. Only in\na job's own `steps:`; generation replaces it with the modules' steps.",
+          "type": "object",
+          "properties": {
+            "modules": {
+              "$ref": "#/$defs/ModulePlacement"
+            }
+          },
+          "required": [
+            "modules"
           ]
         },
         {
@@ -832,6 +1087,17 @@
           },
           "default": {}
         },
+        "planner": {
+          "description": "With `skip: planner`, the planner's and the gate's settings, in place of the top-level\n`planner:`: `{ runs_on: <label or labels> }`",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlannerConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "run_when": {
           "description": "Conditions that decide whether the workflow runs",
           "type": "array",
@@ -839,6 +1105,17 @@
           "items": {
             "$ref": "#/$defs/WorkflowCondition"
           }
+        },
+        "skip": {
+          "description": "How its jobs skip work that already passed: `in_job` (the default) or `planner`",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SkipMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "stage_prefix": {
           "type": "boolean",

@@ -7,17 +7,19 @@ use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_yaml::Mapping;
 use std::path::Path;
+use version::Version;
 
 mod custom;
 mod expand;
+mod image;
 mod inputs;
 pub(in crate::modules) mod manager;
+mod manifest;
+mod version;
 
 use manager::{Manager, PackageManager};
 
 /// The files that pin Node, in the order the module looks for them.
-const VERSION_FILES: &[&str] = &[".nvmrc", ".node-version"];
-
 pub const SPEC: ModuleSpec = ModuleSpec {
     name: "node",
     summary: "Installs Node and a package manager (npm, pnpm or Yarn), runs a frozen install and caches the package manager's downloads.",
@@ -79,24 +81,6 @@ fn dot() -> String {
     ".".to_string()
 }
 
-/// Where Node's version comes from.
-#[derive(Debug, Clone, PartialEq)]
-enum Version {
-    /// A version file, relative to the project root, and the version it holds.
-    File {
-        file: String,
-        version: String,
-    },
-    Given(String),
-    /// `engines.node` in a `package.json` (relative to the project root): a range.
-    Engines {
-        file: String,
-        range: String,
-    },
-    /// The Node the image or runner already has.
-    Preinstalled,
-}
-
 struct Node {
     path: String,
     version: Version,
@@ -108,9 +92,14 @@ struct Node {
     /// Files at paths the package manager's config names (a pnpmfile, Yarn's `yarnPath`,
     /// plugins, cache and patch folders), relative to the project root.
     custom_inputs: Vec<String>,
+    /// What a manifest points the install at that cigen can't hash: the job always runs.
+    unhashable: Vec<String>,
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
+    /// Whether the job has a hash step on GitHub, whose output names the release a loose
+    /// version resolved to.
+    hashed: bool,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -119,37 +108,12 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
     if !root.join(&package_json).is_file() {
+        if let Some(error) = super::in_unchecked_submodule(root, &path) {
+            return Err(error);
+        }
         bail!("there's no `package.json` in `{path}`; set `path:` to the directory that has it");
     }
-    let version = match params.version.as_deref() {
-        Some("preinstalled") => Version::Preinstalled,
-        Some(version) => {
-            if let Some(file) = version_file(&path, root)? {
-                bail!("`version: {version}` and `{file}` both pin Node; remove one");
-            }
-            Version::Given(version.to_string())
-        }
-        None => match version_file(&path, root)? {
-            Some(file) => {
-                let version = std::fs::read_to_string(root.join(&file))?
-                    .trim()
-                    .to_string();
-                if version.is_empty() {
-                    bail!("`{file}` is empty; write a Node version in it");
-                }
-                Version::File { file, version }
-            }
-            None => match engines(root, &package_json)? {
-                Some(range) => Version::Engines {
-                    file: package_json.clone(),
-                    range,
-                },
-                None => bail!(
-                    "nothing pins Node's version: add `.nvmrc` (such as `22`), set `engines.node` in `{package_json}`, or set `version:` (a version, or `preinstalled` for the image's Node)"
-                ),
-            },
-        },
-    };
+    let version = Version::find(root, &path, params.version.as_deref(), &package_json)?;
     let manager = manager::detect(root, &path, params.package_manager.as_deref())?;
     let lockfile = in_path(&path, manager.manager.lockfile());
     if (params.install || params.cache) && !root.join(&lockfile).is_file() {
@@ -157,10 +121,15 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             "there's no `{lockfile}`, which a frozen install and the cache need; commit it, or set `install: false` and `cache: false`"
         );
     }
-    let circleci_image_error = expand::circleci_image_error(context.image, &version);
-    let custom_inputs = custom::custom_inputs(root, &path)?;
+    let circleci_image_error = image::circleci_image_error(context.image, &version);
+    let mut custom_inputs = custom::custom_inputs(root, &path)?;
+    let manifest = manifest::manifest_inputs(root, &path)?;
+    custom_inputs.extend(manifest.patterns);
+    custom_inputs.sort();
+    custom_inputs.dedup();
     Ok(Box::new(Node {
         custom_inputs,
+        unhashable: manifest.problems,
         path,
         version,
         manager,
@@ -168,44 +137,8 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         cache: params.cache,
         lockfile,
         circleci_image_error,
+        hashed: context.hashed,
     }))
-}
-
-/// `engines.node` in `package_json`, if it's set.
-fn engines(root: &Path, package_json: &str) -> Result<Option<String>> {
-    let text = std::fs::read_to_string(root.join(package_json))?;
-    let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|error| anyhow::anyhow!("`{package_json}` isn't valid JSON: {error}"))?;
-    match json.pointer("/engines/node") {
-        None => Ok(None),
-        Some(serde_json::Value::String(range)) if !range.trim().is_empty() => {
-            Ok(Some(range.trim().to_string()))
-        }
-        Some(other) => {
-            bail!("`engines.node` in `{package_json}` is `{other}`; make it a version string")
-        }
-    }
-}
-
-/// The version file in `path`, else at the root. Two in one directory are an error.
-fn version_file(path: &str, root: &Path) -> Result<Option<String>> {
-    let mut dirs = vec![path.to_string()];
-    if path != "." {
-        dirs.push(".".to_string());
-    }
-    for dir in dirs {
-        let found: Vec<String> = VERSION_FILES
-            .iter()
-            .map(|file| in_path(&dir, file))
-            .filter(|file| root.join(file).is_file())
-            .collect();
-        match found.as_slice() {
-            [] => continue,
-            [file] => return Ok(Some(file.clone())),
-            _ => bail!("`{}` and `{}` both pin Node; keep one", found[0], found[1]),
-        }
-    }
-    Ok(None)
 }
 
 impl Module for Node {
@@ -240,6 +173,34 @@ impl Module for Node {
         inputs.sort();
         inputs.dedup();
         inputs
+    }
+
+    /// The version, when the config targets GitHub, where setup-node installs it: a loose one
+    /// resolves to a release, an exact one to itself, and the hash step writes either for
+    /// setup-node. On CircleCI the job's image decides, and its exact tag is in the hash already;
+    /// a CircleCI job of a config that targets both providers resolves too, which can only cost a
+    /// rerun.
+    ///
+    /// And each file a manifest points the install at that cigen can't hash, on any provider:
+    /// it makes the job run every time.
+    fn floating(
+        &self,
+        _root: &Path,
+        providers: &[String],
+    ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
+        use crate::hashing::floating::{FloatingPin, node_spec};
+        let mut pins: Vec<FloatingPin> = self
+            .unhashable
+            .iter()
+            .map(|problem| FloatingPin::unhashable(problem.clone()))
+            .collect();
+        if let Some(spec) = self.version.spec()
+            && providers.iter().any(|provider| provider == "github")
+        {
+            node_spec(spec)?;
+            pins.push(FloatingPin::node(spec.to_string(), &self.path));
+        }
+        Ok(pins)
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {

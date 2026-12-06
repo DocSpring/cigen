@@ -17,6 +17,11 @@ impl Drop for GrantGuard<'_> {
     }
 }
 
+/// Where the job finds the event's payload: under `RUNNER_TEMP`, as on GitHub.
+pub(crate) fn event_path(ctx: &JobContext) -> std::path::PathBuf {
+    ctx.temp.join("_github_workflow").join("event.json")
+}
+
 /// The runner's own environment, with GitHub's variables set over it, and the guard of the
 /// job's OIDC grant, if it has one.
 pub(crate) fn defaults<'a>(
@@ -29,21 +34,30 @@ pub(crate) fn defaults<'a>(
         ("CI".into(), "true".into()),
         ("GITHUB_ACTIONS".into(), "true".into()),
         ("GITHUB_EVENT_NAME".into(), ctx.event.name().into()),
+        (
+            "GITHUB_EVENT_PATH".into(),
+            event_path(ctx).to_string_lossy().into_owned(),
+        ),
         ("GITHUB_JOB".into(), job.id.clone()),
         ("GITHUB_REF".into(), ctx.event.git_ref()),
+        (
+            "GITHUB_REPOSITORY_ID".into(),
+            ctx.sim.repository_ids.0.to_string(),
+        ),
         ("GITHUB_RUN_ID".into(), ctx.run_id.to_string()),
         ("GITHUB_RUN_ATTEMPT".into(), ctx.attempt.to_string()),
         ("GITHUB_SHA".into(), ctx.event.sha().into()),
         ("GITHUB_WORKSPACE".into(), workspace),
         ("HOME".into(), ctx.home.to_string_lossy().into_owned()),
-        ("RUNNER_OS".into(), "Linux".into()),
+        ("RUNNER_OS".into(), job.runner_os().into()),
         (
             "RUNNER_TEMP".into(),
             ctx.temp.to_string_lossy().into_owned(),
         ),
     ]);
     let mut guard = GrantGuard(None);
-    if let (true, Some(provider)) = (job.id_token, &ctx.sim.oidc) {
+    let fork = ctx.sim.is_fork_run(ctx.event);
+    if let (true, false, Some(provider)) = (job.id_token, fork, &ctx.sim.oidc) {
         let grant = provider.grant(&claims(ctx));
         env.insert(
             "ACTIONS_ID_TOKEN_REQUEST_URL".into(),

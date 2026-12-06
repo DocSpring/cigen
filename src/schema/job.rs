@@ -17,6 +17,18 @@ pub struct Job {
     #[schemars(with = "OneOrMany")]
     pub needs: Vec<String>,
 
+    /// Jobs that must succeed first (or have passed before), from which the job consumes nothing:
+    /// no outputs, artifacts, caches or workspace. Generated like `needs`, and still in the
+    /// job's hash, but a planned run may skip one while this job runs. Loading adds them to
+    /// `needs` as well, so everything that waits on `needs` waits on them.
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "OneOrMany")]
+    pub after: Vec<String>,
+
     /// Matrix build configuration
     #[serde(default)]
     pub matrix: Option<JobMatrix>,
@@ -56,9 +68,21 @@ pub struct Job {
     #[serde(default = "default_image")]
     pub image: String,
 
+    /// GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an
+    /// expression (`${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}`): `linux`, `macos` or
+    /// `windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,
+    /// and it can take `cigen_install`'s build, as it would with a label naming that platform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_platform: Option<String>,
+
     /// Artifacts to store
     #[serde(default)]
     pub artifacts: Vec<Artifact>,
+
+    /// `in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its
+    /// own pass after it starts, as without a planner
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip: Option<super::workflow::SkipMode>,
 
     /// Keys passed untouched to the GitHub Actions job
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +110,11 @@ pub struct Job {
     /// passes to `cigen hash --matrix`
     #[serde(skip)]
     pub matrix_entry: BTreeMap<String, String>,
+
+    /// The name a cigen `matrix:` instance is generated as (`test-a`), set where the instance
+    /// replaces its job: what its `cigen hash --runs-on` value is keyed by
+    #[serde(skip)]
+    pub matrix_instance: Option<String>,
 
     /// The job's id in the config (`build/test`), set when the core expands jobs for a provider
     /// and names them by what they're generated as (`test`, or `build_test` with `stage_prefix`)
@@ -123,7 +152,7 @@ where
     })
 }
 
-fn default_image() -> String {
+pub(crate) fn default_image() -> String {
     "ubuntu-latest".to_string()
 }
 

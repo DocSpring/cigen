@@ -26,6 +26,7 @@ const trail = [
 ---
 
 <Base
+  markdownPath="/case-studies/index.md"
   title={CASE_STUDIES_INDEX.title}
   description={CASE_STUDIES_INDEX.description}
   jsonLd={[breadcrumbs(Astro.site, trail)]}
@@ -63,12 +64,12 @@ const trail = [
             <ul>
               <li>
                 <a href={href('/case-studies/ripgrep/')}>ripgrep</a> has no path filter, so every job runs on every
-                push. cigen would have skipped 262 of 2,300 job runs (11.4%, assuming every run passed). Most of its
+                push. cigen would have skipped 301 of 2,300 job runs (13.1%, assuming every run passed). Most of its
                 commits change code that every job builds.
               </li>
               <li>
                 <a href={href('/case-studies/vite/')}>Vite</a> already skips its test matrix with a path filter. cigen
-                would have skipped 27 of 700 job runs (3.9%, counting only passes Vite's real runs recorded), and the
+                would have skipped 31 of 700 job runs (4.4%, counting only passes Vite's real runs recorded), and the
                 filter skipped 42 (6.0%).
               </li>
             </ul>
@@ -79,8 +80,8 @@ const trail = [
                 one of those tests checks. cigen runs them.
               </li>
               <li>
-                A job whose last run failed runs again until its inputs pass. On three Vite docs commits, the filter
-                showed a green check over code whose last test run had failed.
+                A job whose last run failed runs again until its inputs pass. On some of Vite's docs commits, the
+                filter showed a green check over code whose last test run had failed.
               </li>
               <li>
                 From 0.2.1, a new Rust release reruns the jobs that install that channel through cigen's
@@ -91,23 +92,20 @@ const trail = [
             <h3>Where it doesn't yet, and what would close each gap</h3>
             <ul>
               <li>
-                <strong>Windows never skips</strong> (<a href="https://github.com/DocSpring/cigen/issues/45">#45</a>):
-                the generated steps assume bash, and cigen has no Windows release. That's 6 of the 15 runs Vite's
-                filter skipped and cigen didn't, and ripgrep's three Windows entries always run. A Windows release and
-                skip steps that run in PowerShell would close it.
+                <strong>A Node version a job installs itself isn't resolved.</strong> From 0.2.1, cigen's
+                <code>node</code> module resolves a loose version (<code>22</code>, <code>lts/*</code>) to the newest
+                release when hashing (<a href="https://github.com/DocSpring/cigen/issues/115">#115</a>). Vite installs
+                Node with its own step from a matrix value, which is hashed as written, so its config pins exact
+                versions and someone bumps them, where Vite's CI picks up each new release by itself. Installing Node
+                through the <code>node</code> module, with a cigen <code>matrix:</code> for the versions, would close
+                it.
               </li>
               <li>
-                <strong>Loose Node versions aren't resolved</strong>, even in 0.2.1: <code>26</code> is hashed as
-                written, so a config pins exact versions and someone bumps them, where Vite's CI picks up each new
-                release by itself. Resolving Node versions from nodejs.org when hashing, as Rust channels already are,
-                is planned (<a href="https://github.com/DocSpring/cigen/issues/115">#115</a>). Vite would also have to install Node through cigen's <code>node</code> module, not its
-                own step.
-              </li>
-              <li>
-                <strong>A skipped job still starts a runner</strong> on GitHub Actions (in cigen's own CI, a median of
-                28 seconds), while a job a path filter skips never starts. A planner job that decides before any job
-                starts would close it
-                (<a href="https://github.com/DocSpring/cigen/pull/90">#90</a>, in review).
+                <strong>A skipped job still starts a runner</strong> on GitHub Actions without the planner (in cigen's
+                own CI, a median of 28 seconds), while a job a path filter skips never starts. From 0.2.1,
+                <a href={href('/docs/skipping/#the-planner')}><code>skip: planner</code></a> decides before any job
+                starts, but it leaves out jobs that run GitHub's own matrix, such as Vite's tests. A cigen
+                <code>matrix:</code> job, whose instances are planned one by one, would close it.
               </li>
             </ul>
           </div>

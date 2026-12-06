@@ -31,6 +31,11 @@ pub struct ConfigDocument {
     #[serde(default)]
     pub input_groups: BTreeMap<String, Vec<String>>,
 
+    /// Globs of tracked files no job needs as an input, on purpose (a README, docs, generated
+    /// CI config): `cigen unclaimed` doesn't report them. Hashes don't change with it.
+    #[serde(default)]
+    pub unclaimed: Vec<String>,
+
     /// Service containers jobs can name, passed to the provider as written
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]
@@ -50,6 +55,16 @@ pub struct ConfigDocument {
     /// `{ job: <id> }`
     #[serde(default)]
     pub cigen_install: CigenInstall,
+
+    /// An HTTP pass-record store for `skip: planner` workflows, in place of the GitHub Actions
+    /// cache: `{ url: https://…, generation: 0 }`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_store: Option<super::PassStoreConfig>,
+
+    /// The planner's and the gate's settings for every `skip: planner` workflow, which a
+    /// workflow's own `planner:` replaces: `{ runs_on: <label or labels> }`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<super::PlannerConfig>,
 
     /// Top-level keys passed untouched to GitHub Actions
     #[serde(default)]

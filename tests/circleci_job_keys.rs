@@ -57,6 +57,7 @@ fn job_keys_pass_through_and_environment_merges_with_env() {
     let sha = repo.commit("initial");
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     let event = Event::Push {
         branch: "main".into(),
         sha,
@@ -78,7 +79,7 @@ fn workflow_entry_keys_go_on_the_workflow_entry() {
 }
 
 #[test]
-fn a_pipeline_value_in_a_block_key_stops_planning() {
+fn a_pipeline_value_in_a_block_key_goes_into_the_hash() {
     for block in [
         "        circleci:\n          working_directory: ~/<< pipeline.parameters.dir >>\n",
         "        circleci:\n          context: << pipeline.parameters.dir >>\n",
@@ -86,7 +87,11 @@ fn a_pipeline_value_in_a_block_key_stops_planning() {
         let (repo, output) = generate(&format!("{JOB}{block}"));
         assert!(output.status.success(), "{output:?}");
         let job = serde_yaml::to_string(&main_yml(&repo)["jobs"]["build"]).unwrap();
-        assert!(!job.contains("cigen hash"), "{block}: {job}");
+        assert!(job.contains("cigen hash"), "{block}: {job}");
+        assert!(
+            job.contains("--uses-pipeline-value 'build=pipeline.parameters.dir'"),
+            "{block}: {job}"
+        );
     }
     let (repo, output) = generate(JOB);
     assert!(output.status.success(), "{output:?}");

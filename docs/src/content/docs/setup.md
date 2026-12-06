@@ -6,7 +6,7 @@ description:
 ---
 
 These steps are written for a coding agent asked to set up cigen in a repository. A person can follow them too. Each
-step links the page with the details. They describe cigen 0.2.0, where skipping works on GitHub Actions.
+step links the page with the details. They describe cigen 0.2.1, where skipping works on GitHub Actions and CircleCI.
 
 ## 1. Install cigen
 
@@ -49,18 +49,18 @@ Write `cigen.yml` at the repository root, or split the same document into files 
 - Replace repeated setup with a module where one fits ([modules](/docs/modules/)): `rust` (toolchain, cargo cache),
   `node` (Node, the package manager, a frozen install, its cache) and `playwright` (browsers, after `node`; GitHub
   only).
-- **Pin what each job runs on.** In 0.2.0 a floating version is hashed by its name, so a job whose inputs haven't
-  changed keeps skipping after a new release of its toolchain or image ships
-  ([#46](https://github.com/DocSpring/cigen/issues/46)). Pin:
-  - an exact Rust toolchain (`1.91.1` rather than `stable`) in `rust-toolchain.toml`, or in the `rust` module's
-    `toolchain:` when the project has no toolchain file;
-  - an exact Node version (`22.12.0` rather than `22` or `lts/*`) in `.nvmrc` or `.node-version`, or in the `node`
-    module's `version:`;
-  - container images by a specific tag or digest, never `:latest`;
-  - tools a step installs, with their version (`cargo install --locked cargo-x@1.2.3`).
+- **Pin what cigen can't resolve.** cigen hashes what a floating version points to today: the `rust` module's channel
+  (`stable`), the `node` module's loose version on GitHub (`22`, `lts/*`) and an image's tag
+  ([floating toolchains](/docs/skipping/#floating-toolchains), [moving image tags](/docs/skipping/#moving-image-tags)),
+  so a new release reruns the job. What a step installs itself is hashed by its words, so a job whose inputs haven't
+  changed keeps skipping after a new release of it ships. Pin:
+  - a toolchain a step installs itself, not through a module (`dtolnay/rust-toolchain@1.91.1`, `setup-node` with
+    `22.12.0`), or move it to the module;
+  - tools a step installs, with their version (`cargo install --locked cargo-x@1.2.3`);
+  - a private image, by digest: cigen can't look up its tag, so its job runs every time until it's pinned.
 
-  If the project wants to follow `stable` or a moving tag, keep it, tell the human those jobs can skip when they should
-  have run in 0.2.0, and list them in your report.
+  If the project wants a step to follow a moving version, keep it, tell the human those jobs can skip when they should
+  have run, and list them in your report.
 
 - Put GitHub-only keys in a `github:` block: the workflow's `on:`, `permissions` and `concurrency` in the workflow's
   block, and a job's `strategy`, `timeout-minutes` or `if:` in the job's ([jobs](/docs/jobs/)).
@@ -106,19 +106,27 @@ cigen generate
 ```
 
 Delete each original workflow file you converted, unless its replacement has the same name (cigen overwrites that one),
-or both run. Commit the config and the generated workflows together. Never edit a generated file by hand: change the
-config and generate again. Generated jobs install the cigen release that generated them, and every job with `inputs`
-runs on its first push, then skips when its inputs are unchanged ([skipping](/docs/skipping/)).
+or both run. Commit the config (`cigen.yml` or `.cigen/`), the generated workflows and everything generate writes in
+`.github/cigen/` together: the jobs run the scripts there (`install.sh`, `record.sh` and the like) from the checkout, so
+a job fails if they aren't committed. Never edit a generated file by hand: change the config and generate again.
+Generated jobs install the cigen release that generated them, and every job with `inputs` runs on its first push, then
+skips when its inputs are unchanged ([skipping](/docs/skipping/)).
+
+Exclude the generated files from the project's formatters and hooks: the workflows cigen wrote in `.github/workflows/`
+(or `.circleci/`) and everything in `.github/cigen/`. A formatter that rewrites them (yamlfmt reindents sequences,
+beautysh reindents scripts) makes the commit differ from what `cigen generate` writes, and the next generate undoes it.
+The scripts in `.github/cigen/` start with `#!/bin/sh` and pass `shellcheck -s sh`, so a shellcheck hook can still check
+them.
 
 ## 8. Tell the human
 
 Report:
 
 - **What was converted:** the workflows and jobs, the modules used, and any workflow you left alone and why.
-- **What can't skip, and why:** jobs without `inputs`, jobs on Windows runners, a cigen `matrix:` job's instances, and
-  any CircleCI jobs (CircleCI skipping comes in 0.2.1).
-- **What can't skip safely:** jobs that still run on a floating toolchain, Node version, image tag or tool version. In
-  0.2.0 they can skip after a new release ships, until their inputs change.
+- **What can't skip, and why:** jobs without `inputs`, and jobs that always run for a reason `cigen generate` or
+  `cigen explain` gave.
+- **What can't skip safely:** jobs whose steps install a floating toolchain or tool version themselves. They can skip
+  after a new release ships, until their inputs change.
 - **What you pinned:** each version you made exact, so the human can review it.
 - **The replay estimate:** the numbers `cigen replay` printed, with its own caveats, called an estimate.
 - **What to expect:** a skipped job still starts a runner, checks out and hashes before it skips, and passes live in the

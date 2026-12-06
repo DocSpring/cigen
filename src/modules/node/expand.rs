@@ -39,14 +39,62 @@ impl Node {
             )),
         }
         let mut with = BTreeMap::new();
+        // The hash step writes the release the version resolved to (a loose one's newest
+        // match, an exact one itself) as an output named by the module's path: setup-node
+        // installs that exact release, so the job runs on the Node its hash names, even after
+        // the version changed without regenerating. The output is empty when the version
+        // couldn't be resolved (that hash is used once, so the job runs), and setup-node falls
+        // back to the version file, or the version as written.
+        let loose = self
+            .version
+            .spec()
+            .filter(|spec| matches!(crate::hashing::floating::node_spec(spec), Ok(Some(_))));
+        let hashed = (self.hashed && self.version.spec().is_some()).then(|| {
+            format!(
+                "steps.compute_hash.outputs.{}",
+                crate::hashing::floating::node_release_output(&self.path)
+            )
+        });
         match &self.version {
-            Version::File { file, .. } => {
-                with.insert("node-version-file".to_string(), Value::from(file.clone()));
-            }
+            Version::File { file, .. } => match &hashed {
+                // setup-node reads the file only when `node-version` is empty, and warns when it
+                // gets both, so the file goes in only when the output is empty.
+                Some(output) => {
+                    with.insert(
+                        "node-version".to_string(),
+                        Value::from(format!("${{{{ {output} }}}}")),
+                    );
+                    with.insert(
+                        "node-version-file".to_string(),
+                        Value::from(format!(
+                            "${{{{ {output} == '' && '{}' || '' }}}}",
+                            file.replace('\'', "''")
+                        )),
+                    );
+                }
+                None => {
+                    with.insert("node-version-file".to_string(), Value::from(file.clone()));
+                }
+            },
             Version::Given(version) | Version::Engines { range: version, .. } => {
-                with.insert("node-version".to_string(), Value::from(version.clone()));
+                let value = match &hashed {
+                    Some(output) => {
+                        format!("${{{{ {output} || '{}' }}}}", version.replace('\'', "''"))
+                    }
+                    None => version.clone(),
+                };
+                with.insert("node-version".to_string(), Value::from(value));
             }
             Version::Preinstalled => {}
+        }
+        // Where setup-node gets the version as written (no hash step, or it couldn't resolve):
+        // it takes any Node in the runner's tool cache that satisfies a loose version, and
+        // hosted images get new releases days or weeks late, so it must look for the newest.
+        // setup-node reads a version file when the job runs, and it can hold a loose version
+        // by then, so a version file always gets it: the steps then don't depend on what the
+        // file says, and editing it doesn't make the generated config stale.
+        if loose.is_some() || matches!(self.version, Version::File { .. }) {
+            with.insert("check-latest".to_string(), Value::from(true));
         }
         if self.cache {
             with.insert(
@@ -160,43 +208,4 @@ fn corepack(prefix: &str, persist: &str) -> String {
          {prefix}/bin/corepack enable --install-directory {prefix}/bin\n\
          {persist}\n"
     )
-}
-
-/// On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image whose tag
-/// starts with the pinned version, or any image with `version: preinstalled`.
-pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
-    let pinned = match version {
-        Version::Preinstalled => return None,
-        Version::File { version, .. }
-        | Version::Given(version)
-        | Version::Engines { range: version, .. } => version.trim_start_matches('v').to_string(),
-    };
-    let image = image.split('@').next().unwrap_or(image);
-    let (name, tag) = match image.rsplit_once(':') {
-        Some((name, tag)) if !tag.contains('/') => (name, tag),
-        _ => (image, "latest"),
-    };
-    let node_image = matches!(
-        name.trim_start_matches("docker.io/"),
-        "node" | "library/node" | "cimg/node" | "circleci/node"
-    );
-    if !node_image {
-        return Some(format!(
-            "on CircleCI, Node comes from the job's image, and `{image}` isn't a `node` or `cimg/node` image; use one (such as `cimg/node:{pinned}`), or set `version: preinstalled` to use the Node it has"
-        ));
-    }
-    let numeric = !pinned.is_empty() && pinned.chars().all(|c| c.is_ascii_digit() || c == '.');
-    if !numeric {
-        return Some(format!(
-            "on CircleCI, Node comes from the job's image, and cigen can't check `{image}` against Node `{pinned}`; pin a version number, or set `version: preinstalled`"
-        ));
-    }
-    let matches = tag == pinned
-        || tag.starts_with(&format!("{pinned}."))
-        || tag.starts_with(&format!("{pinned}-"));
-    (!matches).then(|| {
-        format!(
-            "the job's image `{image}` doesn't have Node `{pinned}`; change the image's tag to `{pinned}`, or the pinned version to the image's"
-        )
-    })
 }

@@ -12,7 +12,7 @@ const trail = [
 ];
 ---
 
-<Base title={BLOG_INDEX.title} description={BLOG_INDEX.description} jsonLd={[breadcrumbs(Astro.site, trail)]}>
+<Base markdownPath="/blog/index.md" title={BLOG_INDEX.title} description={BLOG_INDEX.description} jsonLd={[breadcrumbs(Astro.site, trail)]}>
   <div class="wrap docs docs--single">
     <article class="docs__main">
       <header class="docs__head">

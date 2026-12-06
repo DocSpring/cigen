@@ -117,6 +117,12 @@ commands:
           else
               CHECKOUT_TARGET="HEAD"
           fi
+          # A pull request from a fork builds as branch `pull/<number>`, which the remote has as
+          # `refs/pull/<number>/head`.
+          FETCH_REF="$CHECKOUT_TARGET"
+          case "$CHECKOUT_TARGET" in
+              pull/*) [ -z "$CIRCLE_PR_NUMBER" ] || FETCH_REF="refs/pull/$CIRCLE_PR_NUMBER/head" ;;
+          esac
 
           echo "Repository: $REPO_URL"
           echo "Target: $CHECKOUT_TARGET"
@@ -155,15 +161,31 @@ commands:
               git fetch $FETCH_OPTIONS origin "$CIRCLE_TAG"
               git checkout "refs/tags/$CIRCLE_TAG"
           elif [ -n "$CIRCLE_SHA1" ]; then
-              # For specific commit
+              # The pipeline's commit, and only that: the branch's tip may be a newer commit, and a job
+              # that tested or hashed it would report on the wrong code.
               git fetch $FETCH_OPTIONS origin "$CIRCLE_SHA1" || \
-              git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET"
-              git checkout "$CIRCLE_SHA1" 2>/dev/null || git checkout "$CHECKOUT_TARGET"
+              git fetch $FETCH_OPTIONS origin "$FETCH_REF" || true
+              if ! git checkout "$CIRCLE_SHA1"; then
+                  if [ -n "$CIRCLE_BRANCH" ]; then
+                      instead="$CIRCLE_BRANCH's tip"
+                  else
+                      instead="the remote's default branch"
+                  fi
+                  echo "ERROR: can't check out $CIRCLE_SHA1, the pipeline's commit: the remote doesn't have it (was it force-pushed away?) or it's deeper than fetch_options reach. Not checking out $instead instead, since that can be another commit." >&2
+                  exit 1
+              fi
           else
               # For branch
               git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET:$CHECKOUT_TARGET" || \
               git fetch $FETCH_OPTIONS origin "$CHECKOUT_TARGET"
               git checkout "$CHECKOUT_TARGET"
+          fi
+
+          # Whatever was checked out (a tag can have moved since the pipeline started), it must be
+          # the pipeline's commit.
+          if [ -n "$CIRCLE_SHA1" ] && [ "$(git rev-parse HEAD)" != "$CIRCLE_SHA1" ]; then
+              echo "ERROR: checked out $(git rev-parse HEAD), but the pipeline's commit is $CIRCLE_SHA1. ${CIRCLE_TAG:+The tag $CIRCLE_TAG has moved since the pipeline started. }Rerun the pipeline for the commit you want." >&2
+              exit 1
           fi
 
           # Show final state
@@ -180,21 +202,34 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-          case "$(uname -s)" in
+          system=$(uname -s)
+          case "$system" in
             Linux) os=unknown-linux-musl ;;
             Darwin) os=apple-darwin ;;
-            *) echo "cigen has no release for $(uname -s)" >&2; exit 1 ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
           esac
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
           asset="cigen-$arch-$os.tar.gz"
           dir="${TMPDIR:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
@@ -208,16 +243,21 @@ jobs:
           fetch "$base/v$version/$asset" "$dir/$asset"
           fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
           expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
           if command -v sha256sum >/dev/null 2>&1; then
-            actual=$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
           else
-            actual=$(shasum -a 256 "$dir/$asset" | cut -d ' ' -f 1)
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
           fi
-          if [ "$actual" != "$expected" ]; then
-            echo "cigen $version: $asset doesn't match its checksum (expected $expected, got $actual)" >&2
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
             exit 1
           fi
-          tar -xzf "$dir/$asset" -C "$dir/bin"
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
           echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
     - run:
         name: Hash jobs
@@ -225,7 +265,7 @@ jobs:
           set -eu
           dir="${TMPDIR:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job app=f07e6b9560973ef2 --job clippy=04288998a4c73535 --job fmt=72f8ee79acbee79f || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job app=61572ef83c496082 --job clippy=2fa439280a61bfea --job fmt=147f4ec2817ca49d || echo "cigen plan failed, so every job runs"
           [ -s "$dir/app" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/app"
           [ -s "$dir/clippy" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/clippy"
           [ -s "$dir/fmt" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/fmt"
@@ -256,7 +296,7 @@ jobs:
             cp .circleci/main.yml .circleci/planned.yml
           else
             cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --hash-dir "${TMPDIR:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
-              || cp .circleci/main.yml .circleci/planned.yml
+              || { echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }
           fi
     - continuation/continue:
         configuration_path: .circleci/planned.yml

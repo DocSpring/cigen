@@ -4,8 +4,10 @@
 //!
 //! The release folder is named after the binary's SHA-256, so every test process that tests one
 //! build shares one folder instead of leaving its own behind (each is a 30 MB archive). It's built
-//! in a staging folder beside it and renamed into place, so a folder under the final name is
-//! always complete. Folders older than a day, from earlier builds or crashed runs, are pruned.
+//! in a staging folder beside it and renamed into place, so a folder this module made is complete.
+//! One that something else emptied (CI's `Swatinem/rust-cache` restores `target/` with files taken
+//! out of it) is rebuilt and replaced. Folders older than a day, from earlier builds or crashed
+//! runs, are pruned.
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -31,6 +33,7 @@ pub fn target() -> String {
     let os = match std::env::consts::OS {
         "linux" => "unknown-linux-musl",
         "macos" => "apple-darwin",
+        "windows" => "pc-windows-msvc",
         other => panic!("no cigen release target for {other}"),
     };
     format!("{arch}-{os}")
@@ -48,8 +51,14 @@ pub fn tampered_release_url() -> String {
     file_url(DIR.get_or_init(|| release_dir("tampered", true)))
 }
 
+/// A `file://` URL for `dir`; on Windows `file:///D:/...`, as Git Bash's curl takes it.
 fn file_url(dir: &Path) -> String {
-    format!("file://{}", dir.display())
+    let path = dir.display().to_string().replace('\\', "/");
+    if path.starts_with('/') {
+        format!("file://{path}")
+    } else {
+        format!("file:///{path}")
+    }
 }
 
 /// Where release folders go: cargo's scratch directory for integration tests.
@@ -64,7 +73,7 @@ pub fn release_dir(name: &str, tamper: bool) -> PathBuf {
     let binary = std::fs::read(env!("CARGO_BIN_EXE_cigen")).unwrap();
     let digest = format!("{:x}", Sha256::digest(&binary));
     let dir = parent.join(format!("{PREFIX}{}-{name}", &digest[..16]));
-    if !dir.is_dir() {
+    if !complete(&dir) {
         build_into(&dir, name, tamper);
     }
     touch(&dir);
@@ -72,22 +81,42 @@ pub fn release_dir(name: &str, tamper: bool) -> PathBuf {
     dir
 }
 
-/// Builds the release in a staging folder beside `dir`, then renames it into place. If another
-/// process got there first, its folder is used and this one deleted.
-fn build_into(dir: &Path, name: &str, tamper: bool) {
+/// Whether `dir` holds the release's archive and its `.sha256`, both non-empty.
+pub fn complete(dir: &Path) -> bool {
+    let asset = format!("cigen-{}.tar.gz", target());
+    let release = dir.join(format!("v{VERSION}"));
+    [
+        release.join(&asset),
+        release.join(format!("{asset}.sha256")),
+    ]
+    .iter()
+    .all(|file| std::fs::metadata(file).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
+}
+
+/// A name beside `dir` no other process uses, for `kind` (`staging`, `incomplete`).
+fn scratch(dir: &Path, kind: &str, name: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let staging = dir.with_file_name(format!(
-        "{PREFIX}staging-{name}-{}-{nanos}",
+    dir.with_file_name(format!(
+        "{PREFIX}{kind}-{name}-{}-{nanos}",
         std::process::id()
-    ));
+    ))
+}
+
+/// Builds the release in a staging folder beside `dir`, then renames it into place. An
+/// incomplete folder there is moved aside first (a rename, so no process sees it half deleted).
+/// If another process got there first with a complete one, its folder is used and this one
+/// deleted.
+fn build_into(dir: &Path, name: &str, tamper: bool) {
+    let staging = scratch(dir, "staging", name);
     let binary_dir = staging.join("bin");
     let release = staging.join(format!("v{VERSION}"));
     std::fs::create_dir_all(&binary_dir).unwrap();
     std::fs::create_dir_all(&release).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_cigen"), binary_dir.join("cigen")).unwrap();
+    let binary = format!("cigen{}", std::env::consts::EXE_SUFFIX);
+    std::fs::copy(env!("CARGO_BIN_EXE_cigen"), binary_dir.join(&binary)).unwrap();
 
     let asset = format!("cigen-{}.tar.gz", target());
     let archive = release.join(&asset);
@@ -96,7 +125,7 @@ fn build_into(dir: &Path, name: &str, tamper: bool) {
         .arg(&archive)
         .arg("-C")
         .arg(&binary_dir)
-        .arg("cigen")
+        .arg(&binary)
         .status()
         .unwrap();
     assert!(status.success(), "tar failed");
@@ -112,11 +141,19 @@ fn build_into(dir: &Path, name: &str, tamper: bool) {
     )
     .unwrap();
 
+    // Another process may have replaced it while this one built.
+    if dir.exists() && !complete(dir) {
+        let aside = scratch(dir, "incomplete", name);
+        // Another process may be moving it aside too; whichever wins, it's out of the way.
+        if std::fs::rename(dir, &aside).is_ok() {
+            let _ = std::fs::remove_dir_all(&aside);
+        }
+    }
     // Renaming onto a folder that exists and isn't empty fails, so the first one wins.
     if let Err(error) = std::fs::rename(&staging, dir) {
         std::fs::remove_dir_all(&staging).unwrap();
         assert!(
-            dir.is_dir(),
+            complete(dir),
             "couldn't move the release into place: {error}"
         );
     }

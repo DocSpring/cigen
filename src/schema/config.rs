@@ -2,10 +2,11 @@ use anyhow::Context;
 use serde_yaml::Mapping;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::config::ConfigError;
 use crate::config::suggest::closest;
+use crate::config::{ConfigError, ErrorCode};
 
 use super::command::CommandDefinition;
+use super::github_job::{container_image_conflict, reusable_caller_errors};
 use super::install::CigenInstall;
 use super::job::Job;
 use super::workflow::{WorkflowConditionKind, WorkflowConfig};
@@ -19,6 +20,9 @@ pub struct CigenConfig {
 
     /// Named groups of inputs, referenced from jobs as `@name`
     pub input_groups: BTreeMap<String, Vec<String>>,
+
+    /// Globs of files no job needs as an input, on purpose (`cigen unclaimed`)
+    pub unclaimed: Vec<String>,
 
     /// Service containers jobs can name
     pub services: Mapping,
@@ -34,6 +38,12 @@ pub struct CigenConfig {
 
     /// How generated workflows get cigen onto the runner
     pub cigen_install: CigenInstall,
+
+    /// An HTTP pass-record store for `skip: planner` workflows, if the config names one
+    pub pass_store: Option<super::PassStoreConfig>,
+
+    /// The planner's and the gate's settings for every `skip: planner` workflow without its own
+    pub planner: Option<super::PlannerConfig>,
 
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,
@@ -55,10 +65,10 @@ impl CigenConfig {
     /// Checks across jobs and workflows. `broken` names jobs that exist but failed to parse,
     /// so naming one in `needs` isn't reported again. Errors carry key paths, not files.
     pub fn validate(&self, broken: &BTreeSet<String>) -> Vec<ConfigError> {
-        let mut errors = Vec::new();
+        let mut errors = super::placement::validate(self);
         if self.jobs.is_empty() && broken.is_empty() {
             errors.push(
-                ConfigError::new("the config defines no jobs")
+                ConfigError::new(ErrorCode::NoJobs, "the config defines no jobs")
                     .at(&["workflows"])
                     .suggest("Add a job under `workflows.<name>.jobs`."),
             );
@@ -71,16 +81,58 @@ impl CigenConfig {
             for needed_job in &job.needs {
                 if needed_job == job_id {
                     errors.push(
-                        ConfigError::new(format!("job `{job_id}` needs itself"))
-                            .at(&at)
-                            .suggest(format!("Remove `{job_id}` from its `needs`.")),
+                        ConfigError::new(
+                            ErrorCode::NeedsItself,
+                            format!("job `{job_id}` needs itself"),
+                        )
+                        .at(&at)
+                        .suggest(format!("Remove `{job_id}` from its `needs`.")),
                     );
                 } else if !self.jobs.contains_key(needed_job) && !broken.contains(needed_job) {
-                    let error = ConfigError::new(format!(
-                        "job `{job_id}` needs `{needed_job}`, which isn't a job"
-                    ))
+                    let error = ConfigError::new(
+                        ErrorCode::UnknownNeed,
+                        format!("job `{job_id}` needs `{needed_job}`, which isn't a job"),
+                    )
                     .at(&at);
                     errors.push(match closest(needed_job, &ids) {
+                        Some(close) => error.suggest(format!("did you mean `{close}`?")),
+                        None => error.suggest(format!("Job ids: {}.", ids.join(", "))),
+                    });
+                }
+            }
+        }
+
+        for (job_id, job) in &self.jobs {
+            let workflow = job.workflow.as_deref().unwrap_or_default();
+            let at = ["workflows", workflow, "jobs", job_id, "after"];
+            for after in &job.after {
+                if after == job_id {
+                    errors.push(
+                        ConfigError::new(
+                            ErrorCode::NeedsItself,
+                            format!("job `{job_id}` has itself in its `after`"),
+                        )
+                        .at(&at)
+                        .suggest(format!("Remove `{job_id}` from its `after`.")),
+                    );
+                } else if job.needs.contains(after) {
+                    errors.push(
+                        ConfigError::new(
+                            ErrorCode::NeedsAndAfter,
+                            format!("job `{job_id}` has `{after}` in both its `needs` and its `after`"),
+                        )
+                        .at(&at)
+                        .suggest(format!(
+                            "Keep `{after}` in `needs` if `{job_id}` uses anything it produces, otherwise in `after` only."
+                        )),
+                    );
+                } else if !self.jobs.contains_key(after) && !broken.contains(after) {
+                    let error = ConfigError::new(
+                        ErrorCode::UnknownNeed,
+                        format!("job `{job_id}` has `{after}` in its `after`, which isn't a job"),
+                    )
+                    .at(&at);
+                    errors.push(match closest(after, &ids) {
                         Some(close) => error.suggest(format!("did you mean `{close}`?")),
                         None => error.suggest(format!("Job ids: {}.", ids.join(", "))),
                     });
@@ -98,7 +150,7 @@ impl CigenConfig {
                 // Each instance's hash covers its cigen entry alone, so GitHub's entries would
                 // share one skip key.
                 errors.push(
-                    ConfigError::new(format!(
+                    ConfigError::new(ErrorCode::MatrixAndStrategy, format!(
                         "job `{job_id}` has both a cigen `matrix:` and a GitHub `strategy`"
                     ))
                     .at(&["workflows", workflow, "jobs", job_id, "matrix"])
@@ -108,6 +160,14 @@ impl CigenConfig {
         }
 
         let providers = self.get_providers();
+        for (job_id, job) in &self.jobs {
+            errors.extend(reusable_caller_errors(job_id, job));
+            errors.extend(container_image_conflict(job_id, job));
+            errors.extend(super::github_runner::runner_platform_error(
+                job_id, job, &providers,
+            ));
+        }
+
         for (workflow_id, workflow) in &self.workflows {
             for (index, condition) in workflow.run_when.iter().enumerate() {
                 let index = index.to_string();
@@ -119,9 +179,12 @@ impl CigenConfig {
                 ];
                 let Some(kind) = condition.kind() else {
                     errors.push(
-                        ConfigError::new("a workflow condition needs a kind")
-                            .at(&at)
-                            .suggest("Set one of `parameter`, `variable`, `env` or `expression`."),
+                        ConfigError::new(
+                            ErrorCode::InvalidCondition,
+                            "a workflow condition needs a kind",
+                        )
+                        .at(&at)
+                        .suggest("Set one of `parameter`, `variable`, `env` or `expression`."),
                     );
                     continue;
                 };
@@ -132,9 +195,12 @@ impl CigenConfig {
                         .is_none_or(|s| s.trim().is_empty())
                 {
                     errors.push(
-                        ConfigError::new("the expression condition is empty")
-                            .at(&at)
-                            .suggest("Write the expression, or remove the condition."),
+                        ConfigError::new(
+                            ErrorCode::InvalidCondition,
+                            "the expression condition is empty",
+                        )
+                        .at(&at)
+                        .suggest("Write the expression, or remove the condition."),
                     );
                 }
 
@@ -153,10 +219,13 @@ impl CigenConfig {
                             _ => "Set `provider:` on the condition to a provider that supports it.",
                         };
                         errors.push(
-                            ConfigError::new(format!(
-                                "provider `{provider}` doesn't support {} conditions",
-                                kind.name()
-                            ))
+                            ConfigError::new(
+                                ErrorCode::UnsupportedCondition,
+                                format!(
+                                    "provider `{provider}` doesn't support {} conditions",
+                                    kind.name()
+                                ),
+                            )
                             .at(&at)
                             .suggest(supported),
                         );

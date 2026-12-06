@@ -1,6 +1,7 @@
 //! `cigen explain <job>`: what a job's hash covers, and the hash itself.
 
 use super::hash::job_hash;
+use super::pipeline_args::PipelineValueArgs;
 use super::report::{OutputFormat, print_json};
 use anyhow::Result;
 use cigen::hashing::{JobHash, PatternFiles};
@@ -28,6 +29,9 @@ pub struct ExplainArgs {
     /// the hash is that entry's, as its CI hash step computes it
     #[arg(long)]
     pub matrix: Option<String>,
+
+    #[command(flatten)]
+    pub pipeline: PipelineValueArgs,
 }
 
 pub fn explain_command(args: ExplainArgs) -> Result<()> {
@@ -38,6 +42,7 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
         &args.job,
         None,
         args.matrix.as_deref(),
+        &args.pipeline.parse()?,
     )?;
     match args.format {
         OutputFormat::Json => print_json(&explained),
@@ -50,6 +55,10 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
 
 fn render(job: &JobHash) -> String {
     let mut out = format!("Job `{}` in workflow `{}`\n", job.job, job.workflow);
+
+    if let Some(reason) = &job.always_runs {
+        out.push_str(&format!("\nIt never skips: {reason}.\n"));
+    }
 
     out.push_str("\nDeclared inputs:\n");
     if job.inputs.is_empty() {
@@ -81,13 +90,24 @@ fn render(job: &JobHash) -> String {
         let pattern = PatternFiles {
             pattern: derived.pattern.clone(),
             files: derived.files.clone(),
+            submodules: derived.submodules.clone(),
         };
         push_pattern(&mut out, "  ", &pattern, &format!("{}, ", derived.reason));
     }
 
-    if !job.needs.is_empty() {
+    if job.needs.iter().any(|need| !need.after) {
         out.push_str("\nNeeds (each job's own hash):\n");
-        for need in &job.needs {
+        for need in job.needs.iter().filter(|need| !need.after) {
+            out.push_str(&format!("  {} {}\n", need.job, need.hash));
+        }
+    }
+    if job.needs.iter().any(|need| need.after) {
+        out.push_str(&format!(
+            "\nAfter (hashed like needs; {} consumes nothing from them, so a planned run may skip \
+             one while {} runs):\n",
+            job.job, job.job
+        ));
+        for need in job.needs.iter().filter(|need| need.after) {
             out.push_str(&format!("  {} {}\n", need.job, need.hash));
         }
     }
@@ -98,6 +118,9 @@ fn render(job: &JobHash) -> String {
     }
     if let Some(entry) = &job.matrix_entry {
         out.push_str(&format!("  the matrix entry {entry}\n"));
+    }
+    for (name, value) in &job.pipeline_values {
+        out.push_str(&format!("  the pipeline value {name} = {value:?}\n"));
     }
     out.push_str(&format!("\nHash: {}\n", job.hash));
     if job.runs_matrix && job.matrix_entry.is_none() {
@@ -111,13 +134,25 @@ fn render(job: &JobHash) -> String {
 
 /// A pattern with how many files it matches, then the files.
 fn push_pattern(out: &mut String, indent: &str, pattern: &PatternFiles, note: &str) {
-    let count = match pattern.files.len() {
+    let mut count = match pattern.files.len() {
         0 => "no files".to_string(),
         1 => "1 file".to_string(),
         n => format!("{n} files"),
     };
+    match pattern.submodules.len() {
+        0 => {}
+        1 => count.push_str(", 1 submodule"),
+        n => count.push_str(&format!(", {n} submodules")),
+    }
     out.push_str(&format!("{indent}{} ({note}{count})\n", pattern.pattern));
     for file in &pattern.files {
         out.push_str(&format!("{indent}  {file}\n"));
+    }
+    // A submodule counts by the commit it's pinned to, not by the files in it.
+    for submodule in &pattern.submodules {
+        out.push_str(&format!(
+            "{indent}  submodule {} at {}\n",
+            submodule.path, submodule.pin
+        ));
     }
 }
