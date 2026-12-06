@@ -5,8 +5,9 @@
 //!   `cigen hash --job` gives the job itself, and the Node releases its loose Node versions
 //!   resolved to as `node_releases_<name>`, which the job's hash step takes
 //!   (`cigen hash --node-releases`), so it installs the release the plan hashed, and the
-//!   manifests its Rust channels resolved to as `rust_channels_<name>`, which it hashes
-//!   without fetching them (`CIGEN_RUST_CHANNELS`);
+//!   manifests its Rust channels resolved to as `rust_channels_<name>`, and the commits its
+//!   actions' tags and branches resolved to as `action_refs_<name>`, which it hashes without
+//!   fetching them (`CIGEN_RUST_CHANNELS`, `CIGEN_ACTION_REFS`);
 //! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `plan_<name>=run|skip`
 //!   for every planned job at once, with the reasons in the step summary.
 //!
@@ -22,7 +23,7 @@ use super::hash::{ToHash, job_hashes};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use decide::{Lookups, decide};
-use outputs::{summarize, write_outputs};
+use outputs::{handed, summarize, write_outputs};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -206,27 +207,7 @@ fn hashes(
     for ((name, id, _), hash) in jobs.into_iter().zip(hashes) {
         let hash = match hash {
             Some(Ok(job_hash)) => {
-                // The releases the plan hashed, which the job then hashes and installs too.
-                if !job_hash.node_releases.is_empty() {
-                    let tags: BTreeMap<&String, String> = job_hash
-                        .node_releases
-                        .iter()
-                        .map(|(spec, release)| (spec, format!("v{release}")))
-                        .collect();
-                    outputs.push((
-                        format!("node_releases_{name}"),
-                        serde_json::to_string(&tags).expect("a map of strings serializes"),
-                    ));
-                }
-                // The manifests its Rust channels resolved to, which the job hashes without
-                // fetching them (`CIGEN_RUST_CHANNELS`).
-                if !job_hash.rust_channels.is_empty() {
-                    outputs.push((
-                        format!("rust_channels_{name}"),
-                        serde_json::to_string(&job_hash.rust_channels)
-                            .expect("a map of strings serializes"),
-                    ));
-                }
+                outputs.extend(handed(&name, &job_hash));
                 job_hash.hash
             }
             Some(Err(error)) => {

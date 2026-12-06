@@ -159,6 +159,7 @@ message JobDefinition {
   string matrix_entry = 21;            // A cigen `matrix:` instance's entry as JSON, which `cigen hash --matrix` takes; empty otherwise
   string skip_mode = 22;               // How a job with `skip_flow` skips: "planner" (its workflow's planner job decides) or "in_job" (it checks its own pass)
   repeated string after = 23;          // The subset of `needs` the job consumes nothing from (its `after`): a planned run may skip one while this job runs
+  bool action_refs = 24;               // Whether hashing the job resolves an action's tag or branch (`uses: owner/repo@v1`), whose commit a plan hands it
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

@@ -79,8 +79,11 @@ hook runs cargo here as before.
 - A remote box needs `rsync`, `systemd-run`, `curl`, `unzip` and rustup's `~/.cargo/bin`. The toolchain comes from
   rustup, so the first run on a box can spend a minute installing it.
 - `fetch` copies from the box the last run used (`.dev-host-last`, also gitignored).
-- Each checkout's copy keeps its own `target/`, which grows to 20-25 GB: run `scripts/on-dev clean` when a worktree
-  is merged. Each copy's `.on-dev-owner` names the machine and the worktree it came from, and
+- Each checkout's copy keeps its own `target/`, so later runs build incrementally. Cargo never deletes a build it
+  no longer uses: each change to `Cargo.lock`, the flags or the features leaves a whole set of test binaries behind
+  (one per file in `tests/`). So before each run, a copy whose `target/` holds more than `CIGEN_ON_DEV_TARGET_MB`
+  (default 20480, 20 GB) loses it, with a note, and that run builds from cold. Run `scripts/on-dev clean` when a
+  worktree is merged. Each copy's `.on-dev-owner` names the machine and the worktree it came from, and
   `scripts/on-dev clean --merged` deletes, on every box, this machine's copies of worktrees that are gone (no checkout
   at that path any more) or done: no uncommitted changes, merged into their repository's `origin/main` but not at its
   tip (a worktree just branched keeps its warm copy), and never a main checkout. A copy a lease names, or whose

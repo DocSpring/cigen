@@ -198,6 +198,8 @@ fn job_to_proto(
         } else {
             serde_json::to_string(&job.matrix_entry).expect("a map of strings serializes")
         },
+        // Set by the orchestrator, which knows the project root (`inputs::resolves_action_refs`).
+        action_refs: false,
     }
 }
 
