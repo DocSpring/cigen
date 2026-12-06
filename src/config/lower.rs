@@ -122,9 +122,13 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 broken.insert(id);
                 continue;
             }
+            let image_written = value
+                .as_mapping()
+                .is_some_and(|job| job.contains_key("image"));
             match parse::<Job>(value, document, &at) {
                 Ok(mut job) => {
                     job.workflow = Some(name.clone());
+                    job.image_written = image_written;
                     job.stage = Some(match id.split_once('/') {
                         Some((stage, _)) => stage.to_string(),
                         None => "default".to_string(),
@@ -144,6 +148,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(check_unclaimed(&config));
     errors.extend(super::skip_mode::check(&config));
     errors.extend(super::planner_runner::check(&config));
+    errors.extend(super::workflow_runner::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     errors.extend(check_pass_store(&config, document));

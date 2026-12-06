@@ -10,7 +10,8 @@ mod os;
 pub mod warnings;
 
 pub use install::{
-    cigen_from, install_job, runner_platforms, runs_on_value, stated_runner_reads_vars,
+    cigen_from, install_job, runner_platforms, runs_in_container, runs_on_value,
+    stated_runner_reads_vars,
 };
 pub use os::WINDOWS_REASON;
 

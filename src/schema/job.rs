@@ -98,6 +98,11 @@ pub struct Job {
     #[serde(skip)]
     pub workflow: Option<String>,
 
+    /// Whether the config wrote `image:` (set by the loader). Without it, `image` holds the
+    /// default `ubuntu-latest`, and the job runs on its workflow's `runs_on` if it has one.
+    #[serde(skip)]
+    pub image_written: bool,
+
     /// Stage this job belongs to (set by the loader from its id)
     #[serde(skip)]
     pub stage: Option<String>,

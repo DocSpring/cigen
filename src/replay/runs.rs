@@ -28,10 +28,11 @@ pub struct Entries {
     pub listed: bool,
 }
 
-/// The platform of each run of `job` on GitHub (`cigen::schema::runner_platforms`), with its
-/// `runner_platform` standing in for a runner cigen can't resolve.
-fn platforms(job: &Job) -> Vec<Option<Platform>> {
-    job.github_platforms()
+/// The platform of each run of `job` on GitHub (`cigen::schema::runner_platforms`), on its own
+/// runner or else its workflow's `runs_on` (where a container image stays its container), with
+/// its `runner_platform` standing in for a runner cigen can't resolve.
+fn platforms(config: &CigenConfig, job: &Job) -> Vec<Option<Platform>> {
+    job.github_platforms(config.default_runs_on(job))
 }
 
 /// The first cigen release with Windows builds. The release install step installs the release
@@ -77,7 +78,7 @@ impl CigenSource {
             .iter()
             .find(|(key, job)| job.config_id.as_deref().unwrap_or(key) == id)
             .map(|(_, job)| job);
-        Self::Job(builder.and_then(|builder| build_platform(&platforms(builder))))
+        Self::Job(builder.and_then(|builder| build_platform(&platforms(config, builder))))
     }
 
     /// Whether a run on `run` can run this cigen, as the GitHub provider decides
@@ -93,8 +94,8 @@ impl CigenSource {
 
 /// The runs of `job` on one push: one, or one per entry of its GitHub `strategy.matrix`, and how
 /// many of them can't run the cigen its skip steps get from `source`.
-pub fn entries(job: &Job, source: CigenSource) -> Entries {
-    let platforms = platforms(job);
+pub fn entries(config: &CigenConfig, job: &Job, source: CigenSource) -> Entries {
+    let platforms = platforms(config, job);
     let unresolved = platforms.iter().filter(|run| run.is_none()).count() as u64;
     let no_cigen = platforms
         .iter()

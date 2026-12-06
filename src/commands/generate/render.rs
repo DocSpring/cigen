@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 /// The code of the warning about a workflow that runs untrusted code where it keeps passes
 /// (`cigen::untrusted_checkout`).
 const UNTRUSTED_CHECKOUT: &str = "untrusted_checkout";
+/// The code of the warning about a workflow `runs_on` in a config that generates for CircleCI.
+const CIRCLECI_RUNS_ON: &str = "circleci_runs_on";
 
 /// One file the providers rendered.
 pub(super) struct File {
@@ -74,6 +76,13 @@ pub(super) fn render(
     for warning in cigen::untrusted_checkout::warnings(&config) {
         cigen::report::warn(
             UNTRUSTED_CHECKOUT,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
+    for warning in config.circleci_runs_on_warnings() {
+        cigen::report::warn(
+            CIRCLECI_RUNS_ON,
             warning.clone(),
             format!("warning: {warning}"),
         );
