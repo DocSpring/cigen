@@ -408,8 +408,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       each step is one line. Each script starts with `#!/bin/sh` (steps run it with `sh`; the shebang is for
       shellcheck's SC2148), checked by `tests/generated_scripts.rs`. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
       with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
-      repository's `info/exclude` (found with `git rev-parse --git-path`; a newline first when the last line lacks one,
-      and a warning rather than a failure when it can't write), so untracked-file checks don't see cigen's state; the
+      repository's `info/exclude` (found with `git rev-parse --git-path`; once each, an entry on a CRLF line counting;
+      a newline first when the last line lacks one, and a warning rather than a failure when it can't write), so
+      untracked-file checks don't see cigen's state; the
       entries are anchored to the root, so state under a `working-directory` isn't covered. A job on Windows (or a
       runner cigen can't resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets
       `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job get the scripts inline. A
@@ -724,8 +725,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on untracked files
   passes: cigen's state under `.cigen/` is excluded, the cigen an install job hands on (`.cigen/bin/`) included, in a
   job without inputs too, on a run after a skipped one, and under `skip: planner`.
-- `tests/state_exclude.rs`: the exclude lines add each entry once, keep a last line without a newline whole, work
-  from a subdirectory, do nothing outside git, and warn rather than fail on a read-only `info/exclude`.
+- `tests/state_exclude.rs`: the exclude lines add each entry once (an entry on a CRLF line included), keep a last
+  line without a newline whole, work from a subdirectory, do nothing outside git, warn rather than fail on a read-only
+  `info/exclude`, and stay under 400 bytes, since some jobs carry them inline.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other
