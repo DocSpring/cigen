@@ -450,7 +450,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
     each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A
     service of the same name defined differently, or also named in the job's `services:` (GitHub ignores case), is an
-    error.
+    error. A service's `credentials: { username, password }` (#241) become GitHub's service `credentials` (the password
+    one `${{ }}` expression) or CircleCI's image `auth` (the password `$VAR`), checked per provider. They stay out of
+    the hash: `Service::credentials` isn't serialized into the expansions, `services::hashed_job` drops them from the
+    job's `modules:`, and the `service:<name>` digest drops a definition's `credentials` (a top-level service's
+    too). The CircleCI provider renders a top-level service's `credentials` as `auth`. A top-level service's `credentials` are checked the same way, for every provider the config generates for (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written as given; the module's are written trimmed.
   - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
     pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
     cache under `kache-<job>`, saved only on `save_branch` (`main`) under a trigger in `cigen::github_events` (the
@@ -533,7 +537,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     (#45: on Windows the install step installs the `pc-windows-msvc` release, Arm from a `uname -s` ending in
     `-ARM64`, and the planner leaves Windows jobs to check their own pass), except in a container job
     (`Job::runs_in_github_container`, also deciding the provider's `container:`), whose steps run with the container's
-    `sh`, as `shell: bash` fails in an image without bash. A job with GitHub's own matrix (`github: { strategy }`) passes each
+    `sh`, as `shell: bash` fails in an image without bash. When a job or its workflow sets
+    `defaults.run.working-directory`, every `run:` step cigen generates gets `working-directory: ${{ github.workspace }}`
+    (`working_directory.rs`), so it still finds the config and the markers; the user's steps keep the default. A job
+    with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
     entry (`JobDefinition.matrix_entry`), and `cigen hash --matrix` hashes the job as that instance runs it
     (`src/hashing/matrix.rs`), so changing one entry reruns only that instance. A job that needs a matrix job hashes
@@ -1039,6 +1046,52 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
+- `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
+  written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
+  `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the
+  job run in mockci, as does a planned workflow with a default working directory; a job with a `cd "$DIR"` always
+  runs and `cigen generate` warns about it; a CircleCI run
+  step's `working_directory` changes the hash, and a file no word names doesn't. `tests/mockci_defaults.rs`: mockci's
+  `defaults.run` (`shell` and `working-directory`, workflow then job then step). `tests/working_directory_places.rs`: a quoted workspace
+  beside its path and a quoted target with a space are followed, 50 `cd`s are followed quickly, and CircleCI's home
+  spellings of the checkout are the root; a glob, a path out of the project, 70 `cd`s and another CircleCI home path
+  make the job always run, with a warning. `tests/working_directory_shells.rs`: directories a script creates (GitHub
+  and CircleCI), and the directory after a subshell, `popd` or `cd -`, are followed; a `cd` in a quoted script or a
+  substitution, the workspace followed by a variable, an expression or a glob (and CircleCI's checkout followed by a
+  variable), a `cd` in a pipeline, a `popd` or `cd -` with nowhere to go, and absolute, home and runner temp paths on
+  GitHub make the job always run; backslashes are separators under `shell: pwsh`, `shell: cmd` and a
+  `defaults.run.shell` of PowerShell. `tests/working_directory_allowlist.rs`: a `cd` that may not run (in an `if`,
+  after `&&`) is followed from both places, as is a `cd ..` after one that may fail and a `||` after a failed `if`; a
+  `cd` inside a loop, a function (called or not), a `case` branch, a `{ }` group or the background, an alias,
+  `CDPATH`, sourcing a project script, `env -C`, `make -C` and `git -C` make the job always run; redirected `pushd` and `popd`,
+  a continued line, comments, a step named after a `cd` and `$(git rev-parse --show-toplevel)` give no warning.
+  `tests/working_directory_errexit.rs`: with errexit (the default, `bash`, `sh`, `bash -e {0}`) a failed `cd` stops
+  the script; without it (`bash {0}`, `sh {0}`, `set +e`, `set +o errexit`) the script carries on where it was; a
+  backslash in a `cd` or a `working-directory` on a runner from an expression makes the job always run.
+  `tests/working_directory_unreadable.rs`: `eval`, `trap`, `$'cd tools'`, a quote that never closes, a
+  function that moves, has a body other than `{ }`, is written with `function` or is named
+  `cd`, and more than 16 places make the job always run; a function that doesn't move keeps it skipping, beside a
+  `cd` too; a long line is cut short. `tests/working_directory_strict.rs`: the
+  sixth review's false skips each run: a here-doc appending to a file (`cat <<EOF >> "$GITHUB_ENV"`) and CircleCI's
+  `\<<EOF`, both refused now, a script from `/dev/stdin`, a command word built at run time (`${CD:-cd}`, `$'\x63d'`,
+  `c''d`, `{c,}d`, `$C$D`, a substitution, after `command` or `time`), sourcing after `!` or in `{ }`, a piped
+  command word under `lastpipe` or zsh, `CDPATH` or `HOME` set however, and a `cd` to an expansion; a continued line
+  (`cd\` then `tools`) is read joined and followed, and a piped command word under bash keeps the job skipping. `tests/working_directory_review7.rs`: the seventh review's
+  false skips each run: an alias behind `shopt -s expand_aliases`, a `DEBUG` trap, `lastpipe` however spelled, a
+  `mapfile` callback, an arithmetic `<<` read as a here-doc, `BASH_ENV` in a job's
+  `env:` or written to `$GITHUB_ENV`, a `shell:` that starts elsewhere (`env -C tools bash -e {0}`, on a step or in
+  `defaults.run`), and a PowerShell call operator; no PowerShell or cmd script cigen can't read gives a hash that
+  survives an edit. `tests/working_directory_refused.rs`: the ninth review's refusals each run: a here-doc (one with a
+  spaced delimiter too), a carriage return, `$[ ]`, a no-break space or vertical tab (refused promptly, within a time
+  limit), and a path built from a variable (`./$D/check.sh`, `"$D"/check.sh`, `tools/$(…)`); a command parameter's
+  default is read, so editing the file it names reruns the job. Round 10 adds a runner's script named by a variable
+  or a template (`sh $S`, `bash "${S}"`, `timeout 60 sh $S`, `sh << parameters.file >>`): each always runs, and still
+  runs after an edit to the script (`strict/runner.rs`, unit cases in `strict/tests/runner.rs`).
+  `tests/module_steps_strict.rs`: the ruby module's own `$GITHUB_ENV` write keeps the job skipping,
+  the same write with a value cigen can't read in the job's own step makes it always run, and a module parameter
+  holding shell syntax (`without`, `path`, `save_branch`) fails generate. Unit tests: `src/modules/plain_parameters.rs`
+  (no module puts a parameter into a step unchecked), `strict/tests/review8.rs` (what the eighth review lets the
+  grammar read, each with the near miss it still refuses), `strict/env_files.rs` and `steps/matrix.rs`.
 - `tests/docs_examples.rs`: every YAML example in the docs (`docs/src/content/docs/`), the case studies
   (`docs/src/content/case-studies/`, drafts included), the compare pages (`docs/src/content/compare/`), the blog
   (`docs/src/content/blog/`) and the README, and the homepage's config, is run through `cigen generate`; examples of
@@ -1130,19 +1183,96 @@ What the code does today, checked against the code in December 2026. Where cigen
 ## Known problems
 
 1. **Derived inputs err towards running but have gaps.** Files that a named script mentions aren't followed. Paths in
-   steps are looked up from the project root, so a step with a different `working-directory` can miss its script.
+   steps are looked up from the root and from each directory the step may start in (its `working-directory` or a
+   CircleCI run step's `working_directory`, GitHub's `defaults.run.working-directory`, every directory the script may
+   reach, existing or not, and each `cd` target from any of them into directories that exist). The script is followed as
+   the shell runs it, over a set of places (`src/inputs/steps/follow.rs`): `&&` and `||` run a command only where the
+   one before succeeded or failed, `if` branches start where their condition went, a `cd` that may not run leaves the
+   script in both places, errexit (the step's shell, `defaults.run.shell` or the runner; `set +e`) decides whether a
+   failing command stops it, and subshells, `pushd`, `popd` and `cd -` are modelled, with shell quoting, backslashes as
+   separators under PowerShell or cmd, and `${{ github.workspace }}`, `$GITHUB_WORKSPACE` and the CircleCI job's
+   `working_directory` in its spellings as the root. Every step's `run` or `command` goes through a small strict grammar
+   that reads all of it or refuses it (`src/inputs/paths/strict.rs` and `strict/`), on the text normalized as the shell
+   reads it (continued lines joined, CircleCI's `\<<` as `<<` and a template such as `<< parameters.x >>` as a variable;
+   `src/inputs/paths/guard.rs`). The grammar is an allow-list: plain commands and literal words, single quotes (under
+   bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults (`${NAME:-word}`) in
+   arguments, lists, pipes, `if`, subshells, output redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd`
+   and `popd`, and `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts
+   or moves and the value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups,
+   functions and `&` are read in full and accepted only when nothing inside moves or sets an option
+   (`strict/compound.rs`). It refuses a carriage return, whitespace other than spaces, tabs and newlines and `$[` before
+   it reads anything (`strict/lex.rs`), any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash
+   and a reader can disagree on), a value cigen can't see where it may name a script (`strict/expansions.rs`: a
+   variable, command substitution, template or glob other than the workspace root, or a `$` or backtick in quoted text
+   another program may expand, such as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the
+   arguments of a command that runs nothing: `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`,
+   `return`, `set`, `rm`, `mkdir`, `touch`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"`
+   and `"$GITHUB_STATE"`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
+   allow-list of programs whose arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`,
+   `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
+   `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
+   plus a quoted argument of `rustup target add`, `rustup component add` and `git ls-files`; an unquoted value, which
+   splits, a value standing as an option or a positional argument, and every other option are refused), a command
+   substitution whose commands hold such a value, wherever it stands, a command after a `|` other than one that runs
+   nothing or a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`,
+   `jq`; not `sed` or `awk`), `xargs [-0] [-r] [-n N] rustfmt`, or `docker login --password-stdin`, since a pipe may
+   carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
+   can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
+   a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a command word that
+   expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
+   `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
+   one from `fromJSON`, an expression or a key only `include` sets stays), a backslash escape, commands that change how
+   later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
+   `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
+   `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
+   `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, a change to `PATH` or a
+   `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths outside the
+   checkout may join it, `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), a program that runs what it's
+   given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
+   `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
+   so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
+   any program on the allow-list), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
+   `test -v`, `printf -v`: bash evaluates a subscript's command substitution), an integer variable (`declare`, `typeset`
+   or `local` with `-i`), a file the step wrote through a redirection, `tee` or `dd of=` and then names in a command
+   other than one that runs nothing or a filter (`strict/written.rs`: `echo "sh $S" > gen.sh; sh gen.sh`), and text a
+   shell runs with `-c` (after any options and `--`) holding quotes, a backslash, a glob or braces, which can build a
+   path cigen doesn't see (`sh -c "sh run_''me.sh"`). The raw-text check (move words even split by quotes, `$'…'`,
+   `/dev/stdin`, the directory options of `env`, `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only:
+   it never places a step. PowerShell and cmd scripts are placed only as one plain literal command; a `shell:` cigen
+   doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a job's, block's or step's `env:`, are unplaced. The
+   steps a module adds aren't walked (`Job::module_steps`): their text is cigen's own, and
+   `src/modules/plain_parameters.rs` fails if any module parameter set to shell syntax loads and reaches a step (every
+   module checks them with `shell::check_token` today). Other strings in a step (`with:`, `env:`) always are. A job with
+   a directory cigen can't place (a variable, expression or template, alone or after the workspace, including a CircleCI
+   run step's `working_directory`, a glob, a `..` after a component that is a symbolic link on disk, a path that leaves
+   the project, an absolute, home or temporary path, over 64 directory changes in a step, over 16 places, `pushd -n`, a
+   `popd` or `cd -` with nowhere to go back to, a backslash on a runner cigen can't tell is Windows or not), or a step
+   the grammar refuses, always runs (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning
+   from `cigen generate`. A step with no change of directory that the grammar can't read always runs too, so this
+   over-reaches, and the warning shows each refused line as written with advice per reason
+   (`src/orchestrator/convert/always_runs.rs`). A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
+   its text isn't seen (`python -c` reading `os.environ`), nor a script a literal path names that runs another by a
+   variable. A CircleCI template where a value may stand (`echo`, `test`, an assignment) is pasted in as text, so a
+   pipeline value holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash; the value itself is
+   hashed. A `cd` in a script the step runs isn't seen, nor a command that runs in another directory through its own
+   option (`sudo -D`, `Start-Process -WorkingDirectory`), nor inline interpreter code that builds a script's path
+   (`python3 -c "os.system('sh tools/' + 'x.sh')"`, `node -e`, `perl -e`), nor a file one step writes and a later step
+   runs, nor a write to a target cigen can't see (`> "$T"`) that a later command runs, nor a variable or file that makes
+   an allowed program run a script (`RUSTC_WRAPPER`, `CARGO_TARGET_<triple>_RUNNER`, `GOFLAGS`, a step-written
+   `.cargo/config.toml` or `Makefile`), nor the checkout on `PATH` written another way (`$HOME/work/<repo>/<repo>`,
+   `/./`, `//`, a self-hosted runner's `_work`; follow-ups in #244), and a `cd` through a symbolic link is followed by
+   name, not to where the link points (a `..` after one is unplaced, but a link the job creates itself isn't seen).
    Image tags (`rust:latest`) resolve to the digest their registry gives when the job hashes
    (`src/hashing/floating/image.rs`), with these limits: the job pulls its image before its hash step asks, so a tag
-   that moves in between records a pass for the old image under the new digest (pinning by digest closes it; the
-   planner pinning the job's image to the digest it planned is the fix, in DIRECTION.md); a private image runs its job
-   every time (cigen sends no credentials); an image from an expression other than `${{ matrix.<key> }}` or a
-   pipeline value the hash step was given runs every time; hosted runner images (`ubuntu-latest`) aren't resolved, nor
-   is the `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves `image` at its default; replay can't
-   know a tag's past digests, so a job with
-   one counts as running on every commit unless `--assume-fixed-images`. A Rust toolchain a step installs itself
-   (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes
-   as words; only the `rust` module's channel is resolved (known problem 31). Toolchain pins and lockfiles go into
-   every job, so a `yarn.lock` change reruns Rust jobs.
+   that moves in between records a pass for the old image under the new digest (pinning by digest closes it; the planner
+   pinning the job's image to the digest it planned is the fix, in DIRECTION.md); a private image runs its job every
+   time (cigen sends no credentials); an image from an expression other than `${{ matrix.<key> }}` or a pipeline value
+   the hash step was given runs every time; hosted runner images (`ubuntu-latest`) aren't resolved, nor is the
+   `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves `image` at its default; replay can't know a
+   tag's past digests, so a job with one counts as running on every commit unless `--assume-fixed-images`. A Rust
+   toolchain a step installs itself (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}`
+   with GitHub's own matrix) hashes as words; only the `rust` module's channel is resolved (known problem 31). Toolchain
+   pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
    still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix always
    runs under the planner (each entry checks its own pass in the job), and the planner costs a runner on the critical

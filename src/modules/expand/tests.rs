@@ -44,6 +44,8 @@ fn modules_wrap_the_job_steps_in_order() {
         ]
     );
     assert_eq!(job.modules_digest.as_deref().map(str::len), Some(16));
+    // Every step but the job's own `cargo test` is a module's, which the strict grammar skips.
+    assert_eq!(job.module_steps, BTreeSet::from([0, 1, 2, 4]));
 }
 
 #[test]
@@ -177,6 +179,7 @@ fn a_marker_puts_the_modules_steps_where_it_is() {
         ],
         "the steps it adds after the job's own stay at the end"
     );
+    assert_eq!(config.jobs["test"].module_steps, BTreeSet::from([1, 2, 4]));
 }
 
 /// Moving a marker changes the generated config, so it changes the digest; a job with no

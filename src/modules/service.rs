@@ -17,6 +17,17 @@ pub struct Service {
     pub ports: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<String>,
+    /// The registry login that pulls the image, as references to secrets. Never serialized: a
+    /// module's expansions go into the job's hash, and credentials don't change what runs.
+    #[serde(skip)]
+    pub credentials: Option<Credentials>,
+}
+
+/// A registry's `docker login` username and password, in the provider's syntax for a secret.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Credentials {
+    pub username: String,
+    pub password: String,
 }
 
 impl Service {
@@ -38,6 +49,13 @@ impl Service {
         }
         if let Some(options) = &self.options {
             map.insert("options".into(), options.clone().into());
+        }
+        if let Some(credentials) = &self.credentials {
+            let login = Mapping::from_iter([
+                ("username".into(), credentials.username.clone().into()),
+                ("password".into(), credentials.password.clone().into()),
+            ]);
+            map.insert("credentials".into(), Value::Mapping(login));
         }
         Value::Mapping(map)
     }
@@ -101,6 +119,7 @@ mod tests {
                 environment: BTreeMap::new(),
                 ports: vec!["5432".into()],
                 options: None,
+                credentials: None,
             },
         )])
     }

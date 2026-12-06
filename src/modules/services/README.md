@@ -16,12 +16,12 @@ jobs:
 
 ## Parameters
 
-| Parameter      | Default        | Meaning                                                                    |
-| -------------- | -------------- | -------------------------------------------------------------------------- |
-| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none               |
+| Parameter      | Default        | Meaning                                                                                 |
+| -------------- | -------------- | --------------------------------------------------------------------------------------- |
+| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
+| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
+| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
+| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                            |
 
 List at least one. Each takes a version, such as `'17'`, or a mapping:
 
@@ -31,6 +31,30 @@ List at least one. Each takes a version, such as `'17'`, or a mapping:
   Set `version` or `image`, not both.
 - `name`: the service's id, and its host name in a GitHub container job. Defaults to `postgres`, `redis` or `mysql`.
 - `env`: environment for the container, over the module's defaults (below).
+- `credentials`: `{ username, password }`, the registry login that pulls a private `image`. On GitHub Actions it's the
+  service's `credentials`, and the password must be one `${{ }}` expression, such as `${{ secrets.GITHUB_TOKEN }}`; on
+  CircleCI it's the image's `auth`, and the password must be an environment variable, such as `$REGISTRY_PASSWORD`. A
+  password written out would be public in the generated config, so cigen refuses one. Each provider names a secret its own way, so
+  a config that generates for both GitHub Actions and CircleCI can't use `credentials`: no one password passes both
+  checks. The check catches a password written out by accident, not every expression: GitHub's `${{ 'hunter2' }}`
+  or a `||` fallback passes it. Credentials
+  aren't in the job's hash: changing or adding them doesn't rerun the job.
+
+```yaml
+# fragment
+modules:
+  - services:
+      postgres:
+        image: ghcr.io/acme/postgres:17@sha256:<digest>
+        credentials:
+          {
+            username: '${{ github.actor }}',
+            password: '${{ secrets.GITHUB_TOKEN }}',
+          }
+```
+
+The digest lookup below is anonymous, so pin a private image by digest: a tag in a private registry can't be looked
+up, and the job would run every time.
 
 There's no default version: cigen doesn't pick one, since a tag it picked could move without your job rerunning.
 
