@@ -6,6 +6,8 @@
 //! in for GitHub's per-job request token and the ID token's short expiry.
 
 use crate::http::{Request, Response};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cigen_mockci::{CircleciOidcClaims, OidcClaims};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -92,7 +94,21 @@ impl Tokens {
             audience: audience.to_string(),
             grant: grant_id.to_string(),
         };
-        let token = self.secret();
+        // A CircleCI V3 token is a JWT, whose payload the job can read (its `ssh-rerun` claim):
+        // `<header>.<payload>.<secret>`. The store still knows a token only by its whole text,
+        // so the readable part proves nothing on its own.
+        let token = match &minted.claims {
+            Claims::Github(_) => self.secret(),
+            Claims::Circleci(claims) => {
+                let encode = |value: serde_json::Value| URL_SAFE_NO_PAD.encode(value.to_string());
+                format!(
+                    "{}.{}.{}",
+                    encode(json!({ "alg": "none", "typ": "JWT" })),
+                    encode(claims.payload(audience)),
+                    self.secret()
+                )
+            }
+        };
         self.minted.insert(token.clone(), minted);
         Response::json(200, &json!({ "value": token }))
     }

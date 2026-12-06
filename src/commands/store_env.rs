@@ -1,13 +1,15 @@
-//! The pass-record store as a GitHub Actions job sees it: the run's identity from GitHub's
-//! environment, and the store's auth. The HTTP store takes the job's OIDC token (or, without
+//! The pass-record store as a GitHub Actions or CircleCI job sees it: the run's identity from
+//! the CI's environment, and the store's auth. On CircleCI (`CIRCLECI=true`), only the HTTP store,
+//! with the job's V3 OIDC token from `circleci run oidc get`; a fork build gets no token, so it
+//! neither reads nor records. The HTTP store takes the job's OIDC token (or, without
 //! one, the repository's id, for a fork pull request's tokenless read); an S3 bucket
 //! (`--store-url s3://<bucket>/<prefix>`) takes the key in `AWS_ACCESS_KEY_ID` and
 //! `AWS_SECRET_ACCESS_KEY`, which a fork's pull request doesn't get.
 
 use anyhow::{Context as _, Result, bail};
 use cigen::store::{
-    Auth, CALL_TIMEOUT, HttpStore, LOOKUP_DEADLINE, PassKey, PassStore, RunIdentity, S3Credentials,
-    S3Location, S3Store, github_oidc_token,
+    Auth, CALL_TIMEOUT, CIRCLECI_EVENT, HttpStore, LOOKUP_DEADLINE, PassKey, PassStore,
+    RunIdentity, S3Credentials, S3Location, S3Store, circleci_oidc_token, github_oidc_token,
 };
 use clap::Args;
 use std::time::{Duration, Instant};
@@ -37,8 +39,23 @@ fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
-/// The run, from `GITHUB_*` variables.
+/// Whether this is a CircleCI job.
+pub fn on_circleci() -> bool {
+    env("CIRCLECI") == "true"
+}
+
+/// The run, from `GITHUB_*` variables, or a CircleCI job's `CIRCLE_*` ones.
 pub fn run_identity() -> RunIdentity {
+    if on_circleci() {
+        return RunIdentity {
+            event: CIRCLECI_EVENT.to_string(),
+            git_ref: format!("refs/heads/{}", env("CIRCLE_BRANCH")),
+            sha: env("CIRCLE_SHA1"),
+            run_url: env("CIRCLE_BUILD_URL"),
+            run_attempt: 1,
+            cigen_version: env!("CARGO_PKG_VERSION").to_string(),
+        };
+    }
     let parts = [
         env("GITHUB_SERVER_URL"),
         env("GITHUB_REPOSITORY"),
@@ -105,6 +122,10 @@ pub fn token_store(url: &str, s3: &S3Args) -> Result<Option<Box<dyn PassStore>>>
     if let Some(location) = s3_location(url, s3)? {
         return s3_store(&location, LOOKUP_DEADLINE);
     }
+    if on_circleci() {
+        let token = circleci_oidc_token(CALL_TIMEOUT)?;
+        return Ok(Some(Box::new(HttpStore::new(url, Auth::Token(token)))));
+    }
     Ok(github_oidc_token(CALL_TIMEOUT)?
         .map(|token| Box::new(HttpStore::new(url, Auth::Token(token))) as Box<dyn PassStore>))
 }
@@ -122,6 +143,10 @@ pub fn store(url: &str, s3: &S3Args, deadline: Duration) -> Result<Option<Box<dy
         HttpStore::new(url, auth)
             .with_timeouts(CALL_TIMEOUT, deadline.saturating_sub(start.elapsed()))
     };
+    if on_circleci() {
+        let token = circleci_oidc_token(CALL_TIMEOUT.min(deadline))?;
+        return Ok(Some(Box::new(http(Auth::Token(token)))));
+    }
     if let Some(token) = github_oidc_token(CALL_TIMEOUT)? {
         return Ok(Some(Box::new(http(Auth::Token(token)))));
     }
