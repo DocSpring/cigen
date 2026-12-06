@@ -478,11 +478,27 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
 
+## Artifacts between jobs
+
+A job that skips its steps uploads no artifacts. Under `skip: in_job` each job checks its own pass, so a job that
+passed before skips its steps even when a job that needs it runs, and that job's `actions/download-artifact` finds
+nothing. Under [`skip: planner`](#the-planner) the planner runs every job a running job needs, so a job that downloads
+the artifacts of a job the planner plans gets them. A job the planner leaves out (a GitHub `strategy.matrix`, a Windows
+runner, an `if: always()`: `cigen plan` says why) checks its own pass in the job, as under `skip: in_job`.
+`cigen generate` warns about each job with an `actions/download-artifact` step and each
+job it needs, directly or through other jobs, that checks its own pass in the job:
+
+```text
+Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
+```
+
+It's a warning, not an error: a job can download an artifact it doesn't depend on.
+
 ## Jobs that need a job without inputs
 
 A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
 needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own
-`inputs` look. `cigen plan --local` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
+`inputs` look. `cigen plan` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give the needed job
 `inputs` to let both skip. `cigen generate` warns once for each such job, with how many jobs it keeps from skipping
 (code `no_inputs_need` in `--format json`):
 
@@ -496,6 +512,9 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 
 ## Limits today
 
+- **cigen sees only `actions/download-artifact`.** A job that fetches another job's artifacts some other way (a
+  script that runs `gh run download`, an API call) gets no [warning](#artifacts-between-jobs) under `skip: in_job`,
+  and finds nothing when that job skipped its steps. Use `skip: planner` for such a workflow.
 - **A skipped job still starts, without the planner.** By default, skipping happens step by step inside a running job,
   so it still takes a runner and a checkout. [`skip: planner`](#the-planner) avoids that, at the cost of one small job
   on the critical path (checkout, install and hashing) before any job starts.

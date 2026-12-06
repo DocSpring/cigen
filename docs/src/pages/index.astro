@@ -23,6 +23,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
 ---
 
 <Base
+  markdownPath="/index.md"
   title={HOME.title}
   description={HOME.description}
   jsonLd={[softwareApplication(Astro.site), webSite(Astro.site)]}

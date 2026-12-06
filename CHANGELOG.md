@@ -31,8 +31,13 @@ Each release's section is its GitHub release notes.
   refuse an approval upstream of an `after` job that the dependent doesn't need itself (`after_approval`), which
   would be left out with it and let the dependent run unapproved; an approval in `after` itself still holds the job
   back. The command `cigen explain` lists `after` jobs apart from needs, the plan says why one skipped while its
-  dependent ran, and `cigen replay` now follows the planner's closure: under `skip: planner` a passed job counts as
-  ran when a job that needs it runs (`ran_for`), unless it's in that job's `after` (`skipped_while`).
+  dependent ran, and `cigen replay` lets a job in a running job's `after` skip, and lists each job that ran for a job
+  that needs it (`ran_for`) and each that skipped while a job with it in its `after` ran (`skipped_while`).
+- `cigen generate` warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`) when a job has an `actions/download-artifact` step and a
+  job it needs, directly or through other jobs, checks its own pass in the job (`skip: in_job`, or a job the planner
+  leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
+  it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
+  unseen.
 
 ### Install
 
@@ -41,6 +46,20 @@ Each release's section is its GitHub release notes.
 - Each script `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`, `record.sh`,
   `act-node.sh`) starts with `#!/bin/sh` and passes `shellcheck`, so a repository's shellcheck hook accepts them;
   exclude the generated files from formatters ([set up](https://cigen.dev/docs/setup/)).
+
+### Commands
+
+- `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
+  ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
+  counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
+  replay leaves out for its `if:`, which the planner plans whatever that `if:` says about the push: replay takes such
+  a job as never running, so never passing, and the planner runs it and its needs on every push. Replay estimates for
+  planner workflows drop to match.
+- `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
+  holds on every push (`github.event_name != 'pull_request'`, `!github.event.pull_request.head.repo.fork`). Before, it
+  left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell
+  (`github.actor`, a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is
+  read per instance, with the instance's values filled in.
 
 ### Config
 
@@ -51,6 +70,12 @@ Each release's section is its GitHub release notes.
   CircleCI, every other branch reads only, and the bucket's policy is the only boundary. A fork's pull request gets
   no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
   `refs/heads/` prefix is refused.
+
+### Docs
+
+- Blog posts, comparisons and case studies on [cigen.dev](https://cigen.dev) are served as Markdown too (add `.md` to
+  a page's address), as docs pages already were, and `/llms.txt` lists them. The docs build now fails when a page has
+  no Markdown copy.
 
 ## 0.2.1
 

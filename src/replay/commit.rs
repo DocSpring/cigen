@@ -1,10 +1,9 @@
 //! Replaying one commit: which workflows run, which jobs could skip at all, and each job's
 //! outcome.
 
-use super::closure::{Pending, planner, planner_closure};
 use super::model::{Outcome, PassStore};
 use super::report::{CommitResult, HashError, JobTotals};
-use super::{runs, triggers};
+use super::{planner, runs, triggers};
 use crate::hashing::{FileHasher, hash_job};
 use crate::schema::CigenConfig;
 use crate::skip_flow::{AlwaysRuns, SkipFlows};
@@ -36,6 +35,21 @@ pub(super) struct State {
     /// The cigen release replay models, when some Windows run couldn't install it (it has no
     /// Windows build)
     pub no_windows_release: Option<String>,
+    /// Why replay couldn't read a `skip: planner` workflow as the planner would, the first time
+    pub planner_unread: Option<String>,
+}
+
+/// One run of a job at the commit, before the planner's rule is applied.
+pub(super) struct Pending {
+    pub name: String,
+    pub entries: runs::Entries,
+    /// The run's outcome, or why it always runs
+    pub outcome: Result<Outcome, String>,
+    /// It runs in an image by tag, and `--assume-fixed-images` isn't on: every entry always runs
+    pub image_tags: bool,
+    /// Whether it counts. A job replay leaves out for its `if:` doesn't, but the planner still
+    /// plans it, so it can make the jobs it needs run.
+    pub counted: bool,
 }
 
 const UNRESOLVED: &str =
@@ -60,11 +74,11 @@ pub(super) fn replay_commit(
     // File digests are cached by path, so each commit starts a fresh cache.
     let mut files = FileHasher::new(None);
     let mut result = CommitResult::new(commit);
-    let left_out_jobs = runs::left_out_jobs(config);
+    let left_out = super::left_out::left_out(config, branch);
     let version = runs::modeled_version();
     let source = runs::CigenSource::of(config, &version);
-    let skip_flows = SkipFlows::new(config);
     let mut pending = Vec::new();
+    let skip_flows = SkipFlows::new(config);
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or("ci");
         state.seen_workflows.insert(workflow.to_string());
@@ -76,11 +90,16 @@ pub(super) fn replay_commit(
             state.left_out.entry(workflow.to_string()).or_insert(reason);
             continue;
         }
-        if let Some(reason) = left_out_jobs.get(id) {
+        if let Some(reason) = left_out.jobs.get(id) {
             state
                 .left_out_jobs
                 .entry(id.clone())
                 .or_insert_with(|| reason.clone());
+            let instances = runs::instances(config, id)
+                .unwrap_or_else(|_| vec![runs::Instance::whole(id, job)]);
+            for instance in instances {
+                pending.push(never_runs(instance, source));
+            }
             continue;
         }
         let eligible = skip_flows.of(id, "github");
@@ -93,6 +112,14 @@ pub(super) fn replay_commit(
             vec![runs::Instance::whole(id, job)]
         });
         for instance in instances {
+            if let Some(reason) = left_out.instances.get(&instance.name) {
+                state
+                    .left_out_jobs
+                    .entry(instance.name.clone())
+                    .or_insert_with(|| reason.clone());
+                pending.push(never_runs(instance, source));
+                continue;
+            }
             let name = instance.name;
             let entries = runs::entries(&instance.job, source);
             let mut image_tags = false;
@@ -136,42 +163,45 @@ pub(super) fn replay_commit(
             };
             pending.push(Pending {
                 name,
-                outcome,
                 entries,
+                outcome,
                 image_tags,
-                planner: planner(config, workflow),
+                counted: true,
             });
         }
     }
-    let ran_for = planner_closure(config, &mut pending);
-    for job in pending {
-        let Pending {
-            name,
-            outcome,
-            entries,
-            image_tags,
-            ..
-        } = job;
-        if let Some(dependents) = ran_for.ran_for.get(&name) {
-            state
-                .jobs
-                .entry(name.clone())
-                .or_default()
-                .ran_for
-                .extend(dependents.iter().cloned());
+    let mut closure = planner::Closure::default();
+    if let Err(error) = planner::run_needs(config, root, &mut pending, &mut closure) {
+        // Replay must never count a skip CI wouldn't make: without the planner's view, every run
+        // at this commit counts as ran.
+        for run in &mut pending {
+            if let Ok(Outcome::Skipped) = run.outcome {
+                run.outcome = Ok(Outcome::Ran);
+            }
         }
-        if let Some(dependents) = ran_for.skipped_while.get(&name) {
-            state
-                .jobs
-                .entry(name.clone())
-                .or_default()
-                .skipped_while
-                .extend(dependents.iter().cloned());
+        state.planner_unread.get_or_insert(error);
+    }
+    for Pending {
+        name,
+        entries,
+        outcome,
+        image_tags,
+        counted,
+    } in pending
+    {
+        if !counted {
+            continue;
         }
         if !entries.listed {
             state.unlisted_matrix.insert(name.clone());
         }
         let totals = state.jobs.entry(name.clone()).or_default();
+        if let Some(dependents) = closure.ran_for.get(&name) {
+            totals.ran_for.extend(dependents.iter().cloned());
+        }
+        if let Some(dependents) = closure.skipped_while.get(&name) {
+            totals.skipped_while.extend(dependents.iter().cloned());
+        }
         totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
         let can_skip = outcome.is_ok();
         match outcome {
@@ -186,7 +216,8 @@ pub(super) fn replay_commit(
                 result.ran.push(name);
             }
             Ok(Outcome::Skipped) => {
-                // A run that can't run the install job's cigen build can't skip.
+                // A run that can't run the install job's cigen build, or whose runner cigen
+                // can't resolve, can't skip.
                 let cant = entries.no_cigen + entries.unresolved;
                 totals.ran += cant;
                 totals.skipped += entries.count - cant;
@@ -217,4 +248,17 @@ pub(super) fn replay_commit(
         }
     }
     result
+}
+
+/// A run of a job left out for its `if:` ([`super::left_out`]): it isn't counted, and it never
+/// runs on a push, so it never records a pass; the planner runs it (GitHub then skips it for its
+/// `if:`), and so the jobs it needs, every time.
+fn never_runs(instance: runs::Instance, source: runs::CigenSource) -> Pending {
+    Pending {
+        entries: runs::entries(&instance.job, source),
+        name: instance.name,
+        outcome: Ok(Outcome::Ran),
+        image_tags: false,
+        counted: false,
+    }
 }

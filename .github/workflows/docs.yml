@@ -38,22 +38,28 @@ jobs:
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
-    - name: Setup pnpm
-      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-    - name: Setup Node.js
-      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      with:
+        package_json_file: docs/package.json
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
         cache: pnpm
         cache-dependency-path: docs/pnpm-lock.yaml
+        check-latest: true
         node-version: '24'
-    - name: Install site dependencies
-      run: pnpm --dir docs install --frozen-lockfile
+    - name: Install dependencies
+      run: cd docs && pnpm install --frozen-lockfile
+      shell: bash
     - name: Type-check the site
       run: pnpm --dir docs check
     - name: Build the site
       run: pnpm --dir docs build
     - name: Check titles, canonical URLs, social cards, JSON-LD and the sitemap
       run: pnpm --dir docs check:seo
+    - name: Check every page has a Markdown copy
+      run: pnpm --dir docs check:markdown
     - name: Check the site's links
       run: sh scripts/tool lychee --offline --include-fragments --root-dir "$PWD/docs/dist" --index-files index.html --no-progress docs/dist
     - name: Configure Pages

@@ -81,6 +81,8 @@ fn a_job_in_a_running_jobs_after_skips() {
         (1, 2, Value::Null, serde_json::json!(["build"]))
     );
     assert_eq!(job(&report, "build").0, 2);
+    // e2e ran each time for its own change, never for build.
+    assert_eq!(job(&report, "e2e"), (2, 1, Value::Null, Value::Null));
     let text = replay(&config, "text");
     assert!(
         text.contains(
