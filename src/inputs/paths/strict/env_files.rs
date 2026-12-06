@@ -71,7 +71,7 @@ pub(super) fn check(
         Some(("PATH", value)) => path_var::safe(value, false, rooted),
         // A program another one runs must be outside the project too.
         Some((name, value)) => {
-            wrappers::safe(name, value, rooted) && safe_assignment(assignment, sourced)
+            wrappers::exported_safe(name, value, rooted) && safe_assignment(assignment, sourced)
         }
         None => false,
     };

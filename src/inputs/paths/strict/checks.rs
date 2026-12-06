@@ -40,6 +40,18 @@ pub(super) const REFUSED: &[(&str, &str)] = &[
 /// one (`CDPATH=…`, `export HOME`, `read CDPATH`, `declare -n ref=CDPATH`) is refused.
 pub(super) const DIRECTORY_VARIABLES: &[&str] = &["CDPATH", "OLDPWD", "DIRSTACK", "HOME", "PWD"];
 
+/// Variables the runner sets that the grammar reads as fixed: where the workspace and the
+/// temporary directory are, and GitHub's files for outputs and the summary. A step that sets one
+/// (`GITHUB_OUTPUT=Makefile`) would turn a write cigen takes for harmless into any other.
+pub(super) const RUNNER_VARIABLES: &[&str] = &[
+    "GITHUB_WORKSPACE",
+    "RUNNER_TEMP",
+    "RUNNER_TOOL_CACHE",
+    "GITHUB_OUTPUT",
+    "GITHUB_STEP_SUMMARY",
+    "GITHUB_STATE",
+];
+
 /// Variables that change how a later script starts or runs: the files bash or sh runs before
 /// it (`BASH_ENV`, `ENV`), a command run before each prompt, and shell options and parsing.
 /// One set for a later step, through `$GITHUB_ENV` or `$BASH_ENV`, acts there.
@@ -100,6 +112,17 @@ pub(super) fn check_words(
             || wrappers::names_a_program(value);
         if changes_program {
             return Err(("a variable naming a program another one runs", at));
+        }
+        if RUNNER_VARIABLES.contains(&name) || RUNNER_VARIABLES.contains(&value) {
+            return Err(("a change to a variable the runner sets", at));
+        }
+        // GitHub's old workflow commands (`::add-path::`, `::set-env::`) change later steps the
+        // way `$GITHUB_PATH` and `$GITHUB_ENV` do, where a runner still allows them.
+        if text.contains("::add-path::") || text.contains("::set-env::") {
+            return Err((
+                "a workflow command that changes `PATH` or the environment",
+                at,
+            ));
         }
         if STARTUP_VARIABLES.contains(&name) || STARTUP_VARIABLES.contains(&value) {
             return Err((

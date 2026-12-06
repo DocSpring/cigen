@@ -170,6 +170,7 @@ impl Parser<'_> {
                 return Err(("a quoted command that changes directory", at));
             }
             // Only assignments or redirections
+            self.check_exports(&words, at)?;
             self.record_written(None, &[], &redirects);
             self.moves.push(Move::Command);
             return Ok(());
@@ -224,8 +225,12 @@ impl Parser<'_> {
         if context == Context::Piped && !programs::reads_piped(&name, rest) {
             return Err(("a command after a pipe that may run what it reads", at));
         }
+        self.check_exports(&words, at)?;
         if let Some(why) = self.after_unseen_write(&name) {
             return Err((why, at));
+        }
+        if self.calls_after_write(&name) {
+            return Err(("a function called after a write it may run", at));
         }
         if self.runs_written(&name, rest, &redirects) {
             return Err((

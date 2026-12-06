@@ -10,6 +10,7 @@ mod checks;
 mod compound;
 mod env_files;
 mod expansions;
+mod exports;
 mod lex;
 mod path_var;
 mod programs;
@@ -22,7 +23,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
-pub(in crate::inputs) use wrappers::safe as wrapper_safe;
+pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
@@ -106,6 +107,8 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         rules,
         written: Vec::new(),
         unseen_write: None,
+        functions: Vec::new(),
+        path_values: Vec::new(),
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -154,6 +157,12 @@ struct Parser<'a> {
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<&'static str>,
+    /// Functions the step defines, with how much it had written by then (`written`'s length,
+    /// `unseen_write`): one called after a later write may run what it wrote.
+    functions: Vec<(String, usize, Option<&'static str>)>,
+    /// Variables the step set, unexported, to a file that may be in the checkout (`exports`):
+    /// exporting one later is refused.
+    path_values: Vec<String>,
 }
 
 impl Parser<'_> {

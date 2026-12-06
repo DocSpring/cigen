@@ -46,23 +46,64 @@ const CONFIG_FILES: &[&str] = &[
     "tox.ini",
     "conftest.py",
     ".env",
+    ".envrc",
+    "Gemfile",
+    "mise.toml",
+    ".mise.toml",
+    ".tool-versions",
+    ".pnpmfile.cjs",
+    ".gitattributes",
 ];
 
+/// Directories whose files configure a program: git's (`.git/config`, `.git/hooks/*`), cargo's,
+/// bundler's, and the tools that read `.config/`.
+const CONFIG_DIRECTORIES: &[&str] = &[".git", ".cargo", ".bundle", ".config", ".husky"];
+
 /// Whether writing `path` changes what a program runs without the step naming it again: a
-/// [`CONFIG_FILES`] name, or cargo's configuration (`.cargo/config.toml`, `.cargo/config`).
+/// [`CONFIG_FILES`] name, or a file in one of [`CONFIG_DIRECTORIES`].
 fn configures_a_program(path: &str) -> bool {
-    let name = file_name(path);
-    CONFIG_FILES.contains(&name)
-        || (matches!(name, "config" | "config.toml") && path.contains(".cargo/"))
+    CONFIG_FILES.contains(&file_name(path))
+        || path
+            .split('/')
+            .rev()
+            .skip(1)
+            .any(|directory| CONFIG_DIRECTORIES.contains(&directory))
 }
 
-/// A target whose file is GitHub's or one `env_files` reads: no script runs from it.
+/// GitHub's files for a step's outputs and summary, and the ones `env_files` reads.
+const RUNNER_FILES: &[&str] = &["GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_STATE"];
+
+/// A target whose file is GitHub's or one `env_files` reads, quoted or not (bash never splits
+/// a redirection's target): no script runs from it. The grammar refuses a step that sets one
+/// of these variables (`checks.rs`).
 fn runner_target(word: &Word) -> bool {
+    let text = word.text.trim_matches('"');
     runner_file(word)
-        || ENV_FILES.iter().any(|name| {
-            let text = word.text.trim_matches('"');
-            text == format!("${name}") || text == format!("${{{name}}}")
-        })
+        || RUNNER_FILES
+            .iter()
+            .chain(ENV_FILES)
+            .any(|name| text == format!("${name}") || text == format!("${{{name}}}"))
+}
+
+/// `path`'s parts, with `.` and empty ones dropped and each `..` taking the one before it;
+/// None when a `..` would leave where the path starts.
+fn normalised(path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// Whether `text` has nothing left to expand or match.
+fn plain(text: &str) -> bool {
+    !text.contains(['$', '`', '*', '?', '[', '{', '~', '\\'])
 }
 
 /// The last part of a path, without a leading `./`.
@@ -116,17 +157,42 @@ impl Parser<'_> {
         self.written.extend(written);
     }
 
-    /// The path a write's target `text` (`word`'s, or the part of it after `of=`) names: as
-    /// written, or, when it expands, the rest of a path from the workspace root with nothing more
-    /// to expand. None for one cigen can't name.
+    /// The path a write's target `text` (`word`'s, or the part of it after `of=`) names, when
+    /// cigen can name it: a path in the project (from the workspace root, or relative, without
+    /// leaving it), a device, a file in a temporary directory (`/tmp`, `$RUNNER_TEMP`), or one
+    /// directly in the home directory that isn't a dotfile (`$HOME/out.log`). None for any other
+    /// target: one cigen can't see, or an absolute or home path where a program may look for
+    /// itself or its configuration (`/home/runner/.cargo/bin/rustfmt`, `~/.gitconfig`).
     fn named(&self, word: &Word, text: &str) -> Option<String> {
         let text = text.trim_matches(['"', '\'']);
-        if !word.expands {
+        if text.starts_with("/dev/") && plain(text) {
             return Some(text.to_string());
         }
         let rooted = self.rules.rooted(text);
-        let rest = rooted.strip_prefix(ROOT)?.trim_start_matches('/');
-        (!rest.contains(['$', '`', '*', '?', '[', '{', '~'])).then(|| rest.to_string())
+        if let Some(rest) = rooted.strip_prefix(ROOT) {
+            return plain(rest).then(|| normalised(rest)).flatten();
+        }
+        let home = ["~/", "$HOME/", "${HOME}/"]
+            .iter()
+            .find_map(|home| text.strip_prefix(home));
+        if let Some(rest) = home {
+            let name = normalised(rest)?;
+            let in_home = !name.contains('/') && !name.starts_with('.') && !name.is_empty();
+            return (plain(rest) && in_home).then(|| format!("~/{name}"));
+        }
+        let temporary = ["$RUNNER_TEMP/", "${RUNNER_TEMP}/", "/tmp/"]
+            .iter()
+            .find_map(|temp| text.strip_prefix(temp).map(|rest| (temp, rest)));
+        if let Some((temp, rest)) = temporary {
+            return plain(rest)
+                .then(|| normalised(rest))
+                .flatten()
+                .map(|rest| format!("{temp}{rest}"));
+        }
+        if word.expands || text.starts_with('/') || !plain(text) {
+            return None;
+        }
+        normalised(text)
     }
 
     /// The write cigen can't follow that keeps the command `name` from coming after it: any
@@ -134,6 +200,13 @@ impl Parser<'_> {
     pub(super) fn after_unseen_write(&self, name: &str) -> Option<&'static str> {
         self.unseen_write
             .filter(|_| !expansions::reads_without_running(name))
+    }
+
+    /// Whether `name` is a function the step defined before a write it made since.
+    pub(super) fn calls_after_write(&self, name: &str) -> bool {
+        self.functions.iter().any(|(function, written, unseen)| {
+            function == name && (self.written.len() > *written || self.unseen_write != *unseen)
+        })
     }
 
     /// Whether the command `name` with `args` and `redirects` names a file the step wrote, other

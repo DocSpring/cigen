@@ -77,6 +77,10 @@ fn entry(part: &str, rooted: &dyn Fn(&str) -> String) -> bool {
             if under_home && components.get(2).is_some_and(|dir| is_work(dir)) {
                 return false;
             }
+            // `/root/work`: the same, for a runner that runs as root.
+            if root == "root" && components.get(1).is_some_and(|dir| is_work(dir)) {
+                return false;
+            }
             part
         }
         None => return false,
@@ -157,6 +161,8 @@ mod tests {
             "/github/workspace/tools:$PATH",
             "/builds/x/tools:$PATH",
             "//home/runner/work/x/x/tools:$PATH",
+            "/root/work/x/x/tools:$PATH",
+            "/root//WORK/x/x/tools:$PATH",
         ] {
             assert!(!safe(value, false, &rooted), "{value}");
         }

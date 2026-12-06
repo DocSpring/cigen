@@ -1217,11 +1217,17 @@ What the code does today, checked against the code in December 2026. Where cigen
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, a change to `PATH` or a
    `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
    home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
-   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), a variable that makes a program run another one set to
-   anything but a program by name or one outside the checkout, or named without a value (`strict/wrappers.rs`:
-   `RUSTC_WRAPPER`, `CC`, `CARGO_TARGET_<triple>_RUNNER`, `RUSTFLAGS`, `GOFLAGS` and others; in `$GITHUB_ENV` and
-   `env:` too), any command but one that runs nothing or a filter after a write to a target cigen can't name or to a
-   file a program reads unnamed (`Makefile`, `.cargo/config.toml`, `go.mod`, `package.json`: `strict/written.rs`), a
+   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::`, a change to a
+   variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
+   run another one or load files set to anything but a program by name or a path outside the checkout, or named without
+   a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
+   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
+   `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
+   `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
+   checkout, any command but one that runs nothing or a filter after a write to a target cigen can't name (it expands,
+   leaves the project, is absolute outside `/tmp`, or is a home dotfile or subdirectory) or to a file a program reads
+   unnamed (`Makefile`, `.cargo/`, `.git/`, `go.mod`, `package.json`, `Gemfile`: `strict/written.rs`; loops and
+   functions are read again with their writes known, and a function defined before a write isn't called after it), a
    program that runs what it's
    given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
    `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
@@ -1252,8 +1258,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    hashed. A `cd` in a script the step runs isn't seen, nor a command that runs in another directory through its own
    option (`sudo -D`, `Start-Process -WorkingDirectory`), nor inline interpreter code that builds a script's path
    (`python3 -c "os.system('sh tools/' + 'x.sh')"`, `node -e`, `perl -e`), nor a file one step writes and a later step
-   runs, nor a variable cigen doesn't list that makes a program run a script (`NODE_OPTIONS`, `PYTHONSTARTUP`), nor a
-   source file the step writes and then builds, nor a `PATH` directory that's a symbolic link into the checkout, and a
+   runs (a configuration file one step writes for a later step's program included), nor a variable cigen doesn't list
+   that names a script without a script's extension (`TOOL=tools/check`), nor a source file the step writes and then
+   builds, nor a `PATH` directory that's a symbolic link into the checkout or a self-hosted runner's work directory
+   under a name other than `_work`, and a
    `cd` through a symbolic link is followed by
    name, not to where the link points (a `..` after one is unplaced, but a link the job creates itself isn't seen).
    Image tags (`rust:latest`) resolve to the digest their registry gives when the job hashes

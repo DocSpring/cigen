@@ -6,16 +6,30 @@ use crate::inputs::paths::{self, Place, ROOT, Shell, unquote};
 use crate::schema::Job;
 
 /// Variables that change what a step's shell runs before its script (`BASH_ENV`, `ENV`), where
-/// `cd` goes, or which program a command word runs (`PATH`): set in an `env:`, they make the job
-/// unplaced.
+/// `cd` goes, or which program a command word runs (`PATH`), and the runner's own (the
+/// workspace, its output files), which the grammar reads as fixed: set in an `env:`, they make the
+/// job unplaced.
 const SHELL_VARIABLES: &[&str] = &[
-    "BASH_ENV", "ENV", "CDPATH", "OLDPWD", "DIRSTACK", "HOME", "PWD", "PATH",
+    "BASH_ENV",
+    "ENV",
+    "CDPATH",
+    "OLDPWD",
+    "DIRSTACK",
+    "HOME",
+    "PWD",
+    "PATH",
+    "GITHUB_WORKSPACE",
+    "RUNNER_TEMP",
+    "RUNNER_TOOL_CACHE",
+    "GITHUB_OUTPUT",
+    "GITHUB_STEP_SUMMARY",
+    "GITHUB_STATE",
 ];
 
 impl Walk<'_> {
     /// Notes the job as unplaced for each of `vars` (an `env:` block's names and values, None
-    /// for one that isn't a string) that its shell reads, or that names a program another
-    /// program runs (`RUSTC_WRAPPER`) set to one that may be in the project.
+    /// for one that isn't a string) that its shell reads, or that a program reads and that may
+    /// name a file in the project (`RUSTC_WRAPPER: tools/x.sh`, `NODE_OPTIONS: --require ./x.js`).
     pub(super) fn env_vars<'k>(
         &mut self,
         vars: impl IntoIterator<Item = (&'k str, Option<&'k str>)>,
@@ -27,7 +41,7 @@ impl Walk<'_> {
             let rooted = |text: &str| self.rules.rooted(text);
             if !paths::wrapper_safe(key, value.unwrap_or(""), &rooted) {
                 self.unplaced.insert(format!(
-                    "`{key}`, a program another one runs, set in an `env:`"
+                    "`{key}`, a program another one runs or a file that may be in the checkout, set in an `env:`"
                 ));
             }
         }

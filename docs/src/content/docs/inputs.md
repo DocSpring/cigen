@@ -215,13 +215,24 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   directory), whether the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
   (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
   lets a bare command name run a script. A `work` directory under a home directory (where GitHub's runners check out)
-  and a self-hosted runner's `_work` are refused however they're written (`$HOME/work/…`, `/home/runner//work/…`). A
-  variable that makes a program run another one (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CARGO_TARGET_<triple>_RUNNER` or
-  `_LINKER`, `CARGO_HOME`, and flags such as `RUSTFLAGS` and `GOFLAGS=-toolexec=…`) may name only a program by name or
-  one outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`): `RUSTC_WRAPPER=sccache` is
-  read, `RUSTC_WRAPPER=$W/check.sh` isn't. After a write to a file cigen can't name (`> "$T"`; `$GITHUB_OUTPUT` and its
-  kin are fine) or to one a program reads without being told (a `Makefile`, `.cargo/config.toml`, `Cargo.toml`,
-  `go.mod`, `package.json` and the like), only a command that runs nothing or a filter may follow. Anything outside the allow-list makes the job always run: a here-doc or a
+  and a self-hosted runner's `_work` (or `/root/work`) are refused however they're written (`$HOME/work/…`,
+  `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
+  program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
+  `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
+  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `MAKEFILES`, `LD_PRELOAD` and `PYTHONPATH`; flags such as
+  `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; and `GIT_CONFIG_*`) may name only a
+  program by name or a path outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`):
+  `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and `RUSTFLAGS=@args` aren't. Any other
+  variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for one command) may not name a
+  script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`, `X=$W/x.js`); a directory there
+  (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A step that sets `$GITHUB_WORKSPACE`, `$RUNNER_TEMP` or GitHub's output
+  files is refused. After a write to a file cigen can't name (`> "$T"`, a path that leaves the project, an absolute path
+  outside `/tmp`, a dotfile or subdirectory of the home directory) or to one a program reads without being told (a
+  `Makefile`, `.cargo/config.toml`, `.git/config`, `.git/hooks/*`, `Cargo.toml`, `go.mod`, `package.json`, `Gemfile`,
+  `mise.toml` and the like), only a command that runs nothing or a filter may follow. `$GITHUB_OUTPUT` and its kin,
+  quoted or not, a path in the project, `/tmp`, `$RUNNER_TEMP` and a file directly in `$HOME` are fine. A loop or a
+  function that writes a file is read again with that write known, as its next pass runs after it, and a function
+  defined before a write can't be called after it. Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
   command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
@@ -299,8 +310,11 @@ aren't, hashing fails, naming the submodule and saying to check it out.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
   `node -e`, `perl -e`) isn't seen, nor a file one step writes and a later step runs. Put such logic in a script file
   the step names.
-- A program can still run a script through a variable cigen doesn't list (`NODE_OPTIONS`, `PYTHONSTARTUP`) or a source
-  file the step writes and then builds, and a `PATH` directory that's a symbolic link into the checkout isn't seen.
+- A program can still run a script through a variable cigen doesn't list whose value names it without a script's
+  extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
+  writes and a later step's program reads is a file one step writes and a later step runs (above). A `PATH` directory
+  that's a symbolic link into the checkout, and a self-hosted runner's work directory under a name other than `_work`,
+  aren't seen.
 - A command that runs something in another directory through its own option (`sudo -D`, PowerShell's
   `Start-Process -WorkingDirectory`; only `env -C`, `make -C`, `git -C`, `pnpm -C` and `docker run -w` are handled)
   isn't seen. Declare the files it uses in `inputs`.

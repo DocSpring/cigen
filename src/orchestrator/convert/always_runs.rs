@@ -20,8 +20,20 @@ const ADVICE: &[(&str, &str)] = &[
         "Set it to a program by name (`RUSTC_WRAPPER=sccache`) or one outside the checkout: a program cargo, go or a compiler runs from the project is a script cigen can't see named. Run a project script by its path in the step instead.",
     ),
     (
+        "set to a file that may be in the checkout",
+        "Run the file by its path in the step instead of handing it to a program through a variable (`--require ./x.js`, `$W/x`): cigen can't see what the program loads.",
+    ),
+    (
+        "a function called after a write",
+        "Write the files before defining the function, or name what the function runs literally in it.",
+    ),
+    (
+        "a change to a variable the runner sets",
+        "Use your own variable name: cigen reads `$GITHUB_WORKSPACE`, `$RUNNER_TEMP` and GitHub's output files as the runner sets them.",
+    ),
+    (
         "a write to a file cigen can't name",
-        "Write to a literal path, or to `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`: cigen can't tell what runs a file whose name it can't see.",
+        "Write to a path in the project, `/tmp`, `$RUNNER_TEMP`, a file directly in `$HOME`, or `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`: cigen can't tell what runs a file whose name it can't see, or a program it may replace.",
     ),
     (
         "a write to a file a program reads unnamed",
@@ -136,7 +148,7 @@ mod tests {
             "Name each script literally (`sh tools/check.sh`), or move the logic into a script file the step names.",
             "Write each directory as a path in the project, or as `${{ github.workspace }}/<path>`",
             "Set it to a program by name",
-            "Write to a literal path",
+            "Write to a path in the project",
             "Commit the file instead",
         ] {
             assert!(warning.contains(advice), "{advice}: {warning}");
