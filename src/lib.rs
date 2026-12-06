@@ -3,6 +3,7 @@ pub mod config;
 pub mod generated;
 pub mod git;
 pub mod github_events;
+pub mod github_expr;
 pub mod hashing;
 pub mod inputs;
 pub mod modules;

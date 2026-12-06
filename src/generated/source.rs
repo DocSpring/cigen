@@ -28,24 +28,21 @@ pub fn source(config_path: &Path, output_dir: &Path) -> Result<String> {
     Ok(parts.join("/"))
 }
 
-/// `path` resolved through symlinks: its nearest existing ancestor canonicalized, with the
-/// parts that don't exist yet (an output directory `generate` will create) after it.
+/// `path` resolved through symlinks, as the OS resolves it: the longest part of it that exists
+/// is canonicalized as given (so `ln/..` is the parent of where `ln` points, not the directory
+/// holding `ln`), and the parts after it, which don't exist yet (an output directory `generate`
+/// will create), follow with `.` and `..` resolved as text: no symlink can be among them.
 fn canonical(path: &Path) -> Result<PathBuf> {
-    let absolute = normalize(&std::path::absolute(path)?);
-    let mut existing = absolute.as_path();
-    let mut rest = Vec::new();
-    loop {
+    let absolute = std::path::absolute(path)?;
+    let parts: Vec<Component> = absolute.components().collect();
+    for split in (1..=parts.len()).rev() {
+        let existing: PathBuf = parts[..split].iter().collect();
         if let Ok(real) = existing.canonicalize() {
-            let mut full = real;
-            full.extend(rest.iter().rev());
-            return Ok(full);
+            let rest: PathBuf = parts[split..].iter().collect();
+            return Ok(normalize(&real.join(rest)));
         }
-        let Some(parent) = existing.parent() else {
-            return Ok(absolute);
-        };
-        rest.push(existing.file_name().unwrap_or_default().to_os_string());
-        existing = parent;
     }
+    Ok(normalize(&absolute))
 }
 
 /// `path` with `.` and `..` resolved without touching the filesystem.

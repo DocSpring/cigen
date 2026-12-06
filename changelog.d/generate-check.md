@@ -6,8 +6,10 @@
   CircleCI configs now start with the same header as GitHub workflows, so regenerating changes their first lines.
 - A generated file's `# Source:` line names the config by its path from the output directory, resolved through
   symlinks, so a config generated into another directory (`--config app/.cigen --output .`) now writes
-  `# Source: app/.cigen`, and one outside it `# Source: ../<path>`. Where several configs share one output directory,
-  regenerate each of them once after upgrading.
+  `# Source: app/.cigen`, and one outside it `# Source: ../<path>`. Earlier versions wrote the bare file name
+  (`# Source: .cigen`) for every config, so where several configs share one output directory, regenerate the other
+  configs first (`cigen generate --config app/.cigen --output .`), then the root one: run first, the root config takes
+  their workflows for its own and removes them, and a root `cigen generate --check` fails until they're regenerated.
 
 ### Commands
 

@@ -244,6 +244,26 @@ fn a_directory_reached_through_a_symlink_gives_the_same_source() {
     );
 }
 
+/// `ln/..` is where the OS takes it: the parent of `ln`'s target, not the directory holding `ln`.
+#[cfg(unix)]
+#[test]
+fn a_parent_after_a_symlink_is_the_targets_parent() {
+    let (dir, write) = tree();
+    write("a/.cigen/config.yml", "");
+    write("a/deep/x", "");
+    write("b/.cigen/config.yml", "");
+    let root = dir.path();
+    std::os::unix::fs::symlink(root.join("a/deep"), root.join("b/ln")).unwrap();
+    let a = root.join("a");
+    assert_eq!(source(&root.join("b/ln/../.cigen"), &a).unwrap(), ".cigen");
+    assert_eq!(source(&root.join("b/.cigen"), &a).unwrap(), "../b/.cigen");
+    // An output directory not made yet, under the link: `b/ln/../new` is `a/new`.
+    assert_eq!(
+        source(&a.join(".cigen"), &root.join("b/ln/../new")).unwrap(),
+        "../.cigen"
+    );
+}
+
 #[test]
 fn removing_a_script_removes_the_directories_it_left_empty() {
     let (dir, write) = tree();

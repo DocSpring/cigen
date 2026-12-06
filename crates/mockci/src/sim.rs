@@ -4,6 +4,7 @@
 
 use crate::db::Db;
 use crate::event::Event;
+use crate::expr::Value;
 use crate::interrupt::{Interrupt, Interruption};
 use crate::oidc::OidcProvider;
 use crate::report::{Outcome, RunOrigin, RunReport};
@@ -28,9 +29,15 @@ pub struct Simulator {
     /// Actions that fail after exporting these variables.
     pub(crate) failing_stubs: BTreeMap<String, BTreeMap<String, String>>,
     pub(crate) secrets: BTreeMap<String, String>,
+    /// The repository's variables (`vars.*`), which every run sees, a fork's pull request's
+    /// included.
+    pub(crate) vars: BTreeMap<String, String>,
     /// Each environment's secrets, by environment name: a job that names the environment sees
     /// them in place of repository secrets of the same name.
     pub(crate) environment_secrets: BTreeMap<String, BTreeMap<String, String>>,
+    /// Each environment's variables, by environment name: a job that names the environment sees
+    /// them in `vars` in place of repository variables of the same name.
+    pub(crate) environment_vars: BTreeMap<String, BTreeMap<String, String>>,
     /// Each environment's deployment branches, by environment name: a job on any other ref is
     /// refused. An environment without them takes every ref.
     pub(crate) environment_branches: BTreeMap<String, Vec<String>>,
@@ -74,7 +81,9 @@ impl Simulator {
             stubs: BTreeMap::new(),
             failing_stubs: BTreeMap::new(),
             secrets: BTreeMap::new(),
+            vars: BTreeMap::new(),
             environment_secrets: BTreeMap::new(),
+            environment_vars: BTreeMap::new(),
             environment_branches: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
@@ -131,6 +140,35 @@ impl Simulator {
         std::fs::write(&path, format!("#!/bin/sh\n{script}"))?;
         crate::make_executable(&path)?;
         Ok(self)
+    }
+
+    /// A repository variable, `vars.<name>` in every job's expressions.
+    pub fn var(&mut self, name: &str, value: &str) -> &mut Self {
+        self.vars.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// The `vars` context of a job in `environment` (none: the repository's variables), whose
+    /// variables replace the repository's of the same name, as on GitHub.
+    pub(crate) fn vars_context(&self, environment: Option<&str>) -> Value {
+        let mut vars = self.vars.clone();
+        if let Some(own) = environment.and_then(|name| self.environment_vars.get(name)) {
+            vars.extend(own.clone());
+        }
+        Value::object(
+            vars.into_iter()
+                .map(|(name, value)| (name, Value::string(value))),
+        )
+    }
+
+    /// An environment's variable: a job that names `environment` sees it as `vars.<name>`, in
+    /// place of a repository variable of the same name, in its steps and its `runs-on`.
+    pub fn environment_var(&mut self, environment: &str, name: &str, value: &str) -> &mut Self {
+        self.environment_vars
+            .entry(environment.to_string())
+            .or_default()
+            .insert(name.to_string(), value.to_string());
+        self
     }
 
     pub fn secret(&mut self, name: &str, value: &str) -> &mut Self {

@@ -15,7 +15,27 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   workflow runs on pull requests, on pushes to `main`, and on merge groups (see
   [merge queues](/docs/skipping/#merge-queues)).
 - Each job gets `runs-on` from its `image`, or runs in a container on `ubuntu-latest` (see [jobs](/docs/jobs/#image)).
-- Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`.
+- Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`, with
+  `persist-credentials: false` unless `checkout:` sets it: the job's `GITHUB_TOKEN` isn't left in `.git/config` for
+  its later steps, which security linters such as zizmor flag (`artipacked`). The planner's checkout drops it too. A
+  job whose own steps run authenticated git against the remote after the checkout (a `git push` of tags or commits,
+  fetching private submodules, a `git fetch` of other branches) fails without it, so it keeps the token with
+  `persist-credentials: true` in its `checkout:`:
+
+  ```yaml
+  # cigen.yml
+  provider: github
+  workflows:
+    release:
+      jobs:
+        tag_release:
+          image: ubuntu-latest
+          checkout:
+            persist-credentials: true
+          steps:
+            - run: git tag "v$(cat VERSION)" && git push origin --tags
+  ```
+
 - Jobs with `inputs` get the [skip steps](/docs/skipping/), after a step that
   [installs cigen](/docs/skipping/#installing-cigen-on-the-runner).
 - A job's `github:` block is merged into the generated job unchanged. The top-level `github:` block is merged into every

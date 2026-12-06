@@ -23,11 +23,15 @@ jobs:
       hash_test: ${{ steps.hashes.outputs.hash_test }}
       node_releases_clippy: ${{ steps.hashes.outputs.node_releases_clippy }}
       rust_channels_clippy: ${{ steps.hashes.outputs.rust_channels_clippy }}
+      node_releases_lint: ${{ steps.hashes.outputs.node_releases_lint }}
+      rust_channels_lint: ${{ steps.hashes.outputs.rust_channels_lint }}
       node_releases_test: ${{ steps.hashes.outputs.node_releases_test }}
       rust_channels_test: ${{ steps.hashes.outputs.rust_channels_test }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -43,7 +47,7 @@ jobs:
         set -euo pipefail
         cigen plan --github-hashes \
           --github-job clippy:clippy=e43a61ef6b42ac51 \
-          --github-job lint:lint \
+          --github-job lint:lint=268379b2838b1aac \
           --github-job test:test=e43a61ef6b42ac51
       shell: bash
     - name: Look up clippy
@@ -106,6 +110,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -163,6 +169,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -250,6 +258,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -268,16 +278,33 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
+          --modules-digest 268379b2838b1aac \
           --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_lint }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_lint }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_lint }}
       shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
+      shell: bash
+    - name: Install pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        cache: pnpm
+        cache-dependency-path: pnpm-lock.yaml
+        check-latest: true
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '24' }}
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
       shell: bash
     - name: Spelling
       run: sh scripts/tool typos
@@ -285,11 +312,17 @@ jobs:
       run: sh scripts/tool actionlint
     - name: Changelog
       run: sh scripts/changelog check
+    - name: JavaScript
+      run: pnpm exec biome lint .github
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}
       run: |
-        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        fi
+      env:
+        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_lint != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
@@ -305,6 +338,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -341,6 +376,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -427,6 +464,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install protobuf compiler
       run: |
         set -euo pipefail

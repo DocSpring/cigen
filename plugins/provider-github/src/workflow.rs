@@ -1,7 +1,7 @@
 //! Renders a cigen config as GitHub Actions workflow files, one per workflow.
 use crate::context::Context as GenerationContext;
 use crate::job::{build_jobs_mapping, install_job};
-use crate::planner::{gate_job_name, plans_any};
+use crate::planner::{PLAN_JOB, declare_force_input, gate_job_name, plans_any};
 use crate::yaml::make_diagnostic;
 use anyhow::Context;
 use cigen::plugin::protocol::*;
@@ -138,10 +138,15 @@ pub(crate) fn render_workflow_file(
 
     let on_key = Value::String("on".into());
     if !workflow_map.contains_key(&on_key) {
-        workflow_map.insert(on_key, default_on_value());
+        workflow_map.insert(on_key.clone(), default_on_value());
     }
 
     let jobs_mapping = build_jobs_mapping(jobs, context, gate)?;
+    if jobs_mapping.contains_key(PLAN_JOB)
+        && let Some(on) = workflow_map.get_mut(&on_key)
+    {
+        declare_force_input(on);
+    }
     workflow_map.insert(Value::String("jobs".into()), Value::Mapping(jobs_mapping));
 
     // The core puts cigen's header in front (`cigen::generated::stamp`).
