@@ -92,6 +92,9 @@ error_codes! {
     UnusedPlanner,
     /// A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run
     InvalidWorkflowRunner,
+    /// A workflow `triggers:` that isn't valid: a bad filter pattern or cron, an empty list, or
+    /// one set with a GitHub `on:` or on a provider that doesn't render it
+    InvalidTriggers,
     /// A module that isn't in the registry
     UnknownModule,
     /// A module parameter the module doesn't take
@@ -163,6 +166,7 @@ mod tests {
         "invalid_planner_runner",
         "unused_planner",
         "invalid_workflow_runner",
+        "invalid_triggers",
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",

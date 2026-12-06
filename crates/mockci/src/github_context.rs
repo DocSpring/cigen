@@ -17,9 +17,11 @@ impl Event {
     ) -> Value {
         let ref_name = self.ref_name();
         let (head_ref, base_ref) = match self {
-            Event::Push { .. } | Event::MergeGroup { .. } | Event::OnBranch { .. } => {
-                (String::new(), String::new())
-            }
+            Event::Push { .. }
+            | Event::TagPush { .. }
+            | Event::Dispatch { .. }
+            | Event::MergeGroup { .. }
+            | Event::OnBranch { .. } => (String::new(), String::new()),
             Event::PullRequest { head, base, .. } | Event::PullRequestTarget { head, base, .. } => {
                 (head.clone(), base.clone())
             }
@@ -54,6 +56,17 @@ impl Event {
                             Value::object([("ref", Value::string(base.clone()))]),
                         ),
                     ]),
+                ),
+            ]),
+            Event::Dispatch { inputs, .. } => Value::object([
+                ("repository", repository),
+                (
+                    "inputs",
+                    Value::object(
+                        inputs
+                            .iter()
+                            .map(|(name, value)| (name.as_str(), Value::string(value.clone()))),
+                    ),
                 ),
             ]),
             _ => Value::object([("repository", repository)]),

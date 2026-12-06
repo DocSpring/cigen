@@ -540,7 +540,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     each of its instances the same way, folded in by instance name, so it reruns when any one of them does. Generated `cigen` commands pass `--config` only
     when the config isn't `cigen.yml` or `.cigen/`, and the workflow header names the config and the `cigen generate`
     command. A workflow without `on:` runs on `merge_group`, `pull_request` and pushes to `main`; a merge queue
-    waits for its required checks, which report only on `merge_group`. A scheduled run never skips, and still
+    waits for its required checks, which report only on `merge_group`. A workflow's `triggers:` (#36,
+    `src/config/triggers.rs`) is lowered into its `github:` block's `on:` when the config loads (an `on:` there too is
+    an error): `pushes` and `tags` to `push.branches`/`tags`, `pull_requests` to `pull_request` (with base branches)
+    and `merge_group`, `schedules` to `schedule` crons, `manual` to `workflow_dispatch`. Patterns are checked with
+    `crates/filterpattern`; CircleCI doesn't render `triggers:` yet, so a config that generates CircleCI with it is an
+    error. A `skip: planner` workflow whose triggers leave out pull requests gets a `gate_without_pull_requests`
+    warning from `validate` and `generate`. A scheduled run never skips, and still
     records its pass.
     - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
       Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
@@ -793,6 +799,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
   skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
   record.
+- `tests/workflow_triggers.rs`: `triggers:` rendered as GitHub's `on:`, run in mockci (with its tag push and
+  `workflow_dispatch` events): pushes and tags start runs only where the patterns select them, `!` included; a
+  scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under
+  changed triggers; bad triggers are `invalid_triggers` errors; the gate warning.
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
   `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
 - `tests/circleci_skip_scenarios.rs`: end-to-end skip tests on CircleCI, through mockci's CircleCI mode: an unchanged
