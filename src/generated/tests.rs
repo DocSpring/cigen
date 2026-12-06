@@ -1,5 +1,4 @@
 use super::{Mark, SCRIPT_MARKER, header, mark, orphans, remove, source, stamp};
-use std::path::Path;
 
 fn generated(source: &str) -> String {
     format!("{}name: CI\n", header(source, ""))
@@ -142,12 +141,29 @@ fn configs_sharing_a_directory_never_take_each_others_files() {
     assert_eq!(app.paths, [".github/workflows/app.yml"]);
 }
 
+#[cfg(unix)]
 #[test]
-fn a_file_cigen_writes_under_another_case_is_never_an_orphan() {
+fn another_case_is_the_same_file_only_when_the_filesystem_says_so() {
     let (dir, write) = tree();
     write(".github/workflows/CI.yml", &generated(".cigen"));
+    // On a case-sensitive filesystem, `ci.yml` is another file, and `CI.yml` an orphan.
+    let found = orphans(dir.path(), ".cigen", &[".github/workflows/ci.yml"]).unwrap();
+    assert_eq!(found.paths, [".github/workflows/CI.yml"]);
+    // Where both names reach one file (a case-insensitive filesystem; a hard link here), it's
+    // the file cigen writes.
+    let workflows = dir.path().join(".github/workflows");
+    std::fs::hard_link(workflows.join("CI.yml"), workflows.join("ci.yml")).unwrap();
     let found = orphans(dir.path(), ".cigen", &[".github/workflows/ci.yml"]).unwrap();
     assert!(found.paths.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_hand_edited_source_still_names_its_config() {
+    let edited = generated(".cigen").replace("# Source: .cigen\n", "# Source: ./.cigen  \n");
+    assert_eq!(
+        mark(".github/workflows/ci.yml", &edited),
+        Some(Mark::Config(".cigen".into()))
+    );
 }
 
 #[cfg(unix)]
@@ -195,21 +211,35 @@ fn nothing_behind_a_symlink_is_scanned() {
 
 #[test]
 fn the_source_is_the_configs_path_from_the_output_directory() {
-    let (dir, _) = tree();
+    let (dir, write) = tree();
+    write("ci/.cigen/config.yml", "");
+    write("ci/cigen.yml", "");
+    write(".cigen/config.yml", "");
     let root = dir.path();
     assert_eq!(source(&root.join(".cigen"), root).unwrap(), ".cigen");
     assert_eq!(source(&root.join("ci/.cigen"), root).unwrap(), "ci/.cigen");
-    // A config outside the output directory is named by its file name.
+    // Outside the output directory, which doesn't exist yet.
     assert_eq!(
-        source(&root.join("ci/cigen.yml"), &root.join("out")).unwrap(),
-        "cigen.yml"
+        source(&root.join("ci/cigen.yml"), &root.join("out/x")).unwrap(),
+        "../../ci/cigen.yml"
     );
     assert_eq!(
-        source(&root.join("./ci/../ci/x.yml"), &root.join(".")).unwrap(),
-        "ci/x.yml"
+        source(&root.join("./ci/../ci/cigen.yml"), &root.join(".")).unwrap(),
+        "ci/cigen.yml"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_reached_through_a_symlink_gives_the_same_source() {
+    let (dir, write) = tree();
+    write("repo/.cigen/config.yml", "");
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(dir.path().join("repo"), &link).unwrap();
+    let config = dir.path().join("repo/.cigen");
+    assert_eq!(source(&config, &link).unwrap(), ".cigen");
     assert_eq!(
-        source(Path::new(".cigen"), Path::new(".")).unwrap(),
+        source(&link.join(".cigen"), &dir.path().join("repo")).unwrap(),
         ".cigen"
     );
 }

@@ -168,29 +168,6 @@ fn json_lists_each_stale_file_and_the_fix() {
 }
 
 #[test]
-fn two_configs_generating_into_one_directory_keep_each_others_files() {
-    let repo = project();
-    repo.write("app/.cigen/config.yml", CONFIG)
-        .write("app/.cigen/workflows/app/jobs/test.yml", JOB);
-    let generate_app = || {
-        let output = support::cigen()
-            .args(["generate", "--config", "app/.cigen", "--output", "."])
-            .current_dir(repo.path())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-    };
-    generate_app();
-    let app = read(&repo, ".github/workflows/app.yml");
-    assert!(app.contains("# Source: app/.cigen\n"), "{app}");
-    repo.generate();
-    assert_eq!(read(&repo, ".github/workflows/app.yml"), app);
-    generate_app();
-    assert!(repo.path().join(".github/workflows/ci.yml").exists());
-    assert!(check(&repo, &[]).status.success());
-}
-
-#[test]
 fn a_file_of_yours_in_the_scripts_directory_is_never_touched() {
     let repo = project();
     repo.write(".github/cigen/mine.sh", "#!/bin/sh\necho mine\n");

@@ -17,11 +17,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   test; a provider plugin's error is `provider_error` with its own code in `provider_code`; any other failure is `error`). `generate --format json` prints `{files, removed, warnings}`, warnings
   coded through `src/report.rs`. `src/generated.rs` holds the header the core puts in front of every generated GitHub workflow and
   CircleCI config (`stamp`; the providers return them without it), naming the config by its path from the output
-  directory (`source`), and decides which files cigen owns (`mark`, `orphans`): a top-level
+  directory, through `..` when outside it, both resolved through symlinks (`source`, `src/generated/source.rs`), and decides which files cigen owns (`mark`, `orphans`): a top-level
   `.github/workflows/*.yml|yaml`, `.circleci/config.yml` or `main.yml` whose header names this config (a CRLF
   checkout included), and a file in `.github/cigen/` carrying the scripts' marker line, kept while another config's
-  workflow shares the directory. Orphans are found before anything is written, a rendered path differing only in case
-  is never one, and nothing behind a symlinked `.github`, `.github/cigen`, `.github/workflows` or `.circleci`, or a
+  workflow shares the directory. Orphans are found before anything is written; a rendered path differing only in case
+  is one only when it's another file on disk (not the same device and inode), and nothing behind a symlinked `.github`, `.github/cigen`, `.github/workflows` or `.circleci`, or a
   symlinked file, is scanned or removed (warning `symlink_not_followed`). `generate` removes each owned file it no
   longer writes (an orphan), then any directory under `.github/cigen/` that left empty, and lists them in `removed`.
   `generate --check` (`src/commands/generate/check.rs`) renders in memory, writes nothing, and exits 1 when a file is

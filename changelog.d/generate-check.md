@@ -4,9 +4,10 @@
   `.circleci/config.yml` or `main.yml` whose header names this config, and a script in `.github/cigen/` that carries
   cigen's marker line. A file without cigen's mark is never removed, and nothing behind a symlink is. Generated
   CircleCI configs now start with the same header as GitHub workflows, so regenerating changes their first lines.
-- A generated file's `# Source:` line names the config by its path from the output directory, so a config generated
-  into another directory (`--config app/.cigen --output .`) now writes `# Source: app/.cigen`. Where several configs
-  share one output directory, regenerate each of them once after upgrading.
+- A generated file's `# Source:` line names the config by its path from the output directory, resolved through
+  symlinks, so a config generated into another directory (`--config app/.cigen --output .`) now writes
+  `# Source: app/.cigen`, and one outside it `# Source: ../<path>`. Where several configs share one output directory,
+  regenerate each of them once after upgrading.
 
 ### Commands
 
