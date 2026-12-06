@@ -170,7 +170,8 @@ pub(super) fn replay_commit(
             });
         }
     }
-    if let Err(error) = planner::run_needs(config, root, &mut pending) {
+    let mut closure = planner::Closure::default();
+    if let Err(error) = planner::run_needs(config, root, &mut pending, &mut closure) {
         // Replay must never count a skip CI wouldn't make: without the planner's view, every run
         // at this commit counts as ran.
         for run in &mut pending {
@@ -195,6 +196,12 @@ pub(super) fn replay_commit(
             state.unlisted_matrix.insert(name.clone());
         }
         let totals = state.jobs.entry(name.clone()).or_default();
+        if let Some(dependents) = closure.ran_for.get(&name) {
+            totals.ran_for.extend(dependents.iter().cloned());
+        }
+        if let Some(dependents) = closure.skipped_while.get(&name) {
+            totals.skipped_while.extend(dependents.iter().cloned());
+        }
         totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
         let can_skip = outcome.is_ok();
         match outcome {

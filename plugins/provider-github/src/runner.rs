@@ -75,6 +75,10 @@ mod tests {
         use cigen::schema::RunnerOs::{Linux, Windows};
         assert_eq!(runner_oses(&job("windows-latest", &[])), [Some(Windows)]);
         assert_eq!(
+            runner_oses(&job("depot-windows-2025", &[])),
+            [Some(Windows)]
+        );
+        assert_eq!(
             runner_oses(&job("rust:latest", &[("runs-on", "windows-2022")])),
             [Some(Windows)]
         );
@@ -99,6 +103,11 @@ mod tests {
     fn runner_labels_become_runs_on_and_images_become_containers() {
         let (runs_on, container) = determine_runner("ubuntu-24.04");
         assert_eq!(runs_on, Some(Value::String("ubuntu-24.04".into())));
+        assert_eq!(container, None);
+
+        // A Depot label is a runner label, kept as written.
+        let (runs_on, container) = determine_runner("depot-windows-2025-8");
+        assert_eq!(runs_on, Some(Value::String("depot-windows-2025-8".into())));
         assert_eq!(container, None);
 
         let (runs_on, container) = determine_runner("ubuntu:24.04");

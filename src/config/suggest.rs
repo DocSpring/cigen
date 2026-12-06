@@ -38,22 +38,31 @@ pub fn explain(message: &str) -> Explained {
             key: None,
         };
     };
-    let suggestion = known_move(&key).map(str::to_string).or_else(|| {
-        let expected = expected_fields(message);
-        let candidates: Vec<&str> = expected.iter().map(String::as_str).collect();
-        match closest(&key, &candidates) {
-            Some(candidate) => Some(format!("did you mean `{candidate}`?")),
-            None if expected.is_empty() => None,
-            None => Some(format!(
-                "valid keys here: {}",
-                expected
-                    .iter()
-                    .map(|k| format!("`{k}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
-        }
-    });
+    let expected = expected_fields(message);
+    // A key written with `-` where this place spells it with `_` (`runs-on` under `planner:`)
+    // means that key, whatever the key means elsewhere.
+    let snake = key.replace('-', "_");
+    let respelt = expected
+        .iter()
+        .find(|field| **field == snake && snake != key)
+        .map(|field| format!("did you mean `{field}`?"));
+    let suggestion = respelt
+        .or_else(|| known_move(&key).map(str::to_string))
+        .or_else(|| {
+            let candidates: Vec<&str> = expected.iter().map(String::as_str).collect();
+            match closest(&key, &candidates) {
+                Some(candidate) => Some(format!("did you mean `{candidate}`?")),
+                None if expected.is_empty() => None,
+                None => Some(format!(
+                    "valid keys here: {}",
+                    expected
+                        .iter()
+                        .map(|k| format!("`{k}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+            }
+        });
     Explained {
         message: format!("unknown key `{key}`"),
         suggestion,

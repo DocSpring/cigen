@@ -97,13 +97,23 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         let name = expr::interpolate(name, &scope)?;
         state.environment = (!name.is_empty()).then_some(name);
     }
+    // An environment whose deployment branches leave out this run's ref fails the job before any
+    // step, `deployment: false` or not.
+    let error = state.environment.as_ref().and_then(|name| {
+        let branches = ctx.sim.environment_branches.get(name)?;
+        crate::environments::refusal(name, branches, &ctx.event.git_ref())
+    });
+    if error.is_some() {
+        state.environment = None;
+        state.failed = true;
+    }
     for (name, value) in workflow.env.iter().chain(&job.env) {
         let scope = state.scope(ctx, &github, needs, &BTreeMap::new());
         let value = expr::interpolate(value, &scope)?;
         state.env.insert(name.clone(), value);
     }
 
-    for step in &job.steps {
+    for step in job.steps.iter().filter(|_| error.is_none()) {
         run_step(ctx, job, step, &github, needs, &mut state)
             .with_context(|| format!("in step `{}` of job `{}`", step.display_name(), job.id))?;
     }
@@ -158,6 +168,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         outputs,
         cache_events: ctx.sim.db.cache_events(ctx.job_row)?,
         environment: state.environment.take(),
+        error,
     })
 }
 
