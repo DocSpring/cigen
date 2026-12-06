@@ -56,10 +56,14 @@ pub struct GithubPlanArgs {
     #[arg(long = "hit", value_name = "NAME=VALUE", conflicts_with = "store_url")]
     pub hits: Vec<String>,
 
-    /// Look the planned jobs up in the HTTP pass-record store at this base URL, instead of
-    /// taking `--hit`s. Needs each job's `--hash`
+    /// Look the planned jobs up in the pass-record store at this URL, instead of taking
+    /// `--hit`s: an HTTP store's base URL, or `s3://<bucket>/<prefix>` (with `--s3-region`).
+    /// Needs each job's `--hash`
     #[arg(long = "store-url", requires = "github_decide")]
     pub store_url: Option<String>,
+
+    #[command(flatten)]
+    pub s3: super::store_env::S3Args,
 
     /// A planned job's hash, `<name>=<hash>`, for `--store-url`
     #[arg(long = "hash", value_name = "NAME=HASH", requires = "store_url")]
@@ -245,7 +249,7 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         Some(url) => {
             let hashes: BTreeMap<String, String> =
                 pairs(&args.store_hashes, "hash")?.into_iter().collect();
-            store::store_hits(url, args.generation, &hashes)
+            store::store_hits(url, &args.s3, args.generation, &hashes)
         }
         None => pairs(&args.hits, "hit")?.into_iter().collect(),
     };

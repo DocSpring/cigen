@@ -76,7 +76,7 @@ fn pass_key(name: &str, hash: &str) -> String {
 }
 
 /// Quotes `value` for a POSIX shell when it holds anything but plain word characters.
-fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     let plain = !value.is_empty()
         && value
             .chars()
