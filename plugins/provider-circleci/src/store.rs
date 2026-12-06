@@ -8,8 +8,9 @@
 //!   toolchain check) writes its hash to
 //!   `/tmp/cigen/gate/<job>/pass/<workflow id>/<container>` and persists it, beside its gate
 //!   marker, unless its own token doesn't say `ssh-rerun: false` (a rerun with SSH, where anyone
-//!   could have changed what ran). It records nothing itself, so a job with `parallelism` needs no
-//!   recorder job.
+//!   could have changed what ran). That stops an accidental record, not a deliberate one: someone in
+//!   an SSH rerun can write the file themselves, as they could save to the cache. It records nothing
+//!   itself, so a job with `parallelism` needs no recorder job.
 //! - `cigen_gate` records each job whose containers all left the same hash in this workflow (a
 //!   rerun from failed is a new workflow, and the workspace it inherits keeps the old one's files
 //!   apart), with its own token, before it checks the markers. A file that isn't one hash is
@@ -69,7 +70,10 @@ for entry in $CIGEN_GATE_JOBS; do
   # Only this workflow's files: a rerun inherits the workspace of the workflow it reruns.
   pass="$dir/$job/pass/$CIRCLE_WORKFLOW_ID"
   [ -d "$pass" ] || continue
-  have=$(find "$pass" -maxdepth 1 -type f | wc -l | tr -d ' ')
+  have=0
+  for file in "$pass"/*; do
+    if [ -f "$file" ]; then have=$((have + 1)); fi
+  done
   [ "$have" = "$want" ] || continue
   hash=""
   for file in "$pass"/*; do

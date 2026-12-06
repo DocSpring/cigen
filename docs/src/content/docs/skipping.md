@@ -953,9 +953,11 @@ workflows:
   checkout and the config came from, so a pipeline is trusted only when both are the default branch of the project's
   own repository: a branch that edits its config to write `main`'s passes still gets its own branch in both, and a
   fork build is refused. Every pipeline of `main` is trusted, whatever started it (a push, a schedule, the API): it runs
-  `main`'s code under `main`'s config, and every pipeline value a job uses is in its hash. A job rerun with SSH may read
-  passes but never record one: each job hands its hash on only when its own token says `ssh-rerun: false`, and the
-  store refuses a record from a token that doesn't.
+  `main`'s code under `main`'s config, and every pipeline value a job uses is in its hash. A job rerun with SSH hands
+  on no pass: each job leaves its hash for the gate only when its own token says `ssh-rerun: false`, and the store
+  refuses a record from a token that doesn't. That stops an accidental record, not a deliberate one: someone working
+  in an SSH rerun on `main` can write the file the gate reads before the job persists it, and the gate records it with
+  its own token, as they could save a pass to the cache without a store.
 - Every job can get the same kind of token the gate records with (`circleci run oidc get`), so a job's own commands
   could record a pass, as they could save one to the cache without a store. The store still scopes it by the token, so
   only code that runs on `main` under `main`'s config can write a pass `main` trusts.

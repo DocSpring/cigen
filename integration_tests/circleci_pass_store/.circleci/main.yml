@@ -498,7 +498,10 @@ jobs:
             # Only this workflow's files: a rerun inherits the workspace of the workflow it reruns.
             pass="$dir/$job/pass/$CIRCLE_WORKFLOW_ID"
             [ -d "$pass" ] || continue
-            have=$(find "$pass" -maxdepth 1 -type f | wc -l | tr -d ' ')
+            have=0
+            for file in "$pass"/*; do
+              if [ -f "$file" ]; then have=$((have + 1)); fi
+            done
             [ "$have" = "$want" ] || continue
             hash=""
             for file in "$pass"/*; do
