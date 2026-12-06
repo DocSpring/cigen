@@ -4,7 +4,7 @@ use crate::context::{CircleciContext, JobVariant};
 use crate::heredoc::read_value;
 use crate::install::install_step;
 use crate::job::build_checkout_invocation;
-use crate::options::SelfCheckOptions;
+use crate::options::{ScheduledSignal, SelfCheckOptions};
 use crate::passes::{is_planned, lookup_step, pipeline_value_args, plan_job_arg};
 use crate::yaml::run_step;
 use anyhow::{Result, bail};
@@ -53,7 +53,7 @@ pub(crate) fn build_setup_job(
                 .map(|after| format!(" --after {}={after}", variant.variant_name))
         })
         .collect();
-    steps.push(plan_step(&after.concat()));
+    steps.push(plan_step(context.scheduled_signal, &after.concat()));
     steps.extend(build_continuation_steps(&context.raw_config)?);
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
@@ -107,14 +107,26 @@ cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan fail
     run_step("Hash jobs", &command, None)
 }
 
-/// Writes the config to continue with. `skip_cache` (or a failed plan) continues with every job.
-fn plan_step(after: &str) -> Value {
+/// Writes the config to continue with. `skip_cache`, a scheduled pipeline (which exists to catch
+/// what changed outside the inputs, so it never skips) or a failed plan continues with every job.
+fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
+    let scheduled = scheduled
+        .test()
+        .map(|test| {
+            format!(
+                "elif {test}; then
+  echo \"A scheduled pipeline, so every job runs\"
+  cp .circleci/main.yml .circleci/planned.yml
+"
+            )
+        })
+        .unwrap_or_default();
     let command = format!(
         r#"set -eu
 if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
-else
+{scheduled}else
   cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
     || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}
 fi

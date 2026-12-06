@@ -4,6 +4,7 @@
 use super::config::Config;
 use super::continuation::json_to_yaml;
 use super::params::{self, Values};
+use super::trigger::{self, CircleciIntegration};
 use crate::event::Event;
 use crate::sim::Simulator;
 use anyhow::Result;
@@ -17,7 +18,7 @@ pub fn branch(event: &Event) -> String {
         Event::Push { branch, .. } => branch.clone(),
         Event::PullRequest { head, .. } => head.clone(),
         Event::MergeGroup { .. } => event.ref_name(),
-        // `run_circleci` refuses these.
+        // A schedule (`OnBranch`); `run_circleci` refuses the rest.
         Event::OnBranch { branch, .. } | Event::PullRequestTarget { branch, .. } => branch.clone(),
     }
 }
@@ -73,6 +74,7 @@ pub fn pipeline_values(
     config: &Config,
     given: &serde_json::Map<String, serde_json::Value>,
     event: &Event,
+    integration: CircleciIntegration,
     id: &str,
 ) -> Result<(Values, BTreeMap<String, String>)> {
     let resolved = params::resolve(&config.parameters, &json_to_yaml(given)?, "the pipeline")?;
@@ -81,6 +83,7 @@ pub fn pipeline_values(
         ("pipeline.git.revision".to_string(), event.sha().to_string()),
         ("pipeline.id".to_string(), id.to_string()),
     ]);
+    values.extend(trigger::values(integration, event));
     for (name, value) in &resolved {
         values.insert(format!("pipeline.parameters.{name}"), value.clone());
     }

@@ -598,7 +598,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`), and continues with the config from
-    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter), passing the pipeline's
+    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter or in a scheduled pipeline,
+    told apart by the one pipeline value `circleci: { scheduled_pipeline_signal: ... }` names:
+    `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server; neither checked against real
+    CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing the pipeline's
     parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
     `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
     fails the step loudly (it's one argument to `jq`), so the pipeline doesn't continue. A job with `inputs` and
@@ -773,6 +776,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
+- `tests/circleci_scheduled_pipelines.rs`: a scheduled pipeline runs a job that passed and records its pass, and pushes
+  skip on it after, with the default signal (GitHub App and OAuth projects) and with `pipeline.schedule.name` on
+  Server; a signal the pipeline doesn't define fails to compile (neither compiles on GitLab), `none` compiles on a
+  GitLab project and its schedules skip like a push, and an unknown signal is a generate error.
+  `tests/mockci_circleci_triggers.rs`: mockci's trigger values per event and integration, and its refusal of values
+  the pipeline doesn't define.
 - `tests/circleci_continuation_parameters.rs`: pipeline parameters reach the continued pipeline unchanged: strings
   holding a double quote, a newline, a backslash or JSON, an empty string, a boolean, an integer and an enum; a value
   holding a line that could end its heredoc arrives intact and runs nothing; a parameter name that can't be quoted
@@ -1191,8 +1200,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     the module, aren't resolved. Replay resolves by commit date, not push time, and needs the release list
     (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
     `nodejs.org/dist/index.json`, with the same limits. Image tags resolve to digests, with the limits in known
-    problem 1. The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
-    passed.
+    problem 1.
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
     not the link. Outside git, symlinks weren't listed at all. Links now hash by their text and their target (see

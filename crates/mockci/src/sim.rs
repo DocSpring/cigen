@@ -55,6 +55,8 @@ pub struct Simulator {
     pub(crate) interrupt: Option<Interrupt>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
+    /// How CircleCI pipelines connect to the repository, which decides their trigger values.
+    pub(crate) circleci_integration: crate::circleci::CircleciIntegration,
     _state: TempDir,
 }
 
@@ -92,6 +94,7 @@ impl Simulator {
             fork_pull_requests: false,
             interrupt: None,
             keep,
+            circleci_integration: Default::default(),
             _state: state,
         })
     }
