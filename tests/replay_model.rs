@@ -6,22 +6,7 @@ mod support;
 
 use support::fixture_repo::FixtureRepo;
 use support::replay::{counts, notes, report, run};
-use support::replay_history::{DAY, START, config, five_commits, job};
-
-/// Three commits: c1 adds everything, c2 and c3 change only the README, so every job with
-/// `src/**` inputs could skip on c2 and c3.
-fn history(config: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    repo.write("cigen.yml", config)
-        .write("src/lib.rs", "v1")
-        .write("README.md", "v1");
-    repo.commit_at("c1", START);
-    repo.write("README.md", "v2");
-    repo.commit_at("c2", START + DAY);
-    repo.write("README.md", "v3");
-    repo.commit_at("c3", START + 2 * DAY);
-    repo
-}
+use support::replay_history::{DAY, START, config, five_commits, history, job};
 
 #[test]
 fn a_config_without_github_is_refused() {
@@ -151,51 +136,4 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
     assert_eq!(report["totals"]["skipped"], 20);
     assert_eq!(counts(&report, "test-1_80"), (1, 4));
     assert_eq!(counts(&report, "lint"), (1, 4));
-}
-
-#[test]
-fn a_job_with_an_if_and_the_jobs_that_need_it_are_left_out() {
-    let gated = "        github:\n          if: github.event_name == 'pull_request'\n";
-    let jobs =
-        job("preview", gated) + &job("comment", "        needs: [preview]\n") + &job("test", "");
-    let report = report(
-        five_commits(&config("github", "", &jobs)).path(),
-        &["--last", "5"],
-        &[],
-    );
-    assert_eq!(counts(&report, "test"), (1, 4));
-    assert!(report["jobs"].get("preview").is_none());
-    let left_out = &report["left_out_jobs"];
-    assert!(
-        left_out["preview"]
-            .as_str()
-            .unwrap()
-            .contains("pull_request"),
-        "{left_out}"
-    );
-    assert!(
-        left_out["comment"]
-            .as_str()
-            .unwrap()
-            .contains("needs `preview`"),
-        "{left_out}"
-    );
-}
-
-/// A job whose need has no `inputs` always runs: that need runs on every commit, and what it
-/// makes can change each time.
-#[test]
-fn a_job_whose_need_always_runs_always_runs() {
-    let floating = "      floating:\n        image: rust:latest\n        steps:\n          - run: make install\n";
-    let jobs = floating.to_string() + &job("combine", "        needs: [floating]\n");
-    let report = report(
-        history(&config("github", "", &jobs)).path(),
-        &["--last", "3"],
-        &[],
-    );
-    assert_eq!(counts(&report, "combine"), (3, 0));
-    assert_eq!(
-        report["jobs"]["combine"]["always_runs_because"][0],
-        "a job it needs always runs"
-    );
 }
