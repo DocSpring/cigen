@@ -159,7 +159,7 @@ On top of the job's `inputs`, a job's hash covers:
   binary, a README, text that isn't UTF-8) makes the job always run, since it may find its own place in ways cigen
   can't check. Only a composite or Docker action hashes, so every JavaScript action always runs, and a Docker action's
   `entrypoint` must be `sh` or `bash`, or left to the image. There's no setting to vouch for any other action: keep its
-  logic in shell, or use a remote action pinned to a commit SHA. Some routes still skip when a file they reach
+  logic in shell, or use a remote action, which is hashed by its commit. Some routes still skip when a file they reach
   changed: a step's `shell:` other than bash or sh (`python {0}`); a backslash-continued line, a backtick, or a `(` or
   `{` inside a word before the action path; a path to the action's files from the workspace
   (`python3 .github/actions/x/main.sh`) or a `working-directory:` into the action; a `sh` or `bash` that isn't the
@@ -173,9 +173,12 @@ On top of the job's `inputs`, a job's hash covers:
   (`github['action_path']`, one inside a longer expression), or anything more in the same word. A `uses:` counts only as
   a step's own key, not inside `with:` or `env:`. Paths a step computes at run time without naming the action path (from
   a variable, an input or a command's output), and absolute workspace paths in the action's files
-  (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a Docker action), aren't followed: the job is hashed without what they reach. Actions from
-  other repositories (`owner/repo@ref`) and `docker://` images are part of the job's config, by name only: a moving ref
-  such as `@v4` or `@main` that starts pointing at new code doesn't rerun the job.
+  (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a Docker action), aren't followed: the job is hashed without what
+  they reach. An action from another repository (`owner/repo@ref`) is hashed by the commit its tag or branch points to,
+  and a step's `uses: docker://alpine:3` by the digest its tag points to, so a ref or tag that moves to new code reruns
+  the job (see [actions by tag or branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite
+  action uses in turn, and the image a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its
+  `action.yml`), are hashed by name only: one that moves to new code doesn't rerun the job.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.

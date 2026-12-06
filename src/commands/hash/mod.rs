@@ -8,7 +8,8 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use warnings::{
-    Moved, expect_warning, planned_node_releases, planned_release_warnings, planned_rust_channels,
+    Moved, expect_warning, planned_action_refs, planned_node_releases, planned_release_warnings,
+    planned_rust_channels,
 };
 
 mod batch;
@@ -83,6 +84,8 @@ pub struct HashArgs {
 
 /// Where a planned job finds its Rust channels when `--rust-channels` isn't given.
 const RUST_CHANNELS_VAR: &str = "CIGEN_RUST_CHANNELS";
+/// Where a planned job finds the commits its plan resolved its actions' refs to.
+const ACTION_REFS_VAR: &str = "CIGEN_ACTION_REFS";
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
@@ -90,21 +93,31 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         let planned = planned_node_releases(args.node_releases.as_deref());
         let from_env = std::env::var(RUST_CHANNELS_VAR).ok();
         let channels = planned_rust_channels(args.rust_channels.as_deref().or(from_env.as_deref()));
+        let refs = planned_action_refs(std::env::var(ACTION_REFS_VAR).ok().as_deref());
         let job_hash = cigen::hashing::floating::with_planned_rust_channels(channels, || {
-            cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
-                job_hash(
-                    &args.base_dir,
-                    args.config.as_deref(),
-                    args.cache_path.as_deref(),
-                    job_id,
-                    args.modules_digest.as_deref(),
-                    args.matrix.as_deref(),
-                    &pipeline,
-                )
+            cigen::hashing::floating::with_planned_action_refs(refs.clone(), || {
+                cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
+                    job_hash(
+                        &args.base_dir,
+                        args.config.as_deref(),
+                        args.cache_path.as_deref(),
+                        job_id,
+                        args.modules_digest.as_deref(),
+                        args.matrix.as_deref(),
+                        &pipeline,
+                    )
+                })
             })
         })?;
         if let Some(path) = &args.toolchains {
-            write_toolchains(path, &job_hash.hash, &job_hash.own_rust_channels)?;
+            // The refs it hashed from its plan, checked again now that the runner has
+            // downloaded the job's actions: one that moved since keeps the job from recording.
+            let from_plan: std::collections::BTreeMap<String, String> = refs
+                .into_iter()
+                .filter(|(key, commit)| job_hash.action_refs.get(key) == Some(commit))
+                .collect();
+            let moved = cigen::hashing::floating::moved_since_plan(&from_plan);
+            write_toolchains(path, &job_hash.hash, &job_hash.own_rust_channels, moved)?;
         }
         for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
             println!("{warning}");
@@ -118,6 +131,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         let moved = Moved {
             image_tags: &job_hash.image_tags,
             rust_channel: cigen::hashing::floating::resolved_a_rust_channel_itself(),
+            action_ref: cigen::hashing::floating::resolved_an_action_ref_itself(),
         };
         if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &moved) {
             println!("{warning}");
@@ -140,11 +154,12 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
 }
 
 /// Writes the job's own Rust channels and their checksums to `path` as JSON (`{}` for none),
-/// replacing what an earlier run left there.
+/// with why it mustn't record (`actions_moved`), replacing what an earlier run left there.
 fn write_toolchains(
     path: &Path,
     hash: &str,
     channels: &std::collections::BTreeMap<String, String>,
+    actions_moved: Vec<String>,
 ) -> Result<()> {
     if let Some(parent) = path
         .parent()
@@ -155,6 +170,7 @@ fn write_toolchains(
     let json = serde_json::to_string(&super::check_toolchains::Toolchains {
         hash: hash.to_string(),
         toolchains: channels.clone(),
+        actions_moved,
     })
     .expect("strings serialize");
     fs::write(path, json).with_context(|| format!("writing {}", path.display()))

@@ -3,7 +3,8 @@
 //! past digests, so replay can't know when one moved: by default a job with one counts as
 //! running on every commit (a lower bound), and `--assume-fixed-images` counts the tag as never
 //! changing (an upper bound). Docker Hub gives the date a tag was last pushed, which says whether
-//! it moved at least once since the first commit replayed.
+//! it moved at least once since the first commit replayed. An action by tag or branch
+//! (`actions/setup-node@v4`) is counted the same way: no server keeps where a ref pointed.
 
 use super::Options;
 use crate::hashing::floating::docker_hub_last_pushed;
@@ -21,13 +22,33 @@ pub(super) fn note(
     let names: Vec<&str> = jobs.keys().map(String::as_str).collect();
     let tags: BTreeSet<&str> = jobs.values().flatten().map(String::as_str).collect();
     let tags: Vec<&str> = tags.into_iter().collect();
+    // An action is `owner/repo@ref`; an image by tag never has an `@`.
+    let images: Vec<&str> = tags
+        .iter()
+        .copied()
+        .filter(|tag| !tag.contains('@'))
+        .collect();
+    let actions = images.len() < tags.len();
     let (names, list) = (names.join(", "), tags.join(", "));
+    let (what, kept) = match (images.is_empty(), actions) {
+        (_, false) => (
+            "run in or beside images by tag",
+            "No registry keeps a tag's past digests",
+        ),
+        (true, true) => (
+            "use actions by tag or branch",
+            "No server keeps the commits a ref pointed to",
+        ),
+        (false, true) => (
+            "run in or beside images by tag, or use actions by tag or branch,",
+            "No registry or server keeps where a tag or branch pointed in the past",
+        ),
+    };
     if options.resolve_channels && !options.assume_fixed_images {
         return Some(format!(
-            "{names} run in or beside images by tag ({list}). No registry keeps a tag's past \
-             digests, so replay counts these jobs as running on every commit; in CI they skip \
-             until a tag moves, so real CI skips more than this says. `--assume-fixed-images` \
-             gives the upper bound."
+            "{names} {what} ({list}). {kept}, so replay counts these jobs as running on every \
+             commit; in CI they skip until a tag moves, so real CI skips more than this says. \
+             `--assume-fixed-images` gives the upper bound."
         ));
     }
     let flag = if options.assume_fixed_images {
@@ -35,11 +56,20 @@ pub(super) fn note(
     } else {
         "--no-resolve"
     };
-    let mut note = format!(
-        "the image tags of {names} ({list}) are treated as never changing (`{flag}`); in CI a \
-         job reruns each time its tag moves to a new image, so real CI skips less than this says."
-    );
-    note.push_str(&moved(&tags, first_commit));
+    let mut note = if actions {
+        format!(
+            "the image tags and action refs of {names} ({list}) are treated as never changing \
+             (`{flag}`); in CI a job reruns each time one moves, so real CI skips less than this \
+             says."
+        )
+    } else {
+        format!(
+            "the image tags of {names} ({list}) are treated as never changing (`{flag}`); in CI a \
+             job reruns each time its tag moves to a new image, so real CI skips less than this \
+             says."
+        )
+    };
+    note.push_str(&moved(&images, first_commit));
     Some(note)
 }
 

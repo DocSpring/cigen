@@ -13,6 +13,7 @@
 //! and absolute workspace paths, aren't followed (STATUS.md, known problem 41).
 
 mod action;
+mod escape;
 
 use super::{project_path, words};
 use anyhow::Result;
@@ -29,6 +30,11 @@ pub(super) struct Named<'a> {
     pub files: BTreeSet<String>,
     /// Why the job can't be hashed, for each thing that makes it so
     pub unhashable: Vec<String>,
+    /// Actions from other repositories by tag or branch (`owner/repo@ref`), which resolve to
+    /// the commit their ref points to (`floating::action_key`)
+    pub actions: BTreeSet<String>,
+    /// Images steps run by `uses: docker://…`, which resolve to the digest their tag points to
+    pub images: BTreeSet<String>,
     /// Action directories already read, so actions that use each other end
     visited: BTreeSet<PathBuf>,
 }
@@ -40,19 +46,31 @@ impl<'a> Named<'a> {
             submodules,
             files: BTreeSet::new(),
             unhashable: Vec::new(),
+            actions: BTreeSet::new(),
+            images: BTreeSet::new(),
             visited: BTreeSet::new(),
         }
     }
 
-    /// A list of steps: each one's local action, and every project file a string in it names.
+    /// A list of steps, those in `parallel:` groups included: each one's local action, and every
+    /// project file a string in it names.
     pub fn steps(&mut self, steps: &Value) -> Result<()> {
         match steps {
             Value::Array(items) => {
                 for item in items {
-                    if let Value::Object(step) = item {
-                        self.action(step)?;
+                    match item {
+                        // A `parallel:` group is a list of steps run at once: each is a step
+                        // like any other, its `uses:` included.
+                        Value::Object(step) if step.contains_key("parallel") => {
+                            self.steps(&step["parallel"])?;
+                            self.strings(item);
+                        }
+                        Value::Object(step) => {
+                            self.action(step)?;
+                            self.strings(item);
+                        }
+                        _ => self.strings(item),
                     }
-                    self.strings(item);
                 }
             }
             other => self.strings(other),
@@ -119,11 +137,22 @@ impl<'a> Named<'a> {
                     return Ok(());
                 }
             },
-            None if uses.starts_with("docker://") || is_remote(uses) => return Ok(()),
-            None => {
-                self.cannot(uses, "is a form cigen doesn't know");
-                return Ok(());
-            }
+            None => match uses.strip_prefix("docker://") {
+                Some(image) => {
+                    self.images.insert(image.to_string());
+                    return Ok(());
+                }
+                None if is_remote(uses) => {
+                    // A full commit is exact, and its text is hashed with the step.
+                    self.actions
+                        .extend(crate::hashing::floating::action_key(uses));
+                    return Ok(());
+                }
+                None => {
+                    self.cannot(uses, "is a form cigen doesn't know");
+                    return Ok(());
+                }
+            },
         };
         // An action in a submodule counts by its pin, checked out or not.
         if let Some(submodule) = self.submodule_holding(&relative) {
@@ -201,7 +230,7 @@ impl<'a> Named<'a> {
             // A directory with a Dockerfile and no metadata builds it: every file is hashed.
             if !dir.join("Dockerfile").is_file() {
                 self.cannot(uses, "names a directory with no action.yml");
-            } else if let Some(why) = self.files_escape(&dir, "")? {
+            } else if let Some(why) = escape::files_escape(&dir, "")? {
                 self.cannot(uses, &why);
             }
             return Ok(());
@@ -220,7 +249,7 @@ impl<'a> Named<'a> {
             self.cannot(uses, why);
             return Ok(());
         }
-        if let Some(why) = self.files_escape(&dir, name)? {
+        if let Some(why) = escape::files_escape(&dir, name)? {
             self.cannot(uses, &why);
             return Ok(());
         }
@@ -229,41 +258,6 @@ impl<'a> Named<'a> {
             None => self.strings(&runs),
         }
         Ok(())
-    }
-
-    /// Why a text file in the action directory `dir`, links followed, may reach outside it
-    /// (`action::file_escapes`). `metadata` names the action.yml read, which isn't checked
-    /// again as text. Any file but a shell script or a `Dockerfile` makes the action unhashable.
-    fn files_escape(&self, dir: &Path, metadata: &str) -> Result<Option<String>> {
-        for entry in walkdir::WalkDir::new(dir)
-            .follow_links(true)
-            .sort_by_file_name()
-        {
-            let Ok(entry) = entry else {
-                return Ok(Some("holds a link cigen can't follow".into()));
-            };
-            if !entry.file_type().is_file() || entry.path() == dir.join(metadata) {
-                continue;
-            }
-            let file = entry
-                .path()
-                .strip_prefix(dir)?
-                .to_string_lossy()
-                .replace('\\', "/");
-            let Some(text) = action::readable(entry.path(), &std::fs::read(entry.path())?) else {
-                return Ok(Some(format!(
-                    "has a file, `{file}`, that isn't a shell script cigen can read for paths \
-                     (only `action.yml`, `.sh` or `sh`/`bash` scripts and a `Dockerfile` are)"
-                )));
-            };
-            if action::file_escapes(&text, dir) {
-                return Ok(Some(format!(
-                    "has a file, `{file}`, that computes a path (`..`, `$0`, `BASH_SOURCE`, …) or \
-                     uses its action path other than as a literal file under it"
-                )));
-            }
-        }
-        Ok(None)
     }
 }
 

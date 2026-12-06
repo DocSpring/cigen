@@ -150,22 +150,22 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
     walk.job(config, job, &commands)?;
     // Local actions, and what can't be hashed in them (`named`).
-    let mut steps = vec![serde_json::to_value(&job.steps)?];
-    for name in &commands {
-        steps.push(serde_json::to_value(&config.commands[name].steps)?);
-    }
-    let mut named = named::Named::new(project_root, submodules);
-    for value in &steps {
-        named.steps(value)?;
-    }
+    let named = named_in_steps(config, job, &commands, project_root, submodules)?;
+    use crate::hashing::floating::FloatingPin;
     // What the walk couldn't place: from the config alone, the job has no skip flow already
     // (`unplaced_directories`); what only the checkout shows (a `..` after a symbolic link)
     // makes it unhashable here, so it runs.
     derived.floating.extend(
         (named.unhashable.into_iter())
             .chain(walk.unplaced.iter().cloned())
-            .map(crate::hashing::floating::FloatingPin::unhashable),
+            .map(FloatingPin::unhashable),
     );
+    derived
+        .floating
+        .extend(named.actions.into_iter().map(FloatingPin::action));
+    derived
+        .floating
+        .extend(named.images.into_iter().map(FloatingPin::image));
     let mut files = named.files;
     files.extend(walk.files);
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
@@ -175,6 +175,44 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.files = files.into_iter().collect();
     Ok(derived)
+}
+
+/// What the steps of `job` and of the `commands` it uses name: files, actions, images.
+fn named_in_steps<'a>(
+    config: &CigenConfig,
+    job: &Job,
+    commands: &BTreeSet<String>,
+    project_root: &'a Path,
+    submodules: Vec<String>,
+) -> Result<named::Named<'a>> {
+    let mut steps = vec![serde_json::to_value(&job.steps)?];
+    for name in commands {
+        steps.push(serde_json::to_value(&config.commands[name].steps)?);
+    }
+    let mut named = named::Named::new(project_root, submodules);
+    for value in &steps {
+        named.steps(value)?;
+    }
+    Ok(named)
+}
+
+/// Whether hashing `job_id` resolves an action's tag or branch (`uses: owner/repo@v1`, in its
+/// steps or a local action's), so a plan hands the job the commits it resolved. When cigen
+/// can't tell (the job or a local action can't be read), it says yes: the plan's output is then
+/// only empty.
+pub fn resolves_action_refs(config: &CigenConfig, job_id: &str, project_root: &Path) -> bool {
+    let Some(job) = config.jobs.get(job_id) else {
+        return true;
+    };
+    let submodules = crate::pathspec::submodule_pins(project_root).map(|pins| {
+        pins.into_keys()
+            .map(|path| crate::pathspec::slash(&path))
+            .collect()
+    });
+    commands_used(config, job)
+        .and_then(|commands| named_in_steps(config, job, &commands, project_root, submodules?))
+        .ok()
+        .is_none_or(|named| !named.actions.is_empty())
 }
 
 /// Directories `job_id`'s steps name that cigen can't place (an expression, a variable), so it

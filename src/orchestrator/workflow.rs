@@ -59,7 +59,16 @@ impl WorkflowOrchestrator {
             let mut provider_config = config.clone();
             crate::modules::expand_jobs(&mut provider_config, provider, project_root)?;
             super::after_checks::check(&provider_config, provider)?;
-            let proto_schema = config_to_proto(&provider_config, provider, config_file);
+            let mut proto_schema = config_to_proto(&provider_config, provider, config_file);
+            // Which jobs' hashes meet an action's tag or branch, whose commits a GitHub plan
+            // hands them. From the job before its modules expand, as `cigen hash` reads it
+            // (`config.jobs` is keyed by the name each instance is generated as).
+            if provider == "github" {
+                for job in &mut proto_schema.jobs {
+                    job.action_refs =
+                        crate::inputs::resolves_action_refs(&config, &job.id, project_root);
+                }
+            }
             // Send PlanRequest
             let plan_request = PlanRequest {
                 capabilities: vec![],      // TODO: Collect from all plugins
