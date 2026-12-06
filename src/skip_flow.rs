@@ -27,6 +27,9 @@ pub enum AlwaysRuns {
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
     NoInputs,
+    /// A step uses a directory cigen can't place (a variable, an expression, a glob or a path
+    /// outside the project), so it can't tell which files the step uses.
+    UnplacedDirectory,
     /// A job it needs, directly or further up, always runs (it has no `inputs`, or calls a
     /// reusable workflow), and what that job makes can change on any commit.
     NeedAlwaysRuns,
@@ -44,6 +47,9 @@ impl fmt::Display for AlwaysRuns {
             Self::UnsupportedProvider => "only GitHub and CircleCI skip jobs",
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
+            Self::UnplacedDirectory => {
+                "a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow)"
+            }
             Self::NeedAlwaysRuns => "a job it needs always runs",
             Self::CheckoutElsewhere(change) => return change.fmt(f),
             Self::ReusableCaller => "it calls a reusable workflow, which cigen doesn't hash",
@@ -123,6 +129,12 @@ impl<'a> SkipFlows<'a> {
         }
         if job.inputs.is_empty() {
             return Err(AlwaysRuns::NoInputs);
+        }
+        // Skipping on what cigen could follow, when a step may run files it couldn't, risks a
+        // false skip.
+        let unplaced = crate::inputs::unplaced_directories(config, job_id);
+        if !unplaced.is_ok_and(|unplaced| unplaced.is_empty()) {
+            return Err(AlwaysRuns::UnplacedDirectory);
         }
         if let Some(change) = crate::checkout_options::job_tree_change(job) {
             return Err(AlwaysRuns::CheckoutElsewhere(change));
