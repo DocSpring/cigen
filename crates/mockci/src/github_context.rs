@@ -1,6 +1,7 @@
 //! The `github` context a run's expressions read, built from its event: `github.event_name`,
-//! `ref`, `sha`, the repository's ids, and the event's payload (`github.event`), which only
-//! `pull_request_target` fills in today.
+//! `ref`, `sha`, the repository's ids, and the event's payload (`github.event`): its
+//! `repository` (`default_branch`, `id`) for every event, and the pull request for
+//! `pull_request_target`. Jobs also find the payload at `GITHUB_EVENT_PATH`.
 
 use crate::Event;
 use crate::expr::Value;
@@ -12,6 +13,7 @@ impl Event {
         run_id: i64,
         attempt: u32,
         (repository_id, owner_id): (u64, u64),
+        default_branch: &str,
     ) -> Value {
         let ref_name = self.ref_name();
         let (head_ref, base_ref) = match self {
@@ -22,6 +24,10 @@ impl Event {
                 (head.clone(), base.clone())
             }
         };
+        let repository = Value::object([
+            ("default_branch", Value::string(default_branch)),
+            ("id", Value::Number(repository_id as f64)),
+        ]);
         let payload = match self {
             Event::PullRequestTarget {
                 number,
@@ -30,6 +36,7 @@ impl Event {
                 base,
                 ..
             } => Value::object([
+                ("repository", repository),
                 ("number", Value::Number(*number as f64)),
                 (
                     "pull_request",
@@ -49,7 +56,7 @@ impl Event {
                     ]),
                 ),
             ]),
-            _ => Value::object::<&str>([]),
+            _ => Value::object([("repository", repository)]),
         };
         Value::object([
             ("event_name", Value::string(self.name())),
