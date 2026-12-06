@@ -4,6 +4,13 @@
 //! "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=<aud>"` and gets `{"value": "<token>"}` back. The
 //! token's claims describe the run, never what the job says about itself.
 //!
+//! A CircleCI job gets its token from `circleci run oidc get --v3 --claims '{"aud":"<aud>"}'`
+//! (or `--aud <aud>`), which prints a V3 token whose claims (`CircleciOidcClaims`) say which
+//! project, refs and config the pipeline runs; only `aud` can be chosen. mockci models only
+//! `--v3`, not `$CIRCLE_OIDC_TOKEN*`, whose audience is the organization's id, nor
+//! `--root-issuer`. A real token stays valid for an hour; mockci's ends with its job, which is
+//! stricter.
+//!
 //! mockci doesn't issue tokens itself: a test plugs in a provider (`Simulator::oidc_provider`),
 //! such as the reference pass store's, which mints tokens it can verify later.
 
@@ -23,6 +30,52 @@ pub struct OidcClaims {
     pub run_attempt: u32,
 }
 
+/// The claims of a CircleCI V3 token (CircleCI's OpenID Connect reference, read 6 December
+/// 2026). The token carries no commit and no event: what it says of the code is where the
+/// checkout and the config came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CircleciOidcClaims {
+    /// `oidc.circleci.com/org-id`; the issuer is `https://oidc.circleci.com/org/<org-id>`.
+    pub org_id: String,
+    /// `oidc.circleci.com/project-id`: the project's UUID, which a rename doesn't change.
+    pub project_id: String,
+    pub user_id: String,
+    /// `oidc.circleci.com/checkout-source`: the repository checked out, `github.com/<org>/<repo>`.
+    pub checkout_source: String,
+    /// `oidc.circleci.com/checkout-ref`: `refs/heads/main`, …
+    pub checkout_ref: String,
+    /// `oidc.circleci.com/config-source`: the repository the pipeline's config came from.
+    pub config_source: String,
+    /// `oidc.circleci.com/config-ref`: the ref the config came from. A branch that edits its
+    /// config still gets its own ref here, so it can't pass for `main`.
+    pub config_ref: String,
+    /// `oidc.circleci.com/job-id`
+    pub job_id: String,
+    /// `oidc.circleci.com/ssh-rerun`: whether the job is a rerun with SSH, where whoever reruns it
+    /// can type anything. mockci has no SSH reruns, so its jobs' tokens say `false`.
+    pub ssh_rerun: bool,
+}
+
+impl CircleciOidcClaims {
+    pub fn issuer(&self) -> String {
+        format!("https://oidc.circleci.com/org/{}", self.org_id)
+    }
+
+    /// `sub`, as an AWS trust policy matches it.
+    pub fn sub(&self) -> String {
+        format!(
+            "org:{}:project:{}:user:{}:checkout-source:{}:checkout-ref:{}:config-source:{}:config-ref:{}",
+            self.org_id,
+            self.project_id,
+            self.user_id,
+            self.checkout_source,
+            self.checkout_ref,
+            self.config_source,
+            self.config_ref
+        )
+    }
+}
+
 /// Where a job requests its token, and the bearer token for that request.
 #[derive(Debug, Clone)]
 pub struct OidcGrant {
@@ -34,7 +87,12 @@ pub struct OidcGrant {
 /// Issues token requests for a run's claims.
 pub trait OidcProvider {
     fn grant(&self, claims: &OidcClaims) -> OidcGrant;
+    /// A CircleCI job's grant: its `circleci run oidc get` trades it for a V3 token. `None`, the
+    /// default, for a provider that issues GitHub's tokens only: CircleCI jobs then get none.
+    fn grant_circleci(&self, _claims: &CircleciOidcClaims) -> Option<OidcGrant> {
+        None
+    }
     /// Called when the job holding `grant` ends, failed or not: GitHub's request token stops
-    /// working then, and its ID tokens expire within minutes.
+    /// working then, and its ID tokens expire within minutes (CircleCI's within an hour).
     fn revoke(&self, grant: &OidcGrant);
 }

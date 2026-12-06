@@ -90,6 +90,8 @@ error_codes! {
     InvalidPlannerRunner,
     /// A `planner:` no workflow uses
     UnusedPlanner,
+    /// A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run
+    InvalidWorkflowRunner,
     /// A module that isn't in the registry
     UnknownModule,
     /// A module parameter the module doesn't take
@@ -160,6 +162,7 @@ mod tests {
         "no_planner",
         "invalid_planner_runner",
         "unused_planner",
+        "invalid_workflow_runner",
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",

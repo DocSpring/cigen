@@ -289,6 +289,9 @@ jobs:
           if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
             echo "skip_cache is set, so every job runs"
             cp .circleci/main.yml .circleci/planned.yml
+          elif [ "<< pipeline.trigger.type >>" = "schedule" ]; then
+            echo "A scheduled pipeline, so every job runs"
+            cp .circleci/main.yml .circleci/planned.yml
           else
             cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --hash-dir "${TMPDIR:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
               || { echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }
