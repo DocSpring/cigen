@@ -103,7 +103,7 @@ if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   cp .circleci/main.yml .circleci/planned.yml
 else
   cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --hash-dir "${TMPDIR:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
-    || cp .circleci/main.yml .circleci/planned.yml
+    || { echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }
 fi
 "#;
     run_step("Plan jobs", command, None)

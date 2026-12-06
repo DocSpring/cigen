@@ -72,7 +72,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')` (a cancel turns jobs
   that hadn't started into `cancelled`, as observed on GitHub), and records and saves the pass of each planned job
   that succeeded and output `cigen_passed=true` (a failed job with job-level `continue-on-error` reports `success`),
-  under the hash the job output, on the recording triggers only. With several planned workflows each gate is
+  under the hash the job output, on the recording triggers only. Each planned job also outputs `cigen_unplanned=true`
+  when its plan output is empty, and the gate's first step (`continue-on-error`, never part of the check) prints a
+  `::warning::` and a step-summary note when `contains(needs.*.outputs.cigen_unplanned, 'true')`: the planner failed,
+  was cancelled, timed out or never ran. Real GitHub runs cover only the crash case and a planned run
+  (cigen-dev/gate-warning-probe runs 47586567789 and 47586566770: an empty output is left out of `needs.*.outputs`);
+  the timeout and never-ran cases are mockci's. CircleCI's setup job prints a warning when
+  `cigen plan --circleci-continue` fails and it continues with every job. With several planned workflows each gate is
   `cigen_gate_<workflow>`. The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
@@ -415,8 +421,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       each step is one line. Each script starts with `#!/bin/sh` (steps run it with `sh`; the shebang is for
       shellcheck's SC2148), checked by `tests/generated_scripts.rs`. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
       with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
-      repository's `info/exclude` (found with `git rev-parse --git-path`; a newline first when the last line lacks one,
-      and a warning rather than a failure when it can't write), so untracked-file checks don't see cigen's state; the
+      repository's `info/exclude` (found with `git rev-parse --git-path`; once each, an entry on a CRLF line counting;
+      a newline first when the last line lacks one, and a warning rather than a failure when it can't write), so
+      untracked-file checks don't see cigen's state; the
       entries are anchored to the root, so state under a `working-directory` isn't covered. A job on Windows (or a
       runner cigen can't resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets
       `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job get the scripts inline. A
@@ -590,7 +597,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `success()` runs when its inputs change though its needs were planned away; a cancelled job, or a cancel
   during the planner, fails the gate and runs again; a planned job that times out fails the gate and runs again; a needed job that times out skips its
   dependents, fails the gate and records only the jobs that passed; a time-out hidden by job-level `continue-on-error`
-  passes the gate but is never recorded; a planner that times out runs everything green; two planned workflows name their gates. `tests/mockci_cancel.rs`
+  passes the gate but is never recorded; a planner that times out runs everything green; the gate warns when the
+  planner crashed, never ran or timed out, and not when it planned, and a failing job still fails it; two planned
+  workflows name their gates. `tests/mockci_cancel.rs`
   replays the GitHub experiments mockci's cancel, ancestor-chain and `continue-on-error` models follow, and
   `tests/mockci_timeouts.rs` the one its `timeout-minutes` model follows. `tests/mockci_background_steps.rs`: mockci's background steps and step groups (`background:`, `wait:`,
   `wait-all:`, `cancel:`, `parallel:`), whose results reach the job only at a wait; `mockci_background_files.rs`: each
@@ -731,8 +740,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on untracked files
   passes: cigen's state under `.cigen/` is excluded, the cigen an install job hands on (`.cigen/bin/`) included, in a
   job without inputs too, on a run after a skipped one, and under `skip: planner`.
-- `tests/state_exclude.rs`: the exclude lines add each entry once, keep a last line without a newline whole, work
-  from a subdirectory, do nothing outside git, and warn rather than fail on a read-only `info/exclude`.
+- `tests/state_exclude.rs`: the exclude lines add each entry once (an entry on a CRLF line included), keep a last
+  line without a newline whole, work from a subdirectory, do nothing outside git, warn rather than fail on a read-only
+  `info/exclude`, and stay under 400 bytes, since some jobs carry them inline.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other

@@ -20,12 +20,17 @@ Each release's section is its GitHub release notes.
   only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
+- When the planner fails, is cancelled, times out or never runs, `cigen_gate` warns that skipping was off for the run,
+  with a `::warning::` annotation and a note in the run's summary. The plan skips no job, and the gate still passes or
+  fails on the jobs' results alone, but a broken planner no longer goes unnoticed. On CircleCI, the setup job prints a
+  warning when `cigen plan` fails and the pipeline continues with every job.
 - `cigen generate` warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`) when a job has an `actions/download-artifact` step and a
   job it needs, directly or through other jobs, checks its own pass in the job (`skip: in_job`, or a job the planner
   leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
   it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
   unseen.
-
+- The lines that add cigen's state to `.git/info/exclude` are shorter (387 bytes, from 603), so a job that carries
+  them inline grows less, and an entry already on a line ending in CRLF counts, so a rerun no longer adds it again.
 - A job whose GitHub `runs-on` is an expression cigen can't resolve, such as a repository variable with a fallback
   (`${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}`), can state its platform with `runner_platform: linux-x64`
   (`linux`, `macos` or `windows`, optionally with `-x64` or `-arm64`). The planner then plans it, it can take
@@ -36,20 +41,6 @@ Each release's section is its GitHub release notes.
   runner cigen can tell, or a container job stating another OS than Linux, it's an error. `cigen hash`,
   `cigen explain` and `cigen plan --github-hashes` take the resolved runner as `--runs-on <job>=<value>`.
 
-### Commands
-
-- `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
-  ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
-  counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
-  replay leaves out for its `if:`, which the planner plans whatever that `if:` says about the push: replay takes such a job as never running, so
-  never passing, and the planner runs it and its needs on every push. Replay estimates for planner workflows drop to
-  match.
-- `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
-  holds on every push (`github.event_name != 'pull_request'`, `!github.event.pull_request.head.repo.fork`). Before, it
-  left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell (`github.actor`,
-  a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is read per instance,
-  with the instance's values filled in.
-
 ### Install
 
 - The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
@@ -57,6 +48,20 @@ Each release's section is its GitHub release notes.
 - Each script `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`, `record.sh`,
   `act-node.sh`) starts with `#!/bin/sh` and passes `shellcheck`, so a repository's shellcheck hook accepts them;
   exclude the generated files from formatters ([set up](https://cigen.dev/docs/setup/)).
+
+### Commands
+
+- `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
+  ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
+  counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
+  replay leaves out for its `if:`, which the planner plans whatever that `if:` says about the push: replay takes such
+  a job as never running, so never passing, and the planner runs it and its needs on every push. Replay estimates for
+  planner workflows drop to match.
+- `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
+  holds on every push (`github.event_name != 'pull_request'`, `!github.event.pull_request.head.repo.fork`). Before, it
+  left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell
+  (`github.actor`, a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is
+  read per instance, with the instance's values filled in.
 
 ### Config
 
