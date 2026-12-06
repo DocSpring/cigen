@@ -80,6 +80,60 @@ pub fn decides_itself(expression: &str) -> bool {
         .any(|(name, _, _)| *name != "success")
 }
 
+/// Whether the status call at `start` is negated (`!cancelled()`): an odd number of `!` before
+/// it, spaces between them allowed.
+fn negated(expression: &str, start: usize) -> bool {
+    let bangs = expression[..start]
+        .chars()
+        .rev()
+        .filter(|c| !c.is_whitespace())
+        .take_while(|c| *c == '!')
+        .count();
+    bangs % 2 == 1
+}
+
+/// Whether a job with this `if` can run when every job it needs passed: it calls `always()` or
+/// `!cancelled()`, and neither `failure()`, a `cancelled()` that isn't negated, nor a negated
+/// `success()` or `always()`. A job that
+/// runs only when something failed or was cancelled never passes on a green run.
+pub fn runs_when_needs_pass(expression: &str) -> bool {
+    let mut runs = false;
+    for (name, start, _) in status_calls(expression) {
+        match name {
+            "failure" => return false,
+            "cancelled" if !negated(expression, start) => return false,
+            // `!success()` and `!always()` are false when every need passed.
+            "success" | "always" if negated(expression, start) => return false,
+            "cancelled" | "always" => runs = true,
+            _ => {}
+        }
+    }
+    runs
+}
+
+/// Whether a job with this `if` runs only when something failed or was cancelled: the `if` is
+/// nothing but `failure()` and `cancelled()` calls joined by `&&`, `||` and parentheses. On a
+/// run where every other job passed it's always skipped.
+pub fn runs_only_on_failure_or_cancel(expression: &str) -> bool {
+    let calls = status_calls(expression);
+    if calls.is_empty()
+        || calls.iter().any(|(name, start, _)| {
+            !matches!(*name, "failure" | "cancelled") || negated(expression, *start)
+        })
+    {
+        return false;
+    }
+    let mut rest = String::new();
+    let mut from = 0;
+    for (_, start, end) in &calls {
+        rest.push_str(&expression[from..*start]);
+        from = *end;
+    }
+    rest.push_str(&expression[from..]);
+    rest.chars()
+        .all(|c| c.is_whitespace() || matches!(c, '(' | ')' | '&' | '|'))
+}
+
 /// `expression` with every `success()` call replaced by `replacement` (in parentheses), or
 /// `None` when it has none.
 pub fn replace_success(expression: &str, replacement: &str) -> Option<String> {
@@ -134,6 +188,49 @@ mod tests {
             "format('{0}', always)",
         ] {
             assert!(!decides_itself(expression), "{expression}");
+        }
+    }
+
+    #[test]
+    fn tells_which_ifs_run_on_a_green_run() {
+        for expression in [
+            "always()",
+            "!cancelled()",
+            "! cancelled() && github.event_name == 'push'",
+            "!!!cancelled()",
+        ] {
+            assert!(runs_when_needs_pass(expression), "{expression}");
+        }
+        for expression in [
+            "cancelled()",
+            "failure()",
+            "always() && cancelled()",
+            "!cancelled() && failure()",
+            "!(cancelled())",
+            "!!cancelled()",
+            "!cancelled() && !success()",
+            "!always()",
+            "success()",
+            "github.event_name == 'push'",
+        ] {
+            assert!(!runs_when_needs_pass(expression), "{expression}");
+        }
+    }
+
+    #[test]
+    fn tells_which_ifs_run_only_on_failure_or_cancel() {
+        for expression in ["failure()", "cancelled()", "(failure() || cancelled())"] {
+            assert!(runs_only_on_failure_or_cancel(expression), "{expression}");
+        }
+        for expression in [
+            "failure() || github.event_name == 'schedule'",
+            "!cancelled()",
+            "always()",
+            "success() || failure()",
+            "!failure()",
+            "github.ref == 'refs/heads/main'",
+        ] {
+            assert!(!runs_only_on_failure_or_cancel(expression), "{expression}");
         }
     }
 
