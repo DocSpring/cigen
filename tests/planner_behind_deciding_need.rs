@@ -125,8 +125,9 @@ fn the_gate_records_nothing_for_it_after_the_failure() {
 }
 
 /// `b` is plan-skipped (its inputs and `a`'s hash are the same as the last green run) while `a`
-/// runs, made to by `c`, and fails: `a` reads `c/broken`, which isn't one of its inputs. `b`'s
-/// clause accepts its plan's `skip`, so only `report` waiting for `a` itself sees the failure.
+/// runs, made to by `c`, and fails: `a`'s script reads `c/broken`, which isn't one of its
+/// inputs. `b`'s clause accepts its plan's `skip`, so only `report` waiting for `a` itself sees
+/// the failure.
 #[test]
 fn a_failure_behind_a_plan_skipped_job_still_skips_the_job() {
     let repo = FixtureRepo::new();
@@ -134,7 +135,7 @@ fn a_failure_behind_a_plan_skipped_job_still_skips_the_job() {
         ".cigen/config.yml",
         "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
          a:\n        image: rust:latest\n        inputs: ['a/**']\n        steps:\n          \
-         - run: { name: A, command: 'test ! -f c/broken' }\n      \
+         - run: { name: A, command: sh a/check.sh }\n      \
          b:\n        image: rust:latest\n        needs: [a]\n        inputs: ['b/**']\n        steps:\n          \
          - run: { name: B, command: 'echo b' }\n      \
          c:\n        image: rust:latest\n        needs: [a]\n        inputs: ['c/**']\n        steps:\n          \
@@ -145,6 +146,7 @@ fn a_failure_behind_a_plan_skipped_job_still_skips_the_job() {
          - run: { name: Report, command: sh report/report.sh }\n",
     )
     .write("a/a.txt", "a\n")
+    .write("a/check.sh", "test ! -f c/broken\n")
     .write("b/b.txt", "b\n")
     .write("c/c.txt", "c\n")
     .write("report/report.sh", "echo report\n")

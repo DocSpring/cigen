@@ -114,16 +114,25 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
             services.push((name, added, github_job));
         }
         let own = std::mem::take(&mut job.steps);
-        let mut steps = placed.remove(&None).unwrap_or_default();
+        // The indices of the steps modules add, which the strict grammar leaves out.
+        let mut module_steps = BTreeSet::new();
+        let mut steps = Vec::new();
+        let mut add = |steps: &mut Vec<Step>, added: Vec<Step>| {
+            module_steps.extend(steps.len()..steps.len() + added.len());
+            steps.extend(added);
+        };
+        add(&mut steps, placed.remove(&None).unwrap_or_default());
         for (index, step) in own.into_iter().enumerate() {
             match step {
                 Step::Modules { .. } => {
-                    steps.extend(placed.remove(&Some(index)).unwrap_or_default())
+                    add(&mut steps, placed.remove(&Some(index)).unwrap_or_default())
                 }
                 step => steps.push(step),
             }
         }
-        job.steps = steps.into_iter().chain(after).collect();
+        add(&mut steps, after);
+        job.module_steps = module_steps;
+        job.steps = steps;
         job.modules_digest = Some(digest);
         for (name, added, github_job) in services {
             let job = config.jobs.get_mut(&id).expect("listed above");
