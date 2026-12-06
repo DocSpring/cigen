@@ -10,6 +10,7 @@
 //! where it doesn't), so a marker saved from a container without zstd would never match the
 //! planner's lookup.
 mod condition;
+mod force_input;
 mod gate;
 mod graph;
 mod plan_job;
@@ -18,6 +19,7 @@ use crate::context::Context;
 use anyhow::{Result, bail};
 use cigen::planning::{SELF_DECIDED, workflow_planning};
 use cigen::plugin::protocol::JobDefinition;
+pub(crate) use force_input::declare_force_input;
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
 

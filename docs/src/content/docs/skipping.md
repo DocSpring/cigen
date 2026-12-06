@@ -202,8 +202,9 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   the reasons in the step summary. A job that a running job needs runs too, since a skipped job leaves no outputs or
   artifacts behind, unless it's in the running job's [`after`](/docs/jobs/#after), which takes nothing from it.
   "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
-  code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
-  `on:`.
+  code again) and a manual run with `cigen_force` ticked. When the workflow's `on:` has `workflow_dispatch`, cigen
+  declares that boolean input on it (off by default), next to any inputs of your own; a `cigen_force` input you declare
+  yourself is kept as you wrote it. cigen never adds the trigger itself.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow. It fails when any
   of them failed or was cancelled. When a run is cancelled, GitHub cancels every job that hadn't started yet (unless
   its `if` has `always()` or `cancelled()`) rather than skipping it, so a cancelled run never shows a green gate. It's
