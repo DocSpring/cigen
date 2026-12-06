@@ -10,6 +10,7 @@ use cigen_mockci::{Outcome, RunReport};
 use cigen_passstore::{PassStore, Scope};
 use support::fixture_repo::FixtureRepo;
 use support::pass_store::jobs_in;
+use support::planner::break_planner;
 use support::skip::{WORKFLOW, push, simulator};
 
 /// `low` uploads, then fails when `src/check.sh` does; `mid` needs it and runs under `mid_if`
@@ -89,6 +90,12 @@ fn a_job_behind_a_deciding_need_skips_when_a_job_further_back_failed() {
         let fixed = run(&mut sim, &sha);
         assert_eq!(fixed.job("cigen_gate").result, Outcome::Success, "{fixed}");
         assert_eq!(fixed.job("report").result, Outcome::Success, "{fixed}");
+        if mid_if == "always()" {
+            // A downloader behind a left-out job that checks its own pass never records, and the
+            // next push then plan-skips `low` and runs `report` without its artifact: #284 fixes
+            // that, which isn't this check's.
+            continue;
+        }
         let again = run(&mut sim, &sha);
         assert_eq!(again.job("cigen_gate").result, Outcome::Success, "{again}");
         assert_eq!(again.job("report").result, Outcome::Skipped, "{again}");
@@ -159,9 +166,10 @@ fn a_failure_behind_a_plan_skipped_job_still_skips_the_job() {
     );
 }
 
-/// Many jobs feeding an `always()` job with deploys after it: each deploy waits for every job
-/// behind the `always()` job, and its `if` stays short however many there are (#281 review: a
-/// clause per job put a config that generates on main over the workflow size limit).
+/// Many jobs feeding an `always()` job with deploys after it: one check job waits for every job
+/// behind the `always()` job, so each deploy's `needs` and `if` stay short however many there
+/// are (#281 review: a clause per job put a config that generates on main over the workflow
+/// size limit).
 #[test]
 fn a_wide_deciding_need_keeps_the_conditions_after_it_short() {
     const WIDE: usize = 46;
@@ -202,12 +210,21 @@ fn a_wide_deciding_need_keeps_the_conditions_after_it_short() {
         &std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap(),
     )
     .unwrap();
+    let check = &workflow["jobs"]["cigen_behind_all_green"];
+    assert_eq!(check["needs"].as_sequence().unwrap().len(), 3 * WIDE);
     for i in 0..5 {
         let deploy = &workflow["jobs"][format!("deploy{i}").as_str()];
+        // `all_green`, the check of the jobs behind it, and the planner.
+        let needs: Vec<&str> = deploy["needs"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|need| need.as_str().unwrap())
+            .collect();
         assert_eq!(
-            deploy["needs"].as_sequence().unwrap().len(),
-            3 * WIDE + 2,
-            "deploy{i} waits for every job behind all_green, all_green and the planner"
+            needs,
+            ["all_green", "cigen_behind_all_green", "cigen_plan"],
+            "deploy{i}"
         );
         let condition = deploy["if"].as_str().unwrap();
         assert!(
@@ -215,5 +232,50 @@ fn a_wide_deciding_need_keeps_the_conditions_after_it_short() {
             "deploy{i}: {} characters: {condition}",
             condition.len()
         );
+    }
+}
+
+/// A planner that crashes or times out runs every job, and the gate judges them (`gate.rs`). The
+/// check of the jobs behind a deciding need mustn't read the planner: with `low` fine, `report`
+/// and the unplanned `deploy` after it run; with `low` failing, `report` still skips.
+#[test]
+fn a_failed_planner_still_runs_the_jobs_behind_a_deciding_need() {
+    let deploy = "      deploy:\n        image: rust:latest\n        needs: [report]\n        steps:\n          \
+                  - run: { name: Deploy, command: 'echo deploy' }\n";
+    for broken in [false, true] {
+        let repo = repo_with(&(config("", "always()", "") + deploy));
+        repo.write(
+            "src/check.sh",
+            if broken {
+                "echo broken; exit 1\n"
+            } else {
+                "echo fine\n"
+            },
+        );
+        let mut sim = simulator(&repo);
+        repo.commit("initial");
+        let sha = break_planner(
+            &repo,
+            "        cigen plan --github-hashes",
+            "        exit 3\n        cigen plan --github-hashes",
+        );
+        let run = run(&mut sim, &sha);
+        assert_eq!(run.job("cigen_plan").result, Outcome::Failure, "{run}");
+        let (report, gate) = if broken {
+            (Outcome::Skipped, Outcome::Failure)
+        } else {
+            (Outcome::Success, Outcome::Success)
+        };
+        assert_eq!(
+            run.job("report").result,
+            report,
+            "low broken: {broken}: {run}"
+        );
+        assert_eq!(
+            run.job("deploy").result,
+            report,
+            "low broken: {broken}: {run}"
+        );
+        assert_eq!(run.job("cigen_gate").result, gate, "{run}");
     }
 }

@@ -9,6 +9,7 @@
 //! Actions cache's version hashes the compression method (zstd where the runner has it, gzip
 //! where it doesn't), so a marker saved from a container without zstd would never match the
 //! planner's lookup.
+mod behind;
 mod condition;
 mod force_input;
 mod gate;
@@ -22,7 +23,8 @@ use cigen::plugin::protocol::JobDefinition;
 pub(crate) use force_input::declare_force_input;
 use graph::{add_need, need_planner};
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const PLAN_JOB: &str = "cigen_plan";
 const GATE_JOB: &str = "cigen_gate";
@@ -102,6 +104,9 @@ pub(crate) struct Planning<'a> {
     gate: String,
     /// The planner's own checkout options: those every planned job sets that change the files.
     checkout: BTreeMap<String, String>,
+    /// The deciding needs whose `cigen_behind_<need>` check a rendered job's condition reads
+    /// (`behind.rs`).
+    checked: RefCell<BTreeSet<String>>,
 }
 
 impl<'a> Planning<'a> {
@@ -143,6 +148,7 @@ impl<'a> Planning<'a> {
             install_job,
             gate,
             checkout: planning.checkout,
+            checked: RefCell::default(),
         }))
     }
 
@@ -226,7 +232,7 @@ impl<'a> Planning<'a> {
 
     /// Replaces the job's `if` with `!cancelled()`, then `plan`, then a clause for each job it
     /// needs (and, when a need's `if` decides for itself, one that no job behind it failed:
-    /// `behind_deciding_needs`), then its own `if`. A `success()` in its own `if` becomes those
+    /// `behind.rs`), then its own `if`. A `success()` in its own `if` becomes those
     /// clauses instead: GitHub's `success()` is false when a need was skipped, including one the
     /// plan skipped.
     fn set_condition(
@@ -269,18 +275,13 @@ impl<'a> Planning<'a> {
                 format!("needs.{need}.result == 'success'")
             });
         }
-        // Behind a need whose `if` decides for itself, the job waits for every job that need
-        // waits for, and fails on any failure among its needs: two clauses however many jobs
-        // there are, where one per job could take a wide workflow past GitHub's size limit. A
-        // planned job its plan skipped reads `skipped` and passes. So does a failed planner
-        // count, which skips the job; the gate fails that run anyway.
-        let behind = self.behind_deciding_needs(job);
-        if !behind.is_empty() {
-            passed.push(
-                "!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')"
-                    .to_string(),
-            );
-        }
+        // Behind a need whose `if` decides for itself, a check that no job behind it failed
+        // (`behind.rs`).
+        let deciding = self.deciding_needs(job);
+        passed.extend(deciding.iter().map(|need| behind::clause(need)));
+        self.checked
+            .borrow_mut()
+            .extend(deciding.iter().map(|need| need.to_string()));
         let passed = if passed.is_empty() {
             "true".to_string()
         } else {
@@ -307,8 +308,8 @@ impl<'a> Planning<'a> {
         if reads_plan {
             need_planner(job_map);
         }
-        for need in behind {
-            add_need(job_map, need);
+        for need in deciding {
+            add_need(job_map, &behind::check_job(need));
         }
         Ok(())
     }

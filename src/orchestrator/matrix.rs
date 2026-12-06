@@ -19,6 +19,7 @@ pub fn substitute(job: &Job, entry: &Entry) -> Result<Job> {
     let mut instance: Job = serde_yaml::from_value(value)?;
     // Set by the loader, and never serialized.
     instance.workflow = job.workflow.clone();
+    instance.image_written = job.image_written;
     instance.stage = job.stage.clone();
     instance.modules_digest = job.modules_digest.clone();
     instance.matrix_entry = job.matrix_entry.clone();

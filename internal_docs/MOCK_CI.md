@@ -10,8 +10,9 @@ what GitHub would do with it.
 - **Real work:** each run clones the repository at the event's commit, runs `run:` steps with the shell GitHub would
   use (`bash -e {0}` by default, `bash --noprofile --norc -eo pipefail {0}` for `shell: bash`, `sh -e {0}`), and
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
-  is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*`:
-  `macOS`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
+  is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*` and
+  `xcode-*`: `macOS`), and a `-arm` label, a macOS one from 14 on (not `-intel` or `-large`), or a self-hosted `ARM64` label makes `runner.arch` and
+  `RUNNER_ARCH` say `ARM64` (otherwise `X64`, `Job::runner_arch`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
   of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Its `actions/checkout` clones
   with `core.autocrlf=true`, as GitHub's Windows images set it, so text files have CRLF unless `.gitattributes` says
   otherwise. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with
@@ -248,6 +249,18 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 and the parameters they saw. It shares the simulator's repository, clock, record and project environment (`secret` and
 `runner_env` become project environment variables). The code is in `src/circleci/`.
 
+A pipeline starts from a push, a pull request, a merge group or a schedule (`Event::OnBranch` named `schedule`; any
+other `OnBranch` is a GitHub trigger and refused). `Simulator::circleci_integration` sets how the project connects to
+its repository, which decides the trigger values it defines: the GitHub App (the default) defines
+`pipeline.trigger.type` and `pipeline.event.name`, GitHub OAuth those and `pipeline.schedule.name`, Server only
+`pipeline.schedule.name`, and GitLab none of them. A schedule gives `schedule`, `schedule` and `mockci schedule` (another name with
+`Simulator::circleci_schedule_name`); anything else gives
+`github_app` (`github_oauth` on OAuth), `push` (`pull_request` for a pull request on the GitHub App) and an empty
+name; cigen relies only on `schedule`. A config, setup or continued, that
+names a `<< pipeline.* >>` value its pipeline doesn't define anywhere is refused before any job runs ("Unknown
+variable(s): …"), as CircleCI's compile step is believed to do; CircleCI's docs also describe undefined values as
+empty, and the throwaway-project check (sc-8527) settles which.
+
 - **Setup workflows and dynamic config:** a `setup: true` config runs its one workflow with `CIRCLE_CONTINUATION_KEY`
   set. mockci runs `continuation/continue` and `continuation/finish` natively, since the orb's own script posts to
   CircleCI's API and writes to `/tmp` on the host. It models what the orb (version 1.0.0) checks: the continuation key,
@@ -353,7 +366,7 @@ put back, four of the scenarios fail.
 
 A step saving to the cache other than through `actions/cache` (so mockci can't show the cache poisoning STATUS known
 problem 37 describes); `refs/pull/*` refs and `actions/checkout`'s `repository` input; `head.repo.full_name` and
-`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
+`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, a `runs-on` list
 (`[self-hosted, windows]` is an error), cache size limits, concurrency groups (mockci runs one run at a time; a `cancel-in-progress` is `cancel_during` on
 the run it cancels), reusable workflows, and
 running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their

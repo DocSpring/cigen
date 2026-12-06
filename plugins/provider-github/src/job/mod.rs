@@ -37,6 +37,8 @@ pub(crate) fn build_jobs_mapping(
     if let Some(error) = crate::runs_on::environment_error(jobs) {
         anyhow::bail!(error);
     }
+    jobs.iter()
+        .try_for_each(crate::steps::check_job_condition)?;
     let install_job = install_job(jobs, context)?;
     let planning = Planning::new(jobs, install_job, gate)?;
     let runs_on = RunsOn::of(jobs);
@@ -56,6 +58,9 @@ pub(crate) fn build_jobs_mapping(
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     if let Some(planning) = &planning {
+        for (name, job) in planning.behind_jobs(context)? {
+            mapping.insert(name.into(), Value::Mapping(job));
+        }
         mapping.insert(
             planning.gate_name().into(),
             Value::Mapping(planning.gate_job(context)?),
@@ -88,7 +93,7 @@ pub(crate) fn render_job(
     // A `runs-on` of the job's own (a self-hosted runner) replaces only the runner: a container
     // `image:` still runs as the job's container, as its hash covers that image.
     let runs_on_key = Value::String("runs-on".into());
-    let (runs_on, container) = determine_runner(&job.image);
+    let (runs_on, container) = determine_runner(&job.image, &job.default_runs_on);
     if !job_map.contains_key(&runs_on_key)
         && let Some(runs_on_value) = runs_on
     {

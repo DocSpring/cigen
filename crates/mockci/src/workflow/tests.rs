@@ -22,6 +22,36 @@ fn rejects_a_container_image_as_a_runner() {
     assert!(format!("{:#}", parse(&text).unwrap_err()).contains("container image"));
 }
 
+/// `runner.arch` follows GitHub's hosted labels: `-arm` labels and macOS from 14 on are
+/// `ARM64`; a self-hosted runner's `ARM64` label counts too.
+#[test]
+fn a_runner_label_names_its_architecture() {
+    for (label, arch) in [
+        ("ubuntu-latest", "X64"),
+        ("ubuntu-24.04", "X64"),
+        ("ubuntu-24.04-arm", "ARM64"),
+        ("windows-11-arm", "ARM64"),
+        ("windows-latest", "X64"),
+        ("macos-13", "X64"),
+        ("macos-15-large", "X64"),
+        ("macos-14", "ARM64"),
+        ("macos-latest", "ARM64"),
+        ("macos-15-intel", "X64"),
+        ("macos-26-intel", "X64"),
+        ("xcode-27", "ARM64"),
+        ("xcode-27-xlarge", "ARM64"),
+        ("[self-hosted, linux, ARM64]", "ARM64"),
+        ("[self-hosted, linux, x64]", "X64"),
+    ] {
+        let text = MINIMAL.replace("ubuntu-latest", label);
+        assert_eq!(
+            parse(&text).unwrap().jobs["a"].runner_arch(),
+            arch,
+            "{label}"
+        );
+    }
+}
+
 #[test]
 fn runs_on_takes_one_label_or_a_list() {
     let workflow = parse(MINIMAL).unwrap();
@@ -32,6 +62,8 @@ fn runs_on_takes_one_label_or_a_list() {
     assert_eq!(job.runner_os(), "Linux");
     let text = MINIMAL.replace("ubuntu-latest", "[self-hosted, Windows]");
     assert_eq!(parse(&text).unwrap().jobs["a"].runner_os(), "Windows");
+    let text = MINIMAL.replace("ubuntu-latest", "xcode-27");
+    assert_eq!(parse(&text).unwrap().jobs["a"].runner_os(), "macOS");
     for bad in ["[]", "[self-hosted, 'ubuntu:24.04']"] {
         let text = MINIMAL.replace("ubuntu-latest", bad);
         assert!(parse(&text).is_err(), "{bad}");

@@ -50,6 +50,7 @@ pub(crate) fn defaults<'a>(
         ("GITHUB_WORKSPACE".into(), workspace),
         ("HOME".into(), ctx.home.to_string_lossy().into_owned()),
         ("RUNNER_OS".into(), job.runner_os().into()),
+        ("RUNNER_ARCH".into(), job.runner_arch().into()),
         (
             "RUNNER_TEMP".into(),
             ctx.temp.to_string_lossy().into_owned(),

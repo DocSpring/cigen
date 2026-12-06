@@ -13,6 +13,7 @@ mod planner_runner;
 mod services;
 mod skip_mode;
 pub(crate) mod suggest;
+mod workflow_runner;
 
 pub use code::ErrorCode;
 pub use error::{ConfigError, ConfigErrors};

@@ -117,7 +117,7 @@ fn fill_in_matrix(
     while let Some(start) = rest.find("${{") {
         filled.push_str(&rest[..start]);
         let after = &rest[start + 3..];
-        let Some(end) = after.find("}}") else {
+        let Some(end) = crate::github_expr::closing(after) else {
             return Err("has an unclosed expression".to_string());
         };
         let expression = after[..end].trim();

@@ -15,7 +15,9 @@ mod pipeline;
 mod report;
 mod steps;
 mod template;
+mod trigger;
 mod workflow_config;
 mod workspace;
 
 pub use report::PipelineReport;
+pub use trigger::{CircleciIntegration, SCHEDULE_NAME};
