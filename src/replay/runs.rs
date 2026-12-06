@@ -13,8 +13,8 @@
 //!   counts.
 
 use crate::schema::{
-    CigenConfig, Job, Platform, RunnerOs, build_platform, can_run_build, matrix_entries,
-    runner_platforms,
+    CigenConfig, Job, Platform, RunnerLabels, RunnerOs, build_platform, can_run_build,
+    is_container_image, matrix_entries, runner_platforms,
 };
 
 /// A job's runs on one push: `count` in all, `no_cigen` of them on a runner that can't run the
@@ -29,13 +29,17 @@ pub struct Entries {
     pub listed: bool,
 }
 
-/// The platform of each run of `job` on GitHub (`cigen::schema::runner_platforms`).
-fn platforms(job: &Job) -> Vec<Option<Platform>> {
+/// The platform of each run of `job` on GitHub (`cigen::schema::runner_platforms`), on its own
+/// runner or else its workflow's `runs_on` (where a container image stays its container).
+fn platforms(config: &CigenConfig, job: &Job) -> Vec<Option<Platform>> {
     let block = job.github.as_ref();
+    let default = config.default_runs_on(job).map(RunnerLabels::to_yaml);
+    let runs_on = block.and_then(|b| b.get("runs-on")).or(default.as_ref());
     runner_platforms(
-        block.and_then(|b| b.get("runs-on")),
+        runs_on,
         &job.image,
-        block.is_some_and(|b| b.contains_key("container")),
+        block.is_some_and(|b| b.contains_key("container"))
+            || (default.is_some() && is_container_image(&job.image)),
         block.and_then(|b| b.get("strategy")),
     )
 }
@@ -83,7 +87,7 @@ impl CigenSource {
             .iter()
             .find(|(key, job)| job.config_id.as_deref().unwrap_or(key) == id)
             .map(|(_, job)| job);
-        Self::Job(builder.and_then(|builder| build_platform(&platforms(builder))))
+        Self::Job(builder.and_then(|builder| build_platform(&platforms(config, builder))))
     }
 
     /// Whether a run on `run` can run this cigen, as the GitHub provider decides
@@ -99,8 +103,8 @@ impl CigenSource {
 
 /// The runs of `job` on one push: one, or one per entry of its GitHub `strategy.matrix`, and how
 /// many of them can't run the cigen its skip steps get from `source`.
-pub fn entries(job: &Job, source: CigenSource) -> Entries {
-    let platforms = platforms(job);
+pub fn entries(config: &CigenConfig, job: &Job, source: CigenSource) -> Entries {
+    let platforms = platforms(config, job);
     let unresolved = platforms.iter().filter(|run| run.is_none()).count() as u64;
     let no_cigen = platforms
         .iter()

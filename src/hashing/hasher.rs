@@ -110,14 +110,26 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         hasher.update(inputs::canonical_json(job)?.as_bytes());
 
         // The workflow's settings (environment, provider blocks) can change what the job does.
+        // Its `runs_on` goes only into the jobs that run on it, below: a job that names its own
+        // runner doesn't rerun when the default changes.
         let workflow_settings = config
             .workflows
             .get(&workflow)
-            .map(inputs::canonical_json)
+            .map(|settings| {
+                inputs::canonical_json(&crate::schema::WorkflowConfig {
+                    runs_on: None,
+                    ..settings.clone()
+                })
+            })
             .transpose()?
             .unwrap_or_default();
         hasher.update(b"\0workflow\0");
         hasher.update(workflow_settings.as_bytes());
+        let default_runner = config.default_runs_on(job);
+        if let Some(runner) = default_runner {
+            hasher.update(b"\0default-runs-on\0");
+            hasher.update(inputs::canonical_json(runner)?.as_bytes());
+        }
 
         // The job's images are filled in with its own matrix entry and pipeline values.
         let pipeline_values = self.pipeline.used_by(job_id)?;
@@ -153,6 +165,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             format!("the job's definition (workflows.{workflow}.jobs.{job_id})"),
             format!("the settings of workflow `{workflow}`"),
         ];
+        if default_runner.is_some() {
+            also_hashed.push(format!(
+                "the runner it takes from workflow `{workflow}` (`runs_on`)"
+            ));
+        }
         let modules_digest = match generated {
             Some(generated) => {
                 super::job::warn_on_stale_modules(job_id, generated, &derived.modules_digest);

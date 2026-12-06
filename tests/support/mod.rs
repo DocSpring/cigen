@@ -25,6 +25,7 @@ pub mod ruby;
 pub mod rust_planned;
 pub mod skip;
 pub mod submodule;
+pub mod validate;
 
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};

@@ -188,6 +188,14 @@ fn job_to_proto(
         } else {
             serde_json::to_string(&job.matrix_entry).expect("a map of strings serializes")
         },
+        default_runs_on: if provider == "github" {
+            config
+                .default_runs_on(job)
+                .map(|labels| labels.0.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
     }
 }
 

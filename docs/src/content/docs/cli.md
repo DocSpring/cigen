@@ -130,6 +130,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `no_planner`               | `skip: planner` where there's no planner                                                    |
 | `invalid_planner_runner`   | A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image) |
 | `unused_planner`           | A `planner:` no workflow uses                                                               |
+| `invalid_workflow_runner`  | A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run       |
 | `unknown_module`           | A module that isn't in the registry                                                         |
 | `unknown_module_parameter` | A module parameter the module doesn't take                                                  |
 | `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong                   |

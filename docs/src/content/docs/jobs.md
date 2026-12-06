@@ -92,7 +92,8 @@ other jobs, always runs too, and the planner never plans it.
 
 - **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15`, `windows-latest` or one of Depot's
   (`depot-ubuntu-24.04`) becomes `runs-on`. Anything else is a container image, and the job runs in it on
-  `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`.
+  `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`. A workflow's [`runs_on`](#a-workflows-runner)
+  replaces that `ubuntu-latest`.
 - **CircleCI:** a Docker image for the job's executor. A job with no `image` runs in `cimg/base`, CircleCI's base image,
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
   the tag reruns those jobs once, as every new release does, since a job's hash includes the cigen version. Set `image`
@@ -101,6 +102,39 @@ other jobs, always runs too, and the planner never plans it.
 
 To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
 `image`, on that runner.
+
+### A workflow's runner
+
+On GitHub Actions, a workflow's `runs_on` (one runner label, or a list a self-hosted runner must all have) is the runner
+of each of its jobs that names none of its own, in place of `ubuntu-latest`. A job names its own runner with a runner
+label or an expression as its `image`, or a `runs-on` in its `github:` block, and keeps it. A job with no `image` runs
+on the workflow's runner, and a job with a container `image` runs that container on it. cigen's own jobs don't: the
+planner and the gate run on [`planner: { runs_on }`](/docs/skipping/#the-planners-runner).
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    # The heavy jobs' runner: change it here to move them all.
+    runs_on: ubuntu-24.04-arm
+    jobs:
+      build:
+        steps:
+          - run: cargo build --release
+      test:
+        image: rust:latest # runs in rust:latest on ubuntu-24.04-arm
+        steps:
+          - run: cargo test
+      lint:
+        image: ubuntu-latest # names its own runner, so it keeps it
+        steps:
+          - run: cargo clippy
+```
+
+The runner goes into the hash of each job that takes it, and only those: changing `runs_on` reruns `build` and `test`
+here, never `lint`. A `runs_on` that looks like a container image, or one in a config without the GitHub provider, is a
+config error (`invalid_workflow_runner`).
 
 For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
 its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be

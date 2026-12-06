@@ -37,20 +37,33 @@ pub fn install_job<'a>(
 }
 
 /// The platform of each run of `job` (`cigen::schema::runner_platforms`): one, or one per entry
-/// of its GitHub matrix, from its `runs-on` or else its `image`; `None` where an expression hides
-/// it.
+/// of its GitHub matrix, from its `runs-on`, else its workflow's `runs_on` (where a container
+/// `image` stays its container), else its `image`; `None` where an expression hides it.
 pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     let key = |key: &str| {
         job.extra.get(key).map(|value| {
             serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone()))
         })
     };
+    let runs_on = key("runs-on").or_else(|| default_runs_on(job));
+    let default = !job.extra.contains_key("runs-on") && !job.default_runs_on.is_empty();
     schema::runner_platforms(
-        key("runs-on").as_ref(),
+        runs_on.as_ref(),
         &job.image,
-        job.extra.contains_key("container"),
+        job.extra.contains_key("container") || (default && schema::is_container_image(&job.image)),
         key("strategy").as_ref(),
     )
+}
+
+/// The `runs-on` `job` takes from its workflow's `runs_on`, as GitHub takes it.
+fn default_runs_on(job: &JobDefinition) -> Option<Value> {
+    match job.default_runs_on.as_slice() {
+        [] => None,
+        [one] => Some(Value::String(one.clone())),
+        many => Some(Value::Sequence(
+            many.iter().cloned().map(Value::String).collect(),
+        )),
+    }
 }
 
 /// The one platform every run of `builder` builds on, if cigen can tell.

@@ -1041,6 +1041,17 @@
             "$ref": "#/$defs/WorkflowCondition"
           }
         },
+        "runs_on": {
+          "description": "The runner of each job in the workflow that names none of its own, as GitHub's `runs-on`\ntakes it: one label or a list of labels. A job with a runner label in `image:` or a\n`runs-on` in its `github:` block keeps its own; a job with a container `image:` runs that\ncontainer on it. GitHub Actions only; without it, such a job runs on `ubuntu-latest`",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunnerLabels"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "skip": {
           "description": "How its jobs skip work that already passed: `in_job` (the default) or `planner`",
           "anyOf": [

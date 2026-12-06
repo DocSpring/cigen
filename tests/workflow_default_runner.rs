@@ -1,0 +1,118 @@
+//! A workflow's `runs_on` is the runner of each job that names none of its own, and it goes into
+//! the hash of those jobs only. Moving it reruns them, a container job included (its container
+//! moves with it), and no job that names its own runner, in mockci.
+
+mod support;
+
+use cigen_mockci::{Outcome, RunReport};
+use serde_yaml::Value;
+use support::fixture_repo::FixtureRepo;
+use support::planner::{green, run};
+use support::skip::{WORKFLOW, push, simulator};
+use support::validate::validate;
+
+/// Each job and what it names: nothing, a container image, a runner label, its own `runs-on`.
+const JOBS: [&str; 4] = ["plain", "boxed", "labelled", "own"];
+
+fn config(runs_on: &str) -> String {
+    format!(
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    runs_on: {runs_on}\n    jobs:\n      \
+         plain:\n        inputs: ['src/**']\n        steps:\n          - run: echo plain\n      \
+         boxed:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
+         - run: echo boxed\n      \
+         labelled:\n        image: ubuntu-latest\n        inputs: ['src/**']\n        steps:\n          \
+         - run: echo labelled\n      \
+         own:\n        inputs: ['src/**']\n        github:\n          runs-on: ubuntu-22.04\n        \
+         steps:\n          - run: echo own\n"
+    )
+}
+
+fn ran(report: &RunReport) -> Vec<&'static str> {
+    JOBS.into_iter()
+        .filter(|job| report.job(job).result == Outcome::Success)
+        .collect()
+}
+
+fn generated(repo: &FixtureRepo) -> Value {
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    serde_yaml::from_str(&workflow).unwrap()
+}
+
+#[test]
+fn the_jobs_without_a_runner_run_on_the_workflows() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config("ubuntu-24.04-arm"))
+        .write("src/lib.txt", "x\n")
+        .generate();
+    let jobs = &generated(&repo)["jobs"];
+    assert_eq!(jobs["plain"]["runs-on"], Value::from("ubuntu-24.04-arm"));
+    assert!(jobs["plain"].get("container").is_none());
+    assert_eq!(jobs["boxed"]["runs-on"], Value::from("ubuntu-24.04-arm"));
+    assert_eq!(
+        jobs["boxed"]["container"]["image"],
+        Value::from("rust:latest")
+    );
+    assert_eq!(jobs["labelled"]["runs-on"], Value::from("ubuntu-latest"));
+    assert_eq!(jobs["own"]["runs-on"], Value::from("ubuntu-22.04"));
+    // cigen's own jobs keep theirs: the planner's is `planner: { runs_on }`.
+    assert_eq!(jobs["cigen_plan"]["runs-on"], Value::from("ubuntu-latest"));
+}
+
+#[test]
+fn moving_the_workflows_runner_reruns_only_the_jobs_on_it() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config("ubuntu-24.04"))
+        .write("src/lib.txt", "x\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let first = run(&mut sim, &push(&repo.commit("initial")));
+    green(&first);
+    assert_eq!(ran(&first), JOBS, "{first}");
+
+    let again = run(&mut sim, &push(&repo.commit("nothing changed")));
+    green(&again);
+    assert_eq!(ran(&again), Vec::<&str>::new(), "{again}");
+
+    repo.write(".cigen/config.yml", &config("ubuntu-24.04-arm"))
+        .generate();
+    let moved = run(&mut sim, &push(&repo.commit("move the default runner")));
+    green(&moved);
+    assert_eq!(ran(&moved), ["plain", "boxed"], "{moved}");
+    for job in ["labelled", "own"] {
+        assert_eq!(moved.job(job).result, Outcome::Skipped, "{job}\n{moved}");
+    }
+}
+
+#[test]
+fn a_runs_on_that_names_an_image_or_isnt_on_github_is_refused() {
+    let (ok, errors) = validate(&config("rust:latest"));
+    assert!(!ok);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let (code, path, message) = &errors[0];
+    assert_eq!(code, "invalid_workflow_runner");
+    assert_eq!(path, "workflows.ci.runs_on");
+    assert!(
+        message.contains("looks like a container image"),
+        "{message}"
+    );
+    assert!(message.contains("`image:`"), "{message}");
+
+    let circleci = "provider: circleci\nworkflows:\n  ci:\n    runs_on: ubuntu-24.04\n    jobs:\n      \
+                    build:\n        steps:\n          - run: echo build\n";
+    let (ok, errors) = validate(circleci);
+    assert!(!ok);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].0, "invalid_workflow_runner");
+    assert!(
+        errors[0].2.contains("only GitHub Actions uses"),
+        "{errors:?}"
+    );
+
+    // An expression is a runner GitHub picks, and `runs-on` is respelt.
+    assert!(validate(&config("'${{ vars.RUNNER }}'")).0);
+    let (_, errors) = validate(&config("ubuntu-24.04").replace("runs_on:", "runs-on:"));
+    assert!(
+        errors[0].2.contains("did you mean `runs_on`?"),
+        "{errors:?}"
+    );
+}

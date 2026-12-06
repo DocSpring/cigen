@@ -146,6 +146,7 @@ message JobDefinition {
   string matrix_entry = 21;            // A cigen `matrix:` instance's entry as JSON, which `cigen hash --matrix` takes; empty otherwise
   string skip_mode = 22;               // How a job with `skip_flow` skips: "planner" (its workflow's planner job decides) or "in_job" (it checks its own pass)
   repeated string after = 23;          // The subset of `needs` the job consumes nothing from (its `after`): a planned run may skip one while this job runs
+  repeated string default_runs_on = 25; // The runner labels the job takes from its workflow's `runs_on` (it names no runner of its own); empty for none
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 
