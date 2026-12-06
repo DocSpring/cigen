@@ -164,7 +164,10 @@ impl CigenConfig {
             errors.extend(reusable_caller_errors(job_id, job));
             errors.extend(container_image_conflict(job_id, job));
             errors.extend(super::github_runner::runner_platform_error(
-                job_id, job, &providers,
+                job_id,
+                job,
+                self.default_runs_on(job),
+                &providers,
             ));
         }
 
