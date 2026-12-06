@@ -1,7 +1,8 @@
 //! `scripts/on-dev` deletes a copy's `target/` before a run when it holds more than
 //! `CIGEN_ON_DEV_TARGET_MB`, since cargo never deletes a build it no longer uses. Runs against
 //! `local` with a temporary HOME, and fakes of `fleetlayer` (runs the command under the kind
-//! asked for), `systemd-run` (runs the command without a scope) and `protoc`.
+//! asked for), `systemd-run` (runs the command without a scope), `protoc` and `rsync` (copies
+//! nothing: the run is `true`, and CI's image has no rsync).
 #![cfg(unix)]
 
 use std::fs;
@@ -43,6 +44,7 @@ fn run(kb: usize, cap_mb: &str) -> (bool, Output) {
     fake(&bin, "fleetlayer", FLEETLAYER);
     fake(&bin, "systemd-run", SYSTEMD_RUN);
     fake(&bin, "protoc", "#!/bin/sh\n");
+    fake(&bin, "rsync", "#!/bin/sh\n");
     let (home, checkout) = (dir.path().join("home"), dir.path().join("checkout"));
     fs::create_dir_all(&checkout).unwrap();
     let mut init = Command::new("git");
@@ -53,7 +55,7 @@ fn run(kb: usize, cap_mb: &str) -> (bool, Output) {
         }
     }
     assert!(init.status().unwrap().success());
-    // As in the repository: without it, the copy's rsync would delete target/ itself.
+    // As in the repository, where a real rsync would otherwise delete target/ itself.
     fs::write(checkout.join(".gitignore"), "/target\n").unwrap();
     let copy = home.join(".cache/cigen-on-dev/checkouts");
     let hostname = Command::new("sh")
