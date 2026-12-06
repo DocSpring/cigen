@@ -94,9 +94,31 @@ What the code does today, checked against the code in December 2026. Where cigen
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
   `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
   condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
-  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job but `cigen_plan`) fails on
-  `cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')` (a cancel turns jobs
-  that hadn't started into `cancelled`, as observed on GitHub), and records and saves the pass of each planned job
+  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`) runs
+  `cigen gate-check` (`src/commands/gate_check.rs`), which fails on any job that failed or was cancelled
+  (a cancel turns jobs that hadn't started into `cancelled`, as observed on GitHub) or skipped against its skip rule
+  (`src/gate.rs`, each job's own rule decided at generate time: `if` when its own `if` may be false with every need
+  passed, `plan` for a planned job, which may skip on a `skip` plan, `never` for a left-out job; with it, the jobs it
+  needs among the gate's, and which of their skips explain its own). `src/gate_condition.rs` parses the job's own `if`
+  and evaluates its status functions with every need passed and with one skipped, trying each other operand both ways
+  (every assignment of up to 12; past that, Kleene's logic, which can take a tautology such as `x || !x` for a
+  condition that may be false, and so excuse a skip). A status function inside an operand it can't see into
+  (`failure() == false`), or an `if` it can't parse, is a generate error. At run time a skip is also explained by a
+  need that failed or was cancelled, or that skipped for an `if` in that run (its own or inherited); a need that ran
+  explains nothing, and one its plan skipped explains nothing either for a job the planner guards (a planned job, or
+  one after a planned job, whose `if` doesn't call `failure()`, `always()` or `cancelled()`): its clauses read only
+  its needs. Any other job keeps GitHub's own `success()`, which reads every job it depends on, directly or not, so a
+  skip anywhere up the chain explains its skip, a plan's skip too (`*`). A job whose own `if` is still true when a
+  job before it skipped (`!`: `always()`, `!cancelled()`, `!failure()`) runs past skipped jobs, so only a failed or
+  cancelled one up the chain explains its skip. A skip behind a failure is reported through the failure, every other
+  unexplained skip beside it. The planner's own result (`CIGEN_GATE_PLANNER`) is never judged, but when it failed it
+  explains the skip of a `*` or `!` job with a planned job up its chain (or planned itself), as GitHub's `failure()`
+  and `success()` read it (`tests/gate_planner_crash.rs`). The planned jobs are named in the command (`--planned`),
+  never read from the environment, which a workflow's own `env:` can add to. Each job's result and plan reach it
+  through `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`. The gate installs cigen for it in both recording modes
+  (`if: !cancelled()`, `continue-on-error`, an `id` each), and the check fails, saying so, unless every install step's
+  `outcome` was `success`: a cigen already on the runner's `PATH` never stands in for one that failed to install
+  (`tests/gate_unexplained_skip.rs`). It records and saves the pass of each planned job
   that succeeded and output `cigen_passed=true` (a failed job with job-level `continue-on-error` reports `success`),
   under the hash the job output, on the recording triggers only. Each planned job also outputs `cigen_unplanned=true`
   when its plan output is empty, and the gate's first step (`continue-on-error`, never part of the check) prints a
@@ -245,7 +267,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   planned job gets the planned jobs' condition without the plan (`planner/mod.rs` `guard`), and waits for `cigen_plan`
   whenever that condition reads a planned need's plan: GitHub's `needs` context holds only a job's own needs, so the
   clause would read nothing and the job would never run when its `after` job skipped (`tests/after_left_out.rs`;
-  `tests/generated_needs_references.rs` checks every generated workflow for references to jobs not needed). After matrix
+  `tests/generated_needs_references.rs` checks the golden fixtures' generated workflows and cigen's own for references
+  to jobs not needed, as `needs.x`, `needs['x']` or `needs["x"]`; a reusable workflow caller takes no cigen from the
+  install job, so it waits for none, `cigen_from`). After matrix
   instances and modules are expanded for each provider, `src/orchestrator/after_checks.rs` refuses an edge
   (`after_consumed`, in `generate`, `plan` and `validate`) across which it sees consumption: a `needs` context read
   naming the job, or one it can't tie to a job, anywhere in the dependent's config but its other provider's block; a
@@ -1538,6 +1562,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     looks a pass up before the job has a runner, so the key can't name the architecture the job lands on. The fix is
     to name the architecture in the labels or `runner_platform` (`linux-x64`). CircleCI hashes the `resource_class`,
     so only a self-hosted resource class served by both architectures has the same problem there.
+50. **A job whose own `if` may be false is excused whatever skipped it.** The gate can't tell which part of a job's
+    condition was false. A job with an `if` of its own that may be false (a main-only deploy) passes the gate when it
+    skips, even when a generated part of its condition went wrong and skipped it on a run where its own `if` was true.
+    So are the jobs that skip after it. A fix could evaluate the job's own `if` again in the gate, through an
+    environment variable, where the contexts it reads are the gate's too (`github`, `vars`), and excuse the skip only
+    when it was false. The same holds for a job whose `if` may be true or false after a job before it skipped
+    (`success() || failure() || github.event_name == 'push'`): after such a skip, the gate excuses its skip, though on
+    a push GitHub runs it. And a failed planner excuses the skip of any job whose own `if` runs it past skipped jobs
+    (`!`) with a planned job before it, though only `!failure()` and its kin skip then: `always()` and `!cancelled()`
+    run anyway.
 
 ## Next
 
