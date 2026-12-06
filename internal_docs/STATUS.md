@@ -388,13 +388,18 @@ What the code does today, checked against the code in December 2026. Where cigen
     generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a
     form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
     package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
-  - `playwright` (GitHub only): reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
+  - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
     the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
     it, under a key named for those packages, so it follows the mirror, and each set of browsers has its own caches. Root runs apt without `sudo`, step ids carry
     `path`, and a workspace member takes the package manager from the workspace root. It adds `package.json`,
     `playwright.config.*` and the lockfile to the job's inputs. `chrome` and `msedge` install the vendor's current
-    stable globally, and apt's package versions aren't pinned: neither is in the hash.
+    stable globally, and apt's package versions aren't pinned: neither is in the hash. On CircleCI
+    (`playwright/circleci.rs`) the version step writes the key parts to files the keys `checksum`, in the job's checkout
+    (`path`'s `node_modules/.cache/cigen-playwright`), and both
+    caches are saved per branch (`<prefix><branch>~`) and restored from the job's branch, then `save_branch`'s;
+    `tests/module_playwright_circleci.rs` runs it in mockci (a new Playwright reruns the job and restores no browsers,
+    and feature branches never restore each other's caches).
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). The install
     step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
@@ -1269,6 +1274,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     platform, for any runner cigen can't resolve: an expression runner with no `runner_platform` is hashed as
     unresolved too, so moving it to another label on the same OS (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the
     job.
+47. On CircleCI, the generated steps write their files to `${TMPDIR:-/tmp}` (mockci gives each job its own `/tmp`
+    through `TMPDIR`), but a cache key's `checksum` reads the path it names literally. The pass keys read
+    `{{ checksum "/tmp/cigen/hashes/<job>" }}` (`plugins/provider-circleci/src/passes.rs`) for a file the hash step
+    writes to `${TMPDIR:-/tmp}/cigen/hashes/<job>`. In an image that sets `TMPDIR` to anything but `/tmp`, the key
+    checksums a file that isn't there. What CircleCI renders for a missing file isn't checked: if it's a constant,
+    every hash of that job shares one key, and a pass would skip a changed job. Writing to `/tmp` literally needs
+    mockci's literal `/tmp` writes mapped to the job's `/tmp` first.
 
 ## Next
 
