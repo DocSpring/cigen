@@ -126,6 +126,13 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         (None, channel) => {
             let channel = channel.unwrap_or_else(|| "stable".to_string());
             check_token("toolchain", &channel, "")?;
+            // The install step removes `toolchains/<channel>` when an uninstall fails: `..`
+            // would be rustup's whole home. rustup never names a toolchain this way.
+            if channel.starts_with('.') {
+                bail!(
+                    "`toolchain: {channel}` isn't a toolchain: name a channel such as `stable`, `nightly` or `1.85.0`"
+                );
+            }
             Toolchain::Channel(channel)
         }
     };

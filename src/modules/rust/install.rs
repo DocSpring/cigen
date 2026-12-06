@@ -93,11 +93,15 @@ impl Rust {
                 "if ! {{ cigen_rust_install && cigen_rust_works; }}; then\n",
                 "  echo \"warning: {name} didn't install whole; uninstalling it and installing it again\" >&2\n",
                 "  cigen_rust_toolchain={toolchain}\n",
-                // Never an empty name: the directory removed would be every toolchain's.
+                // Never an empty name, `.`, `..` or a path: the directory removed would be every
+                // toolchain's, or rustup's whole home. The module refuses such a channel too.
                 "  if [ -n \"$cigen_rust_toolchain\" ]; then\n",
                 "    rustup toolchain uninstall \"$cigen_rust_toolchain\" ||\n",
-                "      rm -rf \"${{RUSTUP_HOME:-$HOME/.rustup}}/toolchains/$cigen_rust_toolchain\" \
-                 \"${{RUSTUP_HOME:-$HOME/.rustup}}/toolchains/$cigen_rust_toolchain-\"*\n",
+                "      case \"$cigen_rust_toolchain\" in\n",
+                "        .*|*/*) ;;\n",
+                "        *) rm -rf \"${{RUSTUP_HOME:-$HOME/.rustup}}/toolchains/$cigen_rust_toolchain\" \
+                 \"${{RUSTUP_HOME:-$HOME/.rustup}}/toolchains/$cigen_rust_toolchain-\"* ;;\n",
+                "      esac\n",
                 "  fi\n",
                 "  if ! {{ cigen_rust_install && cigen_rust_works; }}; then\n",
                 "    echo \"error: {name} still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run\" >&2\n",
@@ -114,3 +118,6 @@ impl Rust {
         lines.join("\n") + "\n"
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;

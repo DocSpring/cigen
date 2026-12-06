@@ -56,7 +56,10 @@ if ! { cigen_rust_install && cigen_rust_works; }; then
   cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
   if [ -n "$cigen_rust_toolchain" ]; then
     rustup toolchain uninstall "$cigen_rust_toolchain" ||
-      rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+      case "$cigen_rust_toolchain" in
+        .*|*/*) ;;
+        *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+      esac
   fi
   if ! { cigen_rust_install && cigen_rust_works; }; then
     echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
@@ -99,7 +102,10 @@ if ! { cigen_rust_install && cigen_rust_works; }; then
   cigen_rust_toolchain=stable
   if [ -n "$cigen_rust_toolchain" ]; then
     rustup toolchain uninstall "$cigen_rust_toolchain" ||
-      rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+      case "$cigen_rust_toolchain" in
+        .*|*/*) ;;
+        *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+      esac
   fi
   if ! { cigen_rust_install && cigen_rust_works; }; then
     echo "error: Rust stable still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
@@ -244,6 +250,9 @@ fn mistakes_fail_with_a_fix() {
         ),
         ("path: missing", "isn't a directory"),
         ("cache: maybe", "invalid"),
+        ("toolchain: '..'", "isn't a toolchain"),
+        ("toolchain: '.'", "isn't a toolchain"),
+        ("toolchain: .stable", "isn't a toolchain"),
     ] {
         let error = format!("{:#}", rust(params, &dir).err().unwrap());
         assert!(error.contains(expected), "{params}: {error}");

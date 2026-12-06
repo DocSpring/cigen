@@ -44,8 +44,9 @@ rustup can fail on a runner image that already holds part of the toolchain ("det
 'bin/cargo-clippy'"), or finish with a tool missing ("'cargo' is not installed for the toolchain"). So after
 installing, the step runs `rustc`, `cargo` and the tools of the components the job asked for (`cargo-clippy`,
 `rustfmt`, `rust-analyzer`, `cargo-miri`) through `rustup run`. If the install or a tool fails, it prints a warning,
-uninstalls the toolchain (or removes its directory when the uninstall fails too), and installs it once more. If the
-second attempt fails as well, the step fails with "<toolchain> still isn't installed whole after a second
+uninstalls the toolchain, and installs it once more. When the uninstall fails too, it removes the toolchain's directory
+under `toolchains/`, never for a name that starts with `.` or holds a `/` (the module refuses such a `toolchain:`). If
+the second attempt fails as well, the step fails with "<toolchain> still isn't installed whole after a second
 attempt".
 
 The cache, when `cache` is true:

@@ -26,7 +26,7 @@ jobs:
         cigen hash \
           --job app \
           --base-dir . \
-          --modules-digest 339a004e74a42731 \
+          --modules-digest 61572ef83c496082 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
@@ -64,7 +64,10 @@ jobs:
           cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
           if [ -n "$cigen_rust_toolchain" ]; then
             rustup toolchain uninstall "$cigen_rust_toolchain" ||
-              rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+              case "$cigen_rust_toolchain" in
+                .*|*/*) ;;
+                *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+              esac
           fi
           if ! { cigen_rust_install && cigen_rust_works; }; then
             echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
@@ -116,7 +119,7 @@ jobs:
         cigen hash \
           --job clippy \
           --base-dir . \
-          --modules-digest 2636e8a29dcb1039 \
+          --modules-digest 2fa439280a61bfea \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
@@ -154,7 +157,10 @@ jobs:
           cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
           if [ -n "$cigen_rust_toolchain" ]; then
             rustup toolchain uninstall "$cigen_rust_toolchain" ||
-              rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+              case "$cigen_rust_toolchain" in
+                .*|*/*) ;;
+                *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+              esac
           fi
           if ! { cigen_rust_install && cigen_rust_works; }; then
             echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
@@ -204,7 +210,7 @@ jobs:
         cigen hash \
           --job fmt \
           --base-dir . \
-          --modules-digest 69f3473367ee524b \
+          --modules-digest 147f4ec2817ca49d \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
@@ -242,7 +248,10 @@ jobs:
           cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
           if [ -n "$cigen_rust_toolchain" ]; then
             rustup toolchain uninstall "$cigen_rust_toolchain" ||
-              rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+              case "$cigen_rust_toolchain" in
+                .*|*/*) ;;
+                *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+              esac
           fi
           if ! { cigen_rust_install && cigen_rust_works; }; then
             echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2

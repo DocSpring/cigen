@@ -258,7 +258,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job release --modules-digest ed804969252834a2 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/release.json")
+          hash=$(cigen hash --job release --modules-digest 3a51ec5a4795bb7a --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/release.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/release"
           echo "Hash: $hash"
     - run:
@@ -277,7 +277,10 @@ jobs:
             cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
             if [ -n "$cigen_rust_toolchain" ]; then
               rustup toolchain uninstall "$cigen_rust_toolchain" ||
-                rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+                case "$cigen_rust_toolchain" in
+                  .*|*/*) ;;
+                  *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+                esac
             fi
             if ! { cigen_rust_install && cigen_rust_works; }; then
               echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
@@ -449,7 +452,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job shared --modules-digest 8175bb7bcc88c49c --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/shared.json")
+          hash=$(cigen hash --job shared --modules-digest a1b956a32c1a74db --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/shared.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/shared"
           echo "Hash: $hash"
     - run:
@@ -468,7 +471,10 @@ jobs:
             cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
             if [ -n "$cigen_rust_toolchain" ]; then
               rustup toolchain uninstall "$cigen_rust_toolchain" ||
-                rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+                case "$cigen_rust_toolchain" in
+                  .*|*/*) ;;
+                  *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+                esac
             fi
             if ! { cigen_rust_install && cigen_rust_works; }; then
               echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
@@ -649,7 +655,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest e9aff71d84f09f01 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest 3ece6068db9f4c07 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -668,7 +674,10 @@ jobs:
             cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
             if [ -n "$cigen_rust_toolchain" ]; then
               rustup toolchain uninstall "$cigen_rust_toolchain" ||
-                rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+                case "$cigen_rust_toolchain" in
+                  .*|*/*) ;;
+                  *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+                esac
             fi
             if ! { cigen_rust_install && cigen_rust_works; }; then
               echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
