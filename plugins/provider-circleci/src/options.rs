@@ -1,4 +1,5 @@
 //! Top-level CircleCI options read from the raw config: setup job, checkout and services.
+use crate::heredoc::read_value;
 use anyhow::{Result, bail};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
@@ -17,6 +18,58 @@ pub(crate) struct SetupOptions {
     pub(crate) image: Option<String>,
     pub(crate) resource_class: Option<String>,
     pub(crate) self_check: Option<SelfCheckOptions>,
+}
+
+/// The pipeline value the setup job reads to tell a scheduled pipeline apart
+/// (`circleci: { scheduled_pipeline_signal: ... }`). CircleCI refuses a config naming a value its
+/// pipeline doesn't define, so only one can be named: Cloud defines `pipeline.trigger.type`,
+/// Server `pipeline.schedule.name`, and a project connected through GitLab neither, so `none`
+/// reads no value and its scheduled pipelines skip like any other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ScheduledSignal {
+    #[default]
+    TriggerType,
+    ScheduleName,
+    None,
+}
+
+impl ScheduledSignal {
+    /// Shell lines to run first, then a test that's true in a scheduled pipeline, or none when
+    /// nothing tells one apart. `pipeline.trigger.type` is one of a fixed set of words, but a
+    /// schedule's name is whatever its author typed, which CircleCI pastes in raw: a quote in it
+    /// would break the test (and skip), and a `$(...)` would run, so it's read from a quoted
+    /// heredoc into a variable first.
+    pub(crate) fn test(self) -> Option<(String, &'static str)> {
+        match self {
+            Self::TriggerType => Some((
+                String::new(),
+                r#"[ "<< pipeline.trigger.type >>" = "schedule" ]"#,
+            )),
+            Self::ScheduleName => Some((
+                read_value("cigen_schedule", "pipeline.schedule.name"),
+                r#"[ -n "$cigen_schedule" ]"#,
+            )),
+            Self::None => None,
+        }
+    }
+}
+
+pub(crate) fn extract_scheduled_signal(raw_config: &Value) -> Result<ScheduledSignal> {
+    let Some(value) = raw_config
+        .as_mapping()
+        .and_then(|map| map.get(&Value::String("scheduled_pipeline_signal".into())))
+    else {
+        return Ok(ScheduledSignal::default());
+    };
+    match value.as_str() {
+        Some("pipeline.trigger.type") => Ok(ScheduledSignal::TriggerType),
+        Some("pipeline.schedule.name") => Ok(ScheduledSignal::ScheduleName),
+        Some("none") => Ok(ScheduledSignal::None),
+        _ => bail!(
+            "`circleci: {{ scheduled_pipeline_signal: {} }}` must be `pipeline.trigger.type` (the default, for CircleCI Cloud), `pipeline.schedule.name` (for CircleCI Server) or `none` (for a project connected through GitLab, where scheduled pipelines then skip jobs that passed)",
+            serde_yaml::to_string(value).unwrap_or_default().trim()
+        ),
+    }
 }
 
 #[derive(Clone, Debug, Default)]

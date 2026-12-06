@@ -4,6 +4,7 @@
 use super::config::Config;
 use super::continuation::json_to_yaml;
 use super::params::{self, Values};
+use super::trigger::{self, CircleciIntegration};
 use crate::event::Event;
 use crate::sim::Simulator;
 use anyhow::Result;
@@ -17,12 +18,20 @@ pub fn branch(event: &Event) -> String {
         Event::Push { branch, .. } => branch.clone(),
         Event::PullRequest { head, .. } => head.clone(),
         Event::MergeGroup { .. } => event.ref_name(),
-        // `run_circleci` refuses these.
+        // A schedule (`OnBranch`); `run_circleci` refuses the rest.
         Event::OnBranch { branch, .. } | Event::PullRequestTarget { branch, .. } => branch.clone(),
     }
 }
 
 impl Simulator {
+    /// The repository's name, as CircleCI's variables and OIDC claims give it: the fixture's
+    /// directory name, under the `mockci` organization.
+    pub(super) fn circleci_repo_name(&self) -> String {
+        self.repo
+            .file_name()
+            .map_or("repo".into(), |n| n.to_string_lossy().into_owned())
+    }
+
     /// The variables CircleCI sets in every job, then the project's environment variables
     /// (the simulator's secrets and runner environment).
     pub(super) fn circleci_env(
@@ -33,10 +42,7 @@ impl Simulator {
         run_id: i64,
         job_row: i64,
     ) -> BTreeMap<String, String> {
-        let repo_name = self
-            .repo
-            .file_name()
-            .map_or("repo".into(), |n| n.to_string_lossy().into_owned());
+        let repo_name = self.circleci_repo_name();
         let mut env = BTreeMap::from([
             ("CI".to_string(), "true".to_string()),
             ("CIRCLECI".into(), "true".into()),
@@ -62,7 +68,12 @@ impl Simulator {
                 format!("https://github.com/mockci/{repo_name}/pull/{number}"),
             );
         }
-        env.extend(self.secrets.clone());
+        if self.is_fork_run(event) {
+            env.insert("CIRCLE_PR_USERNAME".into(), "mockci-contributor".into());
+            env.insert("CIRCLE_PR_REPONAME".into(), repo_name.clone());
+        } else {
+            env.extend(self.secrets.clone());
+        }
         env.extend(self.runner_env.clone());
         env
     }
@@ -73,6 +84,7 @@ pub fn pipeline_values(
     config: &Config,
     given: &serde_json::Map<String, serde_json::Value>,
     event: &Event,
+    (integration, schedule_name): (CircleciIntegration, &str),
     id: &str,
 ) -> Result<(Values, BTreeMap<String, String>)> {
     let resolved = params::resolve(&config.parameters, &json_to_yaml(given)?, "the pipeline")?;
@@ -81,6 +93,7 @@ pub fn pipeline_values(
         ("pipeline.git.revision".to_string(), event.sha().to_string()),
         ("pipeline.id".to_string(), id.to_string()),
     ]);
+    values.extend(trigger::values(integration, schedule_name, event));
     for (name, value) in &resolved {
         values.insert(format!("pipeline.parameters.{name}"), value.clone());
     }

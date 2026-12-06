@@ -125,7 +125,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   all), jobs with a run on a Windows runner or on a runner cigen can't resolve and whose job doesn't state
   `runner_platform` (`src/planning/os.rs`; `runner_platform` fills in the runs `cigen::schema::runner_platforms` can't
   resolve, through `cigen::schema::with_stated`, for the planner, `cigen_install` and replay alike; checked in
-  `src/schema/github_runner.rs`, where a container job may state only Linux; what the runner resolved to is hashed,
+  `src/schema/github_runner.rs`, where a container job may state only Linux; a container job on an expression runner
+  counts as unresolved, since cigen can't tell its architecture, so it may state one; what the runner resolved to is
+  hashed,
   `--runs-on` from `${{ toJSON(expr) }}` in the planner's and each job's hash step (`src/hashing/runs_on.rs`,
   `plugins/provider-github/src/runs_on.rs`, keyed by config id, or by generated name for a cigen `matrix:` instance,
   `Job::matrix_instance`), a runner reading other contexts than `github`, `vars` and `inputs` leaves the job out
@@ -154,7 +156,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner, a left-out `always()` job whose needs the plan skipped records nothing in the job either (a plan skip reads
   as `skipped`): it loses its in-job skip, never a false one. A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
-  skipped a need. Each instance of a
+  skipped a need. Those clauses read only direct needs, so for each need whose `if:` decides for itself the job also
+  needs a generated `cigen_behind_<need>` job and checks it was skipped (`planner/behind.rs`, #272): such a need can
+  succeed after a failure behind it, and GitHub's `needs` context shows only direct needs. The check job needs every
+  job behind the need (never `cigen_plan`, so a failed planner still runs everything), runs only when one of them
+  failed or was cancelled, and fails; a plan-skipped job reads `skipped` and passes. One job per need keeps the `needs`
+  and `if` after it short however wide the workflow. Each instance of a
   cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
   job resolve a floating Rust channel separately, so a release between the two (or a fetch only one of them could
   make) gives the job a different hash: it warns (`--expect`), runs, and records under its own hash. (PR #90.)
@@ -254,6 +261,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   the continue plan keeps every approval upstream of a staying job's leaving `requires` (through staying jobs too), and
   adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). Consumption it can't see (a
   reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
+- **A workflow's runner** (`runs_on`, `src/schema/default_runner.rs`): the GitHub runner of each job that names none
+  of its own, in place of `ubuntu-latest`. A job names one with a `runs-on` in its `github:` block, or a runner label
+  or an expression it wrote as its `image:`; the loader records whether `image:` was written (`Job::image_written`),
+  since a job without one holds `ubuntu-latest` there. A container image stays the job's container, on that runner.
+  The core sends it in `JobDefinition.default_runs_on` (field 26), which the provider's `determine_runner`, core
+  `planning::runner_platforms` and replay read. The hash covers the workflow's settings without `runs_on`, and the
+  runner apart, only in the jobs that take it (`tests/workflow_default_runner.rs`). A cigen `matrix:` instance keeps
+  its job's `image_written` (`orchestrator/matrix.rs`). `src/config/workflow_runner.rs` refuses one that looks like a
+  container image, a macOS or Windows one that a container job takes (GitHub runs containers only on Linux), or one
+  without the GitHub provider (`invalid_workflow_runner`); with CircleCI too, `cigen generate` warns that CircleCI
+  ignores it (`circleci_runs_on`).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -402,7 +420,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
     package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
   - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
-    the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
+    the OS release (macOS's major and minor version on macOS, where the version step links
+    `~/Library/Caches/ms-playwright` to the cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
     it, under a key named for those packages, so it follows the mirror, and each set of browsers has its own caches. Root runs apt without `sudo`, step ids carry
     `path`, and a workspace member takes the package manager from the workspace root. It adds `package.json`,
@@ -602,7 +621,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`), and continues with the config from
-    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter), passing the pipeline's
+    `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter or in a scheduled pipeline,
+    told apart by the one pipeline value `circleci: { scheduled_pipeline_signal: ... }` names:
+    `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server, read from a quoted heredoc since
+    CircleCI pastes a schedule's name in raw; neither checked against real
+    CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing the pipeline's
     parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
     `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
     fails the step loudly (it's one argument to `jq`), so the pipeline doesn't continue. A job with `inputs` and
@@ -777,6 +800,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
+- `tests/circleci_scheduled_pipelines.rs`: a scheduled pipeline runs a job that passed and records its pass, and pushes
+  skip on it after, with the default signal (GitHub App and OAuth projects) and with `pipeline.schedule.name` on
+  Server, also when the schedule's name holds quotes, `$(...)`, a backslash and `$HOME` (it runs every job and runs
+  nothing); a signal the pipeline doesn't define fails to compile (neither compiles on GitLab), `none` compiles on a
+  GitLab project and its schedules skip like a push, and an unknown signal is a generate error.
+  `tests/mockci_circleci_triggers.rs`: mockci's trigger values per event and integration, and its refusal of values
+  the pipeline doesn't define.
 - `tests/circleci_continuation_parameters.rs`: pipeline parameters reach the continued pipeline unchanged: strings
   holding a double quote, a newline, a backslash or JSON, an empty string, a boolean, an integer and an enum; a value
   holding a line that could end its heredoc arrives intact and runs nothing; a parameter name that can't be quoted
@@ -813,6 +843,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   days), workspaces (layers from upstream jobs, none from a job that failed first), setup workflows that continue once
   with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
   what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
+- `tests/mockci_circleci_oidc.rs` and `crates/passstore/tests/circleci.rs`: mockci's `circleci run oidc get --v3`
+  against the reference store, the first step toward pass stores on CircleCI (cigen doesn't use one there yet; see
+  DIRECTION's "Pass stores on CircleCI"). `main`'s job records a trusted pass that a branch reads; a branch's record,
+  whatever its body says, goes to its own scope, so `main` at the same commit has no pass; only a checkout and a config
+  both from the default branch are trusted (not `main` checked out under a branch's config); a token whose checkout or
+  config comes from another repository (a fork build, even from the fork's `main`), another organization, or a project
+  the store doesn't serve is refused, and a job rerun with SSH may read but not record; nothing is trusted until the
+  project's default branch is set; projects, and a project and a GitHub repository, never share passes; a job's
+  `environment:` can't change its claims; a job's token ends with it; a fork build gets no token and no project
+  variables; and the command refuses claims other than `aud`, versions other than V3 and `--aud` with `--claims`, and
+  defaults the audience to the organization's id.
 - `tests/mockci_circleci_parallelism.rs`: a job with `parallelism` runs every step in each container, with its own
   `CIRCLE_NODE_INDEX` and `/tmp`; one failed container fails the job and blocks what requires it; a `save_cache` that
   fails partway stores nothing.
@@ -1202,8 +1243,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     the module, aren't resolved. Replay resolves by commit date, not push time, and needs the release list
     (`--no-resolve` otherwise). The `node` module's loose versions resolve the same way, from
     `nodejs.org/dist/index.json`, with the same limits. Image tags resolve to digests, with the limits in known
-    problem 1. The never-skip-on-schedule rule is GitHub's only: a CircleCI scheduled pipeline still skips jobs that
-    passed.
+    problem 1.
 32. Resolved (#97): a tracked symlink to a directory failed `cigen hash` ("Is a directory"), so every job whose inputs
     matched it failed to hash and ran, and replay counted it as run. A link to a file hashed only its target's content,
     not the link. Outside git, symlinks weren't listed at all. Links now hash by their text and their target (see
@@ -1316,8 +1356,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     from one label to another (`ubuntu-24.04` to `ubuntu-24.04-arm`) already ran: the planner plans an expression
     runner only when it states `runner_platform` and reads `github`, `vars` or `inputs`, and hashes the label it
     resolved to. Its platform check only catches a move off the stated platform, and one without an architecture
-    (`linux`) allows both. What remains: moving such a runner to another label on the same OS and architecture
-    (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job, and a label that two architectures serve is 49.
+    (`linux`) allows both. A workflow `runs_on` that is an expression is the runner of each job that takes it, and is
+    hashed the same way (`tests/workflow_default_runner.rs`). What remains: moving such a runner to another label on the
+    same OS and architecture (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job, and a label that two
+    architectures serve is 49.
 47. On CircleCI, the generated steps write their files to `${TMPDIR:-/tmp}` (mockci gives each job its own `/tmp`
     through `TMPDIR`), but a cache key's `checksum` reads the path it names literally. The pass keys read
     `{{ checksum "/tmp/cigen/hashes/<job>" }}` (`plugins/provider-circleci/src/passes.rs`) for a file the hash step

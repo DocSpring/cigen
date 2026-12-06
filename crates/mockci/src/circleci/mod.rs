@@ -3,6 +3,7 @@
 //! `internal_docs/MOCK_CI.md`.
 
 mod cache;
+mod cli;
 mod config;
 mod containers;
 mod continuation;
@@ -15,7 +16,9 @@ mod pipeline;
 mod report;
 mod steps;
 mod template;
+mod trigger;
 mod workflow_config;
 mod workspace;
 
 pub use report::PipelineReport;
+pub use trigger::{CircleciIntegration, SCHEDULE_NAME};

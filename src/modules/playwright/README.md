@@ -32,9 +32,13 @@ Without it, generation fails and says so.
   its workspace root's. Playwright runs with `npx --no --`, `pnpm exec` or `yarn`, none of which downloads it.
 - A job can list `playwright` twice with different `path`s; the step ids carry the path.
 - `deb_cache: true` with `system_deps: false` is an error; `system_deps: false` alone turns the `.deb` cache off.
-- The caches work on Linux: the `.deb` steps run only on Linux runners on GitHub (a CircleCI docker job is Linux), and
-  the browser cache holds `~/.cache/ms-playwright`, Playwright's directory on Linux. Root (a container job) runs apt
-  without `sudo`.
+- The browser cache holds `~/.cache/ms-playwright`, Playwright's directory on Linux. On macOS, where Playwright uses
+  `~/Library/Caches/ms-playwright`, the first step links that to `~/.cache/ms-playwright`, so the browsers are cached
+  there too and the tests find them through the link. A macOS runner that already has `~/Library/Caches/ms-playwright`
+  keeps it, and its browsers aren't cached. The OS part of the key is a checksum of `/etc/os-release` on Linux and of
+  macOS's major and minor version (`sw_vers -productVersion`) on macOS, as Playwright downloads a build for each.
+- The `.deb` cache works on Linux: its steps run only on Linux runners on GitHub (a CircleCI docker job is Linux).
+  Root (a container job) runs apt without `sudo`.
 - The job's hash is the same on both providers: the module adds the same inputs and parameters to it on each.
 - Not in the hash: `chrome` and `msedge` install globally at the vendor's current stable release, outside
   `~/.cache/ms-playwright` and outside the cache, and the system packages come from the apt mirror at whatever versions
@@ -44,8 +48,9 @@ Without it, generation fails and says so.
 
 **GitHub Actions**, after the `node` module's steps:
 
-1. A step that reads the installed Playwright's version (`playwright --version`) and a checksum of
-   `/etc/os-release`. It fails if Playwright isn't installed, rather than letting `npx` download the latest.
+1. A step that reads the installed Playwright's version (`playwright --version`) and a checksum of the OS release
+   (`/etc/os-release`, or macOS's version), and on macOS links the browser directory to `~/.cache/ms-playwright`. It
+   fails if Playwright isn't installed, rather than letting `npx` download the latest.
 2. `actions/cache` of `~/.cache/ms-playwright`, keyed by the runner's OS and architecture, the OS release (Playwright
    downloads a build per distribution into the same directory), Playwright's version and the browsers.
 3. With `deb_cache` (on Linux):
@@ -68,7 +73,8 @@ the keys read with `checksum`. Its cache is one
 scope for every branch, so each branch saves under a key that names it, and restores its own newest cache first, then
 `save_branch`'s; a branch never restores another feature branch's browsers or packages.
 
-1. A step that reads the installed Playwright's version and a checksum of `/etc/os-release`, and writes them, with the
+1. A step that reads the installed Playwright's version and a checksum of the OS release (linking the browser directory
+   on macOS, as on GitHub), and writes them, with the
    browsers, to `node_modules/.cache/cigen-playwright/playwright_version-browsers` and `…-os` in `path` (the step id's
    suffix for `path` goes into the names, as on GitHub).
 2. `restore_cache` of `~/.cache/ms-playwright`, keyed by the architecture, Playwright's version, the OS release and the

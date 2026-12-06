@@ -1,10 +1,11 @@
 //! What the planner asks of the job graph: which jobs a job waits for, and whether hashing it
 //! meets a planned job, a module or an action ref.
 
-use super::{PASSED, Planning, condition};
+use super::{PASSED, PLAN_JOB, Planning, condition};
 use crate::job::cigen_from;
 use cigen::planning::downloads_artifacts;
 use cigen::plugin::protocol::JobDefinition;
+use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl<'a> Planning<'a> {
@@ -156,6 +157,25 @@ impl<'a> Planning<'a> {
             needs.push(install);
         }
         needs
+    }
+}
+
+/// Adds the planner to a rendered job's `needs`, once, after the job's own.
+pub(super) fn need_planner(job_map: &mut Mapping) {
+    add_need(job_map, PLAN_JOB);
+}
+
+/// Adds `need` to a rendered job's `needs`, once, after the job's own.
+pub(super) fn add_need(job_map: &mut Mapping, need: &str) {
+    match job_map.get_mut("needs") {
+        Some(Value::Sequence(needs)) => {
+            if !needs.iter().any(|name| name.as_str() == Some(need)) {
+                needs.push(need.into());
+            }
+        }
+        _ => {
+            job_map.insert("needs".into(), Value::Sequence(vec![need.into()]));
+        }
     }
 }
 
