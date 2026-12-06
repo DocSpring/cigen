@@ -69,9 +69,15 @@ What the code does today, checked against the code in December 2026. Where cigen
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
   `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
   condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
-  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job but `cigen_plan`) fails on
-  `cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')` (a cancel turns jobs
-  that hadn't started into `cancelled`, as observed on GitHub), and records and saves the pass of each planned job
+  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`) runs
+  `cigen gate-check` (`src/commands/gate_check.rs`), which fails on any job that failed or was cancelled
+  (a cancel turns jobs that hadn't started into `cancelled`, as observed on GitHub) or skipped against its skip rule
+  (`src/gate.rs`, decided at generate time: `any` when its own `if` or a needed job's may be false, `plan` for a
+  planned job, which may skip only on a `skip` plan, `never` for a left-out job; a skip behind a failure isn't
+  reported, and the planner's own result is never judged). Each job's result and plan reach it through
+  `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`. The gate installs cigen for it in both recording modes
+  (`if: !cancelled()`, `continue-on-error`), and the check fails, saying so, when cigen isn't there
+  (`tests/gate_unexplained_skip.rs`). It records and saves the pass of each planned job
   that succeeded and output `cigen_passed=true` (a failed job with job-level `continue-on-error` reports `success`),
   under the hash the job output, on the recording triggers only. Each planned job also outputs `cigen_unplanned=true`
   when its plan output is empty, and the gate's first step (`continue-on-error`, never part of the check) prints a
@@ -189,7 +195,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   planned job gets the planned jobs' condition without the plan (`planner/mod.rs` `guard`), and waits for `cigen_plan`
   whenever that condition reads a planned need's plan: GitHub's `needs` context holds only a job's own needs, so the
   clause would read nothing and the job would never run when its `after` job skipped (`tests/after_left_out.rs`;
-  `tests/generated_needs_references.rs` checks every generated workflow for references to jobs not needed). After matrix
+  `tests/generated_needs_references.rs` checks the golden fixtures' generated workflows and cigen's own for references
+  to jobs not needed, as `needs.x`, `needs['x']` or `needs["x"]`; a reusable workflow caller takes no cigen from the
+  install job, so it waits for none, `cigen_from`). After matrix
   instances and modules are expanded for each provider, `src/orchestrator/after_checks.rs` refuses an edge
   (`after_consumed`, in `generate`, `plan` and `validate`) across which it sees consumption: a `needs` context read
   naming the job, or one it can't tie to a job, anywhere in the dependent's config but its other provider's block; a

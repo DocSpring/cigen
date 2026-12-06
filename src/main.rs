@@ -77,6 +77,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::CheckToolchainsArgs,
     },
+    /// Fail `cigen_gate` when a job failed, was cancelled, or skipped for no reason it may skip
+    GateCheck {
+        #[command(flatten)]
+        args: commands::GateCheckArgs,
+    },
     /// List the tracked files no job's hash reads, so a missing input shows before it skips a job
     Unclaimed {
         #[command(flatten)]
@@ -106,7 +111,8 @@ impl Commands {
             Commands::Expand { .. }
             | Commands::Hash { .. }
             | Commands::Record { .. }
-            | Commands::CheckToolchains { .. } => OutputFormat::Text,
+            | Commands::CheckToolchains { .. }
+            | Commands::GateCheck { .. } => OutputFormat::Text,
         }
     }
 }
@@ -152,6 +158,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::CheckToolchains { args }) => {
             return commands::check_toolchains_command(args);
         }
+        Some(Commands::GateCheck { args }) => return commands::gate_check_command(args),
         None => {
             // Default to generate command
             commands::generate_command(None, None, OutputFormat::Text)?;

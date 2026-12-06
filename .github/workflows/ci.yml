@@ -467,6 +467,7 @@ jobs:
     - self_check
     - test
     - windows
+    - cigen_plan
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -477,6 +478,30 @@ jobs:
         echo "::warning title=Skipping was off::cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back."
         echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
         echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
+      shell: bash
+    - name: Download cigen binary
+      uses: actions/download-artifact@v4
+      with:
+        name: cigen-bin
+        path: .cigen/bin
+      if: ${{ !cancelled() }}
+      continue-on-error: true
+    - name: Prepare cigen binary
+      run: |
+        set -e
+        chmod +x .cigen/bin/*
+        echo "$PWD/.cigen/bin" >> "$GITHUB_PATH"
+        cigen_x(){
+        e=$(git rev-parse --git-path info/exclude 2>/dev/null)||return 0
+        mkdir -p "$(dirname "$e")"||return 1
+        [ ! -s "$e" ]||[ -z "$(tail -c1 "$e")" ]||echo>>"$e"||return 1
+        for s in skip-cache cache bin;do
+        tr -d '\r'<"$e"|grep -qxF ".cigen/$s/"||echo ".cigen/$s/">>"$e"||return 1
+        done
+        }
+        cigen_x 2>/dev/null||echo "cigen: couldn't add its state to $e, so it may show in git status">&2
+      if: ${{ !cancelled() }}
+      continue-on-error: true
       shell: bash
     - name: Record clippy
       if: needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
@@ -526,14 +551,28 @@ jobs:
       with:
         path: .cigen/skip-cache/test
         key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
-    - name: Fail if any job failed or was cancelled
-      if: ${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+    - name: Check the jobs' results
+      if: ${{ !cancelled() }}
+      env:
+        CIGEN_GATE_RESULT_0: ${{ needs.build_cigen.result }}
+        CIGEN_GATE_RESULT_1: ${{ needs.clippy.result }}
+        CIGEN_GATE_PLAN_1: ${{ needs.cigen_plan.outputs.plan_clippy }}
+        CIGEN_GATE_RESULT_2: ${{ needs.lint.result }}
+        CIGEN_GATE_PLAN_2: ${{ needs.cigen_plan.outputs.plan_lint }}
+        CIGEN_GATE_RESULT_3: ${{ needs.self_check.result }}
+        CIGEN_GATE_RESULT_4: ${{ needs.test.result }}
+        CIGEN_GATE_PLAN_4: ${{ needs.cigen_plan.outputs.plan_test }}
+        CIGEN_GATE_RESULT_5: ${{ needs.windows.result }}
       run: |
-        echo 'build_cigen: ${{ needs.build_cigen.result }}'
-        echo 'clippy: ${{ needs.clippy.result }}'
-        echo 'lint: ${{ needs.lint.result }}'
-        echo 'self_check: ${{ needs.self_check.result }}'
-        echo 'test: ${{ needs.test.result }}'
-        echo 'windows: ${{ needs.windows.result }}'
-        exit 1
+        if ! command -v cigen >/dev/null 2>&1; then
+          echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"
+          exit 1
+        fi
+        cigen gate-check \
+          --job build_cigen=never \
+          --job clippy=plan \
+          --job lint=plan \
+          --job self_check=never \
+          --job test=plan \
+          --job windows=never
       shell: bash

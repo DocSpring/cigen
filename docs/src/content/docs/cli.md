@@ -629,6 +629,22 @@ change. Generated workflows run it in each module job's record step, with the fi
 `parallelism` records through a separate job: each container saves rustup's `update-hashes` to the workspace, and the
 recorder checks every container's against the file, recording nothing if any is missing or differs.
 
+## `cigen gate-check`
+
+The last step of `cigen_gate` under GitHub's [planner](/docs/skipping/#the-planner). It fails when any job the gate
+covers failed or was cancelled, or was skipped for no reason a skip may have. Each `--job` names a job and the skips it
+may have, which `cigen generate` decides: `any` (its own `if`, or that of a job it needs, may be false), `plan` (a
+planned job: only a `skip` plan) or `never` (a job the planner leaves out). The n-th job, from 0, reads its result
+from `CIGEN_GATE_RESULT_<n>` and its plan from `CIGEN_GATE_PLAN_<n>`, so no result reaches a shell.
+
+```sh
+cigen gate-check --job lint=plan --job images=never --job deploy=any
+```
+
+It prints each job's result and plan, then an error annotation for each problem, naming the job and why it should have
+run, and exits 1 if there's any. A skip behind a failed job isn't reported: the failure fails the check. A result it
+doesn't know, an empty one included, fails it.
+
 ## `cigen replay`
 
 Estimates how many job runs cigen would have skipped over the project's git history, with no CI. It's an estimate from
