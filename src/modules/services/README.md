@@ -34,8 +34,11 @@ List at least one. Each takes a version, such as `'17'`, or a mapping:
 - `credentials`: `{ username, password }`, the registry login that pulls a private `image`. On GitHub Actions it's the
   service's `credentials`, and the password must be one `${{ }}` expression, such as `${{ secrets.GITHUB_TOKEN }}`; on
   CircleCI it's the image's `auth`, and the password must be an environment variable, such as `$REGISTRY_PASSWORD`. A
-  password written out would be public in the generated config, so cigen refuses one. Credentials aren't in the job's
-  hash: changing or adding them doesn't rerun the job.
+  password written out would be public in the generated config, so cigen refuses one. Each provider names a secret its own way, so
+  a config that generates for both GitHub Actions and CircleCI can't use `credentials`: no one password passes both
+  checks. The check catches a password written out by accident, not every expression: GitHub's `${{ 'hunter2' }}`
+  or a `||` fallback passes it. Credentials
+  aren't in the job's hash: changing or adding them doesn't rerun the job.
 
 ```yaml
 # fragment

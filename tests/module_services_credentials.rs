@@ -177,3 +177,61 @@ fn a_top_level_services_credentials_dont_rerun_the_job() {
     let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
     assert!(!tests_ran(&run), "{run}");
 }
+
+/// A top-level service's credentials reach each provider as written (CircleCI's `auth`), so
+/// they're checked as the module's are.
+#[test]
+fn a_top_level_services_credentials_are_checked() {
+    for (provider, credentials, expected) in [
+        (
+            "circleci",
+            "{ username: bot, password: hunter2, extra: 1 }",
+            "unknown setting `extra`",
+        ),
+        (
+            "circleci",
+            "{ username: bot, password: hunter2 }",
+            "`password` must be an environment variable",
+        ),
+        (
+            "github",
+            "{ username: bot, password: hunter2 }",
+            "`password` must be a `${{ }}` expression",
+        ),
+        (
+            "github",
+            "{ username: bot, password: ' ${{ secrets.X }}' }",
+            "can't start or end with spaces",
+        ),
+    ] {
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "provider: {provider}\nservices:\n  db:\n    image: ghcr.io/acme/pg:17\n    credentials: {credentials}\n"
+            ),
+        )
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: cimg/base:current\nservices: [db]\ninputs: \"src/**\"\nsteps:\n  - run: echo tests\n",
+        )
+        .write("src/index.js", "export const one = 1;\n");
+        let error = repo.try_generate().expect_err(credentials);
+        assert!(
+            error.contains(expected) && error.contains("services.db.credentials"),
+            "{provider} {credentials}: {error}"
+        );
+    }
+}
+
+/// The module checks the password without its surrounding spaces, so it writes it that way.
+#[test]
+fn the_modules_credentials_are_written_as_checked() {
+    let services = "{ postgres: { image: 'ghcr.io/acme/postgres:17', credentials: { username: ' bot ', password: ' ${{ secrets.X }} ' } } }";
+    let repo = fixture("github", services, "");
+    repo.generate();
+    let workflow = read(&repo, ".github/workflows/ci.yml");
+    let credentials = &workflow["jobs"]["test"]["services"]["postgres"]["credentials"];
+    assert_eq!(credentials["username"], "bot");
+    assert_eq!(credentials["password"], "${{ secrets.X }}");
+}

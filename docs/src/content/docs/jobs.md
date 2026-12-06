@@ -283,7 +283,12 @@ workflows:
 - **GitHub Actions:** each service becomes a service container. `environment` becomes `env`, and `ports`, `volumes`,
   `options` and `credentials` pass through. A container job (like `test` above) reaches the service by its name
   (`postgres`); a job that runs on the runner itself needs `ports`, and reaches it on `localhost`.
-- **CircleCI:** each service becomes an extra Docker image in the job's executor.
+- **CircleCI:** each service becomes an extra Docker image in the job's executor, with its `credentials` as the
+  image's `auth`.
+
+`credentials` (`{ username, password }`, for an image in a private registry) are checked as the
+[`services` module](/docs/modules/#the-services-module) checks them: only those two keys, and a password that names a
+secret, `${{ secrets.NAME }}` on GitHub Actions or `$NAME` on CircleCI, never the password itself.
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
 

@@ -7,4 +7,5 @@
 
 ### CircleCI
 
-- A top-level service's `credentials` become the image's `auth`. They were dropped before.
+- A top-level service's `credentials` become the image's `auth`. They were dropped before. They're checked as the
+  module's are, on both providers: only `username` and `password`, and a password that names a secret.

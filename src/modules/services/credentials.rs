@@ -18,7 +18,8 @@ pub(super) fn parse(value: &Value) -> Result<Credentials> {
         }
     }
     let text = |key: &str| match settings.get(key) {
-        Some(Value::String(text)) if !text.trim().is_empty() => Some(text.clone()),
+        // Written as checked: GitHub and CircleCI would keep the spaces around a secret's name.
+        Some(Value::String(text)) if !text.trim().is_empty() => Some(text.trim().to_string()),
         _ => None,
     };
     let (Some(username), Some(password)) = (text("username"), text("password")) else {
@@ -30,7 +31,7 @@ pub(super) fn parse(value: &Value) -> Result<Credentials> {
 /// Checks that the password names a secret the way `provider` reads one: one whole `${{ }}`
 /// expression on GitHub, an environment variable (`$NAME` or `${NAME}`) on CircleCI.
 pub(super) fn check(credentials: &Credentials, provider: &str) -> Result<()> {
-    let password = credentials.password.trim();
+    let password = credentials.password.as_str();
     match provider {
         "github" if !whole_expression(password) => bail!(
             "`password` must be a `${{{{ }}}}` expression, such as `${{{{ secrets.REGISTRY_PASSWORD }}}}`, so the secret stays out of the workflow"
@@ -40,6 +41,24 @@ pub(super) fn check(credentials: &Credentials, provider: &str) -> Result<()> {
         ),
         _ => Ok(()),
     }
+}
+
+/// Checks a top-level service's `credentials` (passed to each provider as written) as the
+/// module's are: only `username` and `password`, and a password that names a secret for every
+/// provider the config generates for.
+pub fn check_top_level(value: &Value, providers: &[String]) -> Result<()> {
+    let credentials = parse(value)?;
+    if let Value::Mapping(settings) = value
+        && settings
+            .values()
+            .any(|text| text.as_str().is_some_and(|text| text.trim() != text))
+    {
+        bail!("`username` and `password` in `credentials` can't start or end with spaces");
+    }
+    for provider in providers {
+        check(&credentials, provider)?;
+    }
+    Ok(())
 }
 
 fn whole_expression(text: &str) -> bool {

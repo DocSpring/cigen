@@ -295,6 +295,7 @@ There's no default version. The hash holds the digest a tag such as `postgres:17
 An image in a private registry takes `credentials: { username, password }`: GitHub's service `credentials`, with the
 password one `${{ }}` expression (`${{ secrets.GITHUB_TOKEN }}`), or CircleCI's `auth`, with the password an environment
 variable (`$REGISTRY_PASSWORD`). cigen refuses a password written out, which would be public in the generated config.
+Each provider names a secret its own way, so a config that generates for both can't use `credentials`. The check catches a password written out by accident, not every expression: GitHub's `${{ 'hunter2' }}` or a `||` fallback passes it.
 Credentials aren't in the job's hash. Pin a private image by digest: the tag lookup is anonymous, so a private tag makes
 the job run every time. Its full reference is
 [`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
