@@ -178,24 +178,26 @@ What the code does today, checked against the code in December 2026. Where cigen
   still counts as waited on, so it never leaves while the job runs: `plan_circleci/after_tests.rs`), and the local plan
   (`src/planning/local.rs`) skips those edges, each saying why ("`x` is in `y`'s `after`: `y` consumes nothing from
   it"). `cigen explain` lists them apart from needs, and their `NeededJob` carries `after: true`, which is hashed
-  (moving a job between the lists reruns the dependent once). After matrix instances and modules are expanded for each
-  provider, `src/orchestrator/after_checks.rs` refuses an edge (`after_consumed`, in `generate`, `plan` and `validate`)
-  across which it sees consumption: a `needs` context read naming the job, or one it can't tie to a job, anywhere in the
-  dependent's config but its other provider's block; a download against an upload (by name, `pattern` matching any) or
-  `artifacts:`, in the `after` job or any job upstream of it the dependent doesn't need through a consuming need of its
-  own (`producers`: they skip with it); a restore key or `restore-keys` prefix that could find a saved key
-  (`after_checks/keys.rs`: text,
-  expressions compared as written, unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails
-  on a miss or whose `cache-hit` is read when the `after` job saves any cache; the `cigen_install` job; and on
-  CircleCI `attach_workspace` against a `persist_to_workspace` in the `after` job or upstream of it (also among
-  `producers`). On CircleCI it also refuses (`after_approval`) an approval among the `after` job's `producers`: the
-  continue plan would drop it with the `after` job, and the dependent would run unapproved. On CircleCI only, an
-  approval in an `after` counts as running with its job in that walk, since the plan keeps it. As a backstop for a
-  config generate would refuse (stale or edited by hand), the continue plan keeps every approval upstream of a staying
-  job's leaving `requires` (through staying jobs too), and adds it to that job's `requires`
-  (`plan_circleci/approvals.rs`, `rewrite::add_requires`).
-  Consumption it can't see (a reusable workflow's steps, an action's own cache or downloads, the API) is documented
-  in `jobs.md`.
+  (moving a job between the lists reruns the dependent once). On GitHub, a job the planner leaves out that follows a
+  planned job gets the planned jobs' condition without the plan (`planner/mod.rs` `guard`), and waits for `cigen_plan`
+  whenever that condition reads a planned need's plan: GitHub's `needs` context holds only a job's own needs, so the
+  clause would read nothing and the job would never run when its `after` job skipped (`tests/after_left_out.rs`;
+  `tests/generated_needs_references.rs` checks every generated workflow for references to jobs not needed). After matrix
+  instances and modules are expanded for each provider, `src/orchestrator/after_checks.rs` refuses an edge
+  (`after_consumed`, in `generate`, `plan` and `validate`) across which it sees consumption: a `needs` context read
+  naming the job, or one it can't tie to a job, anywhere in the dependent's config but its other provider's block; a
+  download against an upload (by name, `pattern` matching any) or `artifacts:`, in the `after` job or any job upstream
+  of it the dependent doesn't need through a consuming need of its own (`producers`: they skip with it); a restore key
+  or `restore-keys` prefix that could find a saved key (`after_checks/keys.rs`: text, expressions compared as written,
+  unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails on a miss or whose `cache-hit` is
+  read when the `after` job saves any cache; the `cigen_install` job; and on CircleCI `attach_workspace` against a
+  `persist_to_workspace` in the `after` job or upstream of it (also among `producers`). On CircleCI it also refuses
+  (`after_approval`) an approval among the `after` job's `producers`: the continue plan would drop it with the `after`
+  job, and the dependent would run unapproved. On CircleCI only, an approval in an `after` counts as running with its
+  job in that walk, since the plan keeps it. As a backstop for a config generate would refuse (stale or edited by hand),
+  the continue plan keeps every approval upstream of a staying job's leaving `requires` (through staying jobs too), and
+  adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). Consumption it can't see (a
+  reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and

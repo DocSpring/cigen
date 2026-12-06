@@ -32,7 +32,9 @@ Each release's section is its GitHub release notes.
   would be left out with it and let the dependent run unapproved; an approval in `after` itself still holds the job
   back. The command `cigen explain` lists `after` jobs apart from needs, the plan says why one skipped while its
   dependent ran, and `cigen replay` lets a job in a running job's `after` skip, and lists each job that ran for a job
-  that needs it (`ran_for`) and each that skipped while a job with it in its `after` ran (`skipped_while`).
+  that needs it (`ran_for`) and each that skipped while a job with it in its `after` ran (`skipped_while`). A job
+  the planner leaves out waits for `cigen_plan` as well, so it still runs when a job in its `after` is planned to
+  skip.
 - When the planner fails, is cancelled, times out or never runs, `cigen_gate` warns that skipping was off for the run,
   with a `::warning::` annotation and a note in the run's summary. The plan skips no job, and the gate still passes or
   fails on the jobs' results alone, but a broken planner no longer goes unnoticed. On CircleCI, the setup job prints a

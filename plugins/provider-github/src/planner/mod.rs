@@ -169,13 +169,7 @@ impl<'a> Planning<'a> {
     pub(crate) fn plan(&self, job: &'a JobDefinition, job_map: &mut Mapping) -> Result<()> {
         let plan = format!("needs.{PLAN_JOB}.outputs.plan_{} != 'skip'", job.id);
         self.set_condition(job, job_map, Some(plan))?;
-
-        match job_map.get_mut("needs") {
-            Some(Value::Sequence(needs)) => needs.push(PLAN_JOB.into()),
-            _ => {
-                job_map.insert("needs".into(), Value::Sequence(vec![PLAN_JOB.into()]));
-            }
-        }
+        need_planner(job_map);
 
         let outputs = job_map
             .entry("outputs".into())
@@ -242,8 +236,10 @@ impl<'a> Planning<'a> {
         // `!cancelled()` turns off GitHub's rule that a job whose need failed is skipped (so a
         // failed planner runs everything): these put it back for the job's own needs.
         let mut passed = Vec::new();
+        let mut reads_plan = false;
         for need in self.needs(job) {
             passed.push(if self.is_planned(need) {
+                reads_plan = true;
                 format!(
                     "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.plan_{need} == 'skip')"
                 )
@@ -271,6 +267,26 @@ impl<'a> Planning<'a> {
             "if".into(),
             Value::String(format!("${{{{ {} }}}}", clauses.join(" && "))),
         );
+        // GitHub's `needs` context holds only a job's own needs: a clause reading a planned
+        // need's plan needs the planner itself, or it reads nothing and the job never runs when
+        // that need's plan is `skip` (a job left out that runs `after` a planned one).
+        if reads_plan {
+            need_planner(job_map);
+        }
         Ok(())
+    }
+}
+
+/// Adds the planner to a rendered job's `needs`, once, after the job's own.
+fn need_planner(job_map: &mut Mapping) {
+    match job_map.get_mut("needs") {
+        Some(Value::Sequence(needs)) => {
+            if !needs.iter().any(|need| need.as_str() == Some(PLAN_JOB)) {
+                needs.push(PLAN_JOB.into());
+            }
+        }
+        _ => {
+            job_map.insert("needs".into(), Value::Sequence(vec![PLAN_JOB.into()]));
+        }
     }
 }
