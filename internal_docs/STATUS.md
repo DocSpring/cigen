@@ -352,13 +352,17 @@ What the code does today, checked against the code in December 2026. Where cigen
     generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a
     form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
     package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
-  - `playwright` (GitHub only): reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
+  - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
     the OS release, and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
     files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
     it, under a key named for those packages, so it follows the mirror, and each set of browsers has its own caches. Root runs apt without `sudo`, step ids carry
     `path`, and a workspace member takes the package manager from the workspace root. It adds `package.json`,
     `playwright.config.*` and the lockfile to the job's inputs. `chrome` and `msedge` install the vendor's current
-    stable globally, and apt's package versions aren't pinned: neither is in the hash.
+    stable globally, and apt's package versions aren't pinned: neither is in the hash. On CircleCI
+    (`playwright/circleci.rs`) the version step writes the key parts to `/tmp` files the keys `checksum`, and both
+    caches are saved per branch (`<prefix><branch>~`) and restored from the job's branch, then `save_branch`'s;
+    `tests/module_playwright_circleci.rs` runs it in mockci (a new Playwright reruns the job and restores no browsers,
+    and feature branches never restore each other's caches).
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). The install
     step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a

@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_yaml::Mapping;
 use std::path::Path;
 
+mod circleci;
 mod expand;
 
 /// The browsers `playwright install` accepts.
@@ -27,7 +28,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     name: "playwright",
     summary: "Installs Playwright's browsers and the system packages they need, with the packages' .deb files cached so a slow apt mirror doesn't stall the job.",
     family: "node",
-    providers: &["github"],
+    providers: &["circleci", "github"],
     requires: &["node"],
     parameters: &[
         Parameter {
@@ -48,7 +49,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         Parameter {
             name: "save_branch",
             default: "`main`",
-            meaning: "the only branch that saves the `.deb` cache; other branches read it",
+            meaning: "the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache",
         },
         Parameter {
             name: "path",
@@ -211,8 +212,9 @@ impl Module for Playwright {
     fn expand(&self, provider: &str) -> Result<Expansion> {
         match provider {
             "github" => Ok(self.github()),
+            "circleci" => Ok(self.circleci()),
             other => bail!(
-                "the playwright module supports GitHub Actions only so far, not `{other}`; install the browsers with a run step there"
+                "the playwright module supports GitHub Actions and CircleCI, not `{other}`; install the browsers with a run step there"
             ),
         }
     }
