@@ -1,0 +1,6 @@
+image: cimg/base:current
+inputs: ["src/**"]
+steps:
+  - run:
+      name: Build
+      command: sh src/build.sh

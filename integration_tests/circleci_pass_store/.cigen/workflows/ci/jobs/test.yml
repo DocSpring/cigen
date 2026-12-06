@@ -1,0 +1,9 @@
+image: cimg/base:current
+needs: build
+inputs: ["src/**"]
+circleci:
+  parallelism: 2
+steps:
+  - run:
+      name: Test
+      command: sh src/test.sh
