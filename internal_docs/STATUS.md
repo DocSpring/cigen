@@ -105,10 +105,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   condition that may be false, and so excuse a skip). A status function inside an operand it can't see into
   (`failure() == false`), or an `if` it can't parse, is a generate error. At run time a skip is also explained by a
   need that failed or was cancelled, or that skipped for an `if` in that run (its own or inherited); a need that ran
-  explains nothing, and one its plan skipped explains a skip only of a job that keeps its own `if` (`*`: it calls
-  `failure()`, `always()` or `cancelled()`, so its `success()` is false after any skipped need). A job whose own `if`
-  is still true when a need skipped (`!`: `always()`, `!cancelled()`, `!failure()`) runs past skipped needs, so only a
-  failed or cancelled one explains its skip. A skip behind a failure is reported through the failure, every other
+  explains nothing, and one its plan skipped explains nothing either for a job the planner guards (a planned job, or
+  one after a planned job, whose `if` doesn't call `failure()`, `always()` or `cancelled()`): its clauses read only
+  its needs. Any other job keeps GitHub's own `success()`, which reads every job it depends on, directly or not, so a
+  skip anywhere up the chain explains its skip, a plan's skip too (`*`). A job whose own `if` is still true when a
+  job before it skipped (`!`: `always()`, `!cancelled()`, `!failure()`) runs past skipped jobs, so only a failed or
+  cancelled one up the chain explains its skip. A skip behind a failure is reported through the failure, every other
   unexplained skip beside it, and the planner's own result is never judged. Each job's result and plan reach it through
   `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`. The gate installs cigen for it in both recording modes
   (`if: !cancelled()`, `continue-on-error`, an `id` each), and the check fails, saying so, unless every install step's
@@ -1355,7 +1357,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     skips, even when a generated part of its condition went wrong and skipped it on a run where its own `if` was true.
     So are the jobs that skip after it. A fix could evaluate the job's own `if` again in the gate, through an
     environment variable, where the contexts it reads are the gate's too (`github`, `vars`), and excuse the skip only
-    when it was false.
+    when it was false. The same holds for a job whose `if` may be true or false after a job before it skipped
+    (`success() || failure() || github.event_name == 'push'`): after such a skip, the gate excuses its skip, though on
+    a push GitHub runs it.
 
 ## Next
 

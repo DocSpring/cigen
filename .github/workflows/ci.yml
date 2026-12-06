@@ -899,12 +899,12 @@ jobs:
           exit 1
         fi
         cigen gate-check \
-          --job build_cigen=never \
+          --job 'build_cigen=never*' \
           --job clippy=plan \
           --job lint=plan \
-          --job self_check=never \
+          --job 'self_check=never*' \
           --job test-1=plan \
           --job test-2=plan \
           --job test-3=plan \
-          --job windows=never
+          --job 'windows=never*'
       shell: bash

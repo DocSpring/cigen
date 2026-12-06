@@ -123,8 +123,17 @@ pub(super) fn own(condition: &str) -> Result<Own> {
     let expr = parser.expression();
     parser.skip_space();
     let Some(expr) = expr.filter(|_| parser.at == parser.text.len()) else {
-        bail!("cigen_gate can't read the `if` `{condition}`");
+        bail!(
+            "cigen_gate can't read the `if` `{condition}`: check its parentheses and quotes, and \
+             join conditions with `!`, `&&` and `||`"
+        );
     };
+    if let Some(operand) = parser.unknowns.iter().find(|operand| lone_logic(operand)) {
+        bail!(
+            "cigen_gate can't read `{operand}` in the `if` `{condition}`: GitHub's expressions \
+             join conditions with `&&` and `||`, never a single `&` or `|`"
+        );
+    }
     if let Some(operand) = parser
         .unknowns
         .iter()
@@ -149,6 +158,27 @@ pub(super) fn own(condition: &str) -> Result<Own> {
     } else {
         Own::SkipsWithNeeds
     })
+}
+
+/// Whether `operand` holds a single `&` or `|` (not half of `&&` or `||`) outside string
+/// literals: GitHub's expressions have neither.
+fn lone_logic(operand: &str) -> bool {
+    let bytes = operand.as_bytes();
+    let mut in_string = false;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'\'' {
+            in_string = !in_string;
+        } else if !in_string && matches!(byte, b'&' | b'|') {
+            if bytes.get(index + 1) != Some(&byte) {
+                return true;
+            }
+            index += 1;
+        }
+        index += 1;
+    }
+    false
 }
 
 struct Parser<'a> {

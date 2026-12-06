@@ -79,15 +79,16 @@ impl FromStr for SkipRule {
 /// Which skips of the jobs a job needs explain its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NeedSkips {
-    /// A need that skipped for an `if`, or failed: the job's `if` is GitHub's implicit
-    /// `success()` or the planner's need clauses, which take a need's `skip` plan as a pass.
+    /// A need that skipped for an `if`, or failed: the planner guards the job with clauses for
+    /// each of its needs, which take a need's `skip` plan as a pass.
     Conditional,
-    /// Any need that skipped, its plan's skips too, or failed: the job keeps its own `if` (it
-    /// calls `failure()`, `always()` or `cancelled()`), and its `success()` is false after any
-    /// skipped need. Written `*` after the rule.
+    /// Any job further up that skipped, its plan's skips too, or failed: the planner leaves the
+    /// job's `if` as GitHub reads it (one that calls `failure()`, `always()` or `cancelled()`,
+    /// or a job with no planned job before it), and GitHub's `success()` reads every job it
+    /// depends on, directly or not. Written `*` after the rule.
     Any,
-    /// Only a need that failed or was cancelled: the job's own `if` runs it past skipped needs
-    /// (`always()`, `!failure()`). Written `!` after the rule.
+    /// Only a job further up that failed or was cancelled: the job's own `if` runs it past
+    /// skipped jobs (`always()`, `!failure()`). Written `!` after the rule.
     Failed,
 }
 
@@ -154,6 +155,8 @@ pub fn skip_rules(
     planned: &BTreeSet<&str>,
 ) -> Result<BTreeMap<String, JobRule>> {
     let ids: BTreeSet<&str> = jobs.iter().map(|job| job.id.as_str()).collect();
+    let by_id: BTreeMap<&str, &JobDefinition> =
+        jobs.iter().map(|job| (job.id.as_str(), job)).collect();
     let mut rules = BTreeMap::new();
     for job in jobs {
         let condition = configured_condition(job)?;
@@ -169,12 +172,15 @@ pub fn skip_rules(
         } else {
             SkipRule::Never
         };
-        let need_skips = if own == Own::RunsPastSkippedNeeds {
-            NeedSkips::Failed
-        } else if own == Own::SkipsWithNeeds && condition.as_deref().is_some_and(decides_itself) {
-            NeedSkips::Any
-        } else {
-            NeedSkips::Conditional
+        // The planner guards a planned job, and one after a planned job, with clauses that read
+        // only the jobs it needs, unless its own `if` decides for itself (`Planning::guard`).
+        // Any other job keeps GitHub's own `success()`, which reads every job further up.
+        let guarded = !condition.as_deref().is_some_and(decides_itself)
+            && (planned.contains(job.id.as_str()) || follows_a_planned_job(job, &by_id, planned));
+        let need_skips = match own {
+            Own::RunsPastSkippedNeeds => NeedSkips::Failed,
+            Own::SkipsWithNeeds if !guarded => NeedSkips::Any,
+            _ => NeedSkips::Conditional,
         };
         let needs = job
             .needs
@@ -192,6 +198,46 @@ pub fn skip_rules(
         );
     }
     Ok(rules)
+}
+
+/// Whether any job `job` depends on, directly or not, is planned.
+fn follows_a_planned_job(
+    job: &JobDefinition,
+    by_id: &BTreeMap<&str, &JobDefinition>,
+    planned: &BTreeSet<&str>,
+) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut queue: Vec<&str> = job.needs.iter().map(String::as_str).collect();
+    while let Some(need) = queue.pop() {
+        if planned.contains(need) {
+            return true;
+        }
+        if seen.insert(need)
+            && let Some(need) = by_id.get(need)
+        {
+            queue.extend(need.needs.iter().map(String::as_str));
+        }
+    }
+    false
+}
+
+/// The jobs whose results explain a skip of `job`: its needs, or, when its `if` is GitHub's own
+/// status functions (`*` and `!`), every job it depends on, directly or not, as GitHub reads
+/// them.
+fn before<'a>(job: &'a JobOutcome, by_name: &BTreeMap<&'a str, &'a JobOutcome>) -> Vec<&'a str> {
+    if job.rule.need_skips == NeedSkips::Conditional {
+        return job.rule.needs.iter().map(String::as_str).collect();
+    }
+    let mut seen = BTreeSet::new();
+    let mut queue: Vec<&str> = job.rule.needs.iter().map(String::as_str).collect();
+    while let Some(need) = queue.pop() {
+        if seen.insert(need)
+            && let Some(outcome) = by_name.get(need)
+        {
+            queue.extend(outcome.rule.needs.iter().map(String::as_str));
+        }
+    }
+    seen.into_iter().collect()
 }
 
 /// One job's outcome in a run, as the gate sees it.
@@ -244,8 +290,8 @@ fn why<'a>(
         Why::Plan
     } else {
         let mut reason = Why::Unexplained;
-        for need in &job.rule.needs {
-            let Some(outcome) = by_name.get(need.as_str()) else {
+        for need in before(job, by_name) {
+            let Some(outcome) = by_name.get(need) else {
                 continue;
             };
             let from_need = if result_is(outcome, "failure") || result_is(outcome, "cancelled") {
@@ -319,9 +365,9 @@ fn unexplained(job: &JobOutcome) -> String {
     };
     let needs = match job.rule.need_skips {
         NeedSkips::Conditional => "no job it needs skipped for one, failed or was cancelled",
-        NeedSkips::Any => "no job it needs skipped, failed or was cancelled",
+        NeedSkips::Any => "no job it depends on, directly or not, skipped, failed or was cancelled",
         NeedSkips::Failed => {
-            "its own `if` runs it whatever the jobs it needs did, and none of them failed or was \
+            "its own `if` runs it whatever the jobs before it did, and none of them failed or was \
              cancelled"
         }
     };

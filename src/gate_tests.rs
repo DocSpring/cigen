@@ -47,7 +47,8 @@ fn each_job_gets_the_rule_its_own_if_and_the_plan_give_it_and_its_needs() {
     // A conditional need no longer makes a job's own rule: the run decides.
     assert_eq!(rule("notify"), "never:deploy");
     assert_eq!(rule("images"), "never:lint");
-    assert_eq!(rule("always"), "never");
+    // No planned job before it: it keeps GitHub's own `success()`.
+    assert_eq!(rule("always"), "never*");
 }
 
 /// `always()`, `!cancelled()` and the rest can't be false while the run goes on, alone or joined
@@ -199,11 +200,17 @@ fn rules_round_trip_through_their_names() {
 #[test]
 fn a_jobs_rule_says_which_of_its_needs_skips_explain_its_own() {
     let rule = |condition: &str| {
+        // After a planned job, so a job that doesn't decide for itself gets the planner's guard.
         let jobs = [
-            job("deploy", &[], Some("github.ref == ''refs/heads/main''")),
+            job("lint", &[], None),
+            job(
+                "deploy",
+                &["lint"],
+                Some("github.ref == ''refs/heads/main''"),
+            ),
             job("cleanup", &["deploy"], Some(condition)),
         ];
-        skip_rules(&jobs, &BTreeSet::new()).unwrap()["cleanup"].to_string()
+        skip_rules(&jobs, &BTreeSet::from(["lint"])).unwrap()["cleanup"].to_string()
     };
     for condition in [
         "always()",
@@ -249,16 +256,35 @@ fn a_jobs_rule_says_which_of_its_needs_skips_explain_its_own() {
 /// operand it can't see into (`failure() == false`), or one it can't parse.
 #[test]
 fn an_if_the_gate_cant_judge_is_an_error() {
-    for condition in [
-        "failure() == false",
-        "contains(success(), ''x'')",
-        "(always()",
-        "always() &&",
+    for (condition, says) in [
+        (
+            "failure() == false",
+            "write its status functions as conditions of their own",
+        ),
+        (
+            "contains(success(), ''x'')",
+            "write its status functions as conditions of their own",
+        ),
+        ("(always()", "check its parentheses and quotes"),
+        ("always() &&", "check its parentheses and quotes"),
+        (
+            "always() & github.ref == ''x''",
+            "never a single `&` or `|`",
+        ),
+        ("github.ref == ''a|b'' | true", "never a single `&` or `|`"),
     ] {
         let jobs = [job("cleanup", &[], Some(condition))];
-        let error = skip_rules(&jobs, &BTreeSet::new()).unwrap_err().to_string();
+        let error = format!("{:#}", skip_rules(&jobs, &BTreeSet::new()).unwrap_err());
         assert!(error.contains("cleanup"), "{condition}: {error}");
+        assert!(error.contains(says), "{condition}: {error}");
     }
+    // A `|` in a string, and `&&` inside a call, are fine.
+    let jobs = [job(
+        "report",
+        &[],
+        Some("github.ref == ''a|b'' || contains(x, a && b)"),
+    )];
+    assert!(skip_rules(&jobs, &BTreeSet::new()).is_ok());
 }
 
 /// A job that keeps its own `if` skips with a need its plan skipped: `success()` is false then.
@@ -306,4 +332,52 @@ fn a_skip_of_a_job_that_runs_past_skipped_needs_fails_the_gate() {
         problems[0].contains("`cleanup` was skipped"),
         "{problems:?}"
     );
+}
+
+/// GitHub's own `success()` reads every job further up, not only the job's needs: a job the
+/// planner doesn't guard skips after a skip anywhere up its chain, even one past an `always()`
+/// job that ran. The reviewer's P25: `deploy` (main only), then `notify` (`always()`), then
+/// `after`, with nothing planned before them.
+#[test]
+fn an_unguarded_job_skips_with_any_job_further_up() {
+    let jobs = [
+        job("lint", &[], None),
+        job("deploy", &[], Some("github.ref == ''refs/heads/main''")),
+        job("notify", &["deploy"], Some("always()")),
+        job("after", &["notify"], None),
+        job("test", &["lint"], None),
+    ];
+    let rules = skip_rules(&jobs, &BTreeSet::from(["lint"])).unwrap();
+    let rule = |id: &str| rules[id].to_string();
+    assert_eq!(rule("after"), "never*:notify");
+    assert_eq!(rule("notify"), "never!:deploy");
+    // A job after a planned one gets the planner's need clauses, which read only its needs.
+    assert_eq!(rule("test"), "never:lint");
+    let run = |deploy: &str| {
+        judge(&[
+            outcome("deploy", &rule("deploy"), deploy, ""),
+            outcome("notify", &rule("notify"), "success", ""),
+            outcome("after", &rule("after"), "skipped", ""),
+        ])
+    };
+    assert_eq!(run("skipped"), Vec::<String>::new());
+    assert_eq!(run("success").len(), 1);
+}
+
+/// The reviewer's v8 and P20: `lint`'s plan skipped it, `build` (`always()`) ran, and `report`
+/// (`success() || failure()`) skipped for the skip two jobs up.
+#[test]
+fn a_job_that_keeps_its_own_if_skips_with_a_plan_skip_further_up() {
+    let problems = judge(&[
+        outcome("lint", "plan", "skipped", "skip"),
+        outcome("build", "never!:lint", "success", ""),
+        outcome("report", "never*:build", "skipped", ""),
+    ]);
+    assert_eq!(problems, Vec::<String>::new());
+    let problems = judge(&[
+        outcome("lint", "plan", "success", "run"),
+        outcome("build", "never!:lint", "success", ""),
+        outcome("report", "never*:build", "skipped", ""),
+    ]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
 }

@@ -766,7 +766,7 @@ jobs:
         fi
         cigen gate-check \
           --job build=plan \
-          --job lint=never \
+          --job 'lint=never*' \
           --job notify=never:test \
           --job 'package=plan:build,test' \
           --job platforms=never:build \

@@ -378,3 +378,44 @@ fn a_job_that_keeps_its_own_if_may_skip_with_a_need_the_plan_skipped() {
         green(&report);
     }
 }
+
+/// GitHub's own `success()` reads every job further up. With nothing broken, a job after an
+/// `always()` job skips with a skip two jobs up, and the gate stays green: after a plan skip
+/// (`lint`, then `build` on `always()`, then `report` on `success() || failure()`), and after a
+/// main-only job on a pull request (`deploy`, then `notify` on `always()`, then `after`, with no
+/// `if` and nothing planned before it).
+#[test]
+fn a_skip_further_up_the_chain_explains_a_jobs_skip() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+         lint:\n        inputs: ['src/**']\n        steps:\n          \
+         - run: { name: Lint, command: sh src/lint.sh }\n      \
+         build:\n        needs: [lint]\n        github:\n          if: always()\n        steps:\n          \
+         - run: { name: Build, command: echo build }\n      \
+         report:\n        needs: [build]\n        github:\n          if: success() || failure()\n        \
+         steps:\n          - run: { name: Report, command: echo report }\n      \
+         deploy:\n        github:\n          if: github.ref == 'refs/heads/main'\n        steps:\n          \
+         - run: { name: Deploy, command: echo deploy }\n      \
+         notify:\n        needs: [deploy]\n        github:\n          if: always()\n        steps:\n          \
+         - run: { name: Notify, command: echo notify }\n      \
+         after:\n        needs: [notify]\n        steps:\n          - run: { name: After, command: echo after }\n",
+    )
+    .write("src/lint.sh", "echo lint\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+    let report = run(&mut sim, &pr(&change(&repo, "README.md", "unrelated\n")));
+    for (job, result) in [
+        ("lint", Outcome::Skipped),
+        ("build", Outcome::Success),
+        ("report", Outcome::Skipped),
+        ("deploy", Outcome::Skipped),
+        ("notify", Outcome::Success),
+        ("after", Outcome::Skipped),
+    ] {
+        assert_eq!(report.job(job).result, result, "{job}\n{report}");
+    }
+    green(&report);
+}
