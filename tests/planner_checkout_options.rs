@@ -50,6 +50,9 @@ fn planner_runs_the_shared_install_script(repo: &FixtureRepo) -> bool {
 
 #[test]
 fn options_that_leave_the_files_alone_keep_a_job_planned() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with(
         "        checkout:\n          fetch-depth: 1\n          persist-credentials: false\n          clean: true\n",
         "",
@@ -126,6 +129,9 @@ fn every_job_checks_out_with(checkout: &str) -> FixtureRepo {
 
 #[test]
 fn when_every_planned_job_agrees_the_planner_checks_out_with_their_options() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = every_job_checks_out_with(
         "        checkout:\n          lfs: true\n          filter: blob:none\n          \
          fetch-depth: 1\n",

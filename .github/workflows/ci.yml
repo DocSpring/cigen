@@ -241,6 +241,8 @@ jobs:
       run: sh scripts/tool typos
     - name: Workflows
       run: sh scripts/tool actionlint
+    - name: Changelog
+      run: sh scripts/changelog check
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}

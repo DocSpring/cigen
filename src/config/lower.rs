@@ -34,6 +34,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         services: top.services,
         cigen_install: top.cigen_install,
         pass_store: top.pass_store,
+        planner: top.planner,
         github: top.github,
         circleci: top.circleci,
         ..CigenConfig::default()
@@ -142,6 +143,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(check_input_groups(&config));
     errors.extend(check_unclaimed(&config));
     errors.extend(super::skip_mode::check(&config));
+    errors.extend(super::planner_runner::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     errors.extend(check_pass_store(&config, document));
