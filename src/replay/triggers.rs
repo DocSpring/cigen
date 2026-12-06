@@ -4,7 +4,7 @@
 //! cigen with what GitHub's filter saved. `--workflow` puts a workflow back in.
 
 use crate::schema::CigenConfig;
-use globset::GlobBuilder;
+use cigen_filterpattern::Patterns;
 use serde_yaml::{Mapping, Value};
 
 /// Why `workflow` doesn't run on every push to `branch`, or `None` if it does. Its `on` is the
@@ -78,43 +78,27 @@ fn branch_filter(
              range that doesn't end at a branch)"
         ));
     };
-    let runs = if branches.is_empty() {
-        !matches(ignore, branch)
+    let (patterns, ignoring) = if branches.is_empty() {
+        (ignore, true)
     } else {
-        matches(branches, branch)
+        (branches, false)
     };
-    (!runs).then(|| {
-        let filter = if branches.is_empty() {
+    let matched = match Patterns::parse(patterns.iter().map(String::as_str)) {
+        Ok(patterns) => patterns.is_match(branch),
+        Err(problem) => {
+            return Some(format!(
+                "{what} has a branch filter GitHub refuses: {problem}"
+            ));
+        }
+    };
+    (matched == ignoring).then(|| {
+        let filter = if ignoring {
             format!("ignores {}", ignore.join(", "))
         } else {
             format!("runs on {}", branches.join(", "))
         };
         format!("{what} {filter}, not `{branch}`")
     })
-}
-
-/// GitHub's branch filter: patterns in order, a later one overriding an earlier one, `!`
-/// excluding. `*` stays within one `/` segment and `**` crosses them.
-fn matches(patterns: &[String], branch: &str) -> bool {
-    let mut matched = false;
-    for pattern in patterns {
-        let (negated, glob) = match pattern.strip_prefix('!') {
-            Some(rest) => (true, rest),
-            None => (false, pattern.as_str()),
-        };
-        let Ok(glob) = GlobBuilder::new(glob)
-            .literal_separator(true)
-            // globset's default is false on Windows; GitHub's filters escape with `\` everywhere.
-            .backslash_escape(true)
-            .build()
-        else {
-            continue;
-        };
-        if glob.compile_matcher().is_match(branch) {
-            matched = !negated;
-        }
-    }
-    matched
 }
 
 #[cfg(test)]

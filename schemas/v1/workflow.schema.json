@@ -88,6 +88,17 @@
       "items": {
         "$ref": "#/$defs/StageDefinition"
       }
+    },
+    "triggers": {
+      "description": "What starts the workflow, on every provider: `pushes`, `tags`, `pull_requests`,\n`schedules` and `manual`. Can't be set with an `on` in the workflow's `github:` block",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Triggers"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "additionalProperties": false,
@@ -526,6 +537,20 @@
         "runs_on"
       ]
     },
+    "PullRequests": {
+      "description": "`pull_requests: true`, or the base branches' patterns.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "RestoreCacheDefinition": {
       "description": "restore_cache step options",
       "type": "object",
@@ -686,6 +711,25 @@
       },
       "additionalProperties": true
     },
+    "Schedule": {
+      "description": "One scheduled run.",
+      "type": "object",
+      "properties": {
+        "cron": {
+          "description": "When it runs, as five cron fields in UTC: `\"0 3 * * *\"`",
+          "type": "string"
+        },
+        "name": {
+          "description": "The schedule's name: a CircleCI schedule of this name starts the workflow",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "cron"
+      ]
+    },
     "SkipMode": {
       "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",
       "oneOf": [
@@ -770,6 +814,55 @@
           "description": "Any other step type (a command, or a provider-specific step) - preserved as raw YAML value"
         }
       ]
+    },
+    "Triggers": {
+      "description": "What starts the workflow. Without it, each provider's default applies (on GitHub Actions,\npull requests, pushes to `main` and merge queues).",
+      "type": "object",
+      "properties": {
+        "manual": {
+          "description": "Runs started by hand (GitHub's `workflow_dispatch`)",
+          "type": "boolean"
+        },
+        "pull_requests": {
+          "description": "Pull requests (and merge queues): `true` for any base branch, or patterns the base branch\nmust match",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequests"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pushes": {
+          "description": "Pushes to branches these patterns select, in order: `[main, 'release/**', '!release/old']`",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "schedules": {
+          "description": "Scheduled runs, each with a name and a five-field cron schedule (UTC)",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          }
+        },
+        "tags": {
+          "description": "Pushes of tags these patterns select, in order: `['v*']`",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "UsesStep": {
       "description": "A provider's own reference, such as a GitHub action (`uses: actions/checkout@v7`), passed\nthrough. Modules are listed under a job's `modules:`, never here.",

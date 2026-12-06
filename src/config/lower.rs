@@ -164,6 +164,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::always_run::check(&config));
     errors.extend(super::planner_runner::check(&config));
     errors.extend(super::workflow_runner::check(&config));
+    errors.extend(super::triggers::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     errors.extend(check_pass_store(&config, document));
@@ -173,6 +174,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         .map(|error| locate(error, document))
         .collect();
     if errors.is_empty() {
+        super::triggers::lower(&mut config);
         Ok(config)
     } else {
         Err(ConfigErrors(errors))

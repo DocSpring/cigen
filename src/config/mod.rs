@@ -14,6 +14,7 @@ mod planner_runner;
 mod services;
 mod skip_mode;
 pub(crate) mod suggest;
+pub mod triggers;
 mod workflow_runner;
 
 pub use code::ErrorCode;

@@ -1444,6 +1444,23 @@ its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that
 8. A redesigned homepage on cigen.dev with docs at `/docs/`, agent-friendly throughout.
 9. CircleCI parity, then other projects.
 
+## Provider-neutral triggers (#36)
+
+A workflow's `triggers:` (`pushes`, `tags`, `pull_requests`, `schedules`, `manual`) renders for each provider. Built:
+GitHub's filter patterns as one matcher (`crates/filterpattern`, shared with mockci and replay) and the GitHub
+rendering, as the workflow's `on:`. Next:
+
+1. CircleCI branches, tags and manual runs: a `when:` on each continued workflow in `main.yml`, from `or` over
+   `matches` on `<< pipeline.git.branch >>` and `<< pipeline.git.tag >>` (each pattern list as `and`/`or`/`not` in
+   order, so `!` patterns keep GitHub's meaning), `and` any `run_when`. `manual` declares a boolean pipeline parameter
+   `run_<workflow>`. CircleCI has no pull-request event, so `pull_requests` means any branch there, and a list of base
+   branches is a generate-time warning that the base filter is ignored. Check what a fork pull request's
+   `pipeline.git.branch` (`pull/N`) does against the branch patterns.
+2. CircleCI schedules on top of `scheduled_pipeline_signal` (#121): with `pipeline.schedule.name`, a schedule matches
+   its `name`; with `pipeline.trigger.type`, two workflows with different schedules are an error; with `none`,
+   `schedules` is an error. A workflow with `triggers:` and no schedules gets `not scheduled`. cigen can't create a
+   CircleCI schedule (they live in the project's settings).
+
 ## Not building
 
 Runners or compute, Docker layer or dependency caches, build-artifact caches, test selection inside a job, test
