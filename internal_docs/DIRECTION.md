@@ -264,9 +264,11 @@ pull request's to use. Scoping has to be enforced by the store:
 
 ### Pass stores on CircleCI (known problem 28)
 
-**Step 1 of 3 built:** mockci's CircleCI OIDC and the reference store's CircleCI issuer (`crates/mockci/src/circleci/cli.rs`,
-`crates/passstore`, `tests/mockci_circleci_oidc.rs`). cigen itself doesn't use a store on CircleCI yet. Nothing here is
-checked against real CircleCI (the same missing token as #277). The rest of this section is the design as agreed.
+**Steps 1 and 2 of 3 built:** mockci's CircleCI OIDC and the reference store's CircleCI issuer
+(`crates/mockci/src/circleci/cli.rs`, `crates/passstore`, `tests/mockci_circleci_oidc.rs`), and the HTTP store on
+CircleCI (`plugins/provider-circleci/src/store.rs`, `tests/circleci_http_pass_store.rs`). Nothing here is checked against
+real CircleCI (the same missing token as #277). The rest of this section is the design as agreed; where step 2 differs
+from it, it says so.
 
 On CircleCI the cache is the only store, and every branch shares it: a branch whose config saves under `main`'s key
 isn't stopped (known problem 28). Contexts can't fix it, since a context restricted to one branch fails every other
@@ -292,10 +294,12 @@ It fails open: no token, no key, a timeout, any non-2xx, a body that breaks the 
 (or every job) a miss, with a warning, and the plan goes on, under the same limits as on GitHub (2 s a call, 10 s a
 lookup).
 
-**Records: the gate.** Each planned job's gate marker gains the hash `cigen hash --expect` checked (the
-`cigen_record_<job>` recorder writes it the same way for `parallelism` jobs). `cigen_gate` runs `cigen record` for every
-job that ran and passed, then its check, as on GitHub. The jobs hold no write credential. A record always exits 0 with
-a warning; a failed job has no marker and records nothing.
+**Records: the gate.** A planned job that passed (after its fork and toolchain checks) writes its hash to
+`/tmp/cigen/gate/<job>/pass/<container>` and persists it beside its gate marker. Built differently from the first
+design: every container of a `parallelism` job writes its own, so the gate records the job only when all of them passed
+with the same hash, and store mode needs no `cigen_record_<job>` recorder. `cigen_gate` installs cigen and runs
+`cigen record` for those jobs, then its check, as on GitHub. The jobs hold no write credential. A record always exits 0
+with a warning; a failed job has no pass file and records nothing.
 
 **Only `main` writes trusted passes.**
 
@@ -315,8 +319,12 @@ a warning; a failed job has no marker and records nothing.
   no event), and what runs is the trusted branch's code under its own config either way. A trigger chooses only
   pipeline parameters, and every `<< pipeline.* >>` value a job uses is in its hash, per value; a parameter a job
   doesn't use can't change what it does. Triggering through the API takes a token with write access to the project.
-- **The client (step 2)** treats every refusal as a miss: a 401 or 403 (a fork build, a ref CircleCI reports as
-  `unknown`, an SSH rerun's record) costs a run, never a skip.
+- **The client** treats every refusal as a miss: a 401 or 403 (a fork build, a ref CircleCI reports as `unknown`, an SSH
+  rerun's record) costs a run, never a skip. Built.
+- **A real store** (VisualCI's, verifying CircleCI's signed tokens) treats a missing or non-boolean
+  `oidc.circleci.com/ssh-rerun` as a rerun, and matches the repository exactly, so it should take the project's
+  repository (`checkout-source` as CircleCI spells it) from a real token when the project is set up, never from what
+  someone types: a case mismatch would make every lookup a silent miss.
 - **S3 on AWS:** the gate trades the V3 token for write credentials with STS `AssumeRoleWithWebIdentity` for
   `pass_store: { s3: { circleci_write_role: <arn> } }`. The docs give the trust policy (`StringLike` on `sub` with
   `checkout-ref:refs/heads/main` and `config-ref:refs/heads/main`, the repository named in full) and the role's policy
@@ -337,9 +345,9 @@ name `main`. Fails open: a store that's down, slow, garbled, answers with the wr
 runs and the gate is green. Without `pass_store`, generation and every hash are unchanged.
 
 **Order.** 1. mockci's CircleCI OIDC, and the reference store learns the CircleCI issuer (built). 2. The HTTP store on
-CircleCI: the planner's lookup, the gate's records, the tests above. 3. S3 with `circleci_write_role`: the STS exchange,
+CircleCI: the planner's lookup, the gate's records, the tests above (built). 3. S3 with `circleci_write_role`: the STS exchange,
 a fake STS in `crates/s3fake`, tests. Known problem 28 is resolved only for projects that use a store; the default
-cache store keeps it, and its text will say so.
+cache store keeps it, and its text says so.
 
 ### Merge queues
 

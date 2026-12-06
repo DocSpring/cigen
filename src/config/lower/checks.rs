@@ -89,7 +89,8 @@ pub(super) fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
 }
 
 /// A pass store is an HTTP store (`url`) or a bucket (`s3`), never both; its URL or endpoint may
-/// carry the run's token or keys; and a workflow uses it.
+/// carry the run's token or keys; a workflow uses it (a `skip: planner` GitHub Actions workflow,
+/// or any CircleCI config); and on CircleCI it's an HTTP store.
 pub(super) fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec<ConfigError> {
     let Some(store) = &config.pass_store else {
         return Vec::new();
@@ -122,15 +123,27 @@ pub(super) fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec
                 .suggest("Give `url` for an HTTP pass-record store, or `s3` for an S3-compatible bucket, and not both."),
         ),
     }
+    let provider = |name: &str| config.providers.iter().any(|provider| provider == name);
     let planned = config
         .workflows
         .values()
         .any(|workflow| workflow.skip_mode() == crate::schema::SkipMode::Planner);
-    if !planned || !config.providers.iter().any(|provider| provider == "github") {
+    if !(planned && provider("github")) && !provider("circleci") {
         errors.push(
             document
                 .error_at(ErrorCode::UnusedPassStore, &["pass_store"], "no workflow uses the pass store")
-                .suggest("Only GitHub Actions workflows with `skip: planner` use `pass_store`: set `skip: planner` on a workflow, or remove `pass_store`."),
+                .suggest("CircleCI configs and GitHub Actions workflows with `skip: planner` use `pass_store`: set `skip: planner` on a workflow, or remove `pass_store`."),
+        );
+    }
+    if store.s3.is_some() && provider("circleci") {
+        errors.push(
+            document
+                .error_at(
+                    ErrorCode::InvalidPassStore,
+                    &["pass_store", "s3"],
+                    "an S3 pass store doesn't work on CircleCI yet",
+                )
+                .suggest("On CircleCI, use an HTTP pass-record store (`pass_store: { url }`). A bucket's write key would be readable by every branch, so S3 needs an AWS role only `main` can assume, which isn't built yet."),
         );
     }
     errors

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// `cache-hit`-style results for each `(name, hash)`: `true` for a pass the run may trust,
 /// `false` for none, and empty when the lookup failed or the hash can't have a pass.
-pub(super) fn store_hits(
+pub(crate) fn store_hits(
     url: &str,
     s3: &S3Args,
     generation: u32,

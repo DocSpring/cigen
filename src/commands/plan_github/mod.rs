@@ -17,7 +17,7 @@
 mod decide;
 mod linux_only;
 mod outputs;
-mod store;
+pub(crate) mod store;
 
 use super::hash::{ToHash, job_hashes};
 use anyhow::{Context, Result, bail};
@@ -58,8 +58,9 @@ pub struct GithubPlanArgs {
 
     /// Look the planned jobs up in the pass-record store at this URL, instead of taking
     /// `--hit`s: an HTTP store's base URL, or `s3://<bucket>/<prefix>` (with `--s3-region`).
-    /// Needs each job's `--hash`
-    #[arg(long = "store-url", requires = "github_decide")]
+    /// With `--github-decide`, needs each job's `--hash`; with `--circleci-continue`, looks up
+    /// the hashes in `--hash-dir` and counts the ones it finds as passed
+    #[arg(long = "store-url")]
     pub store_url: Option<String>,
 
     #[command(flatten)]
@@ -69,7 +70,7 @@ pub struct GithubPlanArgs {
     #[arg(long = "hash", value_name = "NAME=HASH", requires = "store_url")]
     pub store_hashes: Vec<String>,
 
-    /// The key generation (`skip.generation`), for `--store-url`
+    /// The key generation (`pass_store.generation`), for `--store-url`
     #[arg(long = "generation", default_value_t = 0)]
     pub generation: u32,
 

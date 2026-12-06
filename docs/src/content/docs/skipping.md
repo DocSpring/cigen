@@ -832,7 +832,8 @@ What to know:
   branch is always `main`; in a repository whose default branch has another name, a branch reuses only its own passes.
 - **Fork builds** reuse `main`'s passes and never record their own.
 - **Anyone who can push** can still write a pass that `main` will trust: CircleCI's cache is shared by every branch, so a
-  branch whose config saves a cache under `main`'s key isn't stopped.
+  branch whose config saves a cache under `main`'s key isn't stopped. [An HTTP pass store](#an-http-pass-store-on-circleci)
+  closes this.
 - **Rerunning a parallel job** with CircleCI's "Rerun failed tests" (or rerunning the workflow from failed) records its
   pass once the rerun passes, the same as any retry on the commit: the pass says the job's tests passed at those inputs.
 - **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in its
@@ -879,6 +880,47 @@ What to know:
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing
   continues, and the gate never reports, so the required check waits until you rerun the pipeline. Every job installs
   the same release to hash itself, so continuing without it would only fail later.
+
+### An HTTP pass store on CircleCI
+
+> From 0.2.2 (unreleased). Checked in cigen's CircleCI simulator against CircleCI's documentation, not yet against
+> CircleCI itself.
+
+An [HTTP pass store](#an-http-pass-store) works on CircleCI too, in place of the cache, and only a pipeline of `main`
+can write the passes every branch reads:
+
+```yaml
+# cigen.yml
+provider: circleci
+pass_store:
+  url: https://store.example.com/cigen
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: make test
+```
+
+- The setup job hashes the jobs as before, then `cigen plan --circleci-continue --store-url` looks them all up in one
+  request, signed in with the pipeline's OpenID Connect token (`circleci run oidc get --v3`, audience `cigen`). The
+  `restore_cache` lookups go away.
+- A job that passed hands its hash to `cigen_gate` through the workspace (every container of a job with `parallelism`,
+  so it needs no recorder job), and the gate installs cigen and records each job whose containers all passed with the
+  same hash (`cigen record`), before it checks them. The jobs hold no credential.
+- The store decides each pass's scope from the token, never from what the job sends. CircleCI's token says where the
+  checkout and the config came from, so a pipeline is trusted only when both are the default branch of the project's
+  own repository: a branch that edits its config to write `main`'s passes still gets its own branch in both, and a
+  fork build is refused. Every pipeline of `main` is trusted, whatever started it (a push, a schedule, the API): it runs
+  `main`'s code under `main`'s config, and every pipeline value a job uses is in its hash. A job rerun with SSH may read
+  passes but never record one.
+- Every way the store can fail runs the job, as on GitHub Actions: no token (a fork build gets none unless the project
+  passes secrets to forks, and the store refuses its token then), a refusal, the store down or slow, any answer but the
+  protocol's. A record that fails is a warning in the gate's log; the gate still judges the jobs alone.
+- Only the HTTP store: an S3 bucket's write key would be readable by every branch on CircleCI, so `cigen validate`
+  refuses `pass_store: { s3 }` there for now.
 
 ## Where it's going
 

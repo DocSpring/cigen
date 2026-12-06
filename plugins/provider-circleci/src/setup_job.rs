@@ -39,7 +39,10 @@ pub(crate) fn build_setup_job(
     }
     if !planned.is_empty() {
         steps.push(hash_jobs_step(&planned, context));
-        steps.extend(planned.iter().map(|job| lookup_step(job)));
+        // With a pass store, `cigen plan` looks them all up itself.
+        if context.store.is_none() {
+            steps.extend(planned.iter().map(|job| lookup_step(job)));
+        }
     }
     // The edges a job consumes nothing over: a job in its `after` may stay out while it runs.
     // Job names are only letters, digits, `_` and `-`, so they need no quoting.
@@ -53,7 +56,18 @@ pub(crate) fn build_setup_job(
                 .map(|after| format!(" --after {}={after}", variant.variant_name))
         })
         .collect();
-    steps.push(plan_step(&after.concat()));
+    let store = context
+        .store
+        .as_ref()
+        .map(|store| {
+            format!(
+                " --store-url '{}' --generation {}",
+                store.url.replace('\'', "'\\''"),
+                store.generation
+            )
+        })
+        .unwrap_or_default();
+    steps.push(plan_step(&format!("{}{store}", after.concat())));
     steps.extend(build_continuation_steps(&context.raw_config)?);
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))

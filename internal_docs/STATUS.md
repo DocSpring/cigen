@@ -597,7 +597,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
     already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
-    (`passes.rs`), and continues with the config from
+    (`passes.rs`; with `pass_store: { url }`, `cigen plan --store-url` looks them all up in one request with the
+    pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate
+    records the jobs whose containers all passed with one hash: `store.rs`, no recorder jobs), and continues with the
+    config from
     `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter), passing the pipeline's
     parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
     `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
@@ -809,9 +812,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   days), workspaces (layers from upstream jobs, none from a job that failed first), setup workflows that continue once
   with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
   what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
+- `tests/circleci_http_pass_store.rs`: `pass_store: { url }` on CircleCI against the reference store: `main` records its
+  jobs' passes in the gate and its next pipeline skips them, until a changed input runs them again; a branch skips on
+  `main`'s passes and records into its own scope, which `main` never reads; the store down, slow, garbled, answering the
+  wrong key or a 500, a project it doesn't serve (403) and no token each run every job with the gate green; a fork build
+  runs everything and records nothing; and a `parallelism` job with a failed container records nothing.
 - `tests/mockci_circleci_oidc.rs` and `crates/passstore/tests/circleci.rs`: mockci's `circleci run oidc get --v3`
-  against the reference store, the first step toward pass stores on CircleCI (cigen doesn't use one there yet; see
-  DIRECTION's "Pass stores on CircleCI"). `main`'s job records a trusted pass that a branch reads; a branch's record,
+  against the reference store (DIRECTION's "Pass stores on CircleCI"). `main`'s job records a trusted pass that a branch reads; a branch's record,
   whatever its body says, goes to its own scope, so `main` at the same commit has no pass; only a checkout and a config
   both from the default branch are trusted (not `main` checked out under a branch's config); a token whose checkout or
   config comes from another repository (a fork build, even from the fork's `main`), another organization, or a project
@@ -1174,8 +1181,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 28. On CircleCI, anyone who can push can write a pass that `main` will trust. Pass keys name the branch, and a pipeline
     looks up its own branch's and then `main`'s, so a pass recorded by an ordinary branch build never counts on `main`
     (until #73 the key had no branch, and a pass on any branch was reused on `main`). But CircleCI's cache is shared
-    by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. A store that only CI on
-    `main` can write would close this (see "The planner and pass-record stores" in DIRECTION.md). The default branch
+    by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. An HTTP pass store
+    (`pass_store: { url }`) closes this: only a pipeline whose checkout and config both come from the default branch
+    writes trusted passes (DIRECTION.md, "Pass stores on CircleCI"); S3 on CircleCI isn't built. The default branch
     is always `main`. The same holds for the kache module's remote on CircleCI: a branch that edits its own config can
     drop the read-only setting, so with write keys the bucket's policy is the only boundary. Restricting them to
     `save_branch` with a context doesn't work: cigen attaches a job's contexts to every run, and a context restricted
