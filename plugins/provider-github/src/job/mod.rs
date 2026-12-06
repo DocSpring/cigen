@@ -37,6 +37,8 @@ pub(crate) fn build_jobs_mapping(
     if let Some(error) = crate::runs_on::environment_error(jobs) {
         anyhow::bail!(error);
     }
+    jobs.iter()
+        .try_for_each(crate::steps::check_job_condition)?;
     let install_job = install_job(jobs, context)?;
     let planning = Planning::new(jobs, install_job, gate)?;
     let runs_on = RunsOn::of(jobs);

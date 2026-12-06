@@ -21,11 +21,8 @@ pub(super) fn fill_matrix(labels: &[String], entry: &Mapping) -> Vec<String> {
 
 /// The labels a label that is just `${{ matrix.<key> }}` names, when its value is a list of them.
 fn whole_list(label: &str, entry: &Mapping) -> Option<Vec<String>> {
-    let inner = label.trim().strip_prefix("${{")?.strip_suffix("}}")?;
-    if inner.contains("}}") {
-        return None;
-    }
-    match matrix_entry(inner.trim(), entry)? {
+    let inner = crate::github_expr::whole_expression(label)?;
+    match matrix_entry(inner, entry)? {
         Value::Sequence(items) => items.iter().map(scalar).collect(),
         _ => None,
     }
@@ -35,10 +32,10 @@ fn fill_label(label: &str, entry: &Mapping) -> String {
     let mut out = String::new();
     let mut rest = label;
     while let Some(start) = rest.find("${{") {
-        let Some(len) = rest[start..].find("}}") else {
+        let Some(len) = crate::github_expr::closing(&rest[start + 3..]) else {
             break;
         };
-        let end = start + len + 2;
+        let end = start + 3 + len + 2;
         out.push_str(&rest[..start]);
         let inner = rest[start + 3..end - 2].trim();
         match matrix_entry(inner, entry).and_then(scalar) {
@@ -159,4 +156,23 @@ pub fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
         }
     }
     Some(combos)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fill_matrix;
+
+    /// A `}}` inside a literal doesn't end the expression, so a `${{ matrix.os }}` written inside
+    /// the literal is text, not a read to fill in.
+    #[test]
+    fn braces_in_a_literal_dont_end_the_expression() {
+        let entry: serde_yaml::Mapping = serde_yaml::from_str("os: linux").unwrap();
+        let fill = |label: &str| fill_matrix(&[label.to_string()], &entry);
+        let literal = "${{ format('}}${{ matrix.os }}') }}";
+        assert_eq!(fill(literal), [literal]);
+        assert_eq!(
+            fill("${{ format('{0}}}', 'x') }}-${{ matrix.os }}"),
+            ["${{ format('{0}}}', 'x') }}-linux"]
+        );
+    }
 }

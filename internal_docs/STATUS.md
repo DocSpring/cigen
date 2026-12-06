@@ -8,7 +8,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **CLI** (`src/main.rs`): `cigen generate [--config <dir|file>] [--output <dir>]` and `cigen hash` (file-pattern and
   per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support; `--expect <hash>` prints a warning annotation when a job's hash
   differs from the planner's, and a planned job passes the planner's hash to it; for an `unplanned-<reason>-…` value, a
-  job the planner didn't plan, it prints a notice with the reason instead (`cant-hash`, `config-didnt-load`), `src/commands/unplanned.rs`). Without `--output`, generated files go in the
+  job the planner didn't plan, it prints a notice with the reason instead (`cant-hash`, `config-didnt-load`, `planner-not-linux`, `case-insensitive-workspace`, `case-unchecked`), `src/commands/unplanned.rs`). Without `--output`, generated files go in the
   project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
   the config and exits non-zero with every problem it found; `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
@@ -110,7 +110,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   or Windows anywhere, expressions and container images, and a `planner:` nothing uses). The planner must be Linux on a
   case-sensitive filesystem: one that sees fewer files than a job (a case-insensitive checkout) could skip a changed
   job, so `cigen plan --github-hashes` on a runner whose `RUNNER_OS` isn't Linux, or whose workspace folds case (it
-  writes a probe file and looks it up in other case), warns and gives every job a hash no pass has
+  writes a probe file and looks it up in other case), warns and gives every job a hash no pass has, naming which refusal
   (`plan_github/linux_only.rs`). The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
@@ -492,6 +492,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   reference reaches a generated job, which has no provider matrix to read.
   Config loading checks a matrix job's modules once per instance, and a job with both a cigen `matrix:` and a GitHub
   `strategy` is an error.
+- **GitHub expressions:** every place cigen finds one ends it at the first `}}` outside a string literal
+  (`cigen::github_expr`: `expressions`, `closing`, `whole_expression`), so a `}}` in a literal (`format('{0}}}', x)`)
+  never cuts it short: the image and runner-label fills, replay's push conditions, and the `after` checks' reads and
+  cache keys (where an unclosed `${{` runs to the end of the key). `cigen generate` refuses an `if:`, a step's or a
+  job's, with text outside its `${{ }}` (`${{ a }} && ${{ b }}`, `success() || ${{ y }}`, an unclosed `${{`):
+  GitHub reads it as a non-empty string, which is always true (`github_expr::check_condition`, called from
+  `plugins/provider-github/src/user_steps.rs` and `steps.rs::check_job_condition`). So a condition cigen combines
+  with its skip or plan is one whole `${{ }}`, unwrapped, or none.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. Every checkout it generates (each job's and the planner's; the

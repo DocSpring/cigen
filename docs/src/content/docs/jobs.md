@@ -57,6 +57,10 @@ workflows:
 
 Any other key is an error that says what to write instead.
 
+A condition (the job's `github: { if: }`, or a step's `if:`) is one whole `${{ }}` or has none. GitHub reads one with
+text outside its `${{ }}` (`${{ a }} && ${{ b }}`, `success() || ${{ b }}`) as a non-empty string, which is always
+true, so `cigen generate` refuses it: write `${{ a && b }}`, or `a && b`.
+
 ## Calling a reusable workflow
 
 A job whose `github:` block has `uses:` calls a [reusable workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations).
