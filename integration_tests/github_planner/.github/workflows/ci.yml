@@ -213,7 +213,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/lint
-        key: job-skip-${{ runner.os }}-lint-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -234,7 +234,7 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/lint
-        key: job-skip-${{ runner.os }}-lint-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
   notify:
     runs-on: ubuntu-latest
@@ -328,7 +328,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/platforms
-        key: job-skip-${{ runner.os }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -352,7 +352,7 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/platforms
-        key: job-skip-${{ runner.os }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
   release:

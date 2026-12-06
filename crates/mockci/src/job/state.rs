@@ -27,6 +27,8 @@ pub(super) struct State {
     pub(super) services: BTreeMap<String, Service>,
     /// `runner.os`, from the job's runner label.
     pub(super) runner_os: &'static str,
+    /// `runner.arch`, from the job's runner labels.
+    pub(super) runner_arch: &'static str,
     /// Background steps that have started, whose work runs at a `wait` or `wait-all`.
     pub(super) pending: Vec<super::background::Pending>,
     /// Every run step's process group, killed when the job ends.
@@ -88,7 +90,7 @@ impl State {
                     "runner",
                     Value::object([
                         ("os", Value::string(self.runner_os)),
-                        ("arch", Value::string("X64")),
+                        ("arch", Value::string(self.runner_arch)),
                     ]),
                 ),
                 ("secrets", Value::object(self.secrets(ctx))),

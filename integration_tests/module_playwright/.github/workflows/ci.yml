@@ -39,7 +39,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/cross_browser
-        key: job-skip-${{ runner.os }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -100,7 +100,7 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/cross_browser
-        key: job-skip-${{ runner.os }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   e2e:
     runs-on: ubuntu-latest
@@ -132,7 +132,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/e2e
-        key: job-skip-${{ runner.os }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -239,5 +239,5 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/e2e
-        key: job-skip-${{ runner.os }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
