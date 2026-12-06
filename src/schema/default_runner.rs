@@ -34,6 +34,25 @@ impl CigenConfig {
         let workflow = job.workflow.as_deref().unwrap_or("ci");
         self.workflows.get(workflow)?.runs_on.as_ref()
     }
+
+    /// One warning per workflow with a `runs_on` when the config generates for CircleCI too:
+    /// CircleCI has no runner to set, so its jobs run as if `runs_on` weren't there. (With no
+    /// GitHub provider, `runs_on` is a config error instead.)
+    pub fn circleci_runs_on_warnings(&self) -> Vec<String> {
+        let has = |provider: &str| self.providers.iter().any(|p| p == provider);
+        if !has("circleci") || !has("github") {
+            return Vec::new();
+        }
+        self.workflows
+            .iter()
+            .filter(|(_, workflow)| workflow.runs_on.is_some())
+            .map(|(name, _)| {
+                format!(
+                    "workflow `{name}` sets `runs_on`, which only GitHub Actions uses: on CircleCI its jobs run on their own `image` (or `cimg/base`), as if it weren't there"
+                )
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

@@ -185,32 +185,37 @@ What the code does today, checked against the code in December 2026. Where cigen
   still counts as waited on, so it never leaves while the job runs: `plan_circleci/after_tests.rs`), and the local plan
   (`src/planning/local.rs`) skips those edges, each saying why ("`x` is in `y`'s `after`: `y` consumes nothing from
   it"). `cigen explain` lists them apart from needs, and their `NeededJob` carries `after: true`, which is hashed
-  (moving a job between the lists reruns the dependent once). After matrix instances and modules are expanded for each
-  provider, `src/orchestrator/after_checks.rs` refuses an edge (`after_consumed`, in `generate`, `plan` and `validate`)
-  across which it sees consumption: a `needs` context read naming the job, or one it can't tie to a job, anywhere in the
-  dependent's config but its other provider's block; a download against an upload (by name, `pattern` matching any) or
-  `artifacts:`, in the `after` job or any job upstream of it the dependent doesn't need through a consuming need of its
-  own (`producers`: they skip with it); a restore key or `restore-keys` prefix that could find a saved key
-  (`after_checks/keys.rs`: text,
-  expressions compared as written, unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails
-  on a miss or whose `cache-hit` is read when the `after` job saves any cache; the `cigen_install` job; and on
-  CircleCI `attach_workspace` against a `persist_to_workspace` in the `after` job or upstream of it (also among
-  `producers`). On CircleCI it also refuses (`after_approval`) an approval among the `after` job's `producers`: the
-  continue plan would drop it with the `after` job, and the dependent would run unapproved. On CircleCI only, an
-  approval in an `after` counts as running with its job in that walk, since the plan keeps it. As a backstop for a
-  config generate would refuse (stale or edited by hand), the continue plan keeps every approval upstream of a staying
-  job's leaving `requires` (through staying jobs too), and adds it to that job's `requires`
-  (`plan_circleci/approvals.rs`, `rewrite::add_requires`).
-  Consumption it can't see (a reusable workflow's steps, an action's own cache or downloads, the API) is documented
-  in `jobs.md`.
+  (moving a job between the lists reruns the dependent once). On GitHub, a job the planner leaves out that follows a
+  planned job gets the planned jobs' condition without the plan (`planner/mod.rs` `guard`), and waits for `cigen_plan`
+  whenever that condition reads a planned need's plan: GitHub's `needs` context holds only a job's own needs, so the
+  clause would read nothing and the job would never run when its `after` job skipped (`tests/after_left_out.rs`;
+  `tests/generated_needs_references.rs` checks every generated workflow for references to jobs not needed). After matrix
+  instances and modules are expanded for each provider, `src/orchestrator/after_checks.rs` refuses an edge
+  (`after_consumed`, in `generate`, `plan` and `validate`) across which it sees consumption: a `needs` context read
+  naming the job, or one it can't tie to a job, anywhere in the dependent's config but its other provider's block; a
+  download against an upload (by name, `pattern` matching any) or `artifacts:`, in the `after` job or any job upstream
+  of it the dependent doesn't need through a consuming need of its own (`producers`: they skip with it); a restore key
+  or `restore-keys` prefix that could find a saved key (`after_checks/keys.rs`: text, expressions compared as written,
+  unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails on a miss or whose `cache-hit` is
+  read when the `after` job saves any cache; the `cigen_install` job; and on CircleCI `attach_workspace` against a
+  `persist_to_workspace` in the `after` job or upstream of it (also among `producers`). On CircleCI it also refuses
+  (`after_approval`) an approval among the `after` job's `producers`: the continue plan would drop it with the `after`
+  job, and the dependent would run unapproved. On CircleCI only, an approval in an `after` counts as running with its
+  job in that walk, since the plan keeps it. As a backstop for a config generate would refuse (stale or edited by hand),
+  the continue plan keeps every approval upstream of a staying job's leaving `requires` (through staying jobs too), and
+  adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). Consumption it can't see (a
+  reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
 - **A workflow's runner** (`runs_on`, `src/schema/default_runner.rs`): the GitHub runner of each job that names none
   of its own, in place of `ubuntu-latest`. A job names one with a `runs-on` in its `github:` block, or a runner label
   or an expression it wrote as its `image:`; the loader records whether `image:` was written (`Job::image_written`),
   since a job without one holds `ubuntu-latest` there. A container image stays the job's container, on that runner.
   The core sends it in `JobDefinition.default_runs_on` (field 25), which the provider's `determine_runner`, core
   `planning::runner_platforms` and replay read. The hash covers the workflow's settings without `runs_on`, and the
-  runner apart, only in the jobs that take it (`tests/workflow_default_runner.rs`). `src/config/workflow_runner.rs`
-  refuses one that looks like a container image, or one without the GitHub provider (`invalid_workflow_runner`).
+  runner apart, only in the jobs that take it (`tests/workflow_default_runner.rs`). A cigen `matrix:` instance keeps
+  its job's `image_written` (`orchestrator/matrix.rs`). `src/config/workflow_runner.rs` refuses one that looks like a
+  container image, a macOS or Windows one that a container job takes (GitHub runs containers only on Linux), or one
+  without the GitHub provider (`invalid_workflow_runner`); with CircleCI too, `cigen generate` warns that CircleCI
+  ignores it (`circleci_runs_on`).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -584,7 +589,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   each holding `cigen` and both providers (`.exe` on Windows, where protoc comes from its pinned win64 archive) with
   a `.sha256` beside it, installs each native build with `install.sh` (under Git Bash on Windows) and generates a
   fixture with it, then publishes a release whose notes are the version's
-  section of `CHANGELOG.md`, and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
+  section of `CHANGELOG.md` (which `sh scripts/changelog assemble` writes from the fragments in `changelog.d/`;
+  the `lint` job's `scripts/changelog check` refuses an `## Unreleased` section and a malformed fragment), and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
   only. `install.sh` (POSIX sh) installs the latest release or a given version into `~/.local/bin` after checking
   the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
   (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves
@@ -1204,6 +1210,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
     fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
     each input group in a copy of the repository and checks the job's hash changes.
+46. **A runner expression moving to another architecture skips (#258).** A job whose runner is an expression
+    (`runs-on: ${{ vars.RUNNER }}`, or a workflow `runs_on` that is one) hashes the expression's text, and the in-job
+    skip key adds `${{ runner.os }}` but not `runner.arch`. Moving the value from an x64 Linux runner to an arm64 one
+    keeps the text and the OS, so the job finds the x64 pass and skips on arm64 without running there. This predates
+    the workflow `runs_on`, which widens it to every job that takes an expression default. The fix is `runner.arch` in
+    the key (a one-time key change), with a test that moves an expression runner from x64 to arm64.
 
 ## Next
 

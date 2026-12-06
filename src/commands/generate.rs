@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 /// The code of the warning about a workflow that runs untrusted code where it keeps passes
 /// (`cigen::untrusted_checkout`).
 const UNTRUSTED_CHECKOUT: &str = "untrusted_checkout";
+const CIRCLECI_RUNS_ON: &str = "circleci_runs_on";
 
 /// What `--format json` prints when generation succeeds.
 #[derive(Serialize)]
@@ -43,6 +44,13 @@ pub fn generate_command(
     for warning in cigen::untrusted_checkout::warnings(&config) {
         cigen::report::warn(
             UNTRUSTED_CHECKOUT,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
+    for warning in config.circleci_runs_on_warnings() {
+        cigen::report::warn(
+            CIRCLECI_RUNS_ON,
             warning.clone(),
             format!("warning: {warning}"),
         );

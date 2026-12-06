@@ -116,3 +116,82 @@ fn a_runs_on_that_names_an_image_or_isnt_on_github_is_refused() {
         "{errors:?}"
     );
 }
+
+/// A cigen `matrix:` instance keeps what the job wrote: `image: ubuntu-latest` names its runner
+/// in every instance, and so does `${{ matrix.os }}` when it resolves to that label. Only an
+/// instance of a job without `image:` takes the workflow's runner.
+#[test]
+fn a_matrix_instance_keeps_the_runner_its_job_named() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    runs_on: ubuntu-24.04-arm\n    jobs:\n      \
+         fixed:\n        image: ubuntu-latest\n        matrix:\n          shard: ['1', '2']\n        \
+         steps:\n          - run: echo ${{ matrix.shard }}\n      \
+         test:\n        image: ${{ matrix.os }}\n        matrix:\n          os: [ubuntu-latest, macos-15]\n        \
+         steps:\n          - run: echo test\n      \
+         plain:\n        matrix:\n          shard: ['1', '2']\n        \
+         steps:\n          - run: echo ${{ matrix.shard }}\n",
+    )
+    .generate();
+    let jobs = &generated(&repo)["jobs"];
+    for (job, runner) in [
+        ("fixed-1", "ubuntu-latest"),
+        ("fixed-2", "ubuntu-latest"),
+        ("test-ubuntu-latest", "ubuntu-latest"),
+        ("test-macos-15", "macos-15"),
+        ("plain-1", "ubuntu-24.04-arm"),
+        ("plain-2", "ubuntu-24.04-arm"),
+    ] {
+        assert_eq!(jobs[job]["runs-on"], Value::from(runner), "{job}");
+    }
+}
+
+/// GitHub runs containers only on Linux: a macOS or Windows `runs_on` that a container job
+/// takes is refused, naming the job. A job with its own runner, or no container, is fine.
+#[test]
+fn a_container_job_cant_take_a_macos_or_windows_runner() {
+    for runner in ["macos-15", "windows-latest"] {
+        let (ok, errors) = validate(&config(runner));
+        assert!(!ok, "{runner}");
+        assert_eq!(errors.len(), 1, "{runner}: {errors:?}");
+        let (code, path, message) = &errors[0];
+        assert_eq!(code, "invalid_workflow_runner");
+        assert_eq!(path, "workflows.ci.runs_on");
+        assert!(message.contains("`boxed`"), "{message}");
+        assert!(!message.contains("`plain`"), "{message}");
+        assert!(message.contains("only on Linux"), "{message}");
+    }
+    let without_container = config("macos-15").replace("        image: rust:latest\n", "");
+    assert!(validate(&without_container).0);
+}
+
+#[test]
+fn circleci_ignores_runs_on_with_a_warning() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        "provider: [github, circleci]\nworkflows:\n  ci:\n    runs_on: ubuntu-24.04-arm\n    jobs:\n      \
+         build:\n        steps:\n          - run: echo build\n",
+    );
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{report}");
+    assert_eq!(warnings[0]["code"], "circleci_runs_on");
+    assert!(
+        warnings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("workflow `ci`")
+    );
+}

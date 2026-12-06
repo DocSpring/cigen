@@ -133,8 +133,10 @@ workflows:
 ```
 
 The runner goes into the hash of each job that takes it, and only those: changing `runs_on` reruns `build` and `test`
-here, never `lint`. A `runs_on` that looks like a container image, or one in a config without the GitHub provider, is a
-config error (`invalid_workflow_runner`).
+here, never `lint`. Setting it at all reruns them once, even to `ubuntu-latest`. GitHub runs containers only on Linux,
+so a macOS or Windows `runs_on` that a container job takes is a config error (`invalid_workflow_runner`), as is one that
+looks like a container image, or one in a config without the GitHub provider. With CircleCI as well, its jobs run as if
+`runs_on` weren't there, with a `circleci_runs_on` warning.
 
 For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
 its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be
@@ -205,8 +207,9 @@ workflows:
 A change that only `e2e` reads runs `e2e` and `build`, and the four shards skip. With `unit` in `needs`, they'd run as
 well. A change to a shard's inputs still runs that shard and `build`. `build` runs only when each `after` job succeeded
 or was planned to skip: a failed or cancelled one, or one GitHub skipped because something it needs failed, holds
-`build` back, and `cigen_gate` fails. In a workflow without the planner every job starts and checks its own pass, so
-`after` works like `needs`.
+`build` back, and `cigen_gate` fails. The same holds for a job the planner leaves out (one without `inputs`, say):
+it waits for `cigen_plan` too, to read whether a planned `after` job was planned to skip. In a workflow without the
+planner every job starts and checks its own pass, so `after` works like `needs`.
 
 `cigen generate`, `cigen plan` and `cigen validate` refuse an `after` edge (`after_consumed`) across which they can see
 the job take something, one matrix instance at a time, and say to move the job to `needs`:
