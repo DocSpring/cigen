@@ -450,7 +450,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
     each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A
     service of the same name defined differently, or also named in the job's `services:` (GitHub ignores case), is an
-    error.
+    error. A service's `credentials: { username, password }` (#241) become GitHub's service `credentials` (the password
+    one `${{ }}` expression) or CircleCI's image `auth` (the password `$VAR`), checked per provider. They stay out of
+    the hash: `Service::credentials` isn't serialized into the expansions, `services::hashed_job` drops them from the
+    job's `modules:`, and the `service:<name>` digest drops a definition's `credentials` (a top-level service's
+    too). The CircleCI provider renders a top-level service's `credentials` as `auth`. A top-level service's `credentials` are checked the same way, for every provider the config generates for (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written as given; the module's are written trimmed.
   - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
     pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
     cache under `kache-<job>`, saved only on `save_branch` (`main`) under a trigger in `cigen::github_events` (the

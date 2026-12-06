@@ -3,6 +3,7 @@
 //! named that service without the module would run the module's container while its hash
 //! covered no definition at all. The services modules add are then defined and named the way
 //! `generate` does it, for each provider, so a clash is a config error at the module.
+use super::code::ErrorCode;
 use super::error::ConfigError;
 use super::layout::Document;
 use super::modules::{Checked, Expanded, Instance, job_path, report};
@@ -11,13 +12,39 @@ use crate::schema::CigenConfig;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn check(config: &CigenConfig, document: &Document, checked: &Checked) -> Vec<ConfigError> {
-    let mut errors = undefined(config, document, &checked.instances, &checked.expanded);
+    let mut errors = top_level_credentials(config, document);
+    errors.extend(undefined(
+        config,
+        document,
+        &checked.instances,
+        &checked.expanded,
+    ));
     errors.extend(clashes(
         config,
         document,
         &checked.instances,
         &checked.expanded,
     ));
+    errors
+}
+
+/// A top-level service's `credentials`, checked as the `services` module's are: each provider
+/// gets them as written (CircleCI as the image's `auth`), so a typo or a password in the clear
+/// would reach the generated config.
+fn top_level_credentials(config: &CigenConfig, document: &Document) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for (name, definition) in &config.services {
+        let Some(credentials) = definition.get("credentials") else {
+            continue;
+        };
+        if let Err(error) =
+            crate::modules::services::check_top_level(credentials, &config.providers)
+        {
+            let name = name.as_str().unwrap_or_default().to_string();
+            let path = ["services".to_string(), name, "credentials".to_string()];
+            errors.push(document.error_at(ErrorCode::InvalidValue, &path, error.to_string()));
+        }
+    }
     errors
 }
 

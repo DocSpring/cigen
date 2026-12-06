@@ -273,12 +273,12 @@ workflows:
           - run: psql -c 'select 1' && sh tools/ping-redis.sh # psql reads PG*, the script REDIS_URL
 ```
 
-| Parameter      | Default        | Meaning                                                                    |
-| -------------- | -------------- | -------------------------------------------------------------------------- |
-| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env }` |
-| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none               |
+| Parameter      | Default        | Meaning                                                                                 |
+| -------------- | -------------- | --------------------------------------------------------------------------------------- |
+| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
+| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
+| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
+| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                            |
 
 The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests,
 and `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
@@ -292,7 +292,14 @@ wouldn't cover that service.
 
 There's no default version. The hash holds the digest a tag such as `postgres:17` points to when the job is hashed
 (see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
-(`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up. Its full reference is
+(`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up.
+
+An image in a private registry takes `credentials: { username, password }`: GitHub's service `credentials`, with the
+password one `${{ }}` expression (`${{ secrets.GITHUB_TOKEN }}`), or CircleCI's `auth`, with the password an environment
+variable (`$REGISTRY_PASSWORD`). cigen refuses a password written out, which would be public in the generated config.
+Each provider names a secret its own way, so a config that generates for both can't use `credentials`. The check catches a password written out by accident, not every expression: GitHub's `${{ 'hunter2' }}` or a `||` fallback passes it.
+Credentials aren't in the job's hash. Pin a private image by digest: the tag lookup is anonymous, so a private tag makes
+the job run every time. Its full reference is
 [`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
 
 ## The `kache` module
