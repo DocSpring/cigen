@@ -90,6 +90,7 @@ fn harmless_env_file_writes_are_read() {
     read("cd a; echo 'export KACHE_CACHE_DIR=\"$HOME/.cache/kache\"' >> \"$BASH_ENV\"");
     read("cd a; echo \"export BUNDLE_PATH=\\\"$PWD/vendor/bundle\\\"\" >> $BASH_ENV");
     read("cd a; echo X=1 >> ${GITHUB_ENV}");
+    read("cd a; echo 'export PATH=\"$HOME/.cargo/bin:$PATH\"' >> \"$BASH_ENV\"");
 }
 
 #[test]
@@ -98,7 +99,7 @@ fn any_other_env_file_write_is_refused() {
         // A value that expands to anything but a runner directory.
         "echo \"X=$OTHER\" >> \"$GITHUB_ENV\"",
         "echo \"X=$(cat f)\" >> \"$GITHUB_ENV\"",
-        "echo 'export PATH=\"$HOME/bin:$PATH\"' >> \"$BASH_ENV\"",
+        "echo 'export PATH=\"$GITHUB_WORKSPACE/bin:$PATH\"' >> \"$BASH_ENV\"",
         // A variable that changes how later scripts run or where they go.
         "echo 'export PROMPT_COMMAND=x' >> \"$BASH_ENV\"",
         "echo 'export SHELLOPTS=x' >> \"$BASH_ENV\"",
@@ -120,7 +121,7 @@ fn any_other_env_file_write_is_refused() {
         "F=$GITHUB_ENV; echo X=1 >> \"$F\"",
         "echo X=1 >> \"$GITHUB_ENV.bak\"",
     ] {
-        refused_because(text, "`$GITHUB_ENV` or `$BASH_ENV`");
+        refused_because(text, "`$GITHUB_PATH` or `$BASH_ENV`");
     }
     // A word that sets one is refused wherever it is.
     refused_because(

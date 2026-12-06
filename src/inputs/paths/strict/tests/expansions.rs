@@ -27,7 +27,7 @@ fn a_value_cigen_cant_see_is_refused_wherever_it_may_name_a_script() {
         "python3 $F",
         "ruby tools/x.rb \"$S\"",
         "awk -f $S /dev/null",
-        "xargs sh < $S",
+        "xargs rustfmt < $S",
         "cat $S | sh",
         "sh < \"$S\"",
         "{ sh; } < $S",
@@ -128,7 +128,8 @@ fn a_pipe_only_feeds_commands_that_dont_run_what_they_read() {
         "grep x f | sort | python3",
     ] {
         let why = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
-        assert!(why.contains("a command after a pipe"), "{text}: {why}");
+        let piped = why.contains("a command after a pipe") || why.contains("`xargs` running");
+        assert!(piped, "{text}: {why}");
     }
     for text in [
         "grep -r TODO src | sort | uniq -c | wc -l",

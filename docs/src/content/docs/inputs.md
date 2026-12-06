@@ -207,44 +207,63 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   directory or sets an option. A write to `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
-  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). Anything outside the
-  allow-list makes the job always run: a here-doc or a here-string (their text isn't read), a carriage return or any
-  whitespace but spaces, tabs and newlines, an arithmetic command or expansion (`$[ ]` too), a value cigen can't see
-  where it may name a script (below), a command substitution holding one, wherever it stands, a template whose value
-  cigen doesn't know (on CircleCI it's pasted in as text, so even `echo << pipeline.parameters.x >>` could hold
-  `; cd tools`), an expression in single quotes (GitHub puts it in before the shell runs, quotes or not), `~+`, `~-` or
-  `~name`, a move in a pipeline, a command word that expands (`$GO tools`, `${{ matrix.cmd }}`, a glob), any other
-  expression, a backslash escape outside quotes, any other write to either file, and the commands that change how later
-  ones run or run other code (`eval`, `source`, `.`, `alias`, `trap`, `shopt`, `mapfile`, `readarray`, `exec`,
-  `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). On top of the grammar, a raw-text check for anything
-  that could change directory (`cd` split by quotes, `$'…'`, `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`,
-  `docker run -w`) can only refuse a step the grammar would place, never place one it refuses. A PowerShell or cmd
-  script is placed only when it is one plain command with literal words, and single quotes holding `$`, `\` or a
-  backtick, or a backslash in double quotes, are refused there. A `shell:` other than bash or sh with their usual
-  options, or pwsh, powershell or cmd alone, makes the job always run, and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`,
-  `OLDPWD` or `PWD` set in an `env:` block or in a script. So does a directory cigen can't place: a variable or an
-  expression (`${{ matrix.dir }}`, `cd "$APP_DIR"`, `cd "$(dirname "$0")"`, and the workspace followed by one:
-  `${{ github.workspace }}/${{ matrix.package }}`), a glob (`cd build-*`), a path that leaves the project (`cd ..` from
-  the root), an absolute, home or temporary path (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but the
-  checkout's), more than 64 directory changes in one step, more than 16 places the script may be in, `pushd -n`, a
-  `popd` or `cd -` with nowhere to go back to, and, on a runner cigen can't tell is Windows or not
-  (`runs-on: ${{ matrix.os }}`), a backslash in a path. Write the directory as a project path (on GitHub,
-  `${{ github.workspace }}/<path>` too) to let the job skip. This errs towards running: a step with no change of
-  directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an arithmetic expansion).
+  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). `PATH` may gain only
+  runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path outside the checkout), whether
+  the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
+  (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
+  lets a bare command name run a script. Anything outside the allow-list makes the job always run: a here-doc or a
+  here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
+  command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
+  holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
+  even `echo << pipeline.parameters.x >>` could hold `; cd tools`), an expression in single quotes (GitHub puts it in
+  before the shell runs, quotes or not), `~+`, `~-` or `~name`, a move in a pipeline, a command word that expands
+  (`$GO tools`, `${{ matrix.cmd }}`, a glob), any other expression, a backslash escape outside quotes, any other write
+  to either file, and the commands that change how later ones run or run other code (`eval`, `source`, `.`, `alias`,
+  `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). On
+  top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
+  `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
+  place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
+  words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there. A
+  `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes the job always run,
+  and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does a
+  directory cigen can't place: a variable or an expression (`${{ matrix.dir }}`, `cd "$APP_DIR"`,
+  `cd "$(dirname "$0")"`, and the workspace followed by one: `${{ github.workspace }}/${{ matrix.package }}`), a glob
+  (`cd build-*`), a path that leaves the project (`cd ..` from the root), an absolute, home or temporary path
+  (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but the checkout's), more than 64 directory changes in one
+  step, more than 16 places the script may be in, `pushd -n`, a `popd` or `cd -` with nowhere to go back to, and, on a
+  runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a backslash in a path. Write the directory as
+  a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let the job skip. This errs towards running: a
+  step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
+  arithmetic expansion).
 - A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program
   may expand, such as `bash -c 'sh $0' tools/check.sh`) may name the script a command runs, by any route: a shell, an
   interpreter, a wrapper (`timeout`, `nice`, `xargs`), a pipe into a shell (`cat $S | sh`), or a script file another
   program reads (`awk -f $S`). So such a value stands only where it can't name a script: an assignment (`S=$D`), an
   output redirection (`> "$OUT"`), the workspace before a literal path (`"$GITHUB_WORKSPACE/tools/check.sh"`), and the
   arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
-  `set`, `rm`, `mkdir`, `touch`, and `cd`, `pushd` and `popd`, whose directory is placed or not on its own). Anywhere
-  else the job always runs. Name the script literally, or move the logic into a script file the step names.
+  `set`, `rm`, `mkdir`, `touch`, `tee`, and `cd`, `pushd` and `popd`, whose directory is placed or not on its own). A
+  few programs whose arguments never name a script take one too: `cargo build`, `test`, `check`, `clippy`, `fmt` and
+  `doc` (`cargo build --target "$TARGET"`; not `cargo run`, and not a value for `--manifest-path`, `--config`, `-C` or
+  `-Z`), `go test` and `go build` (not `go run`, and not a value for `-exec`, `-toolexec`, `-overlay`, `-modfile`, `-C`
+  or `-pkgdir`), `rustup target add` and `rustup component add`, `curl`'s `-H` and `-o` values, `docker login -u` with
+  `--password-stdin`, and `git ls-files`. Anywhere else the job always runs. Name the script literally, or move the
+  logic into a script file the step names.
+- Some commands run what they're handed, so a step that uses them always runs: `sort --compress-program` (and GNU's
+  abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir`, `run-parts`,
+  `parallel`, `xargs` running anything but `rustfmt` or a command that runs nothing, or reading a list with `-a`, and a
+  function named like a command cigen trusts (`cat() { xargs sh; }`). So does arithmetic on a value cigen can't see
+  (`[[ $S -eq 0 ]]`, `[[ -v $S ]]`, `test -v "$S"`, `printf -v "$S"`), which bash evaluates, subscripts and command
+  substitutions included; a file the step wrote through a redirection or `tee` and then names in a command that may run
+  it (`echo "sh tools/$S.sh" > gen.sh; sh gen.sh`); and text a shell runs with `-c` (`bash -c '…'`) that holds quotes, a
+  backslash, a glob or braces, which can build a path cigen doesn't see (`sh -c "sh tools/run_''me.sh"`).
 - What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
-  `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://… | sh`). So after a `|` only a command that runs
-  nothing, or a filter that runs nothing it reads (`cat`, `tee`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`,
-  `tr`, `jq`), is read; `sed` and `awk` can run commands, so they aren't. Anything else after a pipe makes the job
-  always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a pinned file,
-  check its checksum and run it, or run a script from the repository, to let the job skip.
+  `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a
+  command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
+  `cut`, `tr`, `jq`), `xargs` running `rustfmt` or a command that runs nothing
+  (`git ls-files '*.rs' | xargs rustfmt --check`), or `docker login --password-stdin`, is read; `sed` and `awk` can run
+  commands, so they aren't. Anything else after a pipe makes the job always run, a `curl … | sh` installer included: a
+  remote script is an input cigen can't hash. Download a pinned file, check its checksum and run it, or run a script
+  from the repository, to let the job skip.
 - A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the
   job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each, as is a cigen
   command's `<< parameters.x >>` with its default and each call's value, so `sh << parameters.script >>` with a default
@@ -260,9 +279,12 @@ aren't, hashing fails, naming the submodule and saying to check it out.
 - A CircleCI template where a value may stand (`echo`, `test`, an assignment) is pasted in as text, so a pipeline value
   holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash. The value itself is in the hash.
 - A `cd` in a script the step runs isn't seen.
-- A command that runs something in another directory through its own option (`find -execdir`, `sudo -D`,
-  PowerShell's `Start-Process -WorkingDirectory`; only `env -C`, `make -C`, `git -C`, `pnpm -C` and `docker run -w`
-  are handled) isn't seen. Declare the files it uses in `inputs`.
+- Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
+  `node -e`, `perl -e`) isn't seen, nor a file one step writes and a later step runs. Put such logic in a script file
+  the step names.
+- A command that runs something in another directory through its own option (`sudo -D`, PowerShell's
+  `Start-Process -WorkingDirectory`; only `env -C`, `make -C`, `git -C`, `pnpm -C` and `docker run -w` are handled)
+  isn't seen. Declare the files it uses in `inputs`.
 - A `cd` through a symbolic link is followed by name. A `..` after a link in the checkout (`cd link && sh ../check.sh`,
   or `working-directory: link` and `sh ../check.sh`) makes the job unhashable when it hashes, so it runs every time; a
   link the job creates itself isn't seen.

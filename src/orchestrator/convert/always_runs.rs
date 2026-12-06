@@ -9,7 +9,19 @@ const ADVICE: &[(&str, &str)] = &[
     ),
     (
         "a command after a pipe that may run what it reads",
-        "A script fetched and piped into a shell (`curl … | sh`) is an input cigen can't hash: download a pinned file, check its checksum and run it, run a script from the repository, or accept that the step always runs. Only `cat`, `tee`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq` and commands that run nothing may read a pipe.",
+        "A script fetched and piped into a shell (`curl … | sh`) is an input cigen can't hash: download a pinned file, check its checksum and run it, run a script from the repository, or accept that the step always runs. Only `cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`, `xargs rustfmt` and commands that run nothing may read a pipe.",
+    ),
+    (
+        "a change to `PATH`",
+        "Run the script by its path (`sh tools/check.sh`): only runner directories (`$HOME/…`, `$RUNNER_TEMP/…`, an absolute path outside the checkout) may join `PATH`.",
+    ),
+    (
+        "a file the step wrote",
+        "Commit the script and name it in the step, instead of writing it and running it there.",
+    ),
+    (
+        "text a shell runs",
+        "Write the command without quotes, backslashes, globs or braces inside `-c`, or move it into a script file the step names.",
     ),
     (
         "a command substitution holding",

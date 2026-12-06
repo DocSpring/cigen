@@ -4,6 +4,7 @@ use super::checks::{REFUSED, check_set, check_words};
 use super::env_files;
 use super::expansions;
 use super::lex::Word;
+use super::programs;
 use super::{
     CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, Stage, changes_directory_otherwise,
     directory_move, sets_errexit,
@@ -121,7 +122,7 @@ impl Parser<'_> {
             }
             return self.function(&words[0], at);
         }
-        check_words(&words, &targets, at)?;
+        check_words(&words, &targets, at, &|text| self.rules.rooted(text))?;
         let rooted = |text: &str| self.rules.rooted(text);
         let substitutes = (words.iter())
             .chain(redirects.iter().map(|r| &r.target))
@@ -137,7 +138,15 @@ impl Parser<'_> {
         let env_write = (words.iter().map(|word| &word.text))
             .chain(&targets)
             .any(|text| env_files::mentions(text));
-        let prints = matches!(words.first(), Some(word) if word.literal
+        let unseen_word = |word: &Word| expansions::unseen(word, &rooted);
+        // A program on the allow-list (`programs`) takes values cigen can't see.
+        let lead = words.iter().position(|word| !word.assignment);
+        let allowed = lead.is_some_and(|lead| {
+            words[lead].literal
+                && programs::takes_unseen(&words[lead].text, &words[lead + 1..], &unseen_word)
+        });
+        let prints = allowed
+            || matches!(words.first(), Some(word) if word.literal
             && expansions::runs_nothing(&word.text)
             && !matches!(word.text.as_str(), "cd" | "pushd" | "popd"));
         let built = words
@@ -161,6 +170,7 @@ impl Parser<'_> {
                 return Err(("a quoted command that changes directory", at));
             }
             // Only assignments or redirections
+            self.record_written(None, &[], &redirects);
             self.moves.push(Move::Command);
             return Ok(());
         };
@@ -207,10 +217,18 @@ impl Parser<'_> {
         if matches!(name.as_str(), "then" | "elif" | "else" | "fi" | "{" | "}") {
             return Err(("a keyword out of place", at));
         }
+        let rest = &words[first + 1..];
+        programs::check(&name, rest, at, &unseen_word)?;
         // What a pipe carries is text cigen doesn't see, and a command may run it (`| sh`,
         // `| xargs sh`): only one that reads without running anything may take it.
-        if context == Context::Piped && !expansions::reads_without_running(&name) {
+        if context == Context::Piped && !programs::reads_piped(&name, rest) {
             return Err(("a command after a pipe that may run what it reads", at));
+        }
+        if self.runs_written(&name, rest, &redirects) {
+            return Err((
+                "a file the step wrote, run or read by a command that may run it",
+                at,
+            ));
         }
         if self.windows
             && [".ps1", ".bat", ".cmd"]
@@ -232,7 +250,7 @@ impl Parser<'_> {
             check_set(&words[first + 1..], at)?;
             sets_errexit(&name, &args).map_or(Move::Command, Move::Errexit)
         } else if changes_directory_otherwise(&name, &args)
-            || (expanding_arg && DIRECTORY_PROGRAMS.contains(&name.as_str()))
+            || (expanding_arg && !allowed && DIRECTORY_PROGRAMS.contains(&name.as_str()))
         {
             return Err(("another command's directory option", at));
         } else if is_move {
@@ -248,12 +266,13 @@ impl Parser<'_> {
             || redirects
                 .iter()
                 .any(|r| r.reads && expansions::unseen(&r.target, &rooted));
-        if unseen && !expansions::runs_nothing(&name) {
+        if unseen && !allowed && !expansions::runs_nothing(&name) {
             return Err(("a value cigen can't see where it may name a script", at));
         }
         if restricted && step != Move::Command {
             return Err(("a move, `set` or `exit` in a pipeline or after `!`", at));
         }
+        self.record_written(Some(&name), rest, &redirects);
         self.moves.push(step);
         Ok(())
     }

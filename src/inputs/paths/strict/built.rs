@@ -28,7 +28,7 @@ impl Parser<'_> {
             self.index += 1;
         }
         let targets: Vec<String> = redirects.iter().map(|r| r.target.text.clone()).collect();
-        check_words(&[], &targets, at)?;
+        check_words(&[], &targets, at, &|text| self.rules.rooted(text))?;
         if redirects
             .iter()
             .any(|r| self.builds_a_path(&r.target, r.reads))
@@ -44,6 +44,14 @@ impl Parser<'_> {
         if unseen {
             return Err(("a value cigen can't see where it may name a script", at));
         }
+        // Any command in it may run a file the step wrote (`while read f; do sh "$f"; done < l`).
+        if self.runs_written("{", &[], &redirects) {
+            return Err((
+                "a file the step wrote, run or read by a command that may run it",
+                at,
+            ));
+        }
+        self.record_written(None, &[], &redirects);
         Ok(())
     }
 

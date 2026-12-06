@@ -11,6 +11,9 @@ mod compound;
 mod env_files;
 mod expansions;
 mod lex;
+mod path_var;
+mod programs;
+mod written;
 
 use super::Rules;
 use super::moves::{
@@ -98,6 +101,7 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         frames: Vec::new(),
         windows,
         rules,
+        written: Vec::new(),
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -141,6 +145,8 @@ struct Parser<'a> {
     frames: Vec<Frame>,
     windows: bool,
     rules: &'a Rules,
+    /// Files the step wrote, by name (`written`)
+    written: Vec<String>,
 }
 
 impl Parser<'_> {

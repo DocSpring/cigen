@@ -5,10 +5,11 @@ use super::{BACKSLASH, Walk};
 use crate::inputs::paths::{Place, ROOT, Shell, unquote};
 use crate::schema::Job;
 
-/// Variables that change what a step's shell runs before its script (`BASH_ENV`, `ENV`) or where
-/// `cd` goes: set in an `env:`, they make the job unplaced.
+/// Variables that change what a step's shell runs before its script (`BASH_ENV`, `ENV`), where
+/// `cd` goes, or which program a command word runs (`PATH`): set in an `env:`, they make the job
+/// unplaced.
 const SHELL_VARIABLES: &[&str] = &[
-    "BASH_ENV", "ENV", "CDPATH", "OLDPWD", "DIRSTACK", "HOME", "PWD",
+    "BASH_ENV", "ENV", "CDPATH", "OLDPWD", "DIRSTACK", "HOME", "PWD", "PATH",
 ];
 
 impl Walk<'_> {

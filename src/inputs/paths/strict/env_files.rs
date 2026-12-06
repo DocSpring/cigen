@@ -8,14 +8,15 @@
 use super::Refusal;
 use super::checks::{DIRECTORY_VARIABLES, STARTUP_VARIABLES};
 use super::lex::Word;
+use super::path_var;
 
 /// The files, by the variable that names them.
-pub(super) const ENV_FILES: &[&str] = &["GITHUB_ENV", "BASH_ENV"];
+pub(super) const ENV_FILES: &[&str] = &["GITHUB_ENV", "GITHUB_PATH", "BASH_ENV"];
 
 /// Variables a value may expand: directories the runner sets before the step starts.
 const RUNNER_DIRECTORIES: &[&str] = &["PWD", "GITHUB_WORKSPACE", "HOME", "RUNNER_TEMP"];
 
-const REFUSED: &str = "a write to `$GITHUB_ENV` or `$BASH_ENV` cigen can't read";
+const REFUSED: &str = "a write to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` cigen can't read";
 
 /// Whether `text` names one of the files.
 pub(super) fn mentions(text: &str) -> bool {
@@ -23,7 +24,12 @@ pub(super) fn mentions(text: &str) -> bool {
 }
 
 /// Checks a simple command (`words`, redirection `targets`) that mentions one of the files.
-pub(super) fn check(words: &[Word], targets: &[String], at: usize) -> Result<(), Refusal> {
+pub(super) fn check(
+    words: &[Word],
+    targets: &[String],
+    at: usize,
+    rooted: &dyn Fn(&str) -> String,
+) -> Result<(), Refusal> {
     let file = targets.iter().find_map(|target| {
         ENV_FILES
             .iter()
@@ -46,17 +52,25 @@ pub(super) fn check(words: &[Word], targets: &[String], at: usize) -> Result<(),
         .map(|word| word.text.as_str())
         .collect::<Vec<_>>()
         .join(" ");
+    // A line of `$GITHUB_PATH` is a directory put in front of later steps' `PATH`.
+    if *file == "GITHUB_PATH" {
+        return match path_var::safe(&line, true, rooted) {
+            true => Ok(()),
+            false => Err((REFUSED, at)),
+        };
+    }
     // Only a script bash sources needs `export`, and reads quotes.
     let sourced = *file == "BASH_ENV";
     let assignment = match line.strip_prefix("export ") {
         Some(rest) if sourced => rest,
         _ => line.as_str(),
     };
-    if safe_assignment(assignment, sourced) {
-        Ok(())
-    } else {
-        Err((REFUSED, at))
-    }
+    // `export PATH=…` in the sourced script reads like a `PATH` change in the step.
+    let path = match assignment.split_once('=') {
+        Some(("PATH", value)) => path_var::safe(value, false, rooted),
+        _ => safe_assignment(assignment, sourced),
+    };
+    if path { Ok(()) } else { Err((REFUSED, at)) }
 }
 
 /// `NAME=VALUE`, where NAME is neither a startup nor a directory variable and VALUE is plain

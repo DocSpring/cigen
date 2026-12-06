@@ -54,7 +54,7 @@ fn an_own_step_after_a_placed_module_is_still_read() {
     let job = "image: cimg/base:current\ninputs: \"src/**\"\nmodules:\n  - services: { postgres: \"17\" }\nsteps:\n  - run: echo one\n  - modules: [services]\n  - run: echo \"X=$OTHER\" >> \"$GITHUB_ENV\"\n";
     let warning = always_runs_warning(&repo(job)).expect("a warning");
     assert!(
-        warning.contains("`$GITHUB_ENV` or `$BASH_ENV`"),
+        warning.contains("`$GITHUB_PATH` or `$BASH_ENV`"),
         "{warning}"
     );
 }
@@ -65,7 +65,7 @@ fn the_same_text_in_a_jobs_own_step_is_still_read() {
     let job = "image: ubuntu-latest\ninputs: \"src/**\"\nmodules: [ruby]\nsteps:\n  - run: echo \"BUNDLE_PATH=$OTHER/vendor\" >> \"$GITHUB_ENV\"\n";
     let warning = always_runs_warning(&repo(job)).expect("a warning");
     assert!(
-        warning.contains("`$GITHUB_ENV` or `$BASH_ENV`"),
+        warning.contains("`$GITHUB_PATH` or `$BASH_ENV`"),
         "{warning}"
     );
 }

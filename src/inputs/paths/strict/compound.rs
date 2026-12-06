@@ -4,6 +4,7 @@
 //! calling it can't either.
 
 use super::checks::{REFUSED, check_words};
+use super::expansions;
 use super::lex::Word;
 use super::{Kind, Move, Parser, Refusal};
 
@@ -34,6 +35,11 @@ impl Parser<'_> {
             || REFUSED.iter().any(|(word, _)| *word == name.text);
         if !name.literal || reserved {
             return Err(("a function cigen can't read", at));
+        }
+        // A function named like a command trusted to run nothing (`cat() { xargs sh; }`) would
+        // run in its place.
+        if expansions::reads_without_running(&name.text) {
+            return Err(("a function named like a command that runs nothing", at));
         }
         self.index += 1;
         if self.peek() != Some(&Kind::Op(")")) {
@@ -117,7 +123,7 @@ impl Parser<'_> {
                 self.index += 1;
             }
         }
-        check_words(&words, &[], at)?;
+        check_words(&words, &[], at, &|text| self.rules.rooted(text))?;
         match self.peek() {
             Some(Kind::Op(";") | Kind::Newline) => self.index += 1,
             _ if self.keyword() == Some("do") => {}
@@ -137,7 +143,7 @@ impl Parser<'_> {
         let Some(Kind::Word(subject)) = self.peek().cloned() else {
             return Err(("a `case` cigen can't read", at));
         };
-        check_words(&[subject], &[], at)?;
+        check_words(&[subject], &[], at, &|text| self.rules.rooted(text))?;
         self.index += 1;
         self.skip_newlines();
         if self.keyword() != Some("in") {
@@ -157,7 +163,7 @@ impl Parser<'_> {
                 let Some(Kind::Word(pattern)) = self.peek().cloned() else {
                     return Err(("a `case` pattern cigen can't read", self.at()));
                 };
-                check_words(&[pattern], &[], at)?;
+                check_words(&[pattern], &[], at, &|text| self.rules.rooted(text))?;
                 self.index += 1;
                 if self.peek() != Some(&Kind::Op("|")) {
                     break;

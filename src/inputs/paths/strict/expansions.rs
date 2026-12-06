@@ -19,14 +19,15 @@ use crate::inputs::paths::ROOT;
 const RUN_NOTHING: &[&str] = &[
     "echo", "printf", "test", "[", "[[", "true", "false", ":", "exit", "return", "cd", "pushd",
     "popd", // They change files, but run none: no option takes a program.
-    "rm", "mkdir", "touch", // `set` refuses any expansion itself (`checks::check_set`).
+    "rm", "mkdir", "touch",
+    "tee", // `set` refuses any expansion itself (`checks::check_set`).
     "set",
 ];
 
 /// Commands that read what a pipe hands them without running any of it, besides those that run
 /// nothing. `sed` and `awk` aren't among them: each can run a command (`e`, `system()`).
 const FILTERS: &[&str] = &[
-    "cat", "tee", "grep", "egrep", "fgrep", "head", "tail", "sort", "uniq", "wc", "cut", "tr", "jq",
+    "cat", "grep", "egrep", "fgrep", "head", "tail", "sort", "uniq", "wc", "cut", "tr", "jq",
 ];
 
 /// Whether the command `name` may come after a `|`: what it reads, it doesn't run.

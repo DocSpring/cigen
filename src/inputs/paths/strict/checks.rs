@@ -5,6 +5,7 @@
 use super::Refusal;
 use super::env_files;
 use super::lex::Word;
+use super::path_var;
 
 /// Command words that start a construct the grammar doesn't read, or change how later commands
 /// run (an alias or trap can hold a move; `shopt` and `set -o` change what a pipe or a word
@@ -60,9 +61,15 @@ pub(super) const STARTUP_VARIABLES: &[&str] = &[
 const SET_OPTIONS: &[&str] = &["errexit", "nounset", "xtrace", "pipefail", "verbose"];
 
 /// Refuses a simple command whose `words` (redirection targets included in `targets`) set or
-/// name a variable that decides where `cd` goes or what runs at startup, or mention `$GITHUB_ENV`
-/// or `$BASH_ENV` other than in a write the grammar reads (`env_files`).
-pub(super) fn check_words(words: &[Word], targets: &[String], at: usize) -> Result<(), Refusal> {
+/// name a variable that decides where `cd` goes or what runs at startup, change `PATH` other
+/// than with directories outside the project (`path_var`), or mention `$GITHUB_ENV`,
+/// `$GITHUB_PATH` or `$BASH_ENV` other than in a write the grammar reads (`env_files`).
+pub(super) fn check_words(
+    words: &[Word],
+    targets: &[String],
+    at: usize,
+    rooted: &dyn Fn(&str) -> String,
+) -> Result<(), Refusal> {
     let texts = words
         .iter()
         .map(|word| word.text.as_str())
@@ -77,6 +84,14 @@ pub(super) fn check_words(words: &[Word], targets: &[String], at: usize) -> Resu
         if sets_directory_variable {
             return Err(("a variable `cd` reads", at));
         }
+        // `PATH` itself (`printf -v PATH`, `read PATH`, `export PATH`), or set to anything but
+        // directories outside the project.
+        let changes_path = (name == "PATH"
+            && !(text.contains('=') && path_var::safe(value, false, rooted)))
+            || value == "PATH";
+        if changes_path {
+            return Err(("a change to `PATH` that may name a project directory", at));
+        }
         if STARTUP_VARIABLES.contains(&name) || STARTUP_VARIABLES.contains(&value) {
             return Err((
                 "a startup file variable (`BASH_ENV`, `ENV`) or shell setting",
@@ -85,7 +100,7 @@ pub(super) fn check_words(words: &[Word], targets: &[String], at: usize) -> Resu
         }
     }
     if texts.clone().any(env_files::mentions) {
-        return env_files::check(words, targets, at);
+        return env_files::check(words, targets, at, rooted);
     }
     Ok(())
 }

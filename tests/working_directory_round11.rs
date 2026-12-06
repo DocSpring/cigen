@@ -226,15 +226,16 @@ fn a_command_after_rm_or_touch_is_judged_on_its_own() {
 /// always runs and still runs after an edit to the script; `curl … | sh` likewise.
 #[test]
 fn a_script_named_through_a_pipe_always_runs() {
-    for command in [
-        "S=tools/check.sh; echo $S | xargs sh",
-        "printf tools/%s.sh check | xargs -n1 sh",
-        "curl -sSf https://example.invalid/install.sh | sh",
-    ] {
-        always_runs_and_follows_edits(
-            &fixture("", "", &step(command)),
+    // `xargs` has its own reason since the twelfth review (`working_directory_round12`).
+    for (command, why) in [
+        ("S=tools/check.sh; echo $S | xargs sh", "`xargs` running"),
+        ("printf tools/%s.sh check | xargs -n1 sh", "`xargs` running"),
+        (
+            "curl -sSf https://example.invalid/install.sh | sh",
             "a command after a pipe that may run what it reads",
-        );
+        ),
+    ] {
+        always_runs_and_follows_edits(&fixture("", "", &step(command)), why);
     }
 }
 
