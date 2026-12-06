@@ -26,6 +26,13 @@ Each release's section is its GitHub release notes.
   it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
   unseen.
 
+- A job whose GitHub `runs-on` is an expression cigen can't resolve, such as a repository variable with a fallback
+  (`${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}`), can state its platform with `runner_platform: linux-x64`
+  (`linux`, `macos` or `windows`, optionally with `-x64` or `-arm64`). The planner then plans it, it can take
+  `cigen_install`'s build, and replay counts it as skipping, as for a label naming that platform. Before, such a job
+  ran on every commit, and so did every job it needs. Changing it reruns the job; on a job whose runner cigen can
+  tell, it's an error.
+
 ### Commands
 
 - `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as

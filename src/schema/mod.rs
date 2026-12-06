@@ -29,7 +29,9 @@ pub use install::CigenInstall;
 pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
 pub use pass_store::PassStoreConfig;
-pub use platform::{Arch, Platform, build_platform, can_run_build};
+pub use platform::{
+    Arch, Platform, STATED_PLATFORMS, build_platform, can_run_build, parse_stated, with_stated,
+};
 pub use runner_os::{RunnerOs, labels as runner_labels, runner_oses, runner_platforms};
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,

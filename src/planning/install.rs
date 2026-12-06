@@ -37,20 +37,21 @@ pub fn install_job<'a>(
 }
 
 /// The platform of each run of `job` (`cigen::schema::runner_platforms`): one, or one per entry
-/// of its GitHub matrix, from its `runs-on` or else its `image`; `None` where an expression hides
-/// it.
+/// of its GitHub matrix, from its `runs-on` or else its `image`. Where an expression hides it,
+/// the job's `runner_platform`, else `None`.
 pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     let key = |key: &str| {
         job.extra.get(key).map(|value| {
             serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone()))
         })
     };
-    schema::runner_platforms(
+    let runs = schema::runner_platforms(
         key("runs-on").as_ref(),
         &job.image,
         job.extra.contains_key("container"),
         key("strategy").as_ref(),
-    )
+    );
+    schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
 }
 
 /// The one platform every run of `builder` builds on, if cigen can tell.
@@ -83,7 +84,7 @@ fn cant_run_build(job: &JobDefinition, builder: &JobDefinition, id: &str) -> Str
         .find(|run| !schema::can_run_build(*run, built));
     match (run.flatten(), built) {
         (None, _) => format!(
-            "job '{name}' checks its inputs, but its runner is an expression cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), remove its `inputs` (it then runs on every commit), {fix}.",
+            "job '{name}' checks its inputs, but its runner is an expression cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), state its platform with `runner_platform`, remove its `inputs` (it then runs on every commit), {fix}.",
             built.map_or("its runner".to_string(), Platform::name)
         ),
         (Some(run), None) => format!(

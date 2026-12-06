@@ -56,6 +56,13 @@ pub struct Job {
     #[serde(default = "default_image")]
     pub image: String,
 
+    /// GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an
+    /// expression (`${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}`): `linux`, `macos` or
+    /// `windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,
+    /// and it can take `cigen_install`'s build, as it would with a label naming that platform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_platform: Option<String>,
+
     /// Artifacts to store
     #[serde(default)]
     pub artifacts: Vec<Artifact>,

@@ -37,21 +37,22 @@ workflows:
 
 ## Keys
 
-| Key         | What it is                                                                                          |
-| ----------- | --------------------------------------------------------------------------------------------------- |
-| `image`     | Where the job runs. Without one, each provider picks a default: see below.                          |
-| `steps`     | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
-| `needs`     | Jobs that must finish first: one id or a list.                                                      |
-| `inputs`    | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                     |
-| `services`  | Names from the top-level `services`.                                                                |
-| `matrix`    | Run the job once per combination of values. See below.                                              |
-| `packages`  | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
-| `checkout`  | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.             |
-| `artifacts` | Accepted, but neither provider generates anything from it yet.                                      |
-| `skip`      | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.    |
-| `github`    | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`. |
-| `circleci`  | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.               |
+| Key               | What it is                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| `image`           | Where the job runs. Without one, each provider picks a default: see below.                       |
+| `steps`           | What the job does. See [steps and commands](/docs/steps-and-commands/).                          |
+| `needs`           | Jobs that must finish first: one id or a list.                                                   |
+| `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).    |
+| `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                  |
+| `services`        | Names from the top-level `services`.                                                             |
+| `matrix`          | Run the job once per combination of values. See below.                                           |
+| `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                              |
+| `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.          |
+| `artifacts`       | Accepted, but neither provider generates anything from it yet.                                   |
+| `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1. |
+| `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).             |
+| `github`          | Keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.  |
+| `circleci`        | Keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                |
 
 Any other key is an error that says what to write instead.
 
@@ -99,6 +100,34 @@ other jobs, always runs too, and the planner never plans it.
 
 To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
 `image`, on that runner.
+
+A `runs-on` in the `github:` block can be an expression, such as a repository variable with a fallback. cigen can't
+tell which platform such a runner is, so under the [planner](/docs/skipping/#jobs-the-planner-leaves-out) the job runs
+on every commit (it might be Windows), and it can't take the
+[install job's](/docs/skipping/#installing-cigen-on-the-runner) build. State the platform with `runner_platform`, and
+cigen treats the job as it would a label naming it:
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      test:
+        github:
+          runs-on: ${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}
+        runner_platform: linux-x64
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+```
+
+It takes `linux`, `macos` or `windows`, optionally with `-x64` or `-arm64`. Without an architecture, the job counts as
+able to run a build for its OS on any architecture. It's part of the job's hash, so changing it reruns the job. Every
+runner the expression can pick must be on that platform: cigen can't check it, and a Windows runner stated as Linux
+checks out CRLF text and never finds its pass. A `runner_platform` on a job whose runner cigen can already tell, or in
+a config without GitHub, is an error. In a GitHub matrix, it fills in only the entries cigen can't resolve.
 
 For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
 its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be

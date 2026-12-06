@@ -20,7 +20,7 @@ pub(super) fn os_reason(job: &JobDefinition) -> Option<&'static str> {
         Some(WINDOWS_REASON)
     } else if oses.contains(&None) {
         Some(
-            "its runner is an expression cigen can't resolve, and on Windows its text would check out with CRLF, so it checks its own pass",
+            "its runner is an expression cigen can't resolve, and on Windows its text would check out with CRLF, so it checks its own pass (give it `runner_platform` to plan it)",
         )
     } else {
         None

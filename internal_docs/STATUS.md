@@ -84,11 +84,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   `clean: false`, a shared option from an expression or an unknown option always leave a job out, since the planner
   would hash another commit or tree than the job reads; `tests/planner_checkout_options.rs`; a job's hash doesn't cover
   what's inside its submodules, since `git ls-files` doesn't recurse, so a job with `submodules` gets no skip flow at
-  all), jobs with a run on a Windows runner or on a runner cigen can't resolve
-  (`src/planning/os.rs`, which `cigen plan` shares: a Windows checkout has CRLF text where the planner's has LF, so its
-  hash would never match; they check their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows job needs
-  never skips. When it can plan none of a workflow's jobs, the workflow gets no planner, and `cigen generate` and
-  `cigen validate` warn with each job's reason (`src/planning/warnings.rs`). It also leaves out
+  all), jobs with a run on a Windows runner or on a runner cigen can't resolve and whose job doesn't state
+  `runner_platform` (`src/planning/os.rs`; `runner_platform` fills in the runs `cigen::schema::runner_platforms` can't
+  resolve, through `cigen::schema::with_stated`, for the planner, `cigen_install` and replay alike; checked in
+  `src/schema/github_runner.rs`; `tests/planner_runner_platform.rs`; `src/planning/os.rs` is shared with
+  `cigen plan`: a Windows checkout has CRLF text where the planner's has LF, so its hash would never match; they check
+  their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows
+  job needs never skips. When it can plan none of a workflow's jobs, the workflow gets no planner, and
+  `cigen generate` and `cigen validate` warn with each job's reason (`src/planning/warnings.rs`). It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
   its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan

@@ -118,12 +118,15 @@ impl CigenConfig {
             }
         }
 
+        let providers = self.get_providers();
         for (job_id, job) in &self.jobs {
             errors.extend(reusable_caller_errors(job_id, job));
             errors.extend(container_image_conflict(job_id, job));
+            errors.extend(super::github_runner::runner_platform_error(
+                job_id, job, &providers,
+            ));
         }
 
-        let providers = self.get_providers();
         for (workflow_id, workflow) in &self.workflows {
             for (index, condition) in workflow.run_when.iter().enumerate() {
                 let index = index.to_string();
