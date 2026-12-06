@@ -47,8 +47,7 @@ Write `cigen.yml` at the repository root, or split the same document into files 
   `package.json` files: cigen adds those itself ([derived inputs](/docs/inputs/#derived-inputs)). Files a script reads
   aren't followed, so list those.
 - Replace repeated setup with a module where one fits ([modules](/docs/modules/)): `rust` (toolchain, cargo cache),
-  `node` (Node, the package manager, a frozen install, its cache) and `playwright` (browsers, after `node`; GitHub
-  only).
+  `node` (Node, the package manager, a frozen install, its cache) and `playwright` (browsers, after `node`).
 - **Pin what cigen can't resolve.** cigen hashes what a floating version points to today: the `rust` module's channel
   (`stable`), the `node` module's loose version on GitHub (`22`, `lts/*`) and an image's tag
   ([floating toolchains](/docs/skipping/#floating-toolchains), [moving image tags](/docs/skipping/#moving-image-tags)),

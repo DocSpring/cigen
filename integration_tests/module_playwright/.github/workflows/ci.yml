@@ -10,7 +10,9 @@ on:
 name: CI
 jobs:
   cross_browser:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    container:
+      image: cimg/node:22.12.0
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -19,7 +21,6 @@ jobs:
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
-      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -29,11 +30,10 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest 70c61e8ed4306d71 \
+          --modules-digest f17dba7e56ae70bb \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -44,12 +44,10 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
-      shell: bash
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -64,7 +62,6 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Find Playwright's version
       run: |
@@ -76,7 +73,6 @@ jobs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: playwright_version
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache Playwright's browsers
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -86,7 +82,6 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install Playwright's browsers
       run: pnpm exec playwright install --with-deps firefox webkit
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: pnpm exec playwright test --project firefox --project webkit
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -101,7 +96,6 @@ jobs:
         echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
@@ -109,7 +103,9 @@ jobs:
         key: job-skip-${{ runner.os }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   e2e:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    container:
+      image: cimg/node:22.12.0
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -118,7 +114,6 @@ jobs:
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
-      shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -128,11 +123,10 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest 572c590e25b92bd8 \
+          --modules-digest 42560a7d5e992b2a \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
-      shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@v4
@@ -143,12 +137,10 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
-      shell: bash
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -163,7 +155,6 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Find Playwright's version
       run: |
@@ -175,7 +166,6 @@ jobs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: playwright_version
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache Playwright's browsers
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -199,7 +189,6 @@ jobs:
         echo "Dir::Cache::Archives \"$debs/\"; APT::Keep-Downloaded-Packages \"true\";" | $SUDO tee /etc/apt/apt.conf.d/90cigen-playwright-debs >/dev/null
         pnpm exec playwright install-deps chromium
       if: (runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      shell: bash
     - name: Prune Playwright's system packages
       run: |
         SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
@@ -224,7 +213,6 @@ jobs:
         echo "key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_$names" >> "$GITHUB_OUTPUT"
       if: (always() && runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       id: playwright_debs_prune
-      shell: bash
     - name: Save Playwright's system packages
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
@@ -233,7 +221,6 @@ jobs:
       if: (runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key) && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - name: Install Playwright's browsers
       run: pnpm exec playwright install chromium
-      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: pnpm exec playwright test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -248,7 +235,6 @@ jobs:
         echo 'recorded=true' >> "$GITHUB_OUTPUT"
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
     - name: Save skip cache
       uses: actions/cache/save@v4
       with:
