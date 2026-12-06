@@ -1,0 +1,138 @@
+#!/bin/sh
+# The changelog's unreleased entries live in changelog.d/, one file per change, so pull requests
+# don't all edit the same lines of CHANGELOG.md. Run from the repository's root.
+#
+#   sh scripts/changelog check             fail on an entry under "## Unreleased" in CHANGELOG.md, or a
+#                                          fragment that isn't "### <section>" headings and "- " entries
+#   sh scripts/changelog preview           print the next release's section from the fragments
+#   sh scripts/changelog assemble X.Y.Z    write that section into CHANGELOG.md as "## X.Y.Z", above the
+#                                          last release, and delete the fragments
+#
+# A fragment's sections must be among SECTIONS; a release lists them in that order, each section's
+# entries in the fragments' file-name order. changelog.d/README.md describes the format.
+set -eu
+
+SECTIONS='Upgrading|Skipping|Install|Commands|Config|GitHub Actions|CircleCI|Known limits|Docs'
+CHANGELOG=CHANGELOG.md
+DIR=changelog.d
+
+usage() {
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+fragments() {
+  for file in "$DIR"/*.md; do
+    [ -f "$file" ] || continue
+    [ "$file" = "$DIR/README.md" ] && continue
+    printf '%s\n' "$file"
+  done
+}
+
+# Each fragment: "### <section>" headings from SECTIONS, each followed by "- " entries (with their
+# indented continuation lines), and nothing before the first heading.
+check_fragment() {
+  awk -v sections="$SECTIONS" -v file="$1" '
+    BEGIN { n = split(sections, list, "|"); for (i = 1; i <= n; i++) known[list[i]] = 1 }
+    function fail(why) { print file ":" FNR ": " why > "/dev/stderr"; bad = 1 }
+    /^[[:space:]]*$/ { next }
+    /^### / {
+      name = substr($0, 5)
+      if (!(name in known)) fail("unknown section \"" name "\"; use one of: " sections)
+      heading = 1; entries_here = 0; next
+    }
+    !heading { fail("text before the first \"### <section>\" heading"); next }
+    /^#/ { fail("only \"### <section>\" headings go in a fragment"); next }
+    /^- / { entries++; next }
+    /^  / { next }
+    { fail("an entry starts with \"- \" and continues on lines indented by two spaces") }
+    END {
+      if (!entries) fail("no entries")
+      exit bad
+    }
+  ' "$1"
+}
+
+check() {
+  status=0
+  if grep -q '^## Unreleased' "$CHANGELOG"; then
+    echo "$CHANGELOG has an \"## Unreleased\" section: put each change's entries in a file in $DIR/ instead ($DIR/README.md)" >&2
+    status=1
+  fi
+  for file in $(fragments); do
+    check_fragment "$file" || status=1
+  done
+  return "$status"
+}
+
+# The lines under "### $1" in a fragment, without the blank lines around them.
+section_lines() {
+  awk -v want="$1" '
+    /^### / { inside = (substr($0, 5) == want); next }
+    !inside { next }
+    /^[[:space:]]*$/ { if (started) blanks++; next }
+    { while (blanks > 0) { print ""; blanks-- }; print; started = 1 }
+  ' "$2"
+}
+
+# The next release's section, without its "## " heading.
+section() {
+  old_ifs=$IFS
+  IFS='|'
+  set -- $SECTIONS
+  IFS=$old_ifs
+  for name in "$@"; do
+    body=$(for file in $(fragments); do section_lines "$name" "$file"; done)
+    [ -n "$body" ] || continue
+    printf '### %s\n\n%s\n\n' "$name" "$body"
+  done
+}
+
+need_fragments() {
+  if [ -z "$(fragments)" ]; then
+    echo "no fragments in $DIR/: nothing to release" >&2
+    exit 1
+  fi
+  check
+}
+
+assemble() {
+  version=$1
+  case $version in
+    [0-9]*.[0-9]*.[0-9]*) ;;
+    *) echo "expected a version like 0.2.2, got $version" >&2; exit 2 ;;
+  esac
+  if grep -qx "## $version" "$CHANGELOG"; then
+    echo "$CHANGELOG already has a section for $version" >&2
+    exit 1
+  fi
+  need_fragments
+  new=$(mktemp)
+  # The text before the first release, the new section, then every earlier release as it was.
+  awk '/^## / { exit } { print }' "$CHANGELOG" > "$new"
+  { printf '## %s\n\n' "$version"; section; } >> "$new"
+  awk 'found || /^## / { found = 1; print }' "$CHANGELOG" >> "$new"
+  # The earlier releases must come through unchanged: everything from the old first "## " line
+  # on, against everything after the new section.
+  earlier=$(awk 'found || /^## / { found = 1; print }' "$CHANGELOG" | cksum)
+  after=$(awk -v v="## $version" 'seen && /^## / { found = 1 } found { print } $0 == v { seen = 1 }' "$new" | cksum)
+  if [ "$earlier" != "$after" ]; then
+    rm -f "$new"
+    echo "assembling would change an earlier release's section; $CHANGELOG is unchanged" >&2
+    exit 1
+  fi
+  cat "$new" > "$CHANGELOG"
+  rm -f "$new"
+  for file in $(fragments); do
+    rm -f "$file"
+  done
+  echo "$CHANGELOG: added $version from the fragments in $DIR/, and deleted them"
+}
+
+[ $# -gt 0 ] || usage
+case $1 in
+  check) check ;;
+  preview) need_fragments; section ;;
+  assemble) [ $# -eq 2 ] || usage; assemble "$2" ;;
+  *) usage ;;
+esac
