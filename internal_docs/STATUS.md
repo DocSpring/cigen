@@ -445,10 +445,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
   blocks; `src/orchestrator/matrix.rs`). Inside an expression (in `${{ }}`, or an `if:` without it, which GitHub
   reads as one) `matrix.<key>` becomes the value as a literal, a string quoted and a boolean or integer bare
-  (`src/orchestrator/matrix_expr.rs`). Every place cigen finds GitHub expressions ends one at the first `}}` outside a
-  string literal (`cigen::github_expr`: `expressions`, `closing`, `whole_expression`), so a `}}` in a literal
-  (`format('{0}}}', x)`) never cuts an expression short: the image and runner-label fills, replay's push conditions,
-  the `after` checks' reads and cache keys, and unwrapping an `if:`. A condition is a step's `if:` or the job's `github: { if: }`; in one, a
+  (`src/orchestrator/matrix_expr.rs`). A condition is a step's `if:` or the job's `github: { if: }`; in one, a
   `${{ matrix.<key> }}` with other text around it is an error. A command
   whose steps read the matrix is inlined into each instance and given its values; one that declares parameters and
   reads the matrix (steps or defaults) is an error (`src/orchestrator/matrix_commands.rs`). Matrix values keep their
@@ -459,6 +456,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   reference reaches a generated job, which has no provider matrix to read.
   Config loading checks a matrix job's modules once per instance, and a job with both a cigen `matrix:` and a GitHub
   `strategy` is an error.
+- **GitHub expressions:** every place cigen finds one ends it at the first `}}` outside a string literal
+  (`cigen::github_expr`: `expressions`, `closing`, `whole_expression`), so a `}}` in a literal (`format('{0}}}', x)`)
+  never cuts it short: the image and runner-label fills, replay's push conditions, and the `after` checks' reads and
+  cache keys (where an unclosed `${{` runs to the end of the key). `cigen generate` refuses an `if:`, a step's or a
+  job's, with text outside its `${{ }}` (`${{ a }} && ${{ b }}`, `success() || ${{ y }}`, an unclosed `${{`):
+  GitHub reads it as a non-empty string, which is always true (`github_expr::check_condition`, called from
+  `plugins/provider-github/src/user_steps.rs` and `steps.rs::check_job_condition`). So a condition cigen combines
+  with its skip or plan is one whole `${{ }}`, unwrapped, or none.
 - **Providers** run as separate binaries spawned over a length-prefixed protobuf stdio protocol (`proto/plugin.proto`,
   `src/plugin/`), with the config converted to protobuf in `src/orchestrator/convert.rs`:
   - `plugins/provider-github`: GitHub Actions workflows. Every checkout it generates (each job's and the planner's; the

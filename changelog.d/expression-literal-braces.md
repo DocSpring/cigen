@@ -6,5 +6,7 @@
 
 ### GitHub Actions
 
-- A step condition combined with cigen's own is unwrapped only when it's one whole `${{ }}`: `${{ a }} && ${{ b }}`
-  is no longer mangled.
+- `cigen generate` refuses an `if:`, on a step or a job, with text outside its `${{ }}`, such as
+  `${{ a }} && ${{ b }}` or `success() || ${{ y }}`. GitHub reads such a condition as a non-empty string, which is
+  always true, so the step or job ran even when cigen meant to skip it. Write the whole condition in one `${{ }}`, or
+  with none.

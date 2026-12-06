@@ -1,6 +1,6 @@
 //! Converts a job's own steps to GitHub steps.
 use anyhow::{Result, bail};
-use cigen::plugin::protocol::{RunStep, UsesStep};
+use cigen::plugin::protocol::{JobDefinition, RunStep, UsesStep};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
@@ -110,6 +110,21 @@ pub(crate) fn apply_step_condition(step: &mut Mapping, condition: &str) {
     }
 }
 
+/// Fails when `job`'s own `if:` has text outside its `${{ }}` (`github_expr::check_condition`):
+/// GitHub would run it always, and cigen's plan or skip combined with it would be lost.
+pub(crate) fn check_job_condition(job: &JobDefinition) -> anyhow::Result<()> {
+    let Some(yaml) = job.extra.get("if") else {
+        return Ok(());
+    };
+    if let Ok(Value::String(condition)) = serde_yaml::from_str::<Value>(yaml) {
+        cigen::github_expr::check_condition(&condition)
+            .map_err(|error| anyhow::anyhow!("job '{}': {error}", job.id))?;
+    }
+    Ok(())
+}
+
+/// ANDs `condition` into the step's `if:`. A render refused an `if:` with text outside its
+/// `${{ }}` (`github_expr::check_condition`), so the step's is one whole expression or none.
 pub(crate) fn apply_condition(step: &mut Mapping, condition: &str) {
     let key = Value::String("if".into());
     if let Some(existing) = step.get(&key).and_then(Value::as_str) {
@@ -207,16 +222,6 @@ mod tests {
         assert_eq!(
             step.get("if").and_then(Value::as_str),
             Some("(format('}}', a) == 'x') && (c)")
-        );
-        let mut step = Mapping::new();
-        step.insert(
-            Value::String("if".into()),
-            Value::String("${{ a }} && ${{ b }}".into()),
-        );
-        apply_condition(&mut step, "c");
-        assert_eq!(
-            step.get("if").and_then(Value::as_str),
-            Some("(${{ a }} && ${{ b }}) && (c)")
         );
     }
 }
