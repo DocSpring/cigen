@@ -10,7 +10,6 @@ fn context(pass_store: Option<PassStore>) -> Context<'static> {
         commands: &COMMANDS,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),
-        config_file: "cigen.yml".into(),
         config_flag: String::new(),
         install: Install::Release {
             version: "0.2.0".into(),

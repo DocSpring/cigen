@@ -1,5 +1,6 @@
-//! Golden tests: every fixture under `integration_tests/` is generated into a temporary
-//! directory and must match the output committed next to it exactly.
+//! Golden tests: every fixture under `integration_tests/` is copied, without its generated
+//! output, into a temporary directory and generated there, as a project generates its own CI,
+//! and must match the output committed next to it exactly.
 //!
 //! After an intended change to generated output, refresh the committed files with:
 //!
@@ -26,7 +27,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("github_planner_runner", &[".github"]),
     ("github_planner_install", &[".github"]),
     ("module_node", &[".circleci", ".github"]),
-    ("module_playwright", &[".github"]),
+    ("module_playwright", &[".circleci", ".github"]),
     ("module_kache", &[".circleci", ".github"]),
     ("module_ruby", &[".circleci", ".github"]),
     ("module_rust", &[".circleci", ".github"]),
@@ -46,8 +47,8 @@ fn fixture_dir(name: &str) -> PathBuf {
     support::repo_root().join("integration_tests").join(name)
 }
 
-/// Generates a fixture into a fresh directory and returns its files, keyed by path relative
-/// to the output directory.
+/// Generates a fixture in a copy of it, without its committed output, and returns the files,
+/// keyed by path relative to the project.
 fn generate(name: &str) -> BTreeMap<PathBuf, String> {
     let fixture = fixture_dir(name);
     let config = if fixture.join("cigen.yml").is_file() {
@@ -56,11 +57,25 @@ fn generate(name: &str) -> BTreeMap<PathBuf, String> {
         ".cigen"
     };
     let out = tempdir().expect("failed to create tempdir");
+    let outputs = output_dirs(name);
+    for entry in WalkDir::new(&fixture).into_iter().filter_entry(|entry| {
+        let relative = entry.path().strip_prefix(&fixture).unwrap();
+        !outputs.iter().any(|dir| relative.starts_with(dir))
+    }) {
+        let entry = entry.expect("failed to walk the fixture");
+        let target = out
+            .path()
+            .join(entry.path().strip_prefix(&fixture).unwrap());
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(&target).unwrap();
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
     support::cigen()
-        .current_dir(&fixture)
+        .current_dir(out.path())
         .env("CIGEN_SKIP_CIRCLECI_CLI", "1")
-        .args(["generate", "--config", config, "--output"])
-        .arg(out.path())
+        .args(["generate", "--config", config])
         .assert()
         .success();
     read_outputs(out.path(), name)

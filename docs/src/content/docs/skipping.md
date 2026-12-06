@@ -209,9 +209,10 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   It fails when any job failed or was cancelled, and when one was skipped for no reason a skip may have. A job may skip
   when the plan skipped it, when its own `if` may be false, or when a job it needs skipped for such an `if` in that
   run (its own, or one further up): on a pull request, a deploy that runs only on main skips, and so do the jobs after
-  it, but on main, where the deploy runs, the jobs after it must run too. An `if` of status functions only
-  (`always()`, `!cancelled()`, `success()`, `true`, joined by `&&`) can't be false while the run goes on, so it
-  explains no skip. A job skipped because a job it needs failed fails the gate through that need. Any other skip, of a
+  it, but on main, where the deploy runs, the jobs after it must run too. An `if` of status functions only that's
+  true while every job it needs passes (`always()`, `!cancelled()`, `success()`, `success() || failure()`) explains
+  no skip. One that's still true when a job it needs skipped (`always()`, `!cancelled()`, `!failure()`) runs whatever
+  its needs did, so no need's skip explains its own either. A job skipped because a job it needs failed fails the gate through that need. Any other skip, of a
   job whose plan was `run` or of a job the planner leaves out, means a condition went wrong and the job never ran, so
   the gate fails and names it. The planner failing or timing out never fails the gate: with no plan, every job runs,
   and the gate judges them. The check is `cigen gate-check`, so the gate puts cigen on its runner (from the
@@ -289,7 +290,7 @@ cigen refuses a label that names macOS or Windows anywhere (`macos-15`, `self-ho
 runner it picks), a container image, and `runs_on: { group: … }` (runner groups aren't supported). A label can't prove
 the OS, and a Linux runner's workspace can ignore case too (ext4's casefold, a directory mounted from a Mac). So the
 planner also checks where it runs: on a runner that isn't Linux, or in a workspace where a file it writes is found
-under its name in other case, it warns and plans every job to run.
+under its name in other case, it warns and plans every job to run, and each job's `cigen hash` notice says which.
 
 Changing the runner can make every job run once, when the new runner saves cache entries under another compression
 method. The same goes for a list of self-hosted labels that matches machines with different compression tools (zstd on
@@ -465,6 +466,20 @@ failed, `cigen_plan` included, so such a job also fires when the planner crashes
 pass; `if: contains(needs.*.result, 'failure')` reacts only to the jobs it needs. `success()` only repeats GitHub's
 own check, which a job the plan skipped would fail, so cigen replaces it with the planner's checks on the jobs it
 needs, and plans the job like any other.
+
+A job that downloads artifacts (`actions/download-artifact`) and whose `if:` calls `always()` or `!cancelled()`, but
+not `failure()` or a bare `cancelled()`, is the exception: a report that runs `if: ${{ !cancelled() }}` to show what its needs did would find
+nothing to download from a job the plan skipped. The planner plans it instead, so it runs the jobs it downloads from
+whenever it runs, and it skips only when they all skip too. It keeps its own `if:` (the generated one is
+`(!cancelled()) && <the plan says run>`), so it still runs when a job it needs failed, and then records no pass: it
+passed on a broken job's output, so the next run, with the same inputs, runs it and that job again. The same goes for
+a cancelled run, and for a job it needs that was skipped by its own `if:`: it records a pass only when every job it
+waits for, directly or not, passed in that run. A job that runs only when something failed or was cancelled (an `if:`
+of nothing but `failure()` and `cancelled()`) is the one need that may be skipped, as it is on every green run. Without
+`inputs` (or with another reason the planner leaves a job out) it can't be planned, so it runs on every commit, and so
+does every job it needs; `cigen generate` warns. A job that downloads artifacts and runs only when something failed or
+was cancelled (`failure()`, or `cancelled()` without `!`) can't pass on a green run, so it stays out of the plan, and
+`cigen generate` warns if it downloads from a job the plan may skip: let its downloads tolerate a missing artifact.
 
 #### Checkout options
 
@@ -698,6 +713,11 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A changed input, or a changed job definition, runs.
 - A job that needs a job without `inputs`, directly or through other jobs, runs on every commit.
 - A failed job records no pass, so the next run tries again.
+- A job whose `if:` runs it whatever its needs did (`always()`, `!cancelled()`, `failure()`) records no pass when a
+  job it needs failed, was cancelled or was skipped after a failure: it passed on a broken job's output, so the next
+  run does its work again. A `failure()` job that recorded would skip its steps the next time the same failure came.
+  A job checks only its direct needs' results, so when another job whose `if:` decides for itself is among the jobs it
+  waits for (and could have succeeded after a failure behind it), it never records its pass in the job.
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
 - A pass expires after 7 days without use.

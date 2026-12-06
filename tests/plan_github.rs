@@ -23,6 +23,15 @@ fn fixture() -> FixtureRepo {
 /// Runs `cigen <args>` in the repo and returns what it wrote to `$GITHUB_OUTPUT`, its stdout and
 /// its step summary.
 fn run(repo: &FixtureRepo, args: &[&str]) -> (BTreeMap<String, String>, String, String) {
+    run_with(repo, args, &[])
+}
+
+/// [`run`], with these environment variables set.
+fn run_with(
+    repo: &FixtureRepo,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> (BTreeMap<String, String>, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("output");
     let summary = dir.path().join("summary");
@@ -30,6 +39,7 @@ fn run(repo: &FixtureRepo, args: &[&str]) -> (BTreeMap<String, String>, String, 
     cmd.current_dir(repo.path())
         .env("GITHUB_OUTPUT", &output)
         .env("GITHUB_STEP_SUMMARY", &summary)
+        .envs(env.iter().copied())
         .args(args);
     let stdout = String::from_utf8(cmd.assert().success().get_output().stdout.clone()).unwrap();
     let outputs = std::fs::read_to_string(&output)
@@ -119,6 +129,31 @@ fn a_config_that_doesnt_load_gives_every_job_a_value_that_says_so() {
             "{outputs:?}"
         );
     }
+}
+
+#[test]
+fn a_planner_off_linux_gives_every_job_a_value_that_says_so() {
+    let repo = fixture();
+    let (outputs, stdout, _) = run_with(
+        &repo,
+        &[
+            "plan",
+            "--github-hashes",
+            "--github-job",
+            "build",
+            "--github-job",
+            "test",
+        ],
+        &[("GITHUB_ACTIONS", "true"), ("RUNNER_OS", "macOS")],
+    );
+    for job in ["build", "test"] {
+        let value = &outputs[&format!("hash_{job}")];
+        assert!(
+            value.starts_with("unplanned-planner-not-linux-"),
+            "{outputs:?}"
+        );
+    }
+    assert!(stdout.contains("the planner runs on macOS"), "{stdout}");
 }
 
 #[test]

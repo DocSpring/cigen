@@ -271,3 +271,71 @@ fn an_always_job_and_the_jobs_after_it_never_skip_unexplained() {
     assert_eq!(report.job("cleanup").result, Outcome::Skipped, "{report}");
     gate_failed_with(&report, &["`cleanup` was skipped, but it should have run"]);
 }
+
+/// `lint`, then `deploy` (main only), then `report` with `if` as its own condition.
+fn after_a_main_only_job(condition: &str) -> (FixtureRepo, Simulator) {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+             lint:\n        inputs: ['src/**']\n        steps:\n          \
+             - run: {{ name: Lint, command: sh src/lint.sh }}\n      \
+             deploy:\n        needs: [lint]\n        github:\n          \
+             if: github.ref == 'refs/heads/main'\n        steps:\n          \
+             - run: {{ name: Deploy, command: echo deploy }}\n      \
+             report:\n        needs: [deploy]\n        github:\n          if: \"{condition}\"\n        \
+             steps:\n          - run: {{ name: Report, command: echo report }}\n"
+        ),
+    )
+    .write("src/lint.sh", "echo lint\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+    (repo, sim)
+}
+
+/// On a pull request `deploy` skips for its own `if`. A `report` whose `if` is still true then
+/// (`always()`, `!failure()`) runs anyway, so a condition gone wrong that skips it fails the
+/// gate; one that's false then (`success() || failure()`) skips with `deploy`, and passes.
+#[test]
+fn a_job_that_runs_past_a_skipped_need_fails_the_gate_when_it_skips() {
+    for condition in ["${{ always() }}", "${{ !failure() }}"] {
+        let (repo, mut sim) = after_a_main_only_job(condition);
+        let report = run(
+            &mut sim,
+            &pr(&change(&repo, "src/lint.sh", "echo lint 2\n")),
+        );
+        green(&report);
+        assert_eq!(
+            report.job("deploy").result,
+            Outcome::Skipped,
+            "{condition}\n{report}"
+        );
+        assert_eq!(
+            report.job("report").result,
+            Outcome::Success,
+            "{condition}\n{report}"
+        );
+
+        with_if(&repo, "report", "${{ false }}");
+        let report = run(
+            &mut sim,
+            &pr(&change(&repo, "src/lint.sh", "echo lint 3\n")),
+        );
+        assert_eq!(
+            report.job("report").result,
+            Outcome::Skipped,
+            "{condition}\n{report}"
+        );
+        gate_failed_with(&report, &["`report` was skipped, but it should have run"]);
+    }
+
+    let (repo, mut sim) = after_a_main_only_job("${{ success() || failure() }}");
+    let report = run(
+        &mut sim,
+        &pr(&change(&repo, "src/lint.sh", "echo lint 2\n")),
+    );
+    assert_eq!(report.job("report").result, Outcome::Skipped, "{report}");
+    green(&report);
+}

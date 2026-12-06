@@ -181,3 +181,69 @@ fn rules_round_trip_through_their_names() {
     }
     assert!("sometimes:a".parse::<JobRule>().is_err());
 }
+
+/// A job whose own `if` is still true when a need skipped (`always()`, `!cancelled()`,
+/// `!failure()`) runs whatever its needs did: no need's skip explains its own, so its rule lists
+/// none. One that's false then (`success()`, `success() || failure()`) skips with its needs.
+#[test]
+fn a_job_that_runs_past_a_skipped_need_lists_no_needs() {
+    let rule = |condition: &str| {
+        let jobs = [
+            job("deploy", &[], Some("github.ref == ''refs/heads/main''")),
+            job("cleanup", &["deploy"], Some(condition)),
+        ];
+        skip_rules(&jobs, &BTreeSet::new()).unwrap()["cleanup"].to_string()
+    };
+    for condition in [
+        "always()",
+        "${{ always() }}",
+        "(always())",
+        "!cancelled()",
+        "!failure()",
+        "${{ !cancelled() && !failure() }}",
+        "always() || github.ref == ''refs/heads/main''",
+        "success() || !success()",
+    ] {
+        assert_eq!(rule(condition), "never", "{condition}");
+    }
+    for condition in [
+        "success()",
+        "success() || failure()",
+        "always() && success()",
+        "(success())",
+        "true",
+    ] {
+        assert_eq!(rule(condition), "never:deploy", "{condition}");
+    }
+    for condition in [
+        "failure()",
+        "cancelled()",
+        "!cancelled() && github.ref == ''refs/heads/main''",
+        "false",
+        "(always()",
+        "always() &&",
+    ] {
+        assert_eq!(rule(condition), "if:deploy", "{condition}");
+    }
+}
+
+/// The run the reviewer found: `deploy` skipped for its own `if`, and `cleanup` (`always()`)
+/// should have run anyway. With its rule listing no needs, its skip is unexplained.
+#[test]
+fn a_skip_of_a_job_that_runs_past_skipped_needs_fails_the_gate() {
+    let jobs = [
+        job("deploy", &[], Some("github.ref == ''refs/heads/main''")),
+        job("cleanup", &["deploy"], Some("always()")),
+    ];
+    let rules = skip_rules(&jobs, &BTreeSet::new()).unwrap();
+    let run = [
+        outcome("deploy", &rules["deploy"].to_string(), "skipped", ""),
+        outcome("cleanup", &rules["cleanup"].to_string(), "skipped", ""),
+    ];
+    let problems = judge(&run);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("`cleanup` was skipped"),
+        "{problems:?}"
+    );
+}

@@ -10,14 +10,16 @@
 //! A job's skip is explained, and nothing else explains one:
 //!
 //! - **The plan skipped it.** A planned job whose plan is `skip` passed before with the same hash.
-//! - **Its own `if` may be false.** A job with an `if` of its own that can be false skips for
-//!   it: a main-only deploy on a pull request. An `if` of status functions only (`always()`,
-//!   `!cancelled()`, `success()`, `true`, joined by `&&`) can't be false while the run goes on, so
-//!   it explains nothing.
+//! - **Its own `if` may be false.** A job with an `if` of its own that can be false while every
+//!   need succeeded skips for it: a main-only deploy on a pull request. An `if` of status
+//!   functions only that's true then (`always()`, `!cancelled()`, `success()`, `true`,
+//!   `success() || failure()`) explains nothing (`gate_condition.rs`).
 //! - **A job it needs skipped for its `if`.** In this run, a need ended `skipped`, and that skip
 //!   was itself explained by an `if` (its own, or one further up): the job skips with it, through
 //!   GitHub's implicit `success()` or the planner's need clauses. A need that ran, or that its
-//!   plan skipped (the jobs after it still run), explains nothing.
+//!   plan skipped (the jobs after it still run), explains nothing. Nor does any need of a job
+//!   whose own `if` is still true when a need skipped (`always()`, `!cancelled()`, `!failure()`):
+//!   it runs whatever its needs did, so its rule lists no needs.
 //! - **A job it needs failed or was cancelled**, in this run, or skipped behind one that did. It
 //!   skips, but the gate fails on that need's result anyway.
 //!
@@ -27,6 +29,7 @@
 use crate::planning::condition::configured_condition;
 use crate::plugin::protocol::JobDefinition;
 use anyhow::{Context, Result, bail};
+use condition::Own;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
@@ -108,36 +111,6 @@ impl FromStr for JobRule {
     }
 }
 
-/// The status functions GitHub evaluates while a run goes on: an `if` of only these, joined by
-/// `&&`, is true unless the run is cancelled or a need failed, so it never explains a skip.
-const ALWAYS_TRUE: [&str; 5] = [
-    "always()",
-    "!cancelled()",
-    "success()",
-    "true",
-    "!failure()",
-];
-
-/// Whether a job's own `if` may be false: any `if` but none, or one of status functions only.
-fn may_be_false(job: &JobDefinition) -> Result<bool> {
-    Ok(configured_condition(job)?.is_some_and(|condition| {
-        let mut condition: String = condition
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect::<String>()
-            .to_ascii_lowercase();
-        if let Some(inner) = condition
-            .strip_prefix("${{")
-            .and_then(|rest| rest.strip_suffix("}}"))
-        {
-            condition = inner.to_string();
-        }
-        !condition
-            .split("&&")
-            .all(|term| ALWAYS_TRUE.contains(&term))
-    }))
-}
-
 /// Each of `jobs`' rule, where `planned` holds the jobs the planner plans. A need outside `jobs`
 /// (another workflow's) can't be one, so it's left out.
 pub fn skip_rules(
@@ -147,19 +120,25 @@ pub fn skip_rules(
     let ids: BTreeSet<&str> = jobs.iter().map(|job| job.id.as_str()).collect();
     let mut rules = BTreeMap::new();
     for job in jobs {
-        let rule = if may_be_false(job)? {
+        let own = configured_condition(job)?
+            .map_or(Own::SkipsWithNeeds, |condition| condition::own(&condition));
+        let rule = if own == Own::MayBeFalse {
             SkipRule::If
         } else if planned.contains(job.id.as_str()) {
             SkipRule::Plan
         } else {
             SkipRule::Never
         };
-        let needs = job
-            .needs
-            .iter()
-            .filter(|need| ids.contains(need.as_str()))
-            .cloned()
-            .collect();
+        // A job that runs past a skipped need can't skip because one did.
+        let needs = if own == Own::RunsPastSkippedNeeds {
+            Vec::new()
+        } else {
+            job.needs
+                .iter()
+                .filter(|need| ids.contains(need.as_str()))
+                .cloned()
+                .collect()
+        };
         rules.insert(job.id.clone(), JobRule { rule, needs });
     }
     Ok(rules)
@@ -292,6 +271,9 @@ fn unexplained(job: &JobOutcome) -> String {
          be false, and no job it needs skipped for one, failed or was cancelled"
     )
 }
+
+#[path = "gate_condition.rs"]
+mod condition;
 
 #[cfg(test)]
 #[path = "gate_tests.rs"]

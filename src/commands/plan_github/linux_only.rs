@@ -7,11 +7,13 @@
 //! turns text to CRLF. A label can't prove the runner's OS (`self-hosted`, a larger runner's own
 //! name), and `RUNNER_OS` can't prove the filesystem, so the planner checks both where it runs.
 
+use super::super::unplanned::Reason;
 use std::path::Path;
 
-/// Why the planner can't plan skips in `workspace`, as the warning to print, or `None`. Off
+/// Why the planner can't plan skips in `workspace`, as the reason each job's unplanned value gives
+/// and the warning to print, or `None`. Off
 /// GitHub Actions (a local `cigen plan`, a test) the runner doesn't apply, and nothing is checked.
-pub(super) fn refusal(workspace: &Path) -> Option<String> {
+pub(super) fn refusal(workspace: &Path) -> Option<(Reason, String)> {
     let runner_os = std::env::var("RUNNER_OS").ok();
     refusal_with(
         std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true"),
@@ -26,7 +28,7 @@ fn refusal_with(
     github_actions: bool,
     runner_os: Option<&str>,
     folds_case: &dyn Fn() -> std::io::Result<bool>,
-) -> Option<String> {
+) -> Option<(Reason, String)> {
     if !github_actions {
         return None;
     }
@@ -37,18 +39,22 @@ fn refusal_with(
         os => Some(os),
     };
     if let Some(os) = os {
-        return Some(format!(
-            "the planner runs on {os}, where its checkout can hold fewer files than a Linux job's (a case-insensitive filesystem, CRLF text), so every job runs: give `planner: {{ runs_on }}` a Linux runner"
+        return Some((
+            Reason::PlannerNotLinux,
+            format!(
+                "the planner runs on {os}, where its checkout can hold fewer files than a Linux job's (a case-insensitive filesystem, CRLF text), so every job runs: give `planner: {{ runs_on }}` a Linux runner"
+            ),
         ));
     }
     match folds_case() {
         Ok(false) => None,
-        Ok(true) => Some(
+        Ok(true) => Some((
+            Reason::CaseInsensitiveWorkspace,
             "the planner's workspace is on a case-insensitive filesystem, where two paths that differ only in case are one file, so every job runs: give the planner a workspace on a case-sensitive filesystem".to_string(),
-        ),
-        Err(error) => Some(format!(
-            "cigen couldn't check that the planner's workspace is case-sensitive ({error}), so every job runs"
         )),
+        Err(error) => Some((Reason::CaseUnchecked, format!(
+            "cigen couldn't check that the planner's workspace is case-sensitive ({error}), so every job runs"
+        ))),
     }
 }
 
@@ -68,7 +74,7 @@ fn folds_case(dir: &Path) -> std::io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::{folds_case, refusal_with};
+    use super::{Reason, folds_case, refusal_with};
 
     fn probe(answer: bool) -> impl Fn() -> std::io::Result<bool> {
         move || Ok(answer)
@@ -77,18 +83,22 @@ mod tests {
     #[test]
     fn plans_skips_only_on_linux_on_a_case_sensitive_filesystem() {
         assert_eq!(refusal_with(true, Some("Linux"), &probe(false)), None);
-        let folding = refusal_with(true, Some("Linux"), &probe(true)).unwrap();
+        let (reason, folding) = refusal_with(true, Some("Linux"), &probe(true)).unwrap();
+        assert_eq!(reason, Reason::CaseInsensitiveWorkspace);
         assert!(folding.contains("case-insensitive filesystem"), "{folding}");
-        let unknown = refusal_with(true, Some("Linux"), &|| {
+        let (reason, unknown) = refusal_with(true, Some("Linux"), &|| {
             Err(std::io::Error::other("read-only"))
         })
         .unwrap();
+        assert_eq!(reason, Reason::CaseUnchecked);
         assert!(unknown.contains("read-only"), "{unknown}");
         for os in ["macOS", "Windows"] {
-            let refused = refusal_with(true, Some(os), &probe(false)).unwrap();
+            let (reason, refused) = refusal_with(true, Some(os), &probe(false)).unwrap();
+            assert_eq!(reason, Reason::PlannerNotLinux);
             assert!(refused.contains(&format!("runs on {os}")), "{refused}");
         }
-        assert!(refusal_with(true, None, &probe(false)).is_some());
+        let unset = refusal_with(true, None, &probe(false)).map(|(reason, _)| reason);
+        assert_eq!(unset, Some(Reason::PlannerNotLinux));
     }
 
     #[test]

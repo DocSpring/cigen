@@ -235,16 +235,17 @@ workflows:
 | `browsers`    | `[chromium]` | the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge` |
 | `system_deps` | `true`       | install the system packages the browsers need (`--with-deps`)                                             |
 | `deb_cache`   | `true`       | keep those packages' `.deb` files in the cache (with `system_deps`)                                       |
-| `save_branch` | `main`       | the only branch that saves the `.deb` cache; other branches read it                                       |
+| `save_branch` | `main`       | the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache   |
 | `path`        | `.`          | the directory whose `package.json` depends on Playwright                                                  |
 
 It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release. On Linux,
 it tells apt to keep the `.deb` files it downloads for `playwright install-deps` in a cached directory, prunes that
-directory to the packages installed, and saves it only from `save_branch`, under a key named for the browsers and
-those packages, so pull requests and other branches read `main`'s packages and never write a cache of their own. A workspace member takes
+directory to the packages installed, and on GitHub saves it only from `save_branch`, under a key named for the browsers
+and those packages, so pull requests and other branches read `main`'s packages and never write a cache of their own. A workspace member takes
 the package manager from its workspace root. It adds `package.json`, the lockfile and `playwright.config.*` to the
 job's inputs. `chrome` and `msedge` install the vendor's current stable release, and apt's package versions aren't
-pinned, so neither moves the hash. GitHub Actions only, so far. Its full reference is
+pinned, so neither moves the hash. On CircleCI each branch saves both caches under its own name (so each new branch stores
+its own copy of the browsers) and restores its own, then `save_branch`'s, never another feature branch's. Its full reference is
 [`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
 
 ## The `services` module
