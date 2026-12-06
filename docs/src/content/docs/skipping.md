@@ -23,7 +23,7 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
    `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. An entry already there counts, even on a
    line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step.
-2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
+2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
@@ -55,7 +55,7 @@ The generated steps look like this (trimmed):
   uses: actions/cache/restore@v4
   with:
     path: .cigen/skip-cache/test
-    key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
+    key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
 - name: Skip job (cached)
   if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
   run: echo 'Job cache hit; skipping remaining steps.' && exit 0

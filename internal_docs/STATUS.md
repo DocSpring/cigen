@@ -1242,14 +1242,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
     fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
     each input group in a copy of the repository and checks the job's hash changes.
-46. A stated `runner_platform` job whose runner reads what the planner can't evaluate (GitHub's `matrix`, `needs`,
-    `env`) hashes the runner as unresolved, and the in-job skip key (`job-skip-<runner.os>-…`) names the OS but not
-    the architecture. A runner that moves from x64 to arm64 on the same OS then finds the old pass and skips. Its
-    platform check only catches a move off the stated platform, and one without an architecture (`linux`) allows
-    both. Adding `runner.arch` to the key would change every GitHub job's skip key. The same holds, without a stated
-    platform, for any runner cigen can't resolve: an expression runner with no `runner_platform` is hashed as
-    unresolved too, so moving it to another label on the same OS (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the
-    job.
+46. Partly resolved (issue #258): a runner cigen hashes as unresolved (an expression runner with no `runner_platform`,
+    or a stated one reading GitHub's `matrix`, `needs` or `env`) that moved from x64 to arm64 on the same OS found the
+    old pass and skipped, as the in-job skip key named only the OS. The key is now
+    `job-skip-<runner.os>-<runner.arch>-<job>-<hash>`, so it runs (`tests/runner_arch_key.rs`). Planned jobs were never
+    affected: the planner plans an expression runner only when it states `runner_platform` and reads `github`, `vars`
+    or `inputs`, and hashes what it resolved to. What remains: moving such a runner to another label on the same OS
+    and architecture (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job.
 
 ## Next
 

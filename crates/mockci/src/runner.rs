@@ -20,6 +20,22 @@ impl Job {
             "Linux"
         }
     }
+
+    /// `runner.arch` and `RUNNER_ARCH` for the job's runner labels, as GitHub's hosted runners
+    /// name them: `ARM64` for a `-arm` label (`ubuntu-24.04-arm`), a macOS label from 14 on
+    /// (`macos-latest`; not `macos-13` or a `-large` one), or a self-hosted runner's `ARM64`
+    /// label; otherwise `X64`. mockci runs the job on its own host either way.
+    pub fn runner_arch(&self) -> &'static str {
+        let arm = self.runs_on.iter().any(|label| {
+            let label = label.trim().to_ascii_lowercase();
+            label.ends_with("-arm")
+                || label == "arm64"
+                || label.strip_prefix("macos-").is_some_and(|rest| {
+                    rest != "13" && !rest.ends_with("-large") && !rest.starts_with("13-")
+                })
+        });
+        if arm { "ARM64" } else { "X64" }
+    }
 }
 
 impl crate::sim::Simulator {

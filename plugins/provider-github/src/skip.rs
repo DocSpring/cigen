@@ -63,7 +63,7 @@ pub(crate) fn build_skip_flow(
         Value::String("key".into()),
         // `{{` and `}}` are escapes in format!, so a GitHub expression needs four braces.
         Value::String(format!(
-            "job-skip-${{{{ runner.os }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
+            "job-skip-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
         )),
     );
 
@@ -214,7 +214,7 @@ mod tests {
             .expect("restore step has a cache key");
         assert_eq!(
             key,
-            "job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
+            "job-skip-${{ runner.os }}-${{ runner.arch }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
         );
 
         // A prefix match would restore another hash's marker; only an exact hit may skip.
