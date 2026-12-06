@@ -34,6 +34,8 @@ pub(super) struct JobHasher<'a, 'f> {
     github_entry: Option<serde_json::Map<String, serde_json::Value>>,
     /// The image tags (not digests) of every job hashed so far, the needed jobs' included.
     image_tags: std::collections::BTreeSet<String>,
+    /// The actions by tag or branch (not commit) of every job hashed so far, needed jobs' included.
+    action_tags: std::collections::BTreeSet<String>,
     /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
     /// worked out on first use.
     generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
@@ -51,6 +53,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             pipeline: &super::pipeline::NONE,
             github_entry: None,
             image_tags: Default::default(),
+            action_tags: Default::default(),
             generated_needs: None,
         }
     }
@@ -189,6 +192,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             {
                 self.image_tags.insert(pin.channel.clone());
             }
+            if pin.toolchain == super::floating::ACTION {
+                self.action_tags.insert(pin.channel.clone());
+            }
             hasher.update(b"\0floating\0");
             hasher.update(pin.toolchain.as_bytes());
             hasher.update([0u8]);
@@ -238,8 +244,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             node_releases,
             release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
+            action_tags: self.action_tags.iter().cloned().collect(),
             rust_channels: std::collections::BTreeMap::new(),
             own_rust_channels,
+            action_refs: std::collections::BTreeMap::new(),
         };
         Ok((digest, explained))
     }

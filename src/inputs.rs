@@ -135,8 +135,36 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.config.sort();
 
+    let named = named_in_steps(config, job, &commands, project_root)?;
+    use crate::hashing::floating::FloatingPin;
+    derived
+        .floating
+        .extend(named.unhashable.into_iter().map(FloatingPin::unhashable));
+    derived
+        .floating
+        .extend(named.actions.into_iter().map(FloatingPin::action));
+    derived
+        .floating
+        .extend(named.images.into_iter().map(FloatingPin::image));
+    let mut files = named.files;
+    for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
+        if project_root.join(pin).is_file() {
+            files.insert((*pin).to_string());
+        }
+    }
+    derived.files = files.into_iter().collect();
+    Ok(derived)
+}
+
+/// What the steps of `job` and of the `commands` it uses name: files, actions, images.
+fn named_in_steps<'a>(
+    config: &CigenConfig,
+    job: &Job,
+    commands: &BTreeSet<String>,
+    project_root: &'a Path,
+) -> Result<named::Named<'a>> {
     let mut steps = vec![serde_json::to_value(&job.steps)?];
-    for name in &commands {
+    for name in commands {
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
     let mut named = named::Named::new(
@@ -149,20 +177,21 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     for value in &steps {
         named.steps(value)?;
     }
-    derived.floating.extend(
-        named
-            .unhashable
-            .into_iter()
-            .map(crate::hashing::floating::FloatingPin::unhashable),
-    );
-    let mut files = named.files;
-    for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
-        if project_root.join(pin).is_file() {
-            files.insert((*pin).to_string());
-        }
-    }
-    derived.files = files.into_iter().collect();
-    Ok(derived)
+    Ok(named)
+}
+
+/// Whether hashing `job_id` resolves an action's tag or branch (`uses: owner/repo@v1`, in its
+/// steps or a local action's), so a plan hands the job the commits it resolved. When cigen
+/// can't tell (the job or a local action can't be read), it says yes: the plan's output is then
+/// only empty.
+pub fn resolves_action_refs(config: &CigenConfig, job_id: &str, project_root: &Path) -> bool {
+    let Some(job) = config.jobs.get(job_id) else {
+        return true;
+    };
+    commands_used(config, job)
+        .and_then(|commands| named_in_steps(config, job, &commands, project_root))
+        .ok()
+        .is_none_or(|named| !named.actions.is_empty())
 }
 
 /// Commands the job's steps use, directly or through other commands. A step uses a command by

@@ -2,6 +2,7 @@
 
 use super::decide::Decision;
 use anyhow::{Context, Result};
+use cigen::hashing::JobHash;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -45,4 +46,28 @@ pub(super) fn write_outputs(outputs: &[(String, String)]) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// What the plan hands the job `name` besides its hash, as outputs its hash step reads: the
+/// Node releases it hashed (the job installs them too), and the Rust manifests and action
+/// commits it resolved, which the job hashes without fetching them.
+pub(super) fn handed(name: &str, job_hash: &JobHash) -> Vec<(String, String)> {
+    let tags: BTreeMap<&String, String> = job_hash
+        .node_releases
+        .iter()
+        .map(|(spec, release)| (spec, format!("v{release}")))
+        .collect();
+    [
+        ("node_releases", json(&tags)),
+        ("rust_channels", json(&job_hash.rust_channels)),
+        ("action_refs", json(&job_hash.action_refs)),
+    ]
+    .into_iter()
+    .filter_map(|(output, value)| value.map(|value| (format!("{output}_{name}"), value)))
+    .collect()
+}
+
+/// `map` as JSON, or `None` when it's empty.
+fn json<K: serde::Serialize, V: serde::Serialize>(map: &BTreeMap<K, V>) -> Option<String> {
+    (!map.is_empty()).then(|| serde_json::to_string(map).expect("a map of strings serializes"))
 }
