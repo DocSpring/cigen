@@ -48,6 +48,7 @@ pub(crate) fn build_skip_flow(
         expect: None,
         node_releases: None,
         rust_channels: None,
+        action_refs: None,
     }
     .render();
 
