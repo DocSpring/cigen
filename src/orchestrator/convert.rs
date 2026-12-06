@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use crate::plugin::protocol::{
     self, CigenSchema, CommandDefinition as ProtoCommandDefinition,
     CommandParameter as ProtoCommandParameter, CustomStep, JobDefinition, MatrixRow, MatrixValue,
-    RestoreCacheStep, RunStep, SaveCacheStep, Step, StringList, UsesStep,
-    WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
+    RestoreCacheStep, RunStep, S3PassStore as ProtoS3PassStore, SaveCacheStep, Step, StringList,
+    UsesStep, WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
 };
 use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
@@ -76,8 +76,18 @@ pub fn config_to_proto(
         pass_store_url: config
             .pass_store
             .as_ref()
-            .map(|store| store.url.clone())
+            .map(schema::PassStoreConfig::store_url)
             .unwrap_or_default(),
+        pass_store_s3: config
+            .pass_store
+            .as_ref()
+            .and_then(|store| store.s3.as_ref())
+            .map(|s3| ProtoS3PassStore {
+                region: s3.region.clone(),
+                endpoint: s3.endpoint.clone().unwrap_or_default(),
+                trusted_branches: s3.trusted_branches.clone().unwrap_or_default(),
+                write_environment: s3.write_environment.clone(),
+            }),
         pass_store_generation: config
             .pass_store
             .as_ref()

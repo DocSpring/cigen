@@ -31,7 +31,7 @@ pub use github_runner::is_container_image;
 pub use install::CigenInstall;
 pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
-pub use pass_store::PassStoreConfig;
+pub use pass_store::{PassStoreConfig, S3PassStoreConfig, WRITE_ENVIRONMENT};
 pub use planner::{DEFAULT_PLANNER_RUNNER, PlannerConfig, RunnerLabels};
 pub use platform::{
     Arch, Platform, STATED_PLATFORMS, build_platform, can_run_build, parse_stated, with_stated,

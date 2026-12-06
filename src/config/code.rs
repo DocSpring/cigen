@@ -77,8 +77,11 @@ error_codes! {
     InvalidInput,
     /// A job input naming an `@group` that isn't defined
     UnknownInputGroup,
-    /// A `pass_store` URL that can't carry the run's token
+    /// A `pass_store` URL that can't carry the run's token, or an S3 endpoint that can't carry
+    /// the bucket's keys
     InsecurePassStore,
+    /// A `pass_store` with both or neither of `url` and `s3`, or an `s3` setting that isn't valid
+    InvalidPassStore,
     /// A `pass_store` no workflow uses
     UnusedPassStore,
     /// `skip: planner` where there's no planner (no GitHub provider, or a workflow without one)
@@ -152,6 +155,7 @@ mod tests {
         "invalid_input",
         "unknown_input_group",
         "insecure_pass_store",
+        "invalid_pass_store",
         "unused_pass_store",
         "no_planner",
         "invalid_planner_runner",

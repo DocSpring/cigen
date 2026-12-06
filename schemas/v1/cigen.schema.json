@@ -617,7 +617,7 @@
       ]
     },
     "PassStoreConfig": {
-      "description": "An HTTP pass-record store (DIRECTION.md, \"The protocol\"), such as VisualCI's, in place of\nthe GitHub Actions cache. Used by workflows with `skip: planner` on GitHub Actions.",
+      "description": "Where `skip: planner` workflows on GitHub Actions keep their passes, in place of the GitHub\nActions cache: an HTTP pass-record store (`url`, DIRECTION.md \"The protocol\"), such as\nVisualCI's, or an S3-compatible bucket (`s3`). Exactly one of the two.",
       "type": "object",
       "properties": {
         "generation": {
@@ -627,15 +627,26 @@
           "default": 0,
           "minimum": 0
         },
+        "s3": {
+          "description": "An S3-compatible bucket (AWS S3, Cloudflare R2, MinIO)",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/S3PassStoreConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "url": {
-          "description": "The store's base URL (`https://…`): the protocol's paths are relative to it",
-          "type": "string"
+          "description": "The HTTP store's base URL (`https://…`): the protocol's paths are relative to it",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "url"
-      ]
+      "additionalProperties": false
     },
     "PlannerConfig": {
       "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",
@@ -802,6 +813,50 @@
             "type": "string"
           }
         }
+      ]
+    },
+    "S3PassStoreConfig": {
+      "description": "An S3-compatible bucket of passes: one object per pass. The repository's secrets\n`CIGEN_S3_ACCESS_KEY_ID` and `CIGEN_S3_SECRET_ACCESS_KEY` hold a key that may only read;\n`write_environment`'s secrets of the same names hold a key that may write, and only a push to\na trusted branch names that environment.",
+      "type": "object",
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "endpoint": {
+          "description": "The S3 API's base URL (`https://<account>.r2.cloudflarestorage.com`); AWS's regional\nendpoint when left out",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix": {
+          "description": "Put before every pass's key (`ci/`); the bucket's root when left out",
+          "type": "string"
+        },
+        "region": {
+          "description": "The bucket's region: `auto` for Cloudflare R2",
+          "type": "string"
+        },
+        "trusted_branches": {
+          "description": "The branches whose pushes record passes; the repository's default branch when left out",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "write_environment": {
+          "description": "The GitHub environment holding the write key: its deployment branches must be the\ntrusted branches. Never `null`: the write key never goes in repository secrets",
+          "type": "string",
+          "default": "cigen-pass-write"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bucket",
+        "region"
       ]
     },
     "SaveCacheDefinition": {
