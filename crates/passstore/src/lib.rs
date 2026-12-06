@@ -19,10 +19,10 @@ mod store;
 mod tokens;
 
 pub use http::{MAX_HEAD, REQUEST_DEADLINE};
-pub use store::{AUDIENCE, MAX_LOOKUP_KEYS, Pass, RECORDING_EVENTS, Scope, valid_key};
+pub use store::{AUDIENCE, MAX_LOOKUP_KEYS, Pass, RECORDING_EVENTS, Repository, Scope, valid_key};
 
 use anyhow::Result;
-use cigen_mockci::{OidcClaims, OidcGrant, OidcProvider};
+use cigen_mockci::{CircleciOidcClaims, OidcClaims, OidcGrant, OidcProvider};
 use http::Response;
 use serde_json::json;
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -146,6 +146,12 @@ impl PassStore {
         self.state().trust_ref(repository_id, git_ref);
     }
 
+    /// The branch whose pipelines a CircleCI project trusts: a job whose checkout and config both
+    /// come from it. Until it's set, the project has no trusted scope.
+    pub fn set_circleci_default_branch(&self, project_id: &str, branch: &str) {
+        self.state().set_circleci_default_branch(project_id, branch);
+    }
+
     /// Every pass recorded, ordered by repository, scope and key.
     pub fn passes(&self) -> Vec<Pass> {
         self.state().passes()
@@ -181,13 +187,23 @@ pub struct StoreOidc {
     shared: Arc<Shared>,
 }
 
-impl OidcProvider for StoreOidc {
-    fn grant(&self, claims: &OidcClaims) -> OidcGrant {
+impl StoreOidc {
+    fn grant_for(&self, claims: tokens::Claims) -> OidcGrant {
         let (id, request_token) = self.shared.state.lock().unwrap().tokens.grant(claims);
         OidcGrant {
             request_url: format!("{}/_oidc/{id}?api-version=2.0", self.url),
             request_token,
         }
+    }
+}
+
+impl OidcProvider for StoreOidc {
+    fn grant(&self, claims: &OidcClaims) -> OidcGrant {
+        self.grant_for(tokens::Claims::Github(claims.clone()))
+    }
+
+    fn grant_circleci(&self, claims: &CircleciOidcClaims) -> Option<OidcGrant> {
+        Some(self.grant_for(tokens::Claims::Circleci(claims.clone())))
     }
 
     fn revoke(&self, grant: &OidcGrant) {

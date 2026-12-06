@@ -62,7 +62,12 @@ impl Simulator {
                 format!("https://github.com/mockci/{repo_name}/pull/{number}"),
             );
         }
-        env.extend(self.secrets.clone());
+        if self.is_fork_run(event) {
+            env.insert("CIRCLE_PR_USERNAME".into(), "mockci-contributor".into());
+            env.insert("CIRCLE_PR_REPONAME".into(), repo_name.clone());
+        } else {
+            env.extend(self.secrets.clone());
+        }
         env.extend(self.runner_env.clone());
         env
     }

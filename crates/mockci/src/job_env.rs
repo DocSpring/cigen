@@ -9,6 +9,16 @@ use std::collections::BTreeMap;
 /// than it does on GitHub, however the job ends.
 pub(crate) struct GrantGuard<'a>(Option<(&'a dyn OidcProvider, OidcGrant)>);
 
+impl<'a> GrantGuard<'a> {
+    pub(crate) fn new(provider: &'a dyn OidcProvider, grant: OidcGrant) -> Self {
+        Self(Some((provider, grant)))
+    }
+
+    pub(crate) fn none() -> Self {
+        Self(None)
+    }
+}
+
 impl Drop for GrantGuard<'_> {
     fn drop(&mut self) {
         if let Some((provider, grant)) = self.0.take() {
