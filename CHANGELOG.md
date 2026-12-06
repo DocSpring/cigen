@@ -20,6 +20,8 @@ Each release's section is its GitHub release notes.
   only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
+- The lines that add cigen's state to `.git/info/exclude` are shorter (387 bytes, from 603), so a job that carries
+  them inline grows less, and an entry already on a line ending in CRLF counts, so a rerun no longer adds it again.
 
 ### Install
 
