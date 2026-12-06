@@ -89,7 +89,14 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         runner_os: job.runner_os(),
         pending: Vec::new(),
         groups: Default::default(),
+        environment: None,
     };
+    // Named before anything reads `secrets`. A name that comes to `''` names no environment.
+    if let Some(name) = &job.environment {
+        let scope = state.scope(ctx, &github, needs, &BTreeMap::new());
+        let name = expr::interpolate(name, &scope)?;
+        state.environment = (!name.is_empty()).then_some(name);
+    }
     for (name, value) in workflow.env.iter().chain(&job.env) {
         let scope = state.scope(ctx, &github, needs, &BTreeMap::new());
         let value = expr::interpolate(value, &scope)?;
@@ -150,6 +157,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         steps: state.reports,
         outputs,
         cache_events: ctx.sim.db.cache_events(ctx.job_row)?,
+        environment: state.environment.take(),
     })
 }
 

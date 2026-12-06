@@ -21,6 +21,10 @@ steps:
       command: pnpm --dir docs check:seo
 
   - run:
+      name: Check every page has a Markdown copy
+      command: pnpm --dir docs check:markdown
+
+  - run:
       name: Check the site's links
       # Offline: every link inside the built site, anchors included. External links aren't fetched.
       command: sh scripts/tool lychee --offline --include-fragments --root-dir "$PWD/docs/dist" --index-files index.html --no-progress docs/dist

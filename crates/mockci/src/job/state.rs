@@ -31,6 +31,8 @@ pub(super) struct State {
     pub(super) pending: Vec<super::background::Pending>,
     /// Every run step's process group, killed when the job ends.
     pub(super) groups: StepGroups,
+    /// The environment the job runs in, if its `environment` names one.
+    pub(super) environment: Option<String>,
 }
 
 /// The process groups of a job's run steps. When the job ends (or fails to run), each is sent
@@ -89,17 +91,7 @@ impl State {
                         ("arch", Value::string("X64")),
                     ]),
                 ),
-                (
-                    "secrets",
-                    Value::object(
-                        ctx.sim
-                            .secrets
-                            .iter()
-                            // A fork pull request's run gets no secrets.
-                            .filter(|_| !ctx.sim.is_fork_run(ctx.event))
-                            .map(|(k, v)| (k.clone(), Value::string(v.clone()))),
-                    ),
-                ),
+                ("secrets", Value::object(self.secrets(ctx))),
                 ("vars", Value::object::<&str>([])),
                 ("matrix", Value::object::<&str>([])),
                 ("inputs", Value::object::<&str>([])),
@@ -122,6 +114,26 @@ impl State {
             cancelled: self.cancelled,
             workspace: Some(ctx.workspace.clone()),
         }
+    }
+
+    /// The `secrets` context: the repository's, with the environment's in place of those of the
+    /// same name. A fork pull request's run gets none.
+    fn secrets(&self, ctx: &JobContext) -> Vec<(String, Value)> {
+        if ctx.sim.is_fork_run(ctx.event) {
+            return Vec::new();
+        }
+        let mut secrets = ctx.sim.secrets.clone();
+        if let Some(environment) = self
+            .environment
+            .as_ref()
+            .and_then(|name| ctx.sim.environment_secrets.get(name))
+        {
+            secrets.extend(environment.clone());
+        }
+        secrets
+            .into_iter()
+            .map(|(k, v)| (k, Value::string(v)))
+            .collect()
     }
 
     pub(super) fn record(

@@ -28,6 +28,9 @@ pub struct Simulator {
     /// Actions that fail after exporting these variables.
     pub(crate) failing_stubs: BTreeMap<String, BTreeMap<String, String>>,
     pub(crate) secrets: BTreeMap<String, String>,
+    /// Each environment's secrets, by environment name: a job that names the environment sees
+    /// them in place of repository secrets of the same name.
+    pub(crate) environment_secrets: BTreeMap<String, BTreeMap<String, String>>,
     /// Commands on every step's `PATH`, like tools installed in a runner image.
     pub(crate) bin_dir: PathBuf,
     /// Environment variables set on the runner itself, visible to every step.
@@ -68,6 +71,7 @@ impl Simulator {
             stubs: BTreeMap::new(),
             failing_stubs: BTreeMap::new(),
             secrets: BTreeMap::new(),
+            environment_secrets: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
             oidc: None,
@@ -127,6 +131,17 @@ impl Simulator {
 
     pub fn secret(&mut self, name: &str, value: &str) -> &mut Self {
         self.secrets.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// A secret of the environment `environment`. A job whose `environment` names it sees this
+    /// value in place of a repository secret of the same name, as on GitHub. mockci models no
+    /// protection rules: no deployment branches, reviewers or wait timers.
+    pub fn environment_secret(&mut self, environment: &str, name: &str, value: &str) -> &mut Self {
+        self.environment_secrets
+            .entry(environment.to_string())
+            .or_default()
+            .insert(name.to_string(), value.to_string());
         self
     }
 
