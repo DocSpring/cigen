@@ -208,9 +208,9 @@ fn hashes(
                 println!(
                     "::warning title=cigen plan::can't hash job `{id}`, so it runs: {error:#}"
                 );
-                super::plan::unplanned()
+                super::unplanned::value(Some(super::unplanned::Reason::CantHash))
             }
-            None => super::plan::unplanned(),
+            None => super::unplanned::value(None),
         };
         outputs.push((format!("hash_{name}"), hash));
     }

@@ -205,7 +205,7 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
             }
             Err(error) => {
                 eprintln!("warning: cigen plan can't hash job `{id}`, so it runs: {error:#}");
-                unplanned()
+                super::unplanned::value(Some(super::unplanned::Reason::CantHash))
             }
         };
         if let Err(error) = write_hash(dir, &id, &value) {
@@ -233,14 +233,6 @@ fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
             .with_context(|| format!("creating {}", parent.display()))?;
     }
     std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))
-}
-
-/// A value no job records a pass under, so the job's lookup misses and it runs.
-pub(super) fn unplanned() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("unplanned-{}-{nanos}", std::process::id())
 }
 
 #[cfg(test)]
