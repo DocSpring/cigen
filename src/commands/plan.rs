@@ -95,6 +95,18 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
         };
+        if let Some(url) = &args.github.store_url {
+            let Some(hash_dir) = &args.hash_dir else {
+                bail!("`--circleci-continue --store-url` needs `--hash-dir <dir>`");
+            };
+            plan_circleci::look_up(
+                url,
+                &args.github.s3,
+                args.github.generation,
+                hash_dir,
+                passed,
+            )?;
+        }
         return plan_circleci::continue_config(
             main,
             passed,
@@ -102,6 +114,9 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             &args.github.after,
             output,
         );
+    }
+    if args.github.store_url.is_some() {
+        bail!("`--store-url` needs `--github-decide` or `--circleci-continue`");
     }
     if let Some(flag) = args.github.ci_only_flag() {
         bail!("`{flag}` needs `--github-hashes` or `--github-decide`");

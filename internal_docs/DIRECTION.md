@@ -264,9 +264,11 @@ pull request's to use. Scoping has to be enforced by the store:
 
 ### Pass stores on CircleCI (known problem 28)
 
-**Step 1 of 3 built:** mockci's CircleCI OIDC and the reference store's CircleCI issuer (`crates/mockci/src/circleci/cli.rs`,
-`crates/passstore`, `tests/mockci_circleci_oidc.rs`). cigen itself doesn't use a store on CircleCI yet. Nothing here is
-checked against real CircleCI (the same missing token as #277). The rest of this section is the design as agreed.
+**Steps 1 and 2 of 3 built:** mockci's CircleCI OIDC and the reference store's CircleCI issuer
+(`crates/mockci/src/circleci/cli.rs`, `crates/passstore`, `tests/mockci_circleci_oidc.rs`), and the HTTP store on
+CircleCI (`plugins/provider-circleci/src/store.rs`, `tests/circleci_http_pass_store.rs`). Nothing here is checked against
+real CircleCI (the same missing token as #277). The rest of this section is the design as agreed; where step 2 differs
+from it, it says so.
 
 On CircleCI the cache is the only store, and every branch shares it: a branch whose config saves under `main`'s key
 isn't stopped (known problem 28). Contexts can't fix it, since a context restricted to one branch fails every other
@@ -292,10 +294,21 @@ It fails open: no token, no key, a timeout, any non-2xx, a body that breaks the 
 (or every job) a miss, with a warning, and the plan goes on, under the same limits as on GitHub (2 s a call, 10 s a
 lookup).
 
-**Records: the gate.** Each planned job's gate marker gains the hash `cigen hash --expect` checked (the
-`cigen_record_<job>` recorder writes it the same way for `parallelism` jobs). `cigen_gate` runs `cigen record` for every
-job that ran and passed, then its check, as on GitHub. The jobs hold no write credential. A record always exits 0 with
-a warning; a failed job has no marker and records nothing.
+**Records: the gate.** A planned job that passed (after its fork and toolchain checks) writes its hash to
+`/tmp/cigen/gate/<job>/pass/<workflow id>/<container>` and persists it beside its gate marker, but only when its own
+token's `oidc.circleci.com/ssh-rerun` is exactly `false`: the gate records with its own token, which says nothing of
+the job's, and CircleCI runs an SSH rerun as a workflow rerun. That stops an accidental record from an SSH rerun, not
+a deliberate one: a person in an SSH rerun on the trusted branch can write
+`gate/<job>/pass/$CIRCLE_WORKFLOW_ID/<node>` before `persist_to_workspace`, and the gate records it, as they could
+write the marker before `save_cache` in cache mode. Closing it would take records signed with each job's own token. Built differently from the first design: every container
+of a `parallelism` job writes its own, so the gate records the job only when all of them passed with the same hash, and
+store mode needs no `cigen_record_<job>` recorder. The gate reads only its own workflow's files, since a rerun from
+failed inherits the workspace of the workflow it reruns, and ignores a file that isn't 64 lowercase hex digits; each
+`--job` is one quoted argument. `cigen_gate` installs cigen and runs `cigen record` for those jobs, then its check, as
+on GitHub. A record always exits 0 with a warning; a failed job has no pass file and records nothing. Every job can get
+a V3 token itself (`circleci run oidc get --v3 --aud cigen`), so a job's commands could record a pass directly: the
+same exposure as cache mode's `save_cache`, bounded by the store's scoping (only `main`'s code under `main`'s config
+writes trusted passes).
 
 **Only `main` writes trusted passes.**
 
@@ -307,16 +320,21 @@ a warning; a failed job has no marker and records nothing.
   project passes secrets to forks, and a fork's `main` would otherwise pass for the project's, and its branches would
   share the project's branches' scopes. The scope is trusted only when `checkout-ref` and `config-ref` are both a
   trusted ref (`refs/heads/main` by default); otherwise it's `ref:<checkout-ref>`. A lookup reads its own scope, then
-  trusted. A job rerun with SSH (`ssh-rerun: true`) may look up but never record, since whoever reruns it can type
-  anything into it. The protocol is unchanged: the store learns a second issuer. Passes from CircleCI have no `sha`
+  trusted. A token from a job rerun with SSH may look up but never record, since whoever reruns it can type anything
+  into it: a token whose `ssh-rerun` is missing or anything but `false` counts as one, in the reference store too.
+  (In store mode the gate records, with its own token: see "Records: the gate" for what that leaves open.) The protocol is unchanged: the store learns a second issuer. Passes from CircleCI have no `sha`
   (the token names no commit).
 - **Any pipeline on the trusted branch records trusted passes, whatever started it** (a push, a schedule, the API or a
   manual run), unlike GitHub, where only a `push` does. On CircleCI the token can't tell them apart reliably (it names
   no event), and what runs is the trusted branch's code under its own config either way. A trigger chooses only
   pipeline parameters, and every `<< pipeline.* >>` value a job uses is in its hash, per value; a parameter a job
   doesn't use can't change what it does. Triggering through the API takes a token with write access to the project.
-- **The client (step 2)** treats every refusal as a miss: a 401 or 403 (a fork build, a ref CircleCI reports as
-  `unknown`, an SSH rerun's record) costs a run, never a skip.
+- **The client** treats every refusal as a miss: a 401 or 403 (a fork build, a ref CircleCI reports as `unknown`, an SSH
+  rerun's record) costs a run, never a skip. Built.
+- **A real store** (VisualCI's, verifying CircleCI's signed tokens) treats a missing or non-boolean
+  `oidc.circleci.com/ssh-rerun` as a rerun, and matches the repository exactly, so it should take the project's
+  repository (`checkout-source` as CircleCI spells it) from a real token when the project is set up, never from what
+  someone types: a case mismatch would make every lookup a silent miss.
 - **S3 on AWS:** the gate trades the V3 token for write credentials with STS `AssumeRoleWithWebIdentity` for
   `pass_store: { s3: { circleci_write_role: <arn> } }`. The docs give the trust policy (`StringLike` on `sub` with
   `checkout-ref:refs/heads/main` and `config-ref:refs/heads/main`, the repository named in full) and the role's policy
@@ -337,9 +355,9 @@ name `main`. Fails open: a store that's down, slow, garbled, answers with the wr
 runs and the gate is green. Without `pass_store`, generation and every hash are unchanged.
 
 **Order.** 1. mockci's CircleCI OIDC, and the reference store learns the CircleCI issuer (built). 2. The HTTP store on
-CircleCI: the planner's lookup, the gate's records, the tests above. 3. S3 with `circleci_write_role`: the STS exchange,
+CircleCI: the planner's lookup, the gate's records, the tests above (built). 3. S3 with `circleci_write_role`: the STS exchange,
 a fake STS in `crates/s3fake`, tests. Known problem 28 is resolved only for projects that use a store; the default
-cache store keeps it, and its text will say so.
+cache store keeps it, and its text says so.
 
 ### Merge queues
 
@@ -419,6 +437,19 @@ no outputs, artifacts, caches or workspace. It's generated exactly like `needs` 
     workspace itself (cigen's gate markers aside).
     A cigen matrix `after` job is checked per instance; GitHub's own matrix is one job. What cigen can't see (a run step
     that fetches artifacts itself) is documented, and the kept hash covers it.
+
+### Jobs that always run (`always_run`, #35)
+
+`always_run: true` on a job (never a step) runs it on every push: the job gets no skip flow of its own
+(`AlwaysRuns::Configured`), records no pass, and the planner leaves it out, so it runs the jobs it `needs` (not those
+only in its `after`). It isn't in its hash, so the jobs that need it keep their skip flows. Built (STATUS.md has the
+details).
+
+Planned, in a later PR: `always_run` as a list of branches (`always_run: [main]`), so a deploy job runs on every push
+to `main` and skips elsewhere. It needs one matcher in the core, shared by both providers, that reads the branch the
+way each event names it: a push's branch, a `pull_request`'s head or base ref (which one is the open question), a tag
+push (`refs/tags/...`, which matches no branch), and CircleCI's tag pipelines, whose branch is empty. The GitHub
+skip step and planner, and CircleCI's setup job, would then decide per run rather than at generation.
 
 ### Migration from the per-job flow
 
@@ -1430,6 +1461,23 @@ its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that
 7. The hosted pass-record API in VisualCI.
 8. A redesigned homepage on cigen.dev with docs at `/docs/`, agent-friendly throughout.
 9. CircleCI parity, then other projects.
+
+## Provider-neutral triggers (#36)
+
+A workflow's `triggers:` (`pushes`, `tags`, `pull_requests`, `schedules`, `manual`) renders for each provider. Built:
+GitHub's filter patterns as one matcher (`crates/filterpattern`, shared with mockci and replay) and the GitHub
+rendering, as the workflow's `on:`. Next:
+
+1. CircleCI branches, tags and manual runs: a `when:` on each continued workflow in `main.yml`, from `or` over
+   `matches` on `<< pipeline.git.branch >>` and `<< pipeline.git.tag >>` (each pattern list as `and`/`or`/`not` in
+   order, so `!` patterns keep GitHub's meaning), `and` any `run_when`. `manual` declares a boolean pipeline parameter
+   `run_<workflow>`. CircleCI has no pull-request event, so `pull_requests` means any branch there, and a list of base
+   branches is a generate-time warning that the base filter is ignored. Check what a fork pull request's
+   `pipeline.git.branch` (`pull/N`) does against the branch patterns.
+2. CircleCI schedules on top of `scheduled_pipeline_signal` (#121): with `pipeline.schedule.name`, a schedule matches
+   its `name`; with `pipeline.trigger.type`, two workflows with different schedules are an error; with `none`,
+   `schedules` is an error. A workflow with `triggers:` and no schedules gets `not scheduled`. cigen can't create a
+   CircleCI schedule (they live in the project's settings).
 
 ## Not building
 

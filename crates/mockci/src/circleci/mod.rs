@@ -9,6 +9,7 @@ mod containers;
 mod continuation;
 mod env;
 mod job;
+mod logic;
 mod order;
 mod params;
 mod paths;

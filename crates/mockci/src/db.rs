@@ -273,6 +273,19 @@ impl Db {
         Ok(())
     }
 
+    /// Every artifact name the run uploaded up to `attempt`, each with the latest attempt that
+    /// did, by name.
+    pub fn artifacts(&self, run_id: i64, attempt: u32) -> Result<Vec<(String, u32)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT name, MAX(attempt) FROM artifacts WHERE run_id = ?1 AND attempt <= ?2 \
+             GROUP BY name ORDER BY name",
+        )?;
+        let rows = statement.query_map(params![run_id, attempt], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The latest attempt of the run, up to `attempt`, that uploaded an artifact named `name`.
     pub fn artifact_attempt(&self, run_id: i64, attempt: u32, name: &str) -> Result<Option<u32>> {
         Ok(self.conn.query_row(
