@@ -204,6 +204,15 @@ fn what_circleci_cant_render_is_an_error_or_a_warning() {
                 .any(|(code, _, message)| code == "invalid_triggers" && message.contains(says)),
             "{errors:?}"
         );
+        let repo = FixtureRepo::new();
+        repo.write(".cigen/config.yml", &config(triggers))
+            .write("src/build.sh", "echo building\n");
+        let error = repo.try_generate().unwrap_err();
+        assert!(
+            error.contains(says),
+            "generate must refuse, never drop: {error}"
+        );
+        assert!(!repo.path().join(".circleci").exists(), "{triggers}");
     }
     let collides = FixtureRepo::new();
     collides.write(
