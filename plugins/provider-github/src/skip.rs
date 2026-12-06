@@ -29,6 +29,34 @@ pub(crate) struct SkipFlow {
     pub(crate) condition: String,
 }
 
+/// Every job a job needs ended `success`, as a condition: none failed, was cancelled, or was
+/// skipped (in a job there's no plan to skip one, so a skipped need didn't run because one
+/// before it failed, or its own `if` was false).
+const NEEDS_SUCCEEDED: &str = "!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped')";
+
+impl SkipFlow {
+    /// For a job whose own `if` decides for itself (`always()`, `!cancelled()`, `failure()`):
+    /// it can succeed when a job it needs failed or was cancelled, and then passed on a broken
+    /// job's output, so it records its pass only when every job it needs succeeded. Otherwise
+    /// a `failure()` job would skip its steps the next time the same failure came.
+    pub(crate) fn record_only_when_needs_succeeded(&mut self) {
+        for step in [&mut self.record_step, &mut self.save_step] {
+            if let Some(Value::String(condition)) = step.get_mut("if") {
+                condition.push_str(&format!(" && {NEEDS_SUCCEEDED}"));
+            }
+        }
+    }
+
+    /// For such a job when another job whose `if` decides for itself is among the jobs it waits
+    /// for: that one can succeed after a failure behind it, which the job can't see (`needs`
+    /// names only its direct needs), so it never records.
+    pub(crate) fn never_record(&mut self) {
+        for step in [&mut self.record_step, &mut self.save_step] {
+            step.insert("if".into(), Value::String("false".into()));
+        }
+    }
+}
+
 /// `job_id` is the job's generated name, which keys its pass markers. The other arguments are
 /// `compute_hash_step`'s. A job with a matrix entry (`matrix`) gets a hash, skip key and
 /// pass marker per entry.
@@ -63,7 +91,7 @@ pub(crate) fn build_skip_flow(
         Value::String("key".into()),
         // `{{` and `}}` are escapes in format!, so a GitHub expression needs four braces.
         Value::String(format!(
-            "job-skip-${{{{ runner.os }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
+            "job-skip-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
         )),
     );
 
@@ -214,7 +242,7 @@ mod tests {
             .expect("restore step has a cache key");
         assert_eq!(
             key,
-            "job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
+            "job-skip-${{ runner.os }}-${{ runner.arch }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
         );
 
         // A prefix match would restore another hash's marker; only an exact hit may skip.

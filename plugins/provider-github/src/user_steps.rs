@@ -51,6 +51,13 @@ pub(crate) fn render_steps(
             }
         }
     }
+    for step in flat_steps(&rendered) {
+        if let Some(condition) = step.get("if").and_then(Value::as_str) {
+            let label = step.get("name").and_then(Value::as_str).unwrap_or("a step");
+            cigen::github_expr::check_condition(condition)
+                .with_context(|| format!("step `{label}`"))?;
+        }
+    }
     Ok(rendered)
 }
 

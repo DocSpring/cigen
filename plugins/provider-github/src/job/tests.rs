@@ -25,6 +25,7 @@ fn builder_job_does_not_receive_download_step() {
     let rendered = render_job(
         &job,
         &context,
+        std::slice::from_ref(&job),
         cigen_from(&job, std::slice::from_ref(&job), Some("build_cigen")),
         None,
         &Default::default(),

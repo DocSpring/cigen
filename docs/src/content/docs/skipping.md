@@ -23,7 +23,7 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
    `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. An entry already there counts, even on a
    line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step.
-2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
+2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
@@ -55,7 +55,7 @@ The generated steps look like this (trimmed):
   uses: actions/cache/restore@v4
   with:
     path: .cigen/skip-cache/test
-    key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
+    key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
 - name: Skip job (cached)
   if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
   run: echo 'Job cache hit; skipping remaining steps.' && exit 0
@@ -278,7 +278,7 @@ cigen refuses a label that names macOS or Windows anywhere (`macos-15`, `self-ho
 runner it picks), a container image, and `runs_on: { group: … }` (runner groups aren't supported). A label can't prove
 the OS, and a Linux runner's workspace can ignore case too (ext4's casefold, a directory mounted from a Mac). So the
 planner also checks where it runs: on a runner that isn't Linux, or in a workspace where a file it writes is found
-under its name in other case, it warns and plans every job to run.
+under its name in other case, it warns and plans every job to run, and each job's `cigen hash` notice says which.
 
 Changing the runner can make every job run once, when the new runner saves cache entries under another compression
 method. The same goes for a list of self-hosted labels that matches machines with different compression tools (zstd on
@@ -454,6 +454,20 @@ failed, `cigen_plan` included, so such a job also fires when the planner crashes
 pass; `if: contains(needs.*.result, 'failure')` reacts only to the jobs it needs. `success()` only repeats GitHub's
 own check, which a job the plan skipped would fail, so cigen replaces it with the planner's checks on the jobs it
 needs, and plans the job like any other.
+
+A job that downloads artifacts (`actions/download-artifact`) and whose `if:` calls `always()` or `!cancelled()`, but
+not `failure()` or a bare `cancelled()`, is the exception: a report that runs `if: ${{ !cancelled() }}` to show what its needs did would find
+nothing to download from a job the plan skipped. The planner plans it instead, so it runs the jobs it downloads from
+whenever it runs, and it skips only when they all skip too. It keeps its own `if:` (the generated one is
+`(!cancelled()) && <the plan says run>`), so it still runs when a job it needs failed, and then records no pass: it
+passed on a broken job's output, so the next run, with the same inputs, runs it and that job again. The same goes for
+a cancelled run, and for a job it needs that was skipped by its own `if:`: it records a pass only when every job it
+waits for, directly or not, passed in that run. A job that runs only when something failed or was cancelled (an `if:`
+of nothing but `failure()` and `cancelled()`) is the one need that may be skipped, as it is on every green run. Without
+`inputs` (or with another reason the planner leaves a job out) it can't be planned, so it runs on every commit, and so
+does every job it needs; `cigen generate` warns. A job that downloads artifacts and runs only when something failed or
+was cancelled (`failure()`, or `cancelled()` without `!`) can't pass on a green run, so it stays out of the plan, and
+`cigen generate` warns if it downloads from a job the plan may skip: let its downloads tolerate a missing artifact.
 
 #### Checkout options
 
@@ -719,6 +733,11 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A changed input, or a changed job definition, runs.
 - A job that needs a job without `inputs`, directly or through other jobs, runs on every commit.
 - A failed job records no pass, so the next run tries again.
+- A job whose `if:` runs it whatever its needs did (`always()`, `!cancelled()`, `failure()`) records no pass when a
+  job it needs failed, was cancelled or was skipped after a failure: it passed on a broken job's output, so the next
+  run does its work again. A `failure()` job that recorded would skip its steps the next time the same failure came.
+  A job checks only its direct needs' results, so when another job whose `if:` decides for itself is among the jobs it
+  waits for (and could have succeeded after a failure behind it), it never records its pass in the job.
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
 - A pass expires after 7 days without use.
@@ -739,7 +758,9 @@ job it needs, directly or through other jobs, that checks its own pass in the jo
 Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
 ```
 
-It's a warning, not an error: a job can download an artifact it doesn't depend on.
+It's a warning, not an error: a job can download an artifact it doesn't depend on. Under the planner, the gate never
+records the pass of a planned job that downloads from such a job: with a `continue-on-error` download it could have
+passed on nothing, so it does its work on every push until the planner plans the job it downloads from.
 
 ## Jobs that need a job without inputs
 

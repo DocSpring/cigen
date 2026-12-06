@@ -10,15 +10,30 @@ pub enum Reason {
     CantHash,
     /// The config didn't load, so it planned no job.
     ConfigDidntLoad,
+    /// The planner ran on a runner that isn't Linux, so it planned no job.
+    PlannerNotLinux,
+    /// The planner's workspace folds case, so it planned no job.
+    CaseInsensitiveWorkspace,
+    /// The planner couldn't check whether its workspace folds case, so it planned no job.
+    CaseUnchecked,
 }
 
 impl Reason {
-    const ALL: [Self; 2] = [Self::CantHash, Self::ConfigDidntLoad];
+    const ALL: [Self; 5] = [
+        Self::CantHash,
+        Self::ConfigDidntLoad,
+        Self::PlannerNotLinux,
+        Self::CaseInsensitiveWorkspace,
+        Self::CaseUnchecked,
+    ];
 
     fn slug(self) -> &'static str {
         match self {
             Self::CantHash => "cant-hash",
             Self::ConfigDidntLoad => "config-didnt-load",
+            Self::PlannerNotLinux => "planner-not-linux",
+            Self::CaseInsensitiveWorkspace => "case-insensitive-workspace",
+            Self::CaseUnchecked => "case-unchecked",
         }
     }
 
@@ -26,6 +41,15 @@ impl Reason {
         match self {
             Self::CantHash => "it couldn't hash the job (the planner's log says why)",
             Self::ConfigDidntLoad => "the config didn't load (the planner's log says why)",
+            Self::PlannerNotLinux => {
+                "the planner ran on a runner that isn't Linux, so it planned no job (its log says which)"
+            }
+            Self::CaseInsensitiveWorkspace => {
+                "the planner's workspace is on a case-insensitive filesystem, so it planned no job"
+            }
+            Self::CaseUnchecked => {
+                "the planner couldn't check that its workspace is case-sensitive, so it planned no job (its log says why)"
+            }
         }
     }
 }
@@ -101,6 +125,15 @@ mod tests {
         ] {
             assert_eq!(reason_of(injected).as_deref(), none, "{injected:?}");
         }
+        // Every reason reads back as itself, and none is read as another's.
+        for reason in Reason::ALL {
+            let says = reason_of(&value(Some(reason)));
+            assert_eq!(says.as_deref(), Some(reason.says()), "{reason:?}");
+        }
+        let mut slugs: Vec<_> = Reason::ALL.iter().map(|reason| reason.slug()).collect();
+        slugs.sort_unstable();
+        slugs.dedup();
+        assert_eq!(slugs.len(), Reason::ALL.len());
         assert_eq!(reason_of("unplannedx-1"), None);
         assert_eq!(reason_of("3f9a0c"), None);
         assert_eq!(reason_of(""), None);
