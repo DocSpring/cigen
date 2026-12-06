@@ -3,13 +3,18 @@
 use crate::workflow::Job;
 
 impl Job {
-    /// `runner.os` and `RUNNER_OS` for the job's runner label: `Windows` for `windows-*`,
-    /// `macOS` for `macos-*`, otherwise `Linux`.
+    /// `runner.os` and `RUNNER_OS` for the job's runner labels: `Windows` when one is
+    /// `windows-*` (a self-hosted runner's `Windows` label included), `macOS` for `macos-*`,
+    /// otherwise `Linux`.
     pub fn runner_os(&self) -> &'static str {
-        let label = self.runs_on.trim().to_ascii_lowercase();
-        if label.starts_with("windows") {
+        let has = |prefix: &str| {
+            self.runs_on
+                .iter()
+                .any(|label| label.trim().to_ascii_lowercase().starts_with(prefix))
+        };
+        if has("windows") {
             "Windows"
-        } else if label.starts_with("macos") {
+        } else if has("macos") {
             "macOS"
         } else {
             "Linux"

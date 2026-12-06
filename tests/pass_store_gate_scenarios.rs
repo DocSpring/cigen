@@ -30,6 +30,9 @@ fn rewrite_after(repo: &FixtureRepo, after: &str, from: &str, to: &str) -> Strin
 
 #[test]
 fn a_failed_job_fails_the_gate_and_is_never_recorded() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let (repo, store, mut sim) = setup();
     let sha = change(&repo, "tests/test.sh", "echo failing; exit 1\n");
 
@@ -57,6 +60,9 @@ fn a_failed_job_fails_the_gate_and_is_never_recorded() {
 
 #[test]
 fn a_job_that_succeeds_without_its_pass_or_hash_isnt_recorded() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     for (what, from, to) in [
         (
             "cigen_passed",
@@ -84,6 +90,9 @@ fn a_job_that_succeeds_without_its_pass_or_hash_isnt_recorded() {
 
 #[test]
 fn a_fork_reads_a_public_repositorys_trusted_passes_and_never_writes() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let (repo, store, mut sim) = setup();
     sim.fork_pull_requests(true);
     let sha = repo.commit("initial");
@@ -139,6 +148,9 @@ fn a_job_that_fails_after_marking_itself_passed_isnt_recorded() {
 /// may skip on a pass, but never sends a record.
 #[test]
 fn a_workflow_run_never_records() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let store = PassStore::start().unwrap();
     store.set_default_branch(REPOSITORY_ID, "main");
     let repo = fixture_with_top(

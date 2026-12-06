@@ -95,6 +95,8 @@ message WorkflowDefinition {
   string id = 1;
   string yaml = 2;
   repeated WorkflowCondition run_when = 3;
+  // The runner labels of the planner and the gate with `skip: planner`; empty for `ubuntu-latest`
+  repeated string planner_runs_on = 4;
 }
 
 message WorkflowCondition {
