@@ -11,6 +11,15 @@ Each release's section is its GitHub release notes.
   (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
   the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
   downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- A matrix runner written `${{ matrix.OS }}` or `${{ matrix['os'] }}`, or whose value is a list of labels, is resolved
+  per entry too, as GitHub resolves it. A runner group named by an expression with no `labels:`
+  (`group: ${{ vars.GROUP }}`) used to count as Linux: replay counted its runs as skipping and, with
+  `cigen_install: { job }`, the job took the Linux build. It now counts as a runner cigen can't resolve, so with
+  `inputs` under an install job it's a generate error. A matrix `exclude` or `include` now matches as GitHub's does,
+  leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out; an include that matches adds
+  only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
+- `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
+  how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
 - `cigen generate` warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`) when a job has an `actions/download-artifact` step and a
   job it needs, directly or through other jobs, checks its own pass in the job (`skip: in_job`, or a job the planner
   leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
@@ -35,6 +44,25 @@ Each release's section is its GitHub release notes.
 
 - The [quick start](https://cigen.dev/docs/quick-start/), the [setup guide](https://cigen.dev/docs/setup/) and the
   README now say to commit `.github/cigen/`, the scripts the generated steps run, with the workflows.
+- Each script `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`, `record.sh`,
+  `act-node.sh`) starts with `#!/bin/sh` and passes `shellcheck`, so a repository's shellcheck hook accepts them;
+  exclude the generated files from formatters ([set up](https://cigen.dev/docs/setup/)).
+
+### Config
+
+- The `kache` module's `remote` shares compiles through an S3-compatible bucket (S3, R2, MinIO), with keys from the
+  `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. Only `save_branch` writes: on GitHub, the job names the
+  `kache-write` environment (`write_environment`), whose secrets hold the write keys, only on a push to `save_branch`,
+  so pull requests, schedules, `pull_request_target` and `workflow_run` get the repository's read-only keys. On
+  CircleCI, every other branch reads only, and the bucket's policy is the only boundary. A fork's pull request gets
+  no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
+  `refs/heads/` prefix is refused.
+
+### Docs
+
+- Blog posts, comparisons and case studies on [cigen.dev](https://cigen.dev) are served as Markdown too (add `.md` to
+  a page's address), as docs pages already were, and `/llms.txt` lists them. The docs build now fails when a page has
+  no Markdown copy.
 
 ## 0.2.1
 
