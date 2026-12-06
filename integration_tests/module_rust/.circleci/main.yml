@@ -258,16 +258,34 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job app --modules-digest 6288f2ea3c4ae3b9 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/app.json")
+          hash=$(cigen hash --job app --modules-digest 339a004e74a42731 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/app.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/app"
           echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
           cd crates/app
-          rustup toolchain install
-          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
-          rustup target add wasm32-unknown-unknown
+          cigen_rust_install() {
+            rustup toolchain install &&
+            rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)" &&
+            rustup target add wasm32-unknown-unknown
+          }
+          cigen_rust_works() {
+            rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" rustc --version &&
+            rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo --version
+          }
+          if ! { cigen_rust_install && cigen_rust_works; }; then
+            echo "warning: the toolchain file's Rust didn't install whole; uninstalling it and installing it again" >&2
+            cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
+            if [ -n "$cigen_rust_toolchain" ]; then
+              rustup toolchain uninstall "$cigen_rust_toolchain" ||
+                rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+            fi
+            if ! { cigen_rust_install && cigen_rust_works; }; then
+              echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
+              exit 1
+            fi
+          fi
     - restore_cache:
         name: Restore cargo cache
         keys:
@@ -380,15 +398,34 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job clippy --modules-digest 06be4b894d6bf521 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/clippy.json")
+          hash=$(cigen hash --job clippy --modules-digest 2636e8a29dcb1039 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/clippy.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/clippy"
           echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
-          rustup toolchain install
-          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
-          rustup component add clippy
+          cigen_rust_install() {
+            rustup toolchain install &&
+            rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)" &&
+            rustup component add clippy
+          }
+          cigen_rust_works() {
+            rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" rustc --version &&
+            rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo --version &&
+            rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo-clippy --version
+          }
+          if ! { cigen_rust_install && cigen_rust_works; }; then
+            echo "warning: the toolchain file's Rust didn't install whole; uninstalling it and installing it again" >&2
+            cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
+            if [ -n "$cigen_rust_toolchain" ]; then
+              rustup toolchain uninstall "$cigen_rust_toolchain" ||
+                rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+            fi
+            if ! { cigen_rust_install && cigen_rust_works; }; then
+              echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
+              exit 1
+            fi
+          fi
     - restore_cache:
         name: Restore cargo cache
         keys:
@@ -501,15 +538,34 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job fmt --modules-digest 8acb5e367d550b6d --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/fmt.json")
+          hash=$(cigen hash --job fmt --modules-digest 69f3473367ee524b --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/fmt.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/fmt"
           echo "Hash: $hash"
     - run:
         name: Install Rust toolchain
         command: |
-          rustup toolchain install
-          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
-          rustup component add rustfmt
+          cigen_rust_install() {
+            rustup toolchain install &&
+            rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)" &&
+            rustup component add rustfmt
+          }
+          cigen_rust_works() {
+            rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" rustc --version &&
+            rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo --version &&
+            rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" rustfmt --version
+          }
+          if ! { cigen_rust_install && cigen_rust_works; }; then
+            echo "warning: the toolchain file's Rust didn't install whole; uninstalling it and installing it again" >&2
+            cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
+            if [ -n "$cigen_rust_toolchain" ]; then
+              rustup toolchain uninstall "$cigen_rust_toolchain" ||
+                rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"*
+            fi
+            if ! { cigen_rust_install && cigen_rust_works; }; then
+              echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
+              exit 1
+            fi
+          fi
     - run:
         command: cargo fmt --check
     - run:

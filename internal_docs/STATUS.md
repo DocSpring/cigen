@@ -352,7 +352,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     `playwright.config.*` and the lockfile to the job's inputs. `chrome` and `msedge` install the vendor's current
     stable globally, and apt's package versions aren't pinned: neither is in the hash.
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
-    targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
+    targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). The install
+    step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
+    partial toolchain on the runner image), it uninstalls the toolchain, installs it once more, and fails clearly if
+    that fails too. It adds
     every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
     `.cargo/config.toml` in `path` and each directory above it, and the same files at any depth under `path` (a nested
     workspace such as a fuzz crate reads its own), to the job's inputs. A floating toolchain (the default `stable`

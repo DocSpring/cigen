@@ -26,6 +26,10 @@ jobs:
 - `cache: false` leaves out the cargo cache, for jobs that don't build (a `cargo fmt --check` job).
 - Don't add `Cargo.lock`, `Cargo.toml` or the toolchain file to `inputs`: the module adds them. Declare the job's
   sources (`src/**`, `tests/**`).
+- Don't add a retry around the install: the install step already checks that `rustc`, `cargo` and the components'
+  tools run, and uninstalls and installs the toolchain once more when they don't (a partial toolchain on the runner
+  image). If a job fails with "still isn't installed whole after a second attempt", the runner image's toolchain is
+  broken.
 - Don't write `uses: Swatinem/rust-cache` or `dtolnay/rust-toolchain` steps beside the module; it adds the cache
   itself.
 
