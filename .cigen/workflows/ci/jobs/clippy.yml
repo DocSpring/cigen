@@ -1,5 +1,12 @@
 image: rust:latest
-inputs: "@rust"
+# `--all-targets` lints the tests too, under .clippy.toml's settings.
+inputs:
+  - "@rust"
+  - "@compiled"
+  - "tests/**/*.rs"
+  - ".clippy.toml"
+modules:
+  - rust
 
 steps:
   - run:
@@ -8,9 +15,6 @@ steps:
         set -e
         apt-get update
         apt-get install -y protobuf-compiler
-  - run:
-      name: Install clippy
-      command: rustup component add clippy
   - run:
       name: Clippy check
       command: cargo clippy --workspace --all-targets --all-features -- -D warnings

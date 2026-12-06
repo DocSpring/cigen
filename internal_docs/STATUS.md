@@ -425,8 +425,16 @@ What the code does today, checked against the code in December 2026. Where cigen
       uploads. The job must exist and share a workflow with the jobs that skip. Only a job whose every run is on the
       install job's platform takes it (`cigen::planning::install_job`, which `cigen plan --local` shares, with
       `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one; `${{ matrix.<key> }}` in a runner
-      is filled in per entry, a nested key included (`matrix.platform.runs-on`), and any other expression stays
-      unresolved (`src/schema/github_matrix.rs`). A job on another platform, or on a runner cigen can't resolve,
+      is filled in per entry, a nested key included (`matrix.platform.runs-on`), keys ignoring case or indexed
+      (`matrix['os']`), a list value becoming that many labels; a map value, a group named by an expression without
+      `labels:` (`src/schema/runner_os.rs` `labels`) and any other expression stay unresolved
+      (`src/schema/github_matrix.rs`). Matrix entries follow GitHub's `MatrixBuilder`: `exclude` and `include` match
+      leaf by leaf with the expression `==`, so a nested object matches partially, strings ignore case and values of
+      different kinds compare as numbers (`src/schema/github_matrix/compare.rs`); an include's keys that are the
+      matrix's dimensions (told by their text, ignoring case) filter, and a match adds only its other keys, never
+      writing over a dimension's value; an added key replaces one that is the same ignoring case and keeps that
+      key's casing, as GitHub's case-insensitive dictionaries do. Case is folded as .NET's `OrdinalIgnoreCase` folds it,
+      each character by its simple uppercase (the Kelvin sign and `k` stay apart; `ſ` is `S`). A job on another platform, or on a runner cigen can't resolve,
       neither needs the install job nor downloads `cigen-bin`, and with `inputs` it's a generate error naming its config
       id. When cigen can't tell the install job's own platform (an expression, or a matrix over several), only Linux
       jobs may have `inputs`.
@@ -524,7 +532,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Self-hosting**: `.github/workflows/` is generated from `.cigen/` (`cargo run -- generate`). Because cigen's own CI
   tests the commit under review, its config sets `cigen_install: { job: build_cigen }`: that job builds cigen and the
   provider binaries from source and uploads them as `cigen-bin`. Other repos use the release install step. The `ci`
-  workflow has `skip: planner` (`.cigen/workflows/ci.yml`): `cigen_plan` waits for `build_cigen` and plans `fmt`,
+  workflow has `skip: planner` (`.cigen/workflows/ci.yml`): `cigen_plan` waits for `build_cigen` and plans `lint`,
   `clippy` and `test`, and `cigen_gate` should be the branch's one required check. The `windows` job runs on every
   commit without waiting for `build_cigen`, whose Linux build it couldn't run. The docs workflow's `ci_gate` waits
   for the `cigen_gate` check, since `test` can now be skipped.
@@ -921,9 +929,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
 10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs the cigen release its Dockerfile's
-    `CIGEN_VERSION` names (0.2.0) with `install.sh`. With act's default image, jobs in a
+    `CIGEN_VERSION` names (0.2.1) with `install.sh`. With act's default image, jobs in a
     `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
-    because the runner provides Node to container jobs.
+    because the runner provides Node to container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
+    user, which can't write act's root-owned copy of the workspace, so `cigen_plan`'s artifact download fails too.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).
 12. Resolved (PR #15): the GitHub provider dropped steps that use a command and ignored `services` and the top-level
@@ -1102,6 +1111,11 @@ What the code does today, checked against the code in December 2026. Where cigen
 44. A local Docker action is hashed by its files, not by the image they name: a Dockerfile `FROM` without a digest, or
     `image: docker://x:tag`, can start running a new image with no change to the hash, as a moving ref can for a remote
     action (39). Pin the image by digest to make an upgrade change the hash.
+45. Resolved (PR #133): cigen's own CI missed inputs its jobs read, so each of these would have skipped with the file
+    changed. `clippy` (`--all-targets`) didn't hash the tests or `.clippy.toml`. `test` didn't hash what `include_str!`
+    compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
+    fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
+    each input group in a copy of the repository and checks the job's hash changes.
 
 ## Next
 

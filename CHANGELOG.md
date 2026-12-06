@@ -11,6 +11,13 @@ Each release's section is its GitHub release notes.
   (`git status --porcelain`, `git ls-files --others --exclude-standard`) no longer fails on cigen's own state, whether
   the job hashes its inputs or not. With `cigen_install: { job }`, jobs run `.github/cigen/prepare.sh` to put the
   downloaded cigen on `PATH`, a shared file like `install.sh`, which `cigen generate` now writes too.
+- A matrix runner written `${{ matrix.OS }}` or `${{ matrix['os'] }}`, or whose value is a list of labels, is resolved
+  per entry too, as GitHub resolves it. A runner group named by an expression with no `labels:`
+  (`group: ${{ vars.GROUP }}`) used to count as Linux: replay counted its runs as skipping and, with
+  `cigen_install: { job }`, the job took the Linux build. It now counts as a runner cigen can't resolve, so with
+  `inputs` under an install job it's a generate error. A matrix `exclude` or `include` now matches as GitHub's does,
+  leaf by leaf and ignoring case, so replay no longer counts entries GitHub leaves out; an include that matches adds
+  only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
 - `planner: { runs_on }`, at the top level or on a workflow, runs a `skip: planner` workflow's planner and gate on
@@ -38,6 +45,12 @@ Each release's section is its GitHub release notes.
   CircleCI, every other branch reads only, and the bucket's policy is the only boundary. A fork's pull request gets
   no keys and compiles cold, and a change to the remote reruns the job. `save_branch` must be a branch name: a
   `refs/heads/` prefix is refused.
+
+### Docs
+
+- Blog posts, comparisons and case studies on [cigen.dev](https://cigen.dev) are served as Markdown too (add `.md` to
+  a page's address), as docs pages already were, and `/llms.txt` lists them. The docs build now fails when a page has
+  no Markdown copy.
 
 ## 0.2.1
 
