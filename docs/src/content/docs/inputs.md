@@ -204,7 +204,8 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   as the shell will (continued lines joined; on CircleCI, `\<<` as `<<`; a template such as
   `<< pipeline.parameters.x >>` as a variable). The grammar is an allow-list: plain commands and literal words, single
   quotes, double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and defaults that only read
-  (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, subshells, output redirections, `set` with
+  (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move or as
+  an argument (`test ! -f x`), subshells, output redirections, `set` with
   `-e`, `-u`, `-x`, `-v` or `-o pipefail`, `exit`, and `cd`, `pushd` and `popd` with literal arguments. Loops, `case`,
   `{ }` groups, functions and a list sent to the background are read too, but only when nothing inside them changes
   directory or sets an option. A write to `$GITHUB_ENV` or `$BASH_ENV` is read only as
