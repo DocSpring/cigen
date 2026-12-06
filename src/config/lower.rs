@@ -147,6 +147,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     errors.extend(check_pass_store(&config, document));
+    merge_after(&mut config.jobs);
     let errors: Vec<ConfigError> = errors
         .into_iter()
         .map(|error| locate(error, document))
@@ -246,10 +247,23 @@ fn resolve_sibling_needs(jobs: &mut BTreeMap<String, Job>, broken: &BTreeSet<Str
         let Some((dir, _)) = id.rsplit_once('/') else {
             continue;
         };
-        for need in &mut job.needs {
+        for need in job.needs.iter_mut().chain(job.after.iter_mut()) {
             let sibling = format!("{dir}/{need}");
             if !ids.contains(need) && ids.contains(&sibling) {
                 *need = sibling;
+            }
+        }
+    }
+}
+
+/// Adds each job's `after` to its `needs`, once checked: an `after` job is waited for, generated
+/// and hashed exactly like a need. Only the planner's closure, and the checks that the job
+/// consumes nothing from it, read `after` on its own.
+fn merge_after(jobs: &mut BTreeMap<String, Job>) {
+    for job in jobs.values_mut() {
+        for after in &job.after {
+            if !job.needs.contains(after) {
+                job.needs.push(after.clone());
             }
         }
     }

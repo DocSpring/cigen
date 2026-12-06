@@ -76,6 +76,12 @@ pub struct GithubPlanArgs {
     #[arg(long = "needs", value_name = "JOB=NEED")]
     pub needs: Vec<String>,
 
+    /// An order-only edge: `<job>=<a job in its after>` (with `--github-decide`, also given as
+    /// `--needs`; with `--circleci-continue`, also in the job's `requires`). The job consumes
+    /// nothing from it, so it may skip while the job runs.
+    #[arg(long = "after", value_name = "JOB=AFTER")]
+    pub after: Vec<String>,
+
     /// `github.run_attempt`: above 1 ("re-run all jobs"), every job runs
     #[arg(long = "run-attempt", default_value = "1")]
     pub run_attempt: String,
@@ -102,6 +108,7 @@ impl GithubPlanArgs {
             (!self.hits.is_empty(), "--hit"),
             (!self.always.is_empty(), "--always"),
             (!self.needs.is_empty(), "--needs"),
+            (!self.after.is_empty(), "--after"),
             (self.run_attempt != "1", "--run-attempt"),
             (!self.force.is_empty(), "--force"),
             (!self.event.is_empty(), "--event"),
@@ -169,25 +176,31 @@ fn hashes(
         println!("::warning title=cigen plan::{reason}");
         return Ok(jobs
             .into_iter()
-            .map(|(name, _, _)| (format!("hash_{name}"), super::plan::unplanned()))
+            .map(|(name, _, _)| (format!("hash_{name}"), super::unplanned::value(None)))
             .collect());
     }
-    let mut hashes = job_hashes(
+    let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(
         base_dir,
         config,
         &requests,
         &cigen::hashing::PipelineValues::default(),
-    )
-    .unwrap_or_else(|error| {
-        println!(
-            "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
-        );
-        Vec::new()
-    })
-    .into_iter();
+    ) {
+        Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
+        Ok(hashes) => bail!(
+            "cigen plan hashed {} jobs of {}: this is a cigen bug, please report it",
+            hashes.len(),
+            jobs.len()
+        ),
+        Err(error) => {
+            println!(
+                "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
+            );
+            jobs.iter().map(|_| None).collect::<Vec<_>>()
+        }
+    };
     let mut outputs = Vec::new();
-    for (name, id, _) in jobs {
-        let hash = match hashes.next() {
+    for ((name, id, _), hash) in jobs.into_iter().zip(hashes) {
+        let hash = match hash {
             Some(Ok(job_hash)) => {
                 // The releases the plan hashed, which the job then hashes and installs too.
                 if !job_hash.node_releases.is_empty() {
@@ -216,9 +229,9 @@ fn hashes(
                 println!(
                     "::warning title=cigen plan::can't hash job `{id}`, so it runs: {error:#}"
                 );
-                super::plan::unplanned()
+                super::unplanned::value(Some(super::unplanned::Reason::CantHash))
             }
-            None => super::plan::unplanned(),
+            None => super::unplanned::value(Some(super::unplanned::Reason::ConfigDidntLoad)),
         };
         outputs.push((format!("hash_{name}"), hash));
     }
@@ -265,6 +278,17 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
     }
     for (job, need) in edges(&args.needs)? {
         lookups.needs.entry(job).or_default().insert(need);
+    }
+    for (job, after) in edges(&args.after)? {
+        // An order-only edge is an edge first: one that isn't would be a generation bug.
+        if !lookups
+            .needs
+            .get(&job)
+            .is_some_and(|needs| needs.contains(&after))
+        {
+            bail!("`--after {job}={after}` isn't also given as `--needs {job}={after}`");
+        }
+        lookups.after.insert((job, after));
     }
     Ok(lookups)
 }

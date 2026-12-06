@@ -29,6 +29,9 @@ const HASH_OUTPUT: &str = "cigen_hash";
 /// succeeded. A job with job-level `continue-on-error` that fails reports `success` to the jobs
 /// that need it, so the gate records a pass only when this output is `true`.
 pub(crate) const PASSED: &str = "cigen_passed";
+/// A planned job's output that's `true` when it ran with no plan from the planner (it failed,
+/// was cancelled, timed out, didn't run or wrote nothing), for the gate to warn.
+const UNPLANNED: &str = "cigen_unplanned";
 
 /// The gate's job id: `cigen_gate`, or `cigen_gate_<workflow>` when `several_planned`, so two
 /// workflows' gates never report check runs of the same name.
@@ -167,7 +170,8 @@ impl<'a> Planning<'a> {
     }
 
     /// Makes a rendered job a planned one: it waits for the planner, runs unless the plan is
-    /// `skip`, and outputs the hash it computed for the gate to record, and whether it passed.
+    /// `skip`, and outputs the hash it computed for the gate to record, whether it passed, and
+    /// whether it ran without a plan.
     pub(crate) fn plan(&self, job: &'a JobDefinition, job_map: &mut Mapping) -> Result<()> {
         let plan = format!("needs.{PLAN_JOB}.outputs.plan_{} != 'skip'", job.id);
         self.set_condition(job, job_map, Some(plan))?;
@@ -185,7 +189,7 @@ impl<'a> Planning<'a> {
         let Value::Mapping(outputs) = outputs else {
             bail!("job '{}': `outputs` must be a mapping", job.id);
         };
-        for output in [HASH_OUTPUT, PASSED] {
+        for output in [HASH_OUTPUT, PASSED, UNPLANNED] {
             if outputs.contains_key(output) {
                 bail!(
                     "job '{}' has an output named `{output}`, which cigen sets in a workflow with `skip: planner`: rename it",
@@ -200,6 +204,15 @@ impl<'a> Planning<'a> {
         outputs.insert(
             PASSED.into(),
             Value::String(format!("${{{{ steps.{PASSED}.outputs.{PASSED} }}}}")),
+        );
+        // The planner writes `run` or `skip` for every planned job, so a job that runs with
+        // neither had no plan.
+        outputs.insert(
+            UNPLANNED.into(),
+            Value::String(format!(
+                "${{{{ needs.{PLAN_JOB}.outputs.plan_{} == '' && 'true' || '' }}}}",
+                job.id
+            )),
         );
         Ok(())
     }

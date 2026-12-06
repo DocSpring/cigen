@@ -247,3 +247,44 @@ fn a_matrix_job_says_each_entry_is_hashed_and_shows_an_entrys_hash() {
     );
     assert!(!text.contains("each entry is hashed in"), "{text}");
 }
+
+/// A job in `after` is hashed like a need, and listed as its own kind: the job consumes nothing
+/// from it, so a planned run may skip it while the job runs.
+#[test]
+fn explain_lists_after_jobs_apart_from_needs() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+         shard:\n        inputs: ['tests/**']\n        steps:\n          - run: ./t\n      \
+         e2e:\n        inputs: ['e2e/**']\n        steps:\n          - run: ./e\n      \
+         build:\n        needs: [e2e]\n        after: [shard]\n        inputs: ['src/**']\n        \
+         steps:\n          - run: ./b\n",
+    )
+    .write("tests/t", "t\n")
+    .write("e2e/e", "e\n")
+    .write("src/b", "b\n");
+    repo.commit("initial");
+    let text = run(&repo, &["explain", "build"]);
+    let needs = text
+        .find("Needs (each job's own hash):\n  e2e ")
+        .expect(&text);
+    let after = text
+        .find(
+            "After (hashed like needs; build consumes nothing from them, so a planned run may \
+             skip one while build runs):\n  shard ",
+        )
+        .expect(&text);
+    assert!(needs < after, "{text}");
+    assert!(!text[needs..after].contains("shard"), "{text}");
+
+    let json: Value =
+        serde_json::from_str(&run(&repo, &["explain", "build", "--format", "json"])).unwrap();
+    let needs = json["needs"].as_array().unwrap();
+    let after: Vec<_> = needs
+        .iter()
+        .filter(|need| need["after"] == json!(true))
+        .collect();
+    assert_eq!(after.len(), 1, "{json}");
+    assert_eq!(after[0]["job"], "shard");
+}

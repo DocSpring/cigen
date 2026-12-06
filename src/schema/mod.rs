@@ -18,6 +18,7 @@ mod platform;
 mod runner_os;
 mod step;
 mod step_parse;
+mod vendor_labels;
 mod workflow;
 
 pub use command::{CommandDefinition, CommandParameter};

@@ -95,9 +95,19 @@ fn render(job: &JobHash) -> String {
         push_pattern(&mut out, "  ", &pattern, &format!("{}, ", derived.reason));
     }
 
-    if !job.needs.is_empty() {
+    if job.needs.iter().any(|need| !need.after) {
         out.push_str("\nNeeds (each job's own hash):\n");
-        for need in &job.needs {
+        for need in job.needs.iter().filter(|need| !need.after) {
+            out.push_str(&format!("  {} {}\n", need.job, need.hash));
+        }
+    }
+    if job.needs.iter().any(|need| need.after) {
+        out.push_str(&format!(
+            "\nAfter (hashed like needs; {} consumes nothing from them, so a planned run may skip \
+             one while {} runs):\n",
+            job.job, job.job
+        ));
+        for need in job.needs.iter().filter(|need| need.after) {
             out.push_str(&format!("  {} {}\n", need.job, need.hash));
         }
     }

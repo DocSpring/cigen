@@ -125,6 +125,14 @@ pub struct JobTotals {
     /// Runs without a skip flow
     #[serde(skip)]
     pub always_ran: u64,
+    /// Under the planner, jobs that need this one and ran at a commit where it had passed, so it
+    /// ran too: a skipped job gets no runner, and leaves nothing for a job that consumes from it
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub ran_for: BTreeSet<String>,
+    /// Under the planner, jobs that have this one in their `after` and ran at a commit where it
+    /// skipped: they consume nothing from it, so it didn't have to run with them
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub skipped_while: BTreeSet<String>,
     /// Runs per push, when that isn't one: the entries of a GitHub `strategy.matrix`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entries: Option<u64>,

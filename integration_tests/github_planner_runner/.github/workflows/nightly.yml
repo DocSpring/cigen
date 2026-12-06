@@ -91,6 +91,7 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_audit == '' && 'true' || '' }}
   cigen_gate_nightly:
     needs:
     - audit
@@ -99,6 +100,14 @@ jobs:
     - self-hosted
     - linux
     steps:
+    - name: Warn if the planner made no plan
+      if: ${{ contains(needs.*.outputs.cigen_unplanned, 'true') }}
+      continue-on-error: true
+      run: |
+        echo "::warning title=Skipping was off::cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back."
+        echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
+        echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
+      shell: bash
     - name: Record audit
       if: needs.audit.result == 'success' && needs.audit.outputs.cigen_passed == 'true' && needs.audit.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:

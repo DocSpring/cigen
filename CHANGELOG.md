@@ -27,25 +27,37 @@ Each release's section is its GitHub release notes.
   Linux job's, which could skip a changed job), an expression, a container image and a `planner:` no workflow uses, and
   the planner plans every job to run on a runner whose `RUNNER_OS` isn't Linux or whose workspace ignores case.
   Configs without it generate exactly as before.
+- A job the planner didn't plan says why: `cigen hash --expect` given the planner's `unplanned-…` value prints a
+  notice with the planner's reason (it couldn't hash the job, or the config didn't load), where it printed a warning that called the difference a
+  cigen bug or blamed a moved image tag.
+- A job's `after:` lists jobs that must succeed first but give it nothing it uses: no outputs, artifacts, caches or
+  workspace. They're generated and hashed like `needs`, but under the planner (`skip: planner`, and skipping CircleCI
+  pipelines) a job that runs no longer makes a passed job in its `after` run too: a frontend build that needs its e2e
+  tests and runs after the unit-test shards no longer reruns the shards when only the e2e tests changed. The commands
+  `cigen generate` and `cigen validate`, and `cigen plan` for GitHub workflows, refuse an `after` job the dependent
+  can be seen to take something from (`after_consumed`: a `needs.<job>` read; an artifact download or a cache
+  restore that could find what it, or a job upstream of it, uploads or saves; the `cigen_install` job; or on CircleCI
+  an attached workspace it persists), and say to move it to `needs`. On CircleCI, `generate` and `validate` also
+  refuse an approval upstream of an `after` job that the dependent doesn't need itself (`after_approval`), which
+  would be left out with it and let the dependent run unapproved; an approval in `after` itself still holds the job
+  back. The command `cigen explain` lists `after` jobs apart from needs, the plan says why one skipped while its
+  dependent ran, and `cigen replay` lets a job in a running job's `after` skip, and lists each job that ran for a job
+  that needs it (`ran_for`) and each that skipped while a job with it in its `after` ran (`skipped_while`).
+- When the planner fails, is cancelled, times out or never runs, `cigen_gate` warns that skipping was off for the run,
+  with a `::warning::` annotation and a note in the run's summary. The plan skips no job, and the gate still passes or
+  fails on the jobs' results alone, but a broken planner no longer goes unnoticed. On CircleCI, the setup job prints a
+  warning when `cigen plan` fails and the pipeline continues with every job.
 - `cigen generate` warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`) when a job has an `actions/download-artifact` step and a
   job it needs, directly or through other jobs, checks its own pass in the job (`skip: in_job`, or a job the planner
   leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
   it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
   unseen.
-
-### Commands
-
-- `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
-  ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
-  counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
-  replay leaves out for its `if:`, which the planner plans whatever that `if:` says about the push: replay takes such a job as never running, so
-  never passing, and the planner runs it and its needs on every push. Replay estimates for planner workflows drop to
-  match.
-- `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
-  holds on every push (`github.event_name != 'pull_request'`, `!github.event.pull_request.head.repo.fork`). Before, it
-  left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell (`github.actor`,
-  a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is read per instance,
-  with the instance's values filled in.
+- Depot's runner labels name their platform, in `cigen generate`, the planner and `cigen replay`: `depot-windows-*` is
+  Windows and `depot-macos-*` an Arm Mac (both used to count as Linux, so a Windows run could count as skippable), and
+  `depot-ubuntu-*-arm` with a size (`-arm-16`) is Arm. A job's `image: depot-ubuntu-24.04` is now `runs-on`; it used
+  to become a container image. A `depot-` label Depot doesn't document is a runner cigen can't resolve.
+- The lines that add cigen's state to `.git/info/exclude` are shorter (387 bytes, from 603), so a job that carries
+  them inline grows less, and an entry already on a line ending in CRLF counts, so a rerun no longer adds it again.
 
 ### Install
 
@@ -54,6 +66,20 @@ Each release's section is its GitHub release notes.
 - Each script `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`, `record.sh`,
   `act-node.sh`) starts with `#!/bin/sh` and passes `shellcheck`, so a repository's shellcheck hook accepts them;
   exclude the generated files from formatters ([set up](https://cigen.dev/docs/setup/)).
+
+### Commands
+
+- `cigen replay` models each workflow's own skip mode. In a `skip: planner` workflow a job that passed before counts as
+  ran when a job that needs it runs, or one the planner leaves out needs it, as the planner runs it; before, replay
+  counted it as skipped, as under `skip: in_job`. That holds for jobs in a subdirectory or a stage, and for a job
+  replay leaves out for its `if:`, which the planner plans whatever that `if:` says about the push: replay takes such
+  a job as never running, so never passing, and the planner runs it and its needs on every push. Replay estimates for
+  planner workflows drop to match.
+- `cigen replay` reads a job's `if:` as GitHub would on a push to the replayed branch, and counts a job whose condition
+  holds on every push (`github.event_name != 'pull_request'`, `!github.event.pull_request.head.repo.fork`). Before, it
+  left out every job with an `if:`. One that's false on a push, or that depends on what replay can't tell
+  (`github.actor`, a job's outputs, `vars`), is still left out and listed with why. A cigen `matrix:` job's `if:` is
+  read per instance, with the instance's values filled in.
 
 ### Config
 

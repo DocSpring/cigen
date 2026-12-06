@@ -21,8 +21,8 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    runner, adds them to the repository's `.git/info/exclude`, so a step that fails on untracked files
    (`git status --porcelain`, `git ls-files --others --exclude-standard`) doesn't see them, in a job that hashes its
    inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
-   `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. A read-only `info/exclude` gets a warning,
-   not a failed step.
+   `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. An entry already there counts, even on a
+   line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step.
 2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
@@ -159,6 +159,9 @@ cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows
 runner's labels); any other runner, a named runner group without `labels:` included, counts as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
+Depot's runner labels read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as `ubuntu-24.04-arm`,
+`depot-windows-2025` as Windows x64, and `depot-macos-15` as an Arm Mac. Only the labels Depot documents are read; any
+other `depot-` label (`depot-macos-13`, `depot-ubuntu-24.04-gpu`) is a runner cigen can't resolve.
 A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the install
 job's own platform (its runner is an expression, or a matrix over several), only Linux jobs may take its build:
 `cigen generate` refuses `inputs` on any other job.
@@ -196,7 +199,8 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   the hash each job's own `cigen hash --job` gives). It looks each hash up with a lookup-only `actions/cache/restore`
   under `cigen/1/0/<job>/<hash>`, then writes `run` or `skip` for every job at once (`cigen plan --github-decide`), with
   the reasons in the step summary. A job that a running job needs runs too, since a skipped job leaves no outputs or
-  artifacts behind. "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
+  artifacts behind, unless it's in the running job's [`after`](/docs/jobs/#after), which takes nothing from it.
+  "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
   code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
   `on:`.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow. It fails when any
@@ -214,7 +218,8 @@ Each planned job runs unless its plan is exactly `skip`, after the jobs it needs
 `if:` still applies, added to the generated condition. A job after a planned one that the planner leaves out (it needs
 a planned job, directly or through other jobs) gets the same condition without the plan, so it still runs when the
 planner fails: GitHub would otherwise skip every job that depends, however indirectly, on a job that failed. It hashes itself with `--expect <the planner's hash>`, so a
-difference prints a warning annotation (a cigen bug); it records under its own hash either way.
+difference prints a warning annotation (a cigen bug); it records under its own hash either way. A job the planner
+couldn't hash runs, and prints a notice saying so in place of the warning.
 
 **Make `cigen_gate` the only required check.** A job the planner skips shows as skipped, and while GitHub counts a
 skipped required check as passing, other tools that read check runs may not, and a job that didn't run proves nothing
@@ -283,7 +288,10 @@ planned workflow waits for its planner before any job starts. On a busy organiza
 every run, unless the planner runs elsewhere: a larger, third-party or self-hosted runner.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
-never starts leaves its outputs empty, and every job runs, while the gate still checks them. (A planner that times out
+never starts leaves its outputs empty, and every job runs, while the gate still checks them. The gate then warns that
+skipping was off for the run, with a `::warning::` annotation and a note in the run's summary, so a broken planner
+doesn't go unnoticed; the warning never fails the check, which still judges the jobs alone. On CircleCI, a `cigen plan`
+that fails in the setup job continues with every job and prints a warning there. (A planner that times out
 ends `cancelled`, which makes GitHub mark the whole run failed, though the gate passes once every job has.) A run cancelled while the
 planner runs is cancelled whole, and the gate fails.
 

@@ -17,6 +17,7 @@ pub fn github_workflows(
     let mut config = config.clone();
     crate::orchestrator::expand_instances(&mut config)?;
     crate::modules::expand_jobs(&mut config, "github", project_root)?;
+    crate::orchestrator::after_checks::check(&config, "github")?;
     let schema = crate::orchestrator::config_to_proto(&config, "github", config_file);
     let mut workflows: BTreeMap<String, Vec<JobDefinition>> = BTreeMap::new();
     for job in schema.jobs {
