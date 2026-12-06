@@ -58,6 +58,9 @@ pub(crate) fn build_jobs_mapping(
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
     if let Some(planning) = &planning {
+        for (name, job) in planning.behind_jobs(context)? {
+            mapping.insert(name.into(), Value::Mapping(job));
+        }
         mapping.insert(
             planning.gate_name().into(),
             Value::Mapping(planning.gate_job(context)?),

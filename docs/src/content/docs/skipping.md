@@ -219,7 +219,12 @@ own hash step has it.
 Each planned job runs unless its plan is exactly `skip`, after the jobs it needs passed or were planned away. Its own
 `if:` still applies, added to the generated condition. A job after a planned one that the planner leaves out (it needs
 a planned job, directly or through other jobs) gets the same condition without the plan, so it still runs when the
-planner fails: GitHub would otherwise skip every job that depends, however indirectly, on a job that failed. It hashes itself with `--expect <the planner's hash>`, so a
+planner fails: GitHub would otherwise skip every job that depends, however indirectly, on a job that failed. That
+condition reads only the jobs it needs, as GitHub's `needs` does, so behind a need whose `if:` runs it after a failure
+(`always()`, `!cancelled()`) it also waits for a job cigen adds, `cigen_behind_<need>`. That job waits for every job
+the need waits for, runs only when one of them failed or was cancelled, and then fails, so a failure anywhere behind
+the job still skips it, as GitHub's own rule would. On a green run it's skipped and takes no runner. It doesn't wait
+for the planner, so a failed planner still runs every job. It hashes itself with `--expect <the planner's hash>`, so a
 difference prints a warning annotation (a cigen bug); it records under its own hash either way. A job the planner
 couldn't hash runs, and prints a notice saying so in place of the warning.
 

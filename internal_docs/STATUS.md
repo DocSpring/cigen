@@ -156,7 +156,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner, a left-out `always()` job whose needs the plan skipped records nothing in the job either (a plan skip reads
   as `skipped`): it loses its in-job skip, never a false one. A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
-  skipped a need. Each instance of a
+  skipped a need. Those clauses read only direct needs, so for each need whose `if:` decides for itself the job also
+  needs a generated `cigen_behind_<need>` job and checks it was skipped (`planner/behind.rs`, #272): such a need can
+  succeed after a failure behind it, and GitHub's `needs` context shows only direct needs. The check job needs every
+  job behind the need (never `cigen_plan`, so a failed planner still runs everything), runs only when one of them
+  failed or was cancelled, and fails; a plan-skipped job reads `skipped` and passes. One job per need keeps the `needs`
+  and `if` after it short however wide the workflow. Each instance of a
   cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
   job resolve a floating Rust channel separately, so a release between the two (or a fetch only one of them could
   make) gives the job a different hash: it warns (`--expect`), runs, and records under its own hash. (PR #90.)
@@ -834,6 +839,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   days), workspaces (layers from upstream jobs, none from a job that failed first), setup workflows that continue once
   with checked parameters, and `finish`. `tests/mockci_circleci_strict.rs`:
   what it refuses, including paths that would reach the host and `.Environment` names CircleCI wouldn't render.
+- `tests/mockci_circleci_oidc.rs` and `crates/passstore/tests/circleci.rs`: mockci's `circleci run oidc get --v3`
+  against the reference store, the first step toward pass stores on CircleCI (cigen doesn't use one there yet; see
+  DIRECTION's "Pass stores on CircleCI"). `main`'s job records a trusted pass that a branch reads; a branch's record,
+  whatever its body says, goes to its own scope, so `main` at the same commit has no pass; only a checkout and a config
+  both from the default branch are trusted (not `main` checked out under a branch's config); a token whose checkout or
+  config comes from another repository (a fork build, even from the fork's `main`), another organization, or a project
+  the store doesn't serve is refused, and a job rerun with SSH may read but not record; nothing is trusted until the
+  project's default branch is set; projects, and a project and a GitHub repository, never share passes; a job's
+  `environment:` can't change its claims; a job's token ends with it; a fork build gets no token and no project
+  variables; and the command refuses claims other than `aud`, versions other than V3 and `--aud` with `--claims`, and
+  defaults the audience to the organization's id.
 - `tests/mockci_circleci_parallelism.rs`: a job with `parallelism` runs every step in each container, with its own
   `CIRCLE_NODE_INDEX` and `/tmp`; one failed container fails the job and blocks what requires it; a `save_cache` that
   fails partway stores nothing.
