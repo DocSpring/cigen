@@ -9,3 +9,6 @@ steps:
   - run:
       name: Workflows
       command: sh scripts/tool actionlint
+  - run:
+      name: Changelog
+      command: sh scripts/changelog check

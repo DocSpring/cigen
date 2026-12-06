@@ -59,6 +59,9 @@ fn tests_ran(run: &RunReport) -> bool {
 
 #[test]
 fn a_job_with_a_background_step_runs_waits_and_skips_on_a_rerun() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     for skip in [IN_JOB, PLANNER] {
         let repo = repo(skip, SERVER);
         let mut sim = simulator(&repo);

@@ -62,14 +62,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run). The GitHub provider generates the planner for a workflow with `skip: planner`
-  (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest`; its run steps and the gate's say
+  (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest` unless `planner: { runs_on }` says otherwise; its run steps and the gate's say
   `shell: bash`, so a workflow's `defaults.run.shell` can't change them) hashes the planned jobs, looks each
   up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
   each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
   `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
   condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
-  and `cigen_gate` (on `ubuntu-latest`, `if: always()`, needing every job but `cigen_plan`) fails on
+  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job but `cigen_plan`) fails on
   `cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')` (a cancel turns jobs
   that hadn't started into `cancelled`, as observed on GitHub), and records and saves the pass of each planned job
   that succeeded and output `cigen_passed=true` (a failed job with job-level `continue-on-error` reports `success`),
@@ -80,7 +80,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   (cigen-dev/gate-warning-probe runs 47586567789 and 47586566770: an empty output is left out of `needs.*.outputs`);
   the timeout and never-ran cases are mockci's. CircleCI's setup job prints a warning when
   `cigen plan --circleci-continue` fails and it continues with every job. With several planned workflows each gate is
-  `cigen_gate_<workflow>`. The gate saves rather
+  `cigen_gate_<workflow>`. The planner and the gate run on `ubuntu-latest`, or on the runner a workflow's
+  `planner: { runs_on }` names, else the top-level one's (`src/config/planner_runner.rs` refuses a label that names macOS
+  or Windows anywhere, expressions and container images, and a `planner:` nothing uses). The planner must be Linux on a
+  case-sensitive filesystem: one that sees fewer files than a job (a case-insensitive checkout) could skip a changed
+  job, so `cigen plan --github-hashes` on a runner whose `RUNNER_OS` isn't Linux, or whose workspace folds case (it
+  writes a probe file and looks it up in other case), warns and gives every job a hash no pass has
+  (`plan_github/linux_only.rs`). The gate saves rather
   than the jobs because the Actions cache's version hashes the compression method (zstd or gzip, by what the runner
   has), so a marker saved from a container without zstd would never match the planner's lookup. The planner leaves out,
   and always runs, jobs with `skip: in_job`, jobs with no inputs or with a need that has none, directly or through other jobs, jobs that run GitHub's own matrix, jobs whose checkout
@@ -179,24 +185,26 @@ What the code does today, checked against the code in December 2026. Where cigen
   still counts as waited on, so it never leaves while the job runs: `plan_circleci/after_tests.rs`), and the local plan
   (`src/planning/local.rs`) skips those edges, each saying why ("`x` is in `y`'s `after`: `y` consumes nothing from
   it"). `cigen explain` lists them apart from needs, and their `NeededJob` carries `after: true`, which is hashed
-  (moving a job between the lists reruns the dependent once). After matrix instances and modules are expanded for each
-  provider, `src/orchestrator/after_checks.rs` refuses an edge (`after_consumed`, in `generate`, `plan` and `validate`)
-  across which it sees consumption: a `needs` context read naming the job, or one it can't tie to a job, anywhere in the
-  dependent's config but its other provider's block; a download against an upload (by name, `pattern` matching any) or
-  `artifacts:`, in the `after` job or any job upstream of it the dependent doesn't need through a consuming need of its
-  own (`producers`: they skip with it); a restore key or `restore-keys` prefix that could find a saved key
-  (`after_checks/keys.rs`: text,
-  expressions compared as written, unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails
-  on a miss or whose `cache-hit` is read when the `after` job saves any cache; the `cigen_install` job; and on
-  CircleCI `attach_workspace` against a `persist_to_workspace` in the `after` job or upstream of it (also among
-  `producers`). On CircleCI it also refuses (`after_approval`) an approval among the `after` job's `producers`: the
-  continue plan would drop it with the `after` job, and the dependent would run unapproved. On CircleCI only, an
-  approval in an `after` counts as running with its job in that walk, since the plan keeps it. As a backstop for a
-  config generate would refuse (stale or edited by hand), the continue plan keeps every approval upstream of a staying
-  job's leaving `requires` (through staying jobs too), and adds it to that job's `requires`
-  (`plan_circleci/approvals.rs`, `rewrite::add_requires`).
-  Consumption it can't see (a reusable workflow's steps, an action's own cache or downloads, the API) is documented
-  in `jobs.md`.
+  (moving a job between the lists reruns the dependent once). On GitHub, a job the planner leaves out that follows a
+  planned job gets the planned jobs' condition without the plan (`planner/mod.rs` `guard`), and waits for `cigen_plan`
+  whenever that condition reads a planned need's plan: GitHub's `needs` context holds only a job's own needs, so the
+  clause would read nothing and the job would never run when its `after` job skipped (`tests/after_left_out.rs`;
+  `tests/generated_needs_references.rs` checks every generated workflow for references to jobs not needed). After matrix
+  instances and modules are expanded for each provider, `src/orchestrator/after_checks.rs` refuses an edge
+  (`after_consumed`, in `generate`, `plan` and `validate`) across which it sees consumption: a `needs` context read
+  naming the job, or one it can't tie to a job, anywhere in the dependent's config but its other provider's block; a
+  download against an upload (by name, `pattern` matching any) or `artifacts:`, in the `after` job or any job upstream
+  of it the dependent doesn't need through a consuming need of its own (`producers`: they skip with it); a restore key
+  or `restore-keys` prefix that could find a saved key (`after_checks/keys.rs`: text, expressions compared as written,
+  unknowns count as matches; CircleCI keys are all prefixes), or a restore that fails on a miss or whose `cache-hit` is
+  read when the `after` job saves any cache; the `cigen_install` job; and on CircleCI `attach_workspace` against a
+  `persist_to_workspace` in the `after` job or upstream of it (also among `producers`). On CircleCI it also refuses
+  (`after_approval`) an approval among the `after` job's `producers`: the continue plan would drop it with the `after`
+  job, and the dependent would run unapproved. On CircleCI only, an approval in an `after` counts as running with its
+  job in that walk, since the plan keeps it. As a backstop for a config generate would refuse (stale or edited by hand),
+  the continue plan keeps every approval upstream of a staying job's leaving `requires` (through staying jobs too), and
+  adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). Consumption it can't see (a
+  reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
   `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
@@ -573,7 +581,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   each holding `cigen` and both providers (`.exe` on Windows, where protoc comes from its pinned win64 archive) with
   a `.sha256` beside it, installs each native build with `install.sh` (under Git Bash on Windows) and generates a
   fixture with it, then publishes a release whose notes are the version's
-  section of `CHANGELOG.md`, and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
+  section of `CHANGELOG.md` (which `sh scripts/changelog assemble` writes from the fragments in `changelog.d/`;
+  the `lint` job's `scripts/changelog check` refuses an `## Unreleased` section and a malformed fragment), and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
   only. `install.sh` (POSIX sh) installs the latest release or a given version into `~/.local/bin` after checking
   the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
   (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves

@@ -36,6 +36,7 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
             version: "9.9.9".into(),
         },
         pass_store: None,
+        planner_runners: Default::default(),
     };
     let mapping = build_jobs_mapping(&jobs, &context, "cigen_gate".into()).unwrap();
     let text = serde_yaml::to_string(&mapping).unwrap();
@@ -136,6 +137,7 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
             version: "9.9.9".into(),
         },
         pass_store: None,
+        planner_runners: Default::default(),
     };
     let mapping = build_jobs_mapping(&jobs, &context, "cigen_gate".into()).unwrap();
     let plan = serde_yaml::to_string(mapping.get(PLAN_JOB).unwrap()).unwrap();
@@ -145,4 +147,56 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
         plan.contains("deploy=its runner is an expression cigen can"),
         "{plan}"
     );
+}
+
+/// The planner and the gate run on the workflow's `planner: { runs_on }`, one label as a string
+/// and several as a list, and on `ubuntu-latest` when it sends none. The jobs keep their own.
+#[test]
+fn the_planner_and_the_gate_share_the_workflows_planner_runner() {
+    let job = JobDefinition {
+        id: "lint".into(),
+        config_id: "lint".into(),
+        image: "rust:latest".into(),
+        workflow: "ci".into(),
+        source_files: vec!["src/**".into()],
+        skip_flow: true,
+        skip_mode: "planner".into(),
+        ..Default::default()
+    };
+    let commands = Default::default();
+    let cases: [(&[&str], Value); 3] = [
+        (&[], Value::from("ubuntu-latest")),
+        (
+            &["blacksmith-4vcpu-ubuntu-2404"],
+            Value::from("blacksmith-4vcpu-ubuntu-2404"),
+        ),
+        (
+            &["self-hosted", "linux"],
+            Value::Sequence(vec!["self-hosted".into(), "linux".into()]),
+        ),
+    ];
+    for (labels, runs_on) in cases {
+        let context = Context {
+            commands: &commands,
+            services: Mapping::new(),
+            workflow_defaults: Mapping::new(),
+            config_file: "cigen.yml".into(),
+            config_flag: String::new(),
+            install: Install::Release {
+                version: "9.9.9".into(),
+            },
+            pass_store: None,
+            planner_runners: [(
+                "ci".to_string(),
+                labels.iter().map(|label| label.to_string()).collect(),
+            )]
+            .into(),
+        };
+        let mapping =
+            build_jobs_mapping(std::slice::from_ref(&job), &context, "cigen_gate".into()).unwrap();
+        for id in [PLAN_JOB, "cigen_gate"] {
+            assert_eq!(mapping[id]["runs-on"], runs_on, "{id}: {labels:?}");
+        }
+        assert_eq!(mapping["lint"]["runs-on"], Value::from("ubuntu-latest"));
+    }
 }

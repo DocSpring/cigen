@@ -39,6 +39,10 @@ pub struct WorkflowConfig {
     /// How its jobs skip work that already passed: `in_job` (the default) or `planner`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip: Option<SkipMode>,
+    /// With `skip: planner`, the planner's and the gate's settings, in place of the top-level
+    /// `planner:`: `{ runs_on: <label or labels> }`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<super::PlannerConfig>,
     /// Keys passed untouched to the GitHub Actions workflow (`on`, `permissions`, ...)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
@@ -62,6 +66,7 @@ impl Default for WorkflowConfig {
             default_stage_prefix: false,
             stage_prefix_separator: default_stage_prefix_separator(),
             skip: None,
+            planner: None,
             github: None,
             circleci: None,
         }

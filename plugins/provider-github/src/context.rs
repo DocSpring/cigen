@@ -29,6 +29,8 @@ pub(crate) struct Context<'a> {
     /// The HTTP pass-record store `skip: planner` workflows use, if the config names one; the
     /// GitHub Actions cache otherwise.
     pub(crate) pass_store: Option<PassStore>,
+    /// Each workflow's `planner: { runs_on }` labels, from the core (empty for none sent).
+    pub(crate) planner_runners: BTreeMap<String, Vec<String>>,
 }
 
 /// `pass_store:` from the config.
@@ -76,7 +78,29 @@ impl<'a> Context<'a> {
                 url: schema.pass_store_url.clone(),
                 generation: schema.pass_store_generation,
             }),
+            planner_runners: schema
+                .workflows
+                .iter()
+                .map(|workflow| (workflow.id.clone(), workflow.planner_runs_on.clone()))
+                .collect(),
         })
+    }
+}
+
+impl Context<'_> {
+    /// The `runs-on` of workflow `workflow`'s planner and gate, which share it so the gate saves
+    /// pass markers from the kind of runner the planner looks them up from: one label as a
+    /// string, several as a list, `ubuntu-latest` when the config sets none.
+    pub(crate) fn planner_runs_on(&self, workflow: &str) -> Value {
+        match self.planner_runners.get(workflow).map(Vec::as_slice) {
+            None | Some([]) => Value::from(cigen::schema::DEFAULT_PLANNER_RUNNER),
+            Some([one]) => Value::from(one.as_str()),
+            Some(many) => Value::Sequence(
+                many.iter()
+                    .map(|label| Value::from(label.as_str()))
+                    .collect(),
+            ),
+        }
     }
 }
 
