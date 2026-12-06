@@ -198,7 +198,11 @@ Options:
       --hit <NAME=VALUE>
           A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
       --store-url <STORE_URL>
-          Look the planned jobs up in the HTTP pass-record store at this base URL, instead of taking `--hit`s. Needs each job's `--hash`
+          Look the planned jobs up in the pass-record store at this URL, instead of taking `--hit`s: an HTTP store's base URL, or `s3://<bucket>/<prefix>` (with `--s3-region`). Needs each job's `--hash`
+      --s3-region <REGION>
+          The bucket's region (`auto` for Cloudflare R2), for an `s3://` store
+      --s3-endpoint <ENDPOINT>
+          The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out
       --hash <NAME=HASH>
           A planned job's hash, `<name>=<hash>`, for `--store-url`
       --generation <GENERATION>

@@ -154,7 +154,11 @@ server), then S3/R2 and Redis.
   `continue-on-error: true`. It reads their `cache-hit` outputs, so a cache-service error reads as a miss. The job
   records with `actions/cache/save`, using the same `path` (the cache's version hashes it). Batch lookup through the
   cache service's internal API is possible but undocumented, so it isn't the default.
-- **S3/R2 and Redis.** One object or key per pass, with a lifecycle rule or TTL for expiry.
+- **S3/R2 and Redis.** One object or key per pass, with a lifecycle rule or TTL for expiry. S3/R2 is built
+  (`pass_store: { s3 }`, `src/store/s3.rs`). A lifecycle rule expires a pass 30 days after it was written, not after
+  its last hit, so an unchanged job runs again once a month. Possible follow-up: re-record a pass the trusted push hit,
+  refreshing its age; the gate would then need `cigen_plan`'s outputs, so `cigen_plan` would need
+  `continue-on-error` to keep the gate failing open.
 - **A free hosted store on visualci.com**, speaking the protocol: sign in with GitHub, no secrets to set up. Unlike the
   GitHub cache, it has no 7-day eviction and supports batch lookup. Its account page shows recent records, usage and
   "why did this run?" history, with **Purge all** and purging by job or key prefix.
@@ -232,8 +236,9 @@ pull request's to use. Scoping has to be enforced by the store:
   when there's no token. The server checks that the repository is public and returns trusted passes only, which
   exposes job names and hashes (fine for public code). Private repositories' forks run everything.
 - **S3/R2 and Redis:** static credentials can't tell one pull request from another. The credentials that write trusted
-  passes live in a GitHub environment (`cigen-pass-write`) whose deployment branches are the trusted refs. Pull requests
-  get read-only credentials, and their own passes go to the GitHub Actions cache, which scopes them.
+  passes live in a GitHub environment (`cigen-pass-write`) whose deployment branches are the trusted refs; the gate
+  names it (`deployment: false`, which still applies the branch rules) only on a push to a trusted branch. Pull
+  requests get read-only credentials and record nothing: they skip on what the trusted branch passed. Built for S3/R2.
 - **Only triggers that run their own ref's code record:** `push`, `pull_request`, `merge_group`, `workflow_dispatch` and
   `schedule`. Every other trigger (`pull_request_target`, `workflow_run`, `issue_comment`, `check_run`,
   `deployment_status`, `repository_dispatch`, …) runs a workflow from a trusted branch on input it doesn't control,
@@ -353,7 +358,7 @@ no outputs, artifacts, caches or workspace. It's generated exactly like `needs` 
    and `cigen record`, and opt-in config (`pass_store:`) generates both (the GitHub Actions cache stays the default,
    with byte-identical output). Its mockci scenarios, for every failure mode and for fork pull requests, are built
    (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`).
-5. S3/R2, then Redis.
+5. S3/R2 (built: `pass_store: { s3 }`), then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
    (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.
 

@@ -22,6 +22,7 @@ pub mod replay;
 pub mod replay_history;
 pub mod ruby;
 pub mod rust_planned;
+pub mod s3_store;
 pub mod skip;
 pub mod submodule;
 
