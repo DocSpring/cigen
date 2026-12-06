@@ -14,8 +14,20 @@ What the code does today, checked against the code in December 2026. Where cigen
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
-  test; a provider plugin's error is `provider_error` with its own code in `provider_code`; any other failure is `error`). `generate --format json` prints `{files, warnings}`, warnings
-  coded through `src/report.rs`.
+  test; a provider plugin's error is `provider_error` with its own code in `provider_code`; any other failure is `error`). `generate --format json` prints `{files, removed, warnings}`, warnings
+  coded through `src/report.rs`. `src/generated.rs` holds the header the core puts in front of every generated GitHub workflow and
+  CircleCI config (`stamp`; the providers return them without it), naming the config by its path from the output
+  directory, through `..` when outside it, both resolved through symlinks (`source`, `src/generated/source.rs`), and decides which files cigen owns (`mark`, `orphans`): a top-level
+  `.github/workflows/*.yml|yaml`, `.circleci/config.yml` or `main.yml` whose header names this config (a CRLF
+  checkout included), and a file in `.github/cigen/` carrying the scripts' marker line, kept while another config's
+  workflow shares the directory. Orphans are found before anything is written; a rendered path differing only in case
+  is one only when it's another file on disk (not the same device and inode), and nothing behind a symlinked `.github`, `.github/cigen`, `.github/workflows` or `.circleci`, or a
+  symlinked file, is scanned or removed (warning `symlink_not_followed`). `generate` removes each owned file it no
+  longer writes (an orphan), then any directory under `.github/cigen/` that left empty, and lists them in `removed`.
+  `generate --check` (`src/commands/generate/check.rs`) renders in memory, writes nothing, and exits 1 when a file is
+  changed (a unified diff, `similar`, CRLF on disk read as LF), missing or an orphan, ending with the
+  `cigen generate` command (with the run's `--config` and `--output`, shell-quoted) that fixes them; `--format json`
+  prints `{fresh, stale: [{path, kind, diff?}], fix, warnings}`. Tested by `tests/generate_check.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
   by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
@@ -127,7 +139,20 @@ What the code does today, checked against the code in December 2026. Where cigen
   job needs never skips. When it can plan none of a workflow's jobs, the workflow gets no planner, and
   `cigen generate` and `cigen validate` warn with each job's reason (`src/planning/warnings.rs`). It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
-  its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor). A `success()` in a
+  its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor), except a downloader
+  (`actions/download-artifact`) whose `if:` calls `always()` or `!cancelled()`, never `failure()` or a bare `cancelled()`
+  (`planned_despite_status`, issue #240): it's planned, its `if:` becomes its own `&& plan != 'skip'`, so the plan's
+  closure runs the jobs it downloads from whenever it runs, and the gate records its pass only when every job it
+  waits for, directly or not, passed in that run (`Planning::needs_passed`; a need skipped by its own `if:` or after a
+  failure blocks it, and a plan skip can't occur, as the closure runs them all), never on a failed, cancelled or
+  missing producer's output. The one need that may be skipped runs only on failure or cancel (`if:` of nothing but
+  `failure()` and `cancelled()`, `runs_only_on_failure_or_cancel`): it skips on every green run. A downloader whose
+  `if:` can't be true on a green run (`failure()`, a bare `cancelled()`: `runs_when_needs_pass`) stays out, as it would
+  never record and its producers would run on every push. In the job, a job whose `if:` decides for itself records only
+  when every direct need succeeded (`SkipFlow::record_only_when_needs_succeeded`), and never when another such job is
+  among the jobs it waits for (`SkipFlow::never_record`), since `needs` shows only direct needs' results. Under the
+  planner, a left-out `always()` job whose needs the plan skipped records nothing in the job either (a plan skip reads
+  as `skipped`): it loses its in-job skip, never a false one. A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
   skipped a need. Each instance of a
   cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
@@ -878,6 +903,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   needs, directly or two levels up, that skips its own steps (`skip: in_job`), and not under `skip: planner` unless the
   planner leaves that job out (a GitHub `strategy.matrix`, a Windows runner, `if: always()`); the action's name in any
   case.
+- `tests/planner_artifact_consumer.rs` (issue #240): a `!cancelled()` downloader is planned with its own `if` and the
+  plan check (one without a download keeps today's rule); in mockci, with the Actions cache and the pass store, only
+  its input changing runs it and the jobs it downloads from, whose artifacts it finds, and an unchanged push skips all
+  three; a failed producer leaves it running, green, and recording nothing, so the next push runs both; a cancelled
+  run leaves it to its `if` (`!cancelled()` skips, `always()` runs) and records nothing; a `failure()` downloader from
+  a planned job warns, and one without `inputs` warns and makes its needs run on every commit.
+- `tests/status_job_in_job_record.rs`: a job whose own `if` decides for itself and checks its own pass in the job
+  (`skip: in_job`, or a `failure()` job under the planner) records only when every job it needs succeeded
+  (`SkipFlow::record_only_when_needs_succeeded`: `!contains(needs.*.result, …)` for `failure`, `cancelled` and
+  `skipped` on its record and save steps), so a run with a failed need does its work again next time; with every need
+  green it records and skips as before.
 - `tests/replay_left_out_stages.rs`: a job in a stage that needs the stage of a job left out for its `if:` is left
   out too.
 - `tests/replay_planner_closure.rs`: under `skip: planner`, replay runs a job when a job that needs it runs, for a job
@@ -1262,7 +1298,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     runner only when it states `runner_platform` and reads `github`, `vars` or `inputs`, and hashes the label it
     resolved to. Its platform check only catches a move off the stated platform, and one without an architecture
     (`linux`) allows both. What remains: moving such a runner to another label on the same OS and architecture
-    (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job, and a label that two architectures serve is 48.
+    (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job, and a label that two architectures serve is 49.
 47. On CircleCI, the generated steps write their files to `${TMPDIR:-/tmp}` (mockci gives each job its own `/tmp`
     through `TMPDIR`), but a cache key's `checksum` reads the path it names literally. The pass keys read
     `{{ checksum "/tmp/cigen/hashes/<job>" }}` (`plugins/provider-circleci/src/passes.rs`) for a file the hash step
@@ -1270,7 +1306,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     checksums a file that isn't there. What CircleCI renders for a missing file isn't checked: if it's a constant,
     every hash of that job shares one key, and a pass would skip a changed job. Writing to `/tmp` literally needs
     mockci's literal `/tmp` writes mapped to the job's `/tmp` first.
-48. A planned job keeps its pass under `cigen/1/0/<job>/<hash>`, with no architecture, and its hash covers its runner's
+48. A planned downloader that reaches the job it downloads from only through `after:` can run while the plan skips that
+    job: the planner's closure leaves `after` edges out, so the download finds nothing. cigen doesn't warn. Name the job
+    in `needs` instead.
+49. A planned job keeps its pass under `cigen/1/0/<job>/<hash>`, with no architecture, and its hash covers its runner's
     labels, not the machine they land on. A label set that both x64 and arm64 machines serve reuses one architecture's
     pass on the other: a self-hosted pool (`[self-hosted, linux]`), a `runner_platform` without an architecture
     (`linux`), or a hosted label whose architecture changes (`macos-latest` moving from Intel to arm64). The plan
