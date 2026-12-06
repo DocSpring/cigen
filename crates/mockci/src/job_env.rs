@@ -17,6 +17,11 @@ impl Drop for GrantGuard<'_> {
     }
 }
 
+/// Where the job finds the event's payload: under `RUNNER_TEMP`, as on GitHub.
+pub(crate) fn event_path(ctx: &JobContext) -> std::path::PathBuf {
+    ctx.temp.join("_github_workflow").join("event.json")
+}
+
 /// The runner's own environment, with GitHub's variables set over it, and the guard of the
 /// job's OIDC grant, if it has one.
 pub(crate) fn defaults<'a>(
@@ -29,6 +34,10 @@ pub(crate) fn defaults<'a>(
         ("CI".into(), "true".into()),
         ("GITHUB_ACTIONS".into(), "true".into()),
         ("GITHUB_EVENT_NAME".into(), ctx.event.name().into()),
+        (
+            "GITHUB_EVENT_PATH".into(),
+            event_path(ctx).to_string_lossy().into_owned(),
+        ),
         ("GITHUB_JOB".into(), job.id.clone()),
         ("GITHUB_REF".into(), ctx.event.git_ref()),
         (

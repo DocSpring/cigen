@@ -59,6 +59,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   in place of its cache saves, before the check step; both jobs get `id-token: write` (the planner also
   `contents: read`, and `actions: read` with a `cigen_install` job). Without it, generation is unchanged (the goldens),
   and with it no job's hash or definition changes (`tests/github_pass_store.rs`).
+  `pass_store: { s3: { bucket, region, endpoint?, prefix?, trusted_branches?, write_environment? } }` keeps the
+  passes in an S3-compatible bucket instead (`src/store/s3.rs`, rusty-s3 presigning; config checks give
+  `invalid_pass_store`), one object per pass under `<prefix><repository id>/` (`--s3-repository`, from
+  `github.repository_id`), so repositories sharing a bucket never read each other's. The planner reads with the repository secrets `CIGEN_S3_ACCESS_KEY_ID` and
+  `CIGEN_S3_SECRET_ACCESS_KEY` (as `AWS_*`; no OIDC token, 8 GETs at a time). A pass is a 200 whose JSON names the key
+  asked for; 404 and 403 are misses, every key refused fails the lookup with a warning naming `s3:GetObject`, and any
+  other answer fails it. The gate names the write environment (`cigen-pass-write` by default, with
+  `deployment: false`) and records only on a push to a trusted branch; `cigen record --trusted-branch` checks that too.
+  Tests: `tests/s3_store.rs` and `tests/github_s3_pass_store.rs`, and `tests/s3_pass_store_scenarios.rs` in mockci,
+  all against `crates/s3fake` (s3s, with SigV4 checks and a read key that can't write).
   `cigen plan --github-hashes` and `--github-decide` (`src/commands/plan_github/`) are a GitHub planner job's two
   steps (each job's hash as an output; `run` or `skip` per job from the lookups, closed under `needs`, with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run; the provider
@@ -1224,5 +1234,5 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 ## Next
 
-More modules: an S3-compatible pass store; the `narrow_inputs`
+More modules: a Redis pass store; the `narrow_inputs`
 opt-in is in review (PR #26). See "Modules" in DIRECTION.md.

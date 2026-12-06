@@ -89,6 +89,19 @@ message CigenSchema {
   string pass_store_url = 15;
   // The key generation for `pass_store_url`
   uint32 pass_store_generation = 16;
+  // Set when `pass_store_url` is `s3://<bucket>/<prefix>`: the bucket's settings
+  S3PassStore pass_store_s3 = 17;
+}
+
+// An S3-compatible bucket of passes (`pass_store: { s3 }`)
+message S3PassStore {
+  string region = 1;
+  // The S3 API's base URL; empty for AWS's regional endpoint
+  string endpoint = 2;
+  // The branches whose pushes record; empty for the repository's default branch
+  repeated string trusted_branches = 3;
+  // The environment holding the write key
+  string write_environment = 4;
 }
 
 message WorkflowDefinition {
