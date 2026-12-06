@@ -1,9 +1,10 @@
 #!/bin/sh
-# Runs one of the pinned lint tools, fetching it first if this machine doesn't have that version yet:
+# Runs one of the pinned tools, fetching it first if this machine doesn't have that version yet:
 #
 #   scripts/tool typos -w src/main.rs
 #   scripts/tool actionlint
 #   scripts/tool lychee --offline docs/dist
+#   scripts/tool cargo-nextest nextest run --workspace
 #
 # The commit hook and CI both run tools through this script, so they run the same version. Each tool is the release
 # archive GitHub lists for it, checked against the SHA-256 the releases API gives as its `digest`, unpacked into
@@ -11,7 +12,7 @@
 # together.
 set -eu
 
-[ $# -gt 0 ] || { echo "usage: scripts/tool <typos|actionlint|lychee> [args...]" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: scripts/tool <typos|actionlint|lychee|cargo-nextest> [args...]" >&2; exit 2; }
 tool=$1
 shift
 
@@ -55,8 +56,17 @@ case $tool-$platform in
       mac-arm64) url=$base-aarch64-apple-darwin.tar.gz sum=c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977 ;;
       *) url= ;;
     esac ;;
+  cargo-nextest-*)
+    version=0.9.152
+    base=https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$version/cargo-nextest-$version
+    case $platform in
+      linux-x64) url=$base-x86_64-unknown-linux-gnu.tar.gz sum=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a ;;
+      linux-arm64) url=$base-aarch64-unknown-linux-gnu.tar.gz sum=ca1f81a5b86533eb45ab97e0064aa88e925e53aab9a698ca6331a7cad1f85f07 ;;
+      mac-x64 | mac-arm64) url=$base-universal-apple-darwin.tar.gz sum=2fadf57df4243e691f088ee3bff4f4ab9af16da0c95a1db84b5cb1685e098a76 ;;
+      *) url= ;;
+    esac ;;
   *)
-    echo "scripts/tool: no pinned tool \`$tool\`: typos, actionlint or lychee" >&2
+    echo "scripts/tool: no pinned tool \`$tool\`: typos, actionlint, lychee or cargo-nextest" >&2
     exit 2 ;;
 esac
 [ -n "$url" ] || { echo "scripts/tool: no pinned $tool for $(uname -s) $(uname -m): install $tool $version yourself" >&2; exit 1; }
