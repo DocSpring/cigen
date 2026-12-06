@@ -30,8 +30,8 @@ passes.
   `cargo build --workspace && cargo run -- generate --config .cigen`, and commit both together. `cargo run` alone
   doesn't rebuild the provider binaries, so it can generate with stale ones.
 - **Fixture output in `integration_tests/<fixture>/.circleci/` and `.github/` is a golden file.** After an intended
-  change, refresh it with `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff before
-  committing. `src/modules/README.md` is generated too (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
+  change, refresh it with `CIGEN_UPDATE_GOLDEN=1 cargo test --test it golden_fixtures::` and review the diff before
+  committing. `src/modules/README.md` is generated too (`CIGEN_UPDATE_GOLDEN=1 cargo test --test it module_catalogue::`).
 - Generated files are excluded from prettier (`.prettierignore`) so they stay exactly what cigen writes.
 
 ## Rules learned the hard way
@@ -71,7 +71,7 @@ prettier stay until the JS lint and format move to oxlint and oxfmt.
 ## Builds on a remote box
 
 With a `.dev-host` (gitignored), run builds and tests as `scripts/on-dev <command>`, such as `scripts/on-dev task ci`
-or `scripts/on-dev cargo test --test golden_fixtures`, and the commit hook builds there too. See
+or `scripts/on-dev cargo test --test it golden_fixtures::`, and the commit hook builds there too. See
 [internal_docs/REMOTE_BUILDS.md](internal_docs/REMOTE_BUILDS.md).
 
 ## Working with `act`
@@ -97,7 +97,7 @@ or `scripts/on-dev cargo test --test golden_fixtures`, and the commit hook build
   that behaviour as built or coming), in the same PR as STATUS.md. A limit you fix comes out of the docs; a limit you
   find goes in.
 - Every YAML block in the docs and the README starts with a line saying what it is (`# cigen.yml`, `# .cigen/<path>`,
-  `# fragment` or `# generated: <path>`), and `tests/docs_examples.rs` runs the configs through `cigen generate`.
+  `# fragment` or `# generated: <path>`), and `tests/it/docs_examples.rs` runs the configs through `cigen generate`.
 
 ## Rust code style
 
@@ -135,7 +135,7 @@ cigen's skipping: describe its ideas, never copy its code or config.
 ## Releases
 
 1. Update the version in `Cargo.toml`, `plugins/provider-circleci/Cargo.toml` and `plugins/provider-github/Cargo.toml`.
-2. Run `cargo update -p cigen`, then `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures`: generated install steps
+2. Run `cargo update -p cigen`, then `CIGEN_UPDATE_GOLDEN=1 cargo test --test it golden_fixtures::`: generated install steps
    pin the version, so fixture workflows with skip jobs change.
 3. Run `sh scripts/changelog preview` to read the release notes, then `sh scripts/changelog assemble X.Y.Z`: it writes
    the fragments in `changelog.d/` into CHANGELOG.md as `## X.Y.Z` and deletes them, leaving earlier releases

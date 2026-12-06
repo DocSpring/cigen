@@ -118,7 +118,7 @@ pub(crate) fn prepare_cigen_step(from: StepScripts) -> Mapping {
 mod tests {
     use super::*;
 
-    /// No fixture has an install job, so `tests/generated_scripts.rs` never sees `prepare.sh`.
+    /// No fixture has an install job, so `tests/it/generated_scripts.rs` never sees `prepare.sh`.
     #[test]
     fn the_prepare_script_starts_with_a_sh_shebang() {
         let file = prepare_script_file();

@@ -22,7 +22,7 @@ what GitHub would do with it.
   values or an array's items, then a property of each item that has it).
 - **Jobs:** `needs` order, `needs.<job>.result` and outputs, job `if:`, `continue-on-error` on steps and jobs,
   `defaults.run.shell` and `defaults.run.working-directory`, each the job's, else the workflow's. A `run` step runs in
-  its own `working-directory`, else that default, relative to `GITHUB_WORKSPACE` (`tests/mockci_working_directory.rs`).
+  its own `working-directory`, else that default, relative to `GITHUB_WORKSPACE` (`tests/it/mockci_working_directory.rs`).
   `defaults.run` refuses other keys, as GitHub does, and expressions, which GitHub evaluates but mockci doesn't yet.
   A job's implicit `success()` (and `failure()`) covers its whole dependency chain, as the docs
   say ("a failure or skip applies to all jobs in the dependency chain from the point of failure or skip onwards";
@@ -71,11 +71,11 @@ what GitHub would do with it.
   `wait-all` step itself (a failure it brings in doesn't fail the job). Assumptions the docs don't state, where
   mockci errs strict: a step group refuses `if:` (`parallel:` included), any key but `name`, `id` and
   `continue-on-error` (`timeout-minutes` and `env` included), and a `parallel:` inside another.
-  `tests/mockci_background_steps.rs`, `mockci_background_cancel.rs`, `mockci_background_files.rs` and
+  `tests/it/mockci_background_steps.rs`, `mockci_background_cancel.rs`, `mockci_background_files.rs` and
   `mockci_step_processes.rs` cover each rule.
 - **Cancelling a run:** `Simulator::cancel_during(job, step)` cancels the run while that step runs, modelling what
   GitHub did with the same workflow in https://github.com/DocSpring/cigen/actions/runs/47341295798
-  (`tests/mockci_cancel.rs` replays it). The running step ends `cancelled`; the job's later steps run only with
+  (`tests/it/mockci_cancel.rs` replays it). The running step ends `cancelled`; the job's later steps run only with
   `always()` or `cancelled()` (no `if`, `!cancelled()` and `failure()` are skipped), `job.status` is `cancelled`, and
   the job's result is `cancelled`. Jobs that haven't started yet run if their `if` has `always()` or `cancelled()`;
   every other one ends **`cancelled`, not skipped**, with no steps, so a gate that reads `needs.<job>.result` sees
@@ -84,7 +84,7 @@ what GitHub would do with it.
   cancelled job, since GitHub doesn't document which jobs it would run. GitHub re-evaluates a running job's `if` on
   cancel and force-stops it after 5 minutes; mockci cancels at once.
 - **Timeouts:** `Simulator::time_out_during(job, step)` makes a `timeout-minutes` run out while that step runs,
-  modelling https://github.com/DocSpring/cigen/actions/runs/47341295662 (`tests/mockci_timeouts.rs` replays it). The
+  modelling https://github.com/DocSpring/cigen/actions/runs/47341295662 (`tests/it/mockci_timeouts.rs` replays it). The
   step's own `timeout-minutes` fails the step (`##[error]The action '<step>' has timed out after <n> minutes.`;
   `continue-on-error` makes its conclusion `success`), and the job goes on as after any failure. Otherwise the job's
   runs out: the step and the job end `cancelled`, and the job's later steps run only with `always()` or
@@ -159,7 +159,7 @@ what GitHub would do with it.
   runs them for a contributor without write access: `secrets.*` is empty and no job gets an OIDC token request, even
   with `id-token: write`. Pushes and other events are unchanged; as on GitHub, `pull_request_target` and `workflow_run`
   for a fork's pull request keep secrets and tokens, since they run the default branch's workflow
-  (`tests/mockci_pull_request_target.rs`). Every job sees
+  (`tests/it/mockci_pull_request_target.rs`). Every job sees
   `GITHUB_REPOSITORY_ID` and `${{ github.repository_id }}` (and `github.repository_owner_id`), from
   `Simulator::repository_ids`. Not modelled: the fork's read-only `GITHUB_TOKEN` (there's no `GITHUB_TOKEN`),
   `pull_request_review` and `pull_request_review_comment` from forks, and a private repository's "send secrets to
@@ -190,7 +190,7 @@ what GitHub would do with it.
   `Simulator::scratch_dir` (the fake `rustup` in `tests/support/mod.rs` uses one for `RUSTUP_HOME`). The skip tests point
   `CIGEN_RELEASE_URL` at a fake release on disk (`tests/support/release.rs`), so the generated install step downloads
   cigen and checks its checksum as it would from GitHub. A release folder missing its archive or checksum (CI's
-  `Swatinem/rust-cache` restores `target/` with files taken out) is rebuilt and replaced (`tests/release_support.rs`).
+  `Swatinem/rust-cache` restores `target/` with files taken out) is rebuilt and replaced (`tests/it/release_support.rs`).
 - **Environments:** a job's `environment` (a name, or `{ name, url, deployment }`) is evaluated as an expression when
   the job starts, and a name that comes to `''` names none, as on GitHub (cigen-dev/kache-env-probe runs 47546197557
   and 47546197708). `Simulator::environment_secret` gives an environment secrets that replace the repository's of the
@@ -204,7 +204,7 @@ rules.`, and the environment's secrets never reach it. That's `deployment: false
   `refs/pull/<n>/merge` is refused too (cigen-dev/env-branch-probe runs 47611909815, 47611909543 and 47612106422).
   `pull_request_target` runs on the default branch's ref, so that branch's rule lets it in. mockci doesn't model
   tag rules, required reviewers, wait timers, or the deployments GitHub creates without `deployment: false`.
-  `tests/mockci_environments.rs`.
+  `tests/it/mockci_environments.rs`.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
 - **Cleanup:** the state directory (`mockci-*` in the temp directory, with each job's workspace and a copy of cigen,
@@ -232,7 +232,7 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 - unknown inputs to the actions it simulates;
 - any other action, unless the test stubs it with `Simulator::stub_action` (which succeeds with the outputs given) or
   `Simulator::stub_failing_action` (which fails after exporting the variables given, as an action whose setup breaks
-  halfway does; `tests/planner_scenarios.rs` stubs `actions/cache/restore` failing, as a cache service that's down
+  halfway does; `tests/it/planner_scenarios.rs` stubs `actions/cache/restore` failing, as a cache service that's down
   fails every lookup). A stub logs each input it got, after `${{ }}`, as `with.<name>: <value>`;
 - a local action (`uses: ./path` from the workspace, `uses: $/path` from a clone of the repository at the run's
   commit) other than a composite one whose steps are `run` steps with `shell:` (and `name`, `env`) or other local
@@ -310,13 +310,13 @@ than `continuation`, executors other than `docker`, job parameters, glob cache p
 filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't
 render. The `docker` image is checked but not used.
 
-`tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this, and
-`tests/circleci_skip_scenarios.rs` runs the config the CircleCI provider generates. mockci doesn't model fork builds,
+`tests/it/mockci_circleci.rs` and `tests/it/mockci_circleci_setup.rs` run hand-written configs through all of this, and
+`tests/it/circleci_skip_scenarios.rs` runs the config the CircleCI provider generates. mockci doesn't model fork builds,
 so the fork scenario sets `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME` as project variables.
 
 ## Writing a scenario
 
-`tests/skip_scenarios.rs` shows the pattern: build a throwaway repository with `tests/support/fixture_repo.rs`, run
+`tests/it/skip_scenarios.rs` shows the pattern: build a throwaway repository with `tests/support/fixture_repo.rs`, run
 `cigen generate` in it, commit, then run the workflow in a `Simulator` and assert on the `RunReport`. Change files,
 commit, advance the clock with `advance_days`, and run again: the cache and the record carry over between runs.
 
@@ -325,7 +325,7 @@ checks its workspace as on a runner, and where the filesystem folds case (macOS'
 Linux) it plans every job to run by design (`src/commands/plan_github/linux_only.rs`). Those tests start with
 `if support::case_folding::planned_skips_refused() { return; }`, so on a Mac they print why and pass without checking
 the skip. Run them on Linux or with `scripts/on-dev`. `a_planner_in_a_workspace_that_folds_case_runs_every_job` in
-`tests/planner_runner.rs` checks the guard itself there.
+`tests/it/planner_runner.rs` checks the guard itself there.
 
 ```rust
 let mut sim = Simulator::new(repo.path())?;
@@ -335,12 +335,12 @@ assert!(run.job("test").ran("Run tests"), "{run}");
 ```
 
 `cigens_own_workflows_are_well_formed` runs the strict parser over cigen's own `.github/workflows/`.
-`tests/mockci_reruns.rs` and `tests/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
-`tests/planner_scenarios.rs` runs the generated planner (`skip: planner`) and its gate, and
-`tests/planner_cancel_scenarios.rs` cancels it, its jobs and their passes (cache and store) part way.
-`tests/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/` tests the store
+`tests/it/mockci_reruns.rs` and `tests/it/mockci_checks.rs` show re-runs, `lookup-only` and the checks report.
+`tests/it/planner_scenarios.rs` runs the generated planner (`skip: planner`) and its gate, and
+`tests/it/planner_cancel_scenarios.rs` cancels it, its jobs and their passes (cache and store) part way.
+`tests/it/pass_store_scenarios.rs` points a workflow at the reference store, and `crates/passstore/tests/` tests the store
 over HTTP (`protocol.rs` scopes, `tokens.rs` grants and tokens, `failures.rs` modes and request limits).
-`tests/pass_store_planner_scenarios.rs` and `tests/pass_store_gate_scenarios.rs` run the workflow cigen generates with
+`tests/it/pass_store_planner_scenarios.rs` and `tests/it/pass_store_gate_scenarios.rs` run the workflow cigen generates with
 `pass_store:` against it (`tests/support/pass_store.rs`: the store, the planner fixture and a simulator wired together).
 
 Printing a `RunReport` shows every step's result and log, and every cache event, so put it in assertion messages.

@@ -1,5 +1,5 @@
 //! Fixtures for a floating Rust channel resolved by the plan and checked before recording
-//! (`tests/floating_rust_planned.rs`, `tests/floating_rust_toolchain_check.rs`): `file://` dist
+//! (`tests/it/floating_rust_planned.rs`, `tests/it/floating_rust_toolchain_check.rs`): `file://` dist
 //! servers, and the fake `rustup` (`super::FAKE_RUSTUP`), which installs from
 //! `$FAKE_RUSTUP_DIST` when a test sets it.
 

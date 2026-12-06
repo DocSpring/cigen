@@ -1,5 +1,5 @@
 //! The catalogue: the index, `src/modules/README.md`, generated from [`REGISTRY`] and checked
-//! like a golden file by `tests/module_catalogue.rs`, and what `cigen modules` prints.
+//! like a golden file by `tests/it/module_catalogue.rs`, and what `cigen modules` prints.
 use super::{ModuleSpec, REGISTRY};
 use serde::Serialize;
 
@@ -62,7 +62,7 @@ pub fn index_markdown() -> String {
     let mut out = String::from(
         "# Modules\n\n\
          Generated from the registry in `src/modules/mod.rs`; refresh it with\n\
-         `CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`.\n\n\
+         `CIGEN_UPDATE_GOLDEN=1 cargo test --test it module_catalogue::`.\n\n\
          A job lists modules under `modules:`. Each module's directory holds its docs (`README.md`) and its agent skill\n\
          (`SKILL.md`).\n\n\
          | Module | Summary | Family | Providers | Parameters |\n\

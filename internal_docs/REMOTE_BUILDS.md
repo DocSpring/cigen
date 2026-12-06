@@ -7,16 +7,16 @@ build box instead, and the commit hook uses it when the checkout has a `.dev-hos
 ```sh
 scripts/on-dev task ci                     # clippy and test there; lint (typos, actionlint) here
 scripts/on-dev task test                   # also task clippy, task fmt-check
-scripts/on-dev cargo test --test golden_fixtures
-scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures
-scripts/on-dev sh -c 'cargo test --lib modules::ruby; cargo test --test module_ruby'   # several filtered runs
+scripts/on-dev cargo test --test it golden_fixtures::
+scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test it golden_fixtures::
+scripts/on-dev sh -c 'cargo test --lib modules::ruby; cargo test --test it module_ruby::'   # several filtered runs
 scripts/on-dev fetch integration_tests     # copy paths back from the box after a refresh
 scripts/on-dev sync                        # only copy the checkout to every box
 scripts/on-dev clean                       # delete this checkout's copy and its target/ on every box
 scripts/on-dev clean --merged              # delete every finished or gone worktree's copy on every box
 ```
 
-One cargo test filter applies to every test binary it runs: `cargo test --lib modules::ruby --test module_ruby` runs no
+One cargo test filter applies to every test binary it runs: `cargo test --lib modules::ruby --test it` runs no
 integration test, since none matches `modules::ruby`. For several filtered runs, give them to one `sh -c`, as above,
 so they share one slot and one copy.
 
