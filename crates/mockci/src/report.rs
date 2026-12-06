@@ -56,6 +56,8 @@ pub struct JobReport {
     pub cache_events: Vec<CacheEvent>,
     /// The environment the job ran in, if its `environment` named one (GitHub only).
     pub environment: Option<String>,
+    /// Why GitHub failed the job before its first step (an environment's protection rules).
+    pub error: Option<String>,
 }
 
 impl JobReport {
@@ -96,6 +98,9 @@ impl JobReport {
 impl fmt::Display for JobReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "job {}: {}", self.id, self.result)?;
+        if let Some(error) = &self.error {
+            writeln!(f, "  error: {error}")?;
+        }
         for step in &self.steps {
             writeln!(f, "  [{}] {}", step.conclusion, step.name)?;
             for line in step.log.lines() {
