@@ -70,6 +70,8 @@ fn condition(step: &Step) -> Option<String> {
 }
 
 mod circleci;
+// They run the generated shell under `sh`, with stubs on `PATH` and a symlink: Unix only.
+#[cfg(unix)]
 mod macos;
 mod runners;
 
