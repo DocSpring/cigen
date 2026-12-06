@@ -701,6 +701,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   with the output committed beside it (`<fixture>/.circleci/`, `<fixture>/.github/`). After an intended change, run
   `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff. It also checks that generation is
   deterministic and that split and inline configs generate the same files.
+- `crates/filterpattern/tests/github_docs.rs`: GitHub's filter patterns (`*`, `**`, `?`, `+`, `[...]`, `!` and `\`), checked
+  against every example in GitHub's filter pattern cheat sheet; what it leaves undefined (`*?`, `***`, `[^a]`, `a-Z`)
+  is an error. mockci's branch filters use the crate, and so will `triggers:` (#36).
 - `tests/skip_scenarios.rs`: end-to-end skip tests. Each generates a GitHub workflow for a throwaway repository, runs
   it in mockci (`crates/mockci`, a GitHub Actions and CircleCI simulator with cache models, whose checkout on a
   `windows-*` runner has CRLF text from `core.autocrlf=true`; see [MOCK_CI.md](MOCK_CI.md)), changes
