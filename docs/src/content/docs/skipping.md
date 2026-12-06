@@ -761,13 +761,14 @@ runner, an `if: always()`: `cigen plan` says why) checks its own pass in the job
 job it needs, directly or through other jobs, that checks its own pass in the job:
 
 ```text
-Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs, or name `build` in `test`'s own `needs`, so it records its pass only when `build` ran its steps
+Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
 ```
 
 It's a warning, not an error: a job can download an artifact it doesn't depend on. A download that names a fixed
 artifact, with no `if:` and no `continue-on-error`, fails when the artifact is missing, so a job that passes with it
 got the artifact. On GitHub, any other download (`continue-on-error`, an `if:`, a `pattern` or no `name`, a name
-that's an expression, another run's artifacts) may pass on nothing. For a job with one, each job it waits for that
+that's an expression, another run's artifacts) may pass on nothing, and so may a job with a step cigen expands (a
+command, a `parallel:` group), whose downloads it doesn't check here. For a job with one, each job it waits for that
 checks its own pass in the job and may upload artifacts (any action but a few that never upload, such as
 `actions/checkout`, or a command) says whether it ran its steps, in a `cigen_ran` output, and the downloader records its
 pass only when each one ran: otherwise it ran on an empty download and must run again. Under the planner, the gate
@@ -796,7 +797,9 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 
 - **cigen sees only `actions/download-artifact`.** A job that fetches another job's artifacts some other way (a
   script that runs `gh run download`, an API call) gets no [warning](#artifacts-between-jobs) under `skip: in_job`,
-  and finds nothing when that job skipped its steps. Use `skip: planner` for such a workflow.
+  and finds nothing when that job skipped its steps. Use `skip: planner` for such a workflow. The same goes for a
+  download through another action (a composite or third-party one). An upload in a script (the artifact toolkit) goes
+  unseen too, so a job that downloads from it may record its pass when that job uploaded nothing.
 - **A skipped job still starts, without the planner.** By default, skipping happens step by step inside a running job,
   so it still takes a runner and a checkout. [`skip: planner`](#the-planner) avoids that, at the cost of one small job
   on the critical path (checkout, install and hashing) before any job starts.

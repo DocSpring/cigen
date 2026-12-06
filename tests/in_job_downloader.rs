@@ -131,6 +131,32 @@ fn a_plain_download_skips_with_its_producer() {
     }
 }
 
+/// An empty name downloads every artifact and passes when there are none, so a downloader
+/// behind a producer that skipped its steps must not record (`name: ''`, `name:` and a blank).
+#[test]
+fn an_empty_name_records_only_when_its_producer_ran() {
+    for empty in ["''", "", "' '"] {
+        let to = format!("            with: {{ name: {empty}, path: got }}\n");
+        let repo = repo_with(&config("", "").replace(PLAIN_FROM, &to));
+        let mut sim = simulator(&repo);
+        let sha = repo.commit("initial");
+        run(&mut sim, &push(&sha));
+        // Only `report`'s input changes: `build` skips its steps and uploads nothing, and the
+        // download passes on nothing.
+        repo.write(
+            "report/report.sh",
+            "cat got/bin/bin || echo no artifact, again\n",
+        );
+        let sha = repo.commit("change the report");
+        let changed = run(&mut sim, &push(&sha));
+        assert!(!changed.job("build").ran("Build"), "{changed}");
+        assert!(changed.job("report").ran("Report"), "{changed}");
+        // It ran on nothing, so it recorded nothing: the same commit runs it again.
+        let again = run(&mut sim, &push(&sha));
+        assert!(again.job("report").ran("Report"), "{empty:?}: {again}");
+    }
+}
+
 const PLAIN_FROM: &str =
     "            with: { name: bin, path: got }\n            continue-on-error: true\n";
 const PLAIN_TO: &str = "            with: { name: bin, path: got }\n";

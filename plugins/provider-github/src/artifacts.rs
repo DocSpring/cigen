@@ -12,7 +12,7 @@
 //! in a script (`gh run download`) goes unseen.
 
 use cigen::planning::condition::{configured_condition, decides_itself};
-use cigen::planning::{SELF_DECIDED, downloads_artifacts, unplanned_reason};
+use cigen::planning::{SELF_DECIDED, downloads_artifacts, may_pass_on_nothing, unplanned_reason};
 use cigen::plugin::protocol::{Diagnostic, JobDefinition, diagnostic};
 use std::collections::BTreeSet;
 
@@ -37,16 +37,30 @@ pub(crate) fn warnings(
             if !need.skip_flow || planned {
                 continue;
             }
+            let mut message = format!(
+                "job `{}` downloads artifacts (`actions/download-artifact`), but `{}`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `{}` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `{}` whenever `{}` runs",
+                job.id, need.id, need.id, need.id, job.id
+            );
+            let mut fix_hint = "let the planner plan the job it downloads from".to_string();
+            // A download that may pass on nothing records only when the job it downloads from
+            // ran its steps, which a job checking its own pass reads only of its direct needs.
+            let direct = job
+                .needs
+                .iter()
+                .any(|id| *id == need.id || *id == need.config_id);
+            if may_pass_on_nothing(job) && !direct {
+                message.push_str(&format!(
+                    "; or name `{}` in `{}`'s own `needs`, or it never records its pass",
+                    need.id, job.id
+                ));
+                fix_hint.push_str(", or name it in `needs`");
+            }
             warnings.push(Diagnostic {
                 level: diagnostic::Level::Warning as i32,
                 code: CODE.to_string(),
                 title: format!("`{}` may download nothing in workflow '{workflow}'", job.id),
-                message: format!(
-                    "job `{}` downloads artifacts (`actions/download-artifact`), but `{}`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `{}` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `{}` whenever `{}` runs, or name `{}` in `{}`'s own `needs`, so it records its pass only when `{}` ran its steps",
-                    job.id, need.id, need.id, need.id, job.id, need.id, job.id, need.id
-                ),
-                fix_hint: "let the planner plan the job it downloads from, or name it in `needs`"
-                    .to_string(),
+                message,
+                fix_hint,
                 loc: None,
             });
         }
