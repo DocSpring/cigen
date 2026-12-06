@@ -95,7 +95,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         let channels = planned_rust_channels(args.rust_channels.as_deref().or(from_env.as_deref()));
         let refs = planned_action_refs(std::env::var(ACTION_REFS_VAR).ok().as_deref());
         let job_hash = cigen::hashing::floating::with_planned_rust_channels(channels, || {
-            cigen::hashing::floating::with_planned_action_refs(refs, || {
+            cigen::hashing::floating::with_planned_action_refs(refs.clone(), || {
                 cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
                     job_hash(
                         &args.base_dir,
@@ -110,7 +110,14 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             })
         })?;
         if let Some(path) = &args.toolchains {
-            write_toolchains(path, &job_hash.hash, &job_hash.own_rust_channels)?;
+            // The refs it hashed from its plan, checked again now that the runner has
+            // downloaded the job's actions: one that moved since keeps the job from recording.
+            let from_plan: std::collections::BTreeMap<String, String> = refs
+                .into_iter()
+                .filter(|(key, commit)| job_hash.action_refs.get(key) == Some(commit))
+                .collect();
+            let moved = cigen::hashing::floating::moved_since_plan(&from_plan);
+            write_toolchains(path, &job_hash.hash, &job_hash.own_rust_channels, moved)?;
         }
         for warning in planned_release_warnings(&planned, &job_hash.node_releases) {
             println!("{warning}");
@@ -147,11 +154,12 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
 }
 
 /// Writes the job's own Rust channels and their checksums to `path` as JSON (`{}` for none),
-/// replacing what an earlier run left there.
+/// with why it mustn't record (`actions_moved`), replacing what an earlier run left there.
 fn write_toolchains(
     path: &Path,
     hash: &str,
     channels: &std::collections::BTreeMap<String, String>,
+    actions_moved: Vec<String>,
 ) -> Result<()> {
     if let Some(parent) = path
         .parent()
@@ -162,6 +170,7 @@ fn write_toolchains(
     let json = serde_json::to_string(&super::check_toolchains::Toolchains {
         hash: hash.to_string(),
         toolchains: channels.clone(),
+        actions_moved,
     })
     .expect("strings serialize");
     fs::write(path, json).with_context(|| format!("writing {}", path.display()))

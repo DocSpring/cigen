@@ -262,10 +262,10 @@ pub(crate) fn render_job(
     // PHASE 6: A planned job says it passed, for the gate to record (only if every step
     // succeeded: `continue-on-error` on the job hides a failure from the gate's `needs`).
     if planned {
-        steps.push(Value::Mapping(with_shell(
-            shell,
-            passed_step(!job.modules_digest.is_empty()),
-        )));
+        // Its Rust toolchains, and the action refs its plan handed it, must be what it hashed.
+        let checked = !job.modules_digest.is_empty()
+            || planning.is_some_and(|planning| planning.resolves_action_refs(job));
+        steps.push(Value::Mapping(with_shell(shell, passed_step(checked))));
     }
 
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));

@@ -54,7 +54,9 @@ impl HashStep<'_> {
         if self.node_releases.is_some() {
             args.push_str("  --node-releases \"$CIGEN_NODE_RELEASES\" \\\n");
         }
-        if !self.modules_digest.is_empty() {
+        // What `cigen check-toolchains` reads before the job records: its Rust channels, and
+        // any action ref its plan handed it that moved since.
+        if !self.modules_digest.is_empty() || self.action_refs.is_some() {
             args.push_str(&format!("  --toolchains {TOOLCHAINS_FILE} \\\n"));
         }
         let script = format!(

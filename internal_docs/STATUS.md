@@ -1142,10 +1142,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     remote composite action makes in turn are hashed by name only (cigen sees the action's own commit, not what its
     `action.yml` reaches), so a nested action by tag that moves doesn't rerun the job. Reusable workflows
     (`jobs.<id>.uses`) aren't resolved; their callers always run. The runner downloads an action at job start, after the
-    plan: a ref that moves in between runs new code under the old commit's hash, and the next plan, seeing the new
-    commit, runs the job again, so the window costs one extra run, not a skip, unless the ref later moves back to the
-    old commit, whose hash then holds a pass from the new code. Replay can't know where a ref
-    pointed in the past, so it counts such jobs as running on every commit unless `--assume-fixed-images`.
+    plan, so a planned job's hash step asks again: a ref that moved since the plan, or that can't be checked, makes the
+    job record no pass (`cigen check-toolchains` reads `actions_moved` from the hash step's file), and it runs again.
+    Only a ref that moves away and back between job start and the hash step (or, without the planner, moves in those
+    seconds) can still record a pass for code its hash doesn't cover; pin by commit SHA to close it. Replay can't know
+    where a ref pointed in the past, so it counts such jobs as running on every commit unless `--assume-fixed-images`.
 40. Resolved (PR #190): background steps and parallel step groups weren't run end to end, so the `wait-all:` before
     the record step was checked only in generated YAML. mockci now simulates them, and
     `tests/github_background_steps.rs` runs generated jobs with background steps in both skip modes: a named wait

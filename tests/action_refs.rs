@@ -99,23 +99,58 @@ fn a_ref_that_cant_be_resolved_runs_the_job_every_time() {
     }
 }
 
-#[test]
-fn a_planned_job_hashes_its_plans_commit() {
-    // The job's own environment points it at a stand-in with no refs, so a job that resolved
-    // `v1` itself would hash a value used once and never skip.
-    let dir = tempfile::tempdir().unwrap();
-    let empty = dir.path().join("empty.json");
-    point(&empty, None);
-    let repo = project(
+/// A planned project whose test job checks its refs again against `job_refs`, while the plan
+/// resolves them from the simulator's `CIGEN_ACTION_REFS_FILE`.
+fn planned(job_refs: &Path) -> FixtureRepo {
+    project(
         PLANNER,
         &format!(
             "        env:\n          CIGEN_ACTION_REFS_FILE: file://{}\n",
-            empty.display()
+            job_refs.display()
         ),
+    )
+}
+
+#[test]
+fn a_planned_job_hashes_its_plans_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, job) = (dir.path().join("plan.json"), dir.path().join("job.json"));
+    point(&plan, Some(A));
+    point(&job, Some(A));
+    let repo = planned(&job);
+    let mut sim = simulator(&repo, &plan);
+    let sha = repo.commit("initial");
+    let mut run = || support::planner::run(&mut sim, &push(&sha));
+
+    let first = run();
+    support::planner::green(&first);
+    assert!(first.job("test").ran("Run tests"), "{first}");
+    let second = run();
+    support::planner::green(&second);
+    assert!(
+        second.job("test").steps.is_empty(),
+        "the plan's commit passed: the plan skips the job\n{second}"
     );
-    let refs = dir.path().join("refs.json");
-    point(&refs, Some(A));
-    let mut sim = simulator(&repo, &refs);
+    point(&plan, Some(B));
+    point(&job, Some(B));
+    let third = run();
+    support::planner::green(&third);
+    assert!(
+        third.job("test").ran("Run tests"),
+        "v1 moved to B: the job must run\n{third}"
+    );
+}
+
+/// The tag moves after the plan, before the job starts: the job ran B under A's hash, so it
+/// records nothing, and the next run on A runs again.
+#[test]
+fn a_tag_that_moves_after_the_plan_records_no_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, job) = (dir.path().join("plan.json"), dir.path().join("job.json"));
+    point(&plan, Some(A));
+    point(&job, Some(B));
+    let repo = planned(&job);
+    let mut sim = simulator(&repo, &plan);
     let sha = repo.commit("initial");
     let mut run = || support::planner::run(&mut sim, &push(&sha));
 
@@ -123,20 +158,51 @@ fn a_planned_job_hashes_its_plans_commit() {
     support::planner::green(&first);
     assert!(first.job("test").ran("Run tests"), "{first}");
     assert!(
-        !log(&first).contains("couldn't be resolved"),
-        "the job must not resolve the ref itself\n{first}"
+        log(&first).contains(&format!(
+            "action `acme/setup-thing@v1` moved from {A}, the commit its plan hashed, to {B}"
+        )),
+        "{first}"
     );
+    point(&job, Some(A));
     let second = run();
     support::planner::green(&second);
     assert!(
-        second.job("test").steps.is_empty(),
-        "the plan's commit passed: the plan skips the job\n{second}"
+        second.job("test").ran("Run tests"),
+        "no pass was recorded under A: the job must run\n{second}"
     );
-    point(&refs, Some(B));
     let third = run();
     support::planner::green(&third);
     assert!(
-        third.job("test").ran("Run tests"),
-        "v1 moved to B: the job must run\n{third}"
+        third.job("test").steps.is_empty(),
+        "A ran and passed: skip\n{third}"
     );
+}
+
+/// The job can't check its refs again: it hashed the plan's commit (it never resolved the ref
+/// itself), and records nothing.
+#[test]
+fn a_planned_job_that_cant_check_its_refs_records_no_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, job) = (dir.path().join("plan.json"), dir.path().join("job.json"));
+    point(&plan, Some(A));
+    point(&job, None);
+    let repo = planned(&job);
+    let mut sim = simulator(&repo, &plan);
+    let sha = repo.commit("initial");
+    let mut run = || support::planner::run(&mut sim, &push(&sha));
+
+    for attempt in 0..2 {
+        let run = run();
+        support::planner::green(&run);
+        assert!(run.job("test").ran("Run tests"), "attempt {attempt}\n{run}");
+        let log = log(&run);
+        assert!(
+            !log.contains("couldn't be resolved"),
+            "attempt {attempt}: the job must hash the plan's commit\n{run}"
+        );
+        assert!(
+            log.contains("can't check that action `acme/setup-thing@v1` still points to"),
+            "attempt {attempt}\n{run}"
+        );
+    }
 }

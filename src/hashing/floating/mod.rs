@@ -23,8 +23,8 @@ mod replay;
 mod rust;
 
 pub use action::{
-    is_commit as is_action_commit, key as action_key, resolved_an_action_ref_itself,
-    take_resolved_action_refs, with_planned_action_refs,
+    is_commit as is_action_commit, key as action_key, moved_since_plan,
+    resolved_an_action_ref_itself, take_resolved_action_refs, with_planned_action_refs,
 };
 pub use channel::from_file as rust_channel_from_file;
 pub use context::{ImageContext, image_context, with_image_context};

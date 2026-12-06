@@ -467,12 +467,13 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   plan job and every other job. cigen sends it as basic auth, and never sends `GITHUB_TOKEN` on its own: that token
   often can't read other repositories anyway. Without a token, a job that uses a private action runs every time, with a
   warning.
-- Under [the planner](#the-planner), only the plan looks refs up. It hands each job the commits it hashed
+- Under [the planner](#the-planner), the plan looks refs up and hands each job the commits it hashed
   (`action_refs_<job>`, read as `CIGEN_ACTION_REFS`), so the job's own hash matches its plan's. The runner downloads
-  the action when the job starts, after the plan: if the tag moves in between, the job runs the new code under the old
-  commit's hash. The next plan sees the new commit and runs the job again, so the window costs one extra run, not a
-  skip, unless the tag later moves back to the old commit, whose hash then holds a pass from the new code. Without the
-  planner the window is the seconds between the job's start and its hash step. Pin the action by commit to close it.
+  the action when the job starts, after the plan, so the job's hash step, which runs after that download, asks the
+  server again (the same request and limits). If a ref now points to another commit, or can't be checked, the job runs
+  as usual but records no pass, with a warning naming the action and both commits, and runs again next time. That
+  leaves a tag that moves away and back within the seconds between the job's start and its hash step, and, without the
+  planner, one that moves within those seconds. Pin the action by commit SHA to close it.
 - `uses: docker://image:tag` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags).
 - Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
   and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
