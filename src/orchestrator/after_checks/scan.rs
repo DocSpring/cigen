@@ -1,6 +1,7 @@
 //! What a job uses and produces, read from its whole serialized config (steps, env, `with:`,
 //! outputs, its provider block), so a step in any shape is seen.
 
+use crate::github_expr::expressions;
 use serde_yaml::{Mapping, Value};
 
 use super::keys;
@@ -213,27 +214,6 @@ fn strings(value: Option<&Value>) -> Vec<String> {
             .collect(),
         None => Vec::new(),
     }
-}
-
-/// The text inside each `${{ … }}` of `text`.
-fn expressions(text: &str) -> Vec<&str> {
-    let mut found = Vec::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("${{") {
-        let body = &rest[start + 3..];
-        match body.find("}}") {
-            Some(end) => {
-                found.push(&body[..end]);
-                rest = &body[end + 2..];
-            }
-            None => {
-                // Unclosed: read the rest, rather than miss a read.
-                found.push(body);
-                break;
-            }
-        }
-    }
-    found
 }
 
 fn is_name_char(c: char) -> bool {
