@@ -14,12 +14,19 @@ fn job(id: &str, needs: &[&str], condition: Option<&str>) -> JobDefinition {
 }
 
 fn outcome(name: &str, rule: &str, result: &str, plan: &str) -> JobOutcome {
+    let rule: JobRule = rule.parse().unwrap();
     JobOutcome {
         name: name.into(),
-        rule: rule.parse().unwrap(),
+        planned: rule.rule == SkipRule::Plan,
+        rule,
         result: result.into(),
         plan: plan.into(),
     }
+}
+
+/// The gate's judgement of a run whose planner succeeded.
+fn judged(jobs: &[JobOutcome]) -> Vec<String> {
+    judge(jobs, "success")
 }
 
 #[test]
@@ -85,14 +92,14 @@ fn a_skip_the_rules_explain_passes() {
         outcome("report", "never:notify", "skipped", ""),
         outcome("images", "never:lint", "success", ""),
     ];
-    assert_eq!(judge(&run), Vec::<String>::new());
+    assert_eq!(judged(&run), Vec::<String>::new());
 }
 
 /// A job after one with its own `if` may skip only when that job did skip: when the `if` was
 /// true and it ran, the job after it should have run too.
 #[test]
 fn a_skip_after_a_conditional_job_that_ran_fails_the_gate() {
-    let problems = judge(&[
+    let problems = judged(&[
         outcome("deploy", "if", "success", ""),
         outcome("notify", "never:deploy", "skipped", ""),
     ]);
@@ -103,7 +110,7 @@ fn a_skip_after_a_conditional_job_that_ran_fails_the_gate() {
 /// A need its plan skipped explains nothing: the jobs after it still run.
 #[test]
 fn a_skip_after_a_need_the_plan_skipped_fails_the_gate() {
-    let problems = judge(&[
+    let problems = judged(&[
         outcome("lint", "plan", "skipped", "skip"),
         outcome("images", "never:lint", "skipped", ""),
     ]);
@@ -115,7 +122,7 @@ fn a_skip_after_a_need_the_plan_skipped_fails_the_gate() {
 #[test]
 fn a_planned_job_skipped_without_a_skip_plan_fails_the_gate() {
     for plan in ["run", ""] {
-        let problems = judge(&[outcome("lint", "plan", "skipped", plan)]);
+        let problems = judged(&[outcome("lint", "plan", "skipped", plan)]);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("`lint` was skipped, but it should have run"));
     }
@@ -128,14 +135,14 @@ fn plans_and_results_compare_case_insensitively() {
         outcome("lint", "plan", "Skipped", "SKIP"),
         outcome("images", "never", "SUCCESS", ""),
     ];
-    assert_eq!(judge(&run), Vec::<String>::new());
+    assert_eq!(judged(&run), Vec::<String>::new());
 }
 
 /// A failed need fails the gate and explains the skips behind it, however far down; a skip it
 /// doesn't explain is still reported beside the failure.
 #[test]
 fn a_failed_need_explains_only_the_skips_behind_it() {
-    let problems = judge(&[
+    let problems = judged(&[
         outcome("lint", "plan", "failure", "run"),
         outcome("images", "never:lint", "skipped", ""),
         outcome("deploy", "never:images", "skipped", ""),
@@ -144,7 +151,7 @@ fn a_failed_need_explains_only_the_skips_behind_it() {
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert_eq!(problems[0], "`lint` failed");
     assert!(problems[1].contains("`other` was skipped"), "{problems:?}");
-    let problems = judge(&[
+    let problems = judged(&[
         outcome("lint", "plan", "cancelled", "run"),
         outcome("images", "never:lint", "skipped", ""),
     ]);
@@ -154,7 +161,7 @@ fn a_failed_need_explains_only_the_skips_behind_it() {
 #[test]
 fn a_result_the_gate_doesnt_know_fails_it() {
     for result in ["", "neutral"] {
-        let problems = judge(&[outcome("lint", "if", result, "")]);
+        let problems = judged(&[outcome("lint", "if", result, "")]);
         assert_eq!(problems.len(), 1, "{result}: {problems:?}");
         assert!(problems[0].contains("a result the gate doesn't know"));
     }
@@ -163,7 +170,7 @@ fn a_result_the_gate_doesnt_know_fails_it() {
 /// Needs in a cycle can't explain each other.
 #[test]
 fn needs_in_a_cycle_explain_nothing() {
-    let problems = judge(&[
+    let problems = judged(&[
         outcome("a", "never:b", "skipped", ""),
         outcome("b", "never:a", "skipped", ""),
     ]);
@@ -292,7 +299,7 @@ fn an_if_the_gate_cant_judge_is_an_error() {
 #[test]
 fn a_need_the_plan_skipped_explains_only_a_job_that_keeps_its_own_if() {
     let run = |rule: &str| {
-        judge(&[
+        judged(&[
             outcome("lint", "plan", "skipped", "skip"),
             outcome("report", rule, "skipped", ""),
         ])
@@ -306,7 +313,7 @@ fn a_need_the_plan_skipped_explains_only_a_job_that_keeps_its_own_if() {
 /// gate fails through the failure alone.
 #[test]
 fn a_job_that_runs_past_skipped_needs_may_skip_behind_a_failure() {
-    let problems = judge(&[
+    let problems = judged(&[
         outcome("lint", "plan", "failure", "run"),
         outcome("report", "never!:lint", "skipped", ""),
     ]);
@@ -326,7 +333,7 @@ fn a_skip_of_a_job_that_runs_past_skipped_needs_fails_the_gate() {
         outcome("deploy", &rules["deploy"].to_string(), "skipped", ""),
         outcome("cleanup", &rules["cleanup"].to_string(), "skipped", ""),
     ];
-    let problems = judge(&run);
+    let problems = judged(&run);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
         problems[0].contains("`cleanup` was skipped"),
@@ -354,7 +361,7 @@ fn an_unguarded_job_skips_with_any_job_further_up() {
     // A job after a planned one gets the planner's need clauses, which read only its needs.
     assert_eq!(rule("test"), "never:lint");
     let run = |deploy: &str| {
-        judge(&[
+        judged(&[
             outcome("deploy", &rule("deploy"), deploy, ""),
             outcome("notify", &rule("notify"), "success", ""),
             outcome("after", &rule("after"), "skipped", ""),
@@ -368,16 +375,56 @@ fn an_unguarded_job_skips_with_any_job_further_up() {
 /// (`success() || failure()`) skipped for the skip two jobs up.
 #[test]
 fn a_job_that_keeps_its_own_if_skips_with_a_plan_skip_further_up() {
-    let problems = judge(&[
+    let problems = judged(&[
         outcome("lint", "plan", "skipped", "skip"),
         outcome("build", "never!:lint", "success", ""),
         outcome("report", "never*:build", "skipped", ""),
     ]);
     assert_eq!(problems, Vec::<String>::new());
-    let problems = judge(&[
+    let problems = judged(&[
         outcome("lint", "plan", "success", "run"),
         outcome("build", "never!:lint", "success", ""),
         outcome("report", "never*:build", "skipped", ""),
     ]);
     assert_eq!(problems.len(), 1, "{problems:?}");
+}
+
+/// The reviewer's Q5: the planner crashed, so GitHub's `failure()` and `success()` are false for
+/// every job after a planned one. `cleanup` (`!failure()`) and `report` (`!cancelled() &&
+/// success()`) skip, and the planner's failure explains it without failing the gate.
+#[test]
+fn a_failed_planner_explains_the_skips_of_jobs_that_read_it() {
+    let jobs = [
+        job("lint", &[], None),
+        job("cleanup", &["lint"], Some("!failure()")),
+        job("report", &["lint"], Some("!cancelled() && success()")),
+        job("other", &[], None),
+        job("unplanned", &["other"], Some("!failure()")),
+    ];
+    let rules = skip_rules(&jobs, &BTreeSet::from(["lint"])).unwrap();
+    let rule = |id: &str| rules[id].to_string();
+    assert_eq!(rule("cleanup"), "never!:lint");
+    assert_eq!(rule("report"), "never*:lint");
+    let run = |unplanned: &str| {
+        vec![
+            outcome("lint", &rule("lint"), "success", ""),
+            outcome("cleanup", &rule("cleanup"), "skipped", ""),
+            outcome("report", &rule("report"), "skipped", ""),
+            outcome("other", &rule("other"), "success", ""),
+            outcome("unplanned", &rule("unplanned"), unplanned, ""),
+        ]
+    };
+    assert_eq!(judge(&run("success"), "failure"), Vec::<String>::new());
+    // With the planner fine, nothing explains them.
+    assert_eq!(judge(&run("success"), "success").len(), 2);
+    // Nor when the gate wasn't told the planner's result.
+    assert_eq!(judge(&run("success"), "").len(), 2);
+    // `failure()` is false after a cancelled planner: only `report` skips for it.
+    let problems = judge(&run("success"), "cancelled");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("`cleanup`"), "{problems:?}");
+    // A job with no planned job up its chain doesn't read the planner.
+    let problems = judge(&run("skipped"), "failure");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("`unplanned`"), "{problems:?}");
 }

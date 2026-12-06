@@ -743,6 +743,7 @@ jobs:
       if: ${{ !cancelled() }}
       env:
         CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' }}
+        CIGEN_GATE_PLANNER: ${{ needs.cigen_plan.result }}
         CIGEN_GATE_RESULT_0: ${{ needs.build.result }}
         CIGEN_GATE_PLAN_0: ${{ needs.cigen_plan.outputs.plan_build }}
         CIGEN_GATE_RESULT_1: ${{ needs.lint.result }}

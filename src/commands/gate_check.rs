@@ -13,8 +13,9 @@ pub struct GateCheckArgs {
     /// A job the gate covers: `<name>=<rule>[*|!][:<need>,…]`, where the rule is `if`, `plan` or
     /// `never`, `*` means any skipped need explains its skip and `!` only a failed one, and the
     /// needs are the jobs it needs among those the gate covers. The n-th (from 0)
-    /// reads its result from `CIGEN_GATE_RESULT_<n>` and its plan from `CIGEN_GATE_PLAN_<n>`.
-    /// Repeat it for every job
+    /// reads its result from `CIGEN_GATE_RESULT_<n>` and its plan from `CIGEN_GATE_PLAN_<n>`,
+    /// set only for a planned job. The planner's own result is `CIGEN_GATE_PLANNER`. Repeat it for
+    /// every job
     #[arg(long = "job", value_name = "NAME=RULE")]
     pub jobs: Vec<String>,
 }
@@ -43,18 +44,21 @@ fn outcomes(args: &GateCheckArgs, env: impl Fn(&str) -> Option<String>) -> Resul
                 .with_context(|| format!("`--job {job}` should be `<name>=<rule>`"))?;
             let rule: JobRule = rule.parse()?;
             let read = |variable: String| clean(&env(&variable).unwrap_or_default());
+            let plan = format!("CIGEN_GATE_PLAN_{index}");
             Ok(JobOutcome {
                 name: name.to_string(),
                 rule,
                 result: read(format!("CIGEN_GATE_RESULT_{index}")),
-                plan: read(format!("CIGEN_GATE_PLAN_{index}")),
+                planned: env(&plan).is_some(),
+                plan: read(plan),
             })
         })
         .collect()
 }
 
-/// Prints each job's result and every problem, and returns whether the gate passes.
-fn report(jobs: &[JobOutcome]) -> bool {
+/// Prints each job's result and every problem, and returns whether the gate passes. `planner`
+/// is the planner's result: its failure fails no job, but explains the skips it causes.
+fn report(jobs: &[JobOutcome], planner: &str) -> bool {
     for job in jobs {
         let result = if job.result.is_empty() {
             "(none)"
@@ -67,7 +71,7 @@ fn report(jobs: &[JobOutcome]) -> bool {
             println!("{}: {result} (plan: {})", job.name, job.plan);
         }
     }
-    let problems = judge(jobs);
+    let problems = judge(jobs, planner);
     for problem in &problems {
         println!("::error title=cigen gate::{problem}");
     }
@@ -79,7 +83,8 @@ pub fn gate_check_command(args: GateCheckArgs) -> Result<bool> {
         anyhow::bail!("no `--job`: the gate has no jobs to check");
     }
     let jobs = outcomes(&args, |name| std::env::var(name).ok())?;
-    Ok(report(&jobs))
+    let planner = clean(&std::env::var("CIGEN_GATE_PLANNER").unwrap_or_default());
+    Ok(report(&jobs, &planner))
 }
 
 #[cfg(test)]
@@ -102,9 +107,10 @@ mod tests {
         assert_eq!(jobs[0].plan, "skip");
         assert_eq!(jobs[1].result, "skipped");
         assert_eq!(jobs[1].plan, "");
+        assert!(jobs[0].planned && !jobs[1].planned);
         assert_eq!(jobs[1].rule.needs, ["lint"]);
         assert!(
-            !report(&jobs),
+            !report(&jobs, "success"),
             "images skipped after a plan skip, unexplained"
         );
     }

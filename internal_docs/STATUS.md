@@ -111,8 +111,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   skip anywhere up the chain explains its skip, a plan's skip too (`*`). A job whose own `if` is still true when a
   job before it skipped (`!`: `always()`, `!cancelled()`, `!failure()`) runs past skipped jobs, so only a failed or
   cancelled one up the chain explains its skip. A skip behind a failure is reported through the failure, every other
-  unexplained skip beside it, and the planner's own result is never judged. Each job's result and plan reach it through
-  `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`. The gate installs cigen for it in both recording modes
+  unexplained skip beside it. The planner's own result (`CIGEN_GATE_PLANNER`) is never judged, but when it failed it
+  explains the skip of a `*` or `!` job with a planned job up its chain (or planned itself), as GitHub's `failure()`
+  and `success()` read it (`tests/gate_planner_crash.rs`). Each job's result and plan reach it through
+  `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`, the plan's set only for a planned job. The gate installs cigen for it in both recording modes
   (`if: !cancelled()`, `continue-on-error`, an `id` each), and the check fails, saying so, unless every install step's
   `outcome` was `success`: a cigen already on the runner's `PATH` never stands in for one that failed to install
   (`tests/gate_unexplained_skip.rs`). It records and saves the pass of each planned job

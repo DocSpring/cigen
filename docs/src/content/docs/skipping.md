@@ -213,13 +213,16 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   every job it needs passes (`always()`, `!cancelled()`, `success()`, `success() || failure()`) explains no skip. One
   that's still true when a job it needs skipped (`always()`, `!cancelled()`, `!failure()`) runs whatever its needs did,
   so no need's skip explains its own either. A job whose `if` GitHub reads as written (one that calls `failure()`,
-  `always()` or `cancelled()`, such as a test report's `success() || failure()`, or any job with no planned job before
-  it) skips with any job up its chain that skipped, as GitHub's `success()` does, a job the plan skipped included. The
+  `always()` or `cancelled()`, or any job with no planned job before it) and also needs `success()`, such as a test
+  report's `success() || failure()`, skips with any job up its chain that skipped, as GitHub's `success()` does, a job
+  the plan skipped included. The
   gate reads a status function only on its own, joined by `!`, `&&` and `||`: one it can't see into, such as
   `failure() == false`, is a config error. A job skipped because a job it needs failed fails the gate through that need.
   Any other skip, of a job whose plan was `run` or of a job the planner leaves out, means a condition went wrong and the
   job never ran, so the gate fails and names it. The planner failing or timing out never fails the gate: with no plan,
-  every job runs, and the gate judges them. The check is `cigen gate-check`, so the gate puts cigen on its runner (from
+  every job runs, and the gate judges them. GitHub's `failure()` and `success()` read the planner too, so a job after a
+  planned one whose `if` GitHub reads as written (`!failure()`, `!cancelled() && success()`) skips then, and the gate
+  takes the planner's failure as the reason. The check is `cigen gate-check`, so the gate puts cigen on its runner (from
   the [install job](#installing-cigen-on-the-runner)'s artifact, or the release); if that fails, the gate fails and says
   so, even when the runner already has another cigen on its `PATH`. When a run is cancelled, GitHub cancels every job
   that hadn't started yet (unless its `if` has `always()` or `cancelled()`) rather than skipping it, so a cancelled run

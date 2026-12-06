@@ -11,7 +11,8 @@
   job fails the gate through the failure. The gate now needs `cigen_plan` too, to read the plans, and puts cigen on its
   runner for the new `cigen gate-check`, with or without a pass store: from the install job's artifact, or the release.
   If cigen can't be installed, the gate fails and says so, even when the runner already has another cigen on its `PATH`.
-  The planner failing still never fails the gate.
+  The planner failing still never fails the gate, and explains the skip of a job after a planned one whose `if` reads
+  it through GitHub's own `failure()` or `success()` (`!failure()`).
 - A job that calls a reusable workflow, in a planned workflow with a `cigen_install` job, runs again when it follows a
   planned job. Its condition read the install job's result, which wasn't among its needs (it runs no steps, so it takes
   no cigen), and so it never ran, while the gate passed. It no longer counts the install job as a need.

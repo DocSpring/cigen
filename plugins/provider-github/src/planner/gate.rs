@@ -249,6 +249,11 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
         "CIGEN_GATE_INSTALLED".into(),
         Value::String(format!("${{{{ {installed} }}}}")),
     );
+    // A failed planner explains the skips it causes (`cigen::gate`).
+    env.insert(
+        "CIGEN_GATE_PLANNER".into(),
+        Value::String(format!("${{{{ needs.{PLAN_JOB}.result }}}}")),
+    );
     let mut script = String::from(
         "if [ \"$CIGEN_GATE_INSTALLED\" != true ]; then\n  \
          echo \"::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't \

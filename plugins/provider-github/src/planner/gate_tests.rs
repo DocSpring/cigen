@@ -121,6 +121,10 @@ fn the_gate_needs_every_job_and_the_planner_and_checks_them_with_cigen() {
         !env.contains_key("CIGEN_GATE_PLAN_2"),
         "a left-out job has no plan"
     );
+    assert_eq!(
+        env["CIGEN_GATE_PLANNER"],
+        Value::from("${{ needs.cigen_plan.result }}")
+    );
     // The check runs only after the gate's own install succeeded, never on whatever cigen the
     // runner had on its PATH.
     let install = steps(&gate)
