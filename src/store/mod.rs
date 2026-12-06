@@ -3,7 +3,8 @@
 //!
 //! The GitHub Actions cache is the default store, and it lives in the generated workflow
 //! (lookup-only cache restores and saves), not here. This module holds the stores cigen talks
-//! to itself: today the HTTP protocol (`http.rs`), which VisualCI implements.
+//! to itself: the HTTP protocol (`http.rs`), which VisualCI implements, and an S3-compatible
+//! bucket (`s3.rs`).
 //!
 //! Every store fails open. A lookup that fails, for any reason, is an error, and an error
 //! means "no passes": every job runs. A record that fails leaves no pass, which only costs a
@@ -12,10 +13,12 @@
 mod http;
 mod key;
 mod oidc;
+mod s3;
 
 pub use http::{Auth, CALL_TIMEOUT, HttpStore, LOOKUP_DEADLINE, MAX_LOOKUP_KEYS, may_carry_token};
 pub use key::PassKey;
 pub use oidc::{AUDIENCE, github_oidc_token, request_oidc_token};
+pub use s3::{S3Credentials, S3Location, S3Store};
 
 use anyhow::Result;
 use std::collections::BTreeMap;

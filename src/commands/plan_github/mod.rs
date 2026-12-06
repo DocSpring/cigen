@@ -56,10 +56,14 @@ pub struct GithubPlanArgs {
     #[arg(long = "hit", value_name = "NAME=VALUE", conflicts_with = "store_url")]
     pub hits: Vec<String>,
 
-    /// Look the planned jobs up in the HTTP pass-record store at this base URL, instead of
-    /// taking `--hit`s. Needs each job's `--hash`
+    /// Look the planned jobs up in the pass-record store at this URL, instead of taking
+    /// `--hit`s: an HTTP store's base URL, or `s3://<bucket>/<prefix>` (with `--s3-region`).
+    /// Needs each job's `--hash`
     #[arg(long = "store-url", requires = "github_decide")]
     pub store_url: Option<String>,
+
+    #[command(flatten)]
+    pub s3: super::store_env::S3Args,
 
     /// A planned job's hash, `<name>=<hash>`, for `--store-url`
     #[arg(long = "hash", value_name = "NAME=HASH", requires = "store_url")]
@@ -119,9 +123,14 @@ impl GithubPlanArgs {
     }
 }
 
-pub fn run(args: &GithubPlanArgs, base_dir: &Path, config: Option<&Path>) -> Result<()> {
+pub fn run(
+    args: &GithubPlanArgs,
+    runs_on: &[String],
+    base_dir: &Path,
+    config: Option<&Path>,
+) -> Result<()> {
     if args.github_hashes {
-        write_outputs(&hashes(args, base_dir, config)?)
+        write_outputs(&hashes(args, runs_on, base_dir, config)?)
     } else {
         let plan = decide(&lookups(args)?);
         summarize(&plan);
@@ -151,6 +160,7 @@ fn parse_job(job: &str) -> Result<(String, String, Option<String>)> {
 
 fn hashes(
     args: &GithubPlanArgs,
+    runs_on: &[String],
     base_dir: &Path,
     config: Option<&Path>,
 ) -> Result<Vec<(String, String)>> {
@@ -180,11 +190,9 @@ fn hashes(
             .map(|(name, _, _)| (format!("hash_{name}"), super::unplanned::value(None)))
             .collect());
     }
+    let runs_on = cigen::hashing::PipelineValues::default().with_runs_on(runs_on)?;
     let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(
-        base_dir,
-        config,
-        &requests,
-        &cigen::hashing::PipelineValues::default(),
+        base_dir, config, &requests, &runs_on,
     ) {
         Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
         Ok(hashes) => bail!(
@@ -240,7 +248,7 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         Some(url) => {
             let hashes: BTreeMap<String, String> =
                 pairs(&args.store_hashes, "hash")?.into_iter().collect();
-            store::store_hits(url, args.generation, &hashes)
+            store::store_hits(url, &args.s3, args.generation, &hashes)
         }
         None => pairs(&args.hits, "hit")?.into_iter().collect(),
     };
