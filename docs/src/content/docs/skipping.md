@@ -772,7 +772,8 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 
 A job that skips its steps uploads no artifacts. Under `skip: in_job` each job checks its own pass, so a job that
 passed before skips its steps even when a job that needs it runs, and that job's `actions/download-artifact` finds
-nothing. Under [`skip: planner`](#the-planner) the planner runs every job a running job needs, so a job that downloads
+nothing. Under [`skip: planner`](#the-planner) the planner runs every job a running job needs (through a job it leaves out for
+an `if:` of its own, such as `always()`), so a job that downloads
 the artifacts of a job the planner plans gets them. A job the planner leaves out (a GitHub `strategy.matrix`, a Windows
 runner, an `if: always()`: `cigen plan` says why) checks its own pass in the job, as under `skip: in_job`.
 `cigen generate` warns about each job with an `actions/download-artifact` step and each
@@ -782,9 +783,18 @@ job it needs, directly or through other jobs, that checks its own pass in the jo
 Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
 ```
 
-It's a warning, not an error: a job can download an artifact it doesn't depend on. Under the planner, the gate never
-records the pass of a planned job that downloads from such a job: with a `continue-on-error` download it could have
-passed on nothing, so it does its work on every push until the planner plans the job it downloads from.
+It's a warning, not an error: a job can download an artifact it doesn't depend on. A download that names a fixed
+artifact, with no `if:` and no `continue-on-error`, fails when the artifact is missing, so a job that passes with it
+got the artifact. On GitHub, any other download (`continue-on-error`, an `if:`, a `pattern` or no `name`, a name
+that's an expression, another run's artifacts) may pass on nothing, and so may a job with a step cigen expands (a
+command, a `parallel:` group), whose downloads it doesn't check here. For a job with one, each job it waits for that
+checks its own pass in the job and may upload artifacts (any action but a few that never upload, such as
+`actions/checkout`, or a command) says whether it ran its steps, in a `cigen_ran` output, and the downloader records its
+pass only when each one ran: otherwise it ran on an empty download and must run again. Under the planner, the gate
+reads every job the downloader waits for. A downloader that checks its own pass in the job reads only the jobs it
+needs directly, through GitHub's `needs`. One behind such a job it can't read (a GitHub `strategy.matrix`, whose
+instances share one set of outputs, or one it reaches only through another job) never records, and runs on every push.
+Let the planner plan the job it downloads from, or name it in `needs`.
 
 ## Jobs that need a job without inputs
 
@@ -809,7 +819,9 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
 
 - **cigen sees only `actions/download-artifact`.** A job that fetches another job's artifacts some other way (a
   script that runs `gh run download`, an API call) gets no [warning](#artifacts-between-jobs) under `skip: in_job`,
-  and finds nothing when that job skipped its steps. Use `skip: planner` for such a workflow.
+  and finds nothing when that job skipped its steps. Use `skip: planner` for such a workflow. The same goes for a
+  download through another action (a composite or third-party one). An upload in a script (the artifact toolkit) goes
+  unseen too, so a job that downloads from it may record its pass when that job uploaded nothing.
 - **A skipped job still starts, without the planner.** By default, skipping happens step by step inside a running job,
   so it still takes a runner and a checkout. [`skip: planner`](#the-planner) avoids that, at the cost of one small job
   on the critical path (checkout, install and hashing) before any job starts.

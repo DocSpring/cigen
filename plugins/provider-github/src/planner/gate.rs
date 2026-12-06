@@ -125,7 +125,12 @@ fn store_steps(store: &PassStore, planning: &Planning) -> Vec<Value> {
         }
     }
     let mut env = store.env();
-    for (index, name) in planning.planned.keys().enumerate() {
+    // A job the gate can never record (`Planning::records`) gets no `--job`.
+    let recordable = planning
+        .planned
+        .keys()
+        .filter(|name| planning.records(name));
+    for (index, name) in recordable.enumerate() {
         let variable = format!("CIGEN_HASH_{index}");
         env.insert(
             Value::String(variable.clone()),
@@ -150,7 +155,12 @@ fn store_steps(store: &PassStore, planning: &Planning) -> Vec<Value> {
 /// A marker and a cache save per planned job that passed.
 fn cache_steps(planning: &Planning) -> Vec<Value> {
     let mut steps = Vec::new();
-    for name in planning.planned.keys() {
+    // A job the gate can never record (`Planning::records`) gets no steps.
+    for name in planning
+        .planned
+        .keys()
+        .filter(|name| planning.records(name))
+    {
         let hash = format!("needs.{name}.outputs.{HASH_OUTPUT}");
         // Only a job that passed (every step succeeded, so not a failure hidden by job-level
         // `continue-on-error`), and only under a trigger that runs its own ref's code.
