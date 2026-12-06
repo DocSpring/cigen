@@ -56,7 +56,12 @@ check_fragment() {
 check() {
   status=0
   if grep -q '^## Unreleased' "$CHANGELOG"; then
-    echo "$CHANGELOG has an \"## Unreleased\" section: put each change's entries in a file in $DIR/ instead ($DIR/README.md)" >&2
+    {
+      echo "$CHANGELOG has an \"## Unreleased\" section: move these bullets to $DIR/<topic>.md under their ### heading,"
+      echo "and delete the section ($DIR/README.md):"
+      echo
+      awk '/^## / { inside = ($0 == "## Unreleased"); next } inside && (started || NF) { started = 1; print }' "$CHANGELOG"
+    } >&2
     status=1
   fi
   for file in $(fragments); do

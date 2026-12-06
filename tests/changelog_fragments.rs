@@ -113,11 +113,13 @@ fn check_refuses_an_unreleased_section_and_a_malformed_fragment() {
     std::fs::write(&path, text).unwrap();
     let output = changelog(unreleased.path(), &["check"]);
     assert!(!output.status.success());
+    // It says what to do, and lists the bullets to move under their headings.
+    let why = stderr(&output);
     assert!(
-        stderr(&output).contains("changelog.d/"),
-        "{}",
-        stderr(&output)
+        why.contains("move these bullets to changelog.d/<topic>.md under their ### heading"),
+        "{why}"
     );
+    assert!(why.contains("### Skipping\n\n- A fix.\n"), "{why}");
 
     for (text, why) in [
         ("### Features\n\n- A fix.\n", "unknown section \"Features\""),
