@@ -92,7 +92,7 @@ impl State {
                     ]),
                 ),
                 ("secrets", Value::object(self.secrets(ctx))),
-                ("vars", Value::object::<&str>([])),
+                ("vars", ctx.sim.vars_context(self.environment.as_deref())),
                 ("matrix", Value::object::<&str>([])),
                 ("inputs", Value::object::<&str>([])),
                 (

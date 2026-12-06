@@ -8,6 +8,7 @@ mod value;
 
 pub use eval::{Scope, Status};
 pub use functions::from_json;
+pub(crate) use functions::to_json;
 pub use value::Value;
 
 use anyhow::{Context, Result, bail};

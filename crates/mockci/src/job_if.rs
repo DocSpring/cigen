@@ -14,6 +14,7 @@ pub(crate) fn should_run(
     needs: &Value,
     reports: &BTreeMap<String, JobReport>,
     github: &Value,
+    vars: &Value,
     cancelled: bool,
 ) -> Result<bool> {
     // GitHub's implicit `success()` looks at the whole dependency chain, not only `needs`: "a
@@ -29,7 +30,7 @@ pub(crate) fn should_run(
         contexts: Value::object([
             ("github", github.clone()),
             ("needs", needs.clone()),
-            ("vars", Value::object::<&str>([])),
+            ("vars", vars.clone()),
             ("inputs", Value::object::<&str>([])),
         ]),
         // "If you have a chain of dependent jobs, `failure()` returns `true` if any ancestor

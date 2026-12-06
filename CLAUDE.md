@@ -63,7 +63,8 @@ passes.
 
 Formatting is never a CI check: the commit hook formats staged files (rustfmt for Rust, prettier for YAML and
 Markdown, biome through ultracite for JS, JSON and CSS), fixes their typos (`typos -w`) and stages the result. CI's
-`lint` job checks spelling (typos), workflows (actionlint) and changelog fragments (`scripts/changelog check`); the docs build checks the site's links offline
+`lint` job checks spelling (typos), workflows (actionlint), changelog fragments (`scripts/changelog check`) and lints the
+scripts in `.github/` (`biome lint`; the hook's `ultracite fix` can't fix a lint error, so it reports one); the docs build checks the site's links offline
 (lychee). `scripts/tool` pins typos, actionlint, lychee and cargo-nextest (CI's test shards), so the hook and CI run the same versions. biome and
 prettier stay until the JS lint and format move to oxlint and oxfmt.
 

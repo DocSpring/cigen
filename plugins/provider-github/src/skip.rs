@@ -39,6 +39,7 @@ pub(crate) fn build_skip_flow(
     config_flag: &str,
     modules_digest: &str,
     matrix: &Matrix,
+    runs_on: &crate::runs_on::RunsOn,
 ) -> SkipFlow {
     let compute_step = HashStep {
         config_id,
@@ -48,6 +49,7 @@ pub(crate) fn build_skip_flow(
         expect: None,
         node_releases: None,
         rust_channels: None,
+        runs_on,
         action_refs: None,
     }
     .render();
@@ -198,6 +200,7 @@ mod tests {
             "",
             "",
             &Matrix::None,
+            &Default::default(),
         );
         let with = flow
             .restore_step
@@ -227,6 +230,7 @@ mod tests {
             "",
             "",
             &Matrix::None,
+            &Default::default(),
         );
         let condition = |step: &Mapping| {
             step[&Value::String("if".into())]

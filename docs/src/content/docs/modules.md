@@ -315,12 +315,13 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                               | Meaning                                                                                                                                                    |
-| ------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                           |
-| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                         |
-| `remote`            | none                                  | from 0.2.2 (unreleased), an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`) |
-| `write_environment` | `kache-write`, with `remote`          | from 0.2.2 (unreleased), GitHub: the environment holding the bucket's write keys; `null` names none                                                        |
+| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                                                     |
+| ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                            |
+| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                          |
+| `remote`            | none                                  | from 0.2.2 (unreleased), an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`          | from 0.2.2 (unreleased), GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
+| `manifest_key`      | none                                  | from 0.2.2 (unreleased), GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
 saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
@@ -333,13 +334,18 @@ keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
 
 From 0.2.2 (unreleased), with `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
-keys are the `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets, never config. Only `save_branch` writes:
+keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY`, or on GitHub the names in
+`access_key_secret` and `secret_key_secret`. Only `save_branch` writes:
 
 - On GitHub, keep read-only keys in repository secrets, and write keys under the same names in a `kache-write`
   environment whose deployment branches are `save_branch`. The job names the environment only on a push to
   `save_branch` (with `deployment: false`, so no deployments), so no pull request, schedule, `pull_request_target` or
   `workflow_run` gets the write keys. kache writes only on a protected branch's push, so protect `save_branch`. With a
-  remote, kache-action keeps no store in the Actions cache, so a fork's pull request, which gets no keys, compiles cold.
+  remote, the module turns kache-action's Actions cache off, so a fork's pull request, which gets no keys (and no
+  bucket, if a secret names it), compiles cold.
+- On GitHub, `bucket`, `region`, `endpoint` and `prefix` may each be exactly `${{ vars.NAME }}` or
+  `${{ secrets.NAME }}`, for a repository that keeps them in its settings. `manifest_key` sets kache-action's
+  `manifest-key`; give each kind of build its own (clippy, test, release).
 - On CircleCI, the job writes the remote to a kache config file, read-only on every branch but `save_branch`. The keys
   a job gets are every branch's keys: cigen attaches a job's contexts to every run, and a context restricted to one
   branch fails the others' workflows. A branch that edits its own config can drop the read-only setting (known
@@ -359,7 +365,9 @@ modules:
 ```
 
 The store never decides a skip: `cigen hash` runs before kache is installed, and the store isn't an input. Every
-`.kache.toml` is, and so are the version and the remote, so changing them reruns the jobs that use it. Other remote
+`.kache.toml` is, and so are the version and the remote, so changing them reruns the jobs that use it. A value from a
+variable is hashed as written, so changing the variable reruns nothing; that's safe, since the store never decides a
+skip. Other remote
 stores (GCS, OCI) and Windows runners aren't supported yet. Its full reference is
 [`src/modules/kache/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/kache/README.md).
 
