@@ -22,7 +22,7 @@ cigen replay --last 100 --format json   # the same, as data
 2. Loads the config: the commit's own, or the one given with `--config`.
 3. Picks the workflows that run on every push to the replayed branch, reading each workflow's `on` (see
    [triggers](#triggers)).
-4. Leaves out jobs with an `if:` and the jobs that need them, and counts a job that can't skip in generated CI as
+4. Leaves out jobs whose `if:` doesn't hold on a push, or may not, and the jobs that need them, and counts a job that can't skip in generated CI as
    **ran**: one with no `inputs`, the `cigen_install` job, and a run that can't run the `cigen_install` job's build.
 5. Hashes every other job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
    everything cigen [derives](/docs/inputs/#derived-inputs): lockfiles, toolchain pins, files the steps name, the files
@@ -31,6 +31,10 @@ cigen replay --last 100 --format json   # the same, as data
    is resolved as of the commit's date rather than today (see [the model](#the-model)).
 6. Counts the job as **skipped** if a run of the same job with the same hash already passed on an earlier commit of the
    replay and its marker hasn't expired; otherwise as **ran**.
+7. In a [`skip: planner`](/docs/skipping/#the-planner) workflow, counts a job that would have skipped as **ran** when
+   a job that needs it runs, directly or through other jobs, or one the planner leaves out needs it: the planner runs
+   every job a running job needs, since a skipped job leaves no outputs or artifacts behind. Under `skip: in_job` each
+   job checks its own pass, so a job skips even when a job that needs it runs.
 
 For this config, over five commits:
 
@@ -103,9 +107,26 @@ top-level `github:` block, then cigen's default (pushes to `main`, pull requests
 Counting such a workflow would credit cigen with runs GitHub's own filter saved. The output lists each workflow it left
 out and why (`left_out` in JSON). Name a workflow with `--workflow` to count it anyway.
 
-A job whose `github:` block has an `if:` is left out too, with every job that needs it: replay can't evaluate the
-condition, and many (pull requests only, tags only) never hold on a push. They're listed the same way
-(`left_out_jobs` in JSON).
+A job whose `github:` block has an `if:` counts only when its condition holds on every push to the replayed branch.
+Replay reads it as GitHub would on a push: `github.event_name` is `push`, `github.ref` and `github.ref_name` name the
+branch, `github.base_ref` and `github.head_ref` are empty, `github.event.pull_request` is null, the push didn't create
+or delete the branch, and the jobs before it passed. So `github.event_name != 'pull_request'` and
+`!github.event.pull_request.head.repo.fork` count. A condition that's false on a push (pull requests only, tags only) is
+left out, with every job that needs it (a job in a stage that needs its stage included), and so is one that depends on what replay can't tell: who pushed
+(`github.actor`), a job's outputs, `vars`, the commit message. A cigen `matrix:` job's `if:` is read per instance, with
+the instance's values filled in, so an instance whose `if:` is false (`matrix.os == 'linux'` for the `mac` instance) is
+left out on its own, and a job that needs it is left out too. They're listed the same way, each with why
+(`left_out_jobs` in JSON). Replay takes every push as an update to a branch that exists, so `github.event.created` and
+`github.event.deleted` are false. An `if:` with text around a `${{ }}` (`${{ github.event_name }} == 'push'`) is a
+string to GitHub, and holds whenever it isn't empty.
+
+Replay takes a job it leaves out as never running on a push, whether its `if:` is false or replay can't tell: CI
+records a pass only when a job runs and passes, so it never has one. Under `skip: planner` the planner plans a job
+whatever its `if:` says about the push (it reads only `failure()`, `always()` and `cancelled()`), so it plans that job
+on every push, and the jobs it needs run every time too. That **understates** the skips of those needs when an `if:`
+replay can't tell holds on most pushes (`github.actor != 'dependabot[bot]'`). If replay can't read a `skip: planner`
+workflow as the planner would (a config `cigen generate` refuses), every run at that commit counts as ran, and the
+report says so in a note.
 
 ## The model
 
