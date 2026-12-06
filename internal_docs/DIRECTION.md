@@ -815,7 +815,7 @@ Docs: skipping.md's floating section (with the in-job window and `skip: planner`
 (the moving-tag sentence replaced by what's left: the in-job window, private images, and runner images such as
 `ubuntu-latest`, still unhashed; no renumbering), replay's caveats and `--assume-fixed-images`, and the CHANGELOG.
 
-#### Scheduled pipelines on CircleCI (known problem 31)
+#### Scheduled pipelines on CircleCI
 
 **Built in mockci, not yet verified against CircleCI.** The setup job's run-everything route, the
 `scheduled_pipeline_signal` setting and mockci's model of the trigger values are in (`setup_job.rs`,
@@ -861,6 +861,7 @@ So the step checks one, chosen by a `circleci:` setting (`scheduled_pipeline_sig
 - **Default, `pipeline.trigger.type`:** `[ "<< pipeline.trigger.type >>" = schedule ]`. Every Cloud pipeline type
   defines it.
 - **`pipeline.schedule.name`**, for Server: `[ -n "<< pipeline.schedule.name >>" ]`.
+- **`none`**, for GitLab: no check, so the config compiles and scheduled pipelines skip as before.
 
 The wrong choice is meant to fail loudly, with CircleCI refusing to compile the config, but CircleCI's docs don't
 confirm the refusal: they also say pipeline values can be used without declaring them, and that an empty one under

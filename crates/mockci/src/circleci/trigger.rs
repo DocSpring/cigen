@@ -27,6 +27,9 @@ pub enum CircleciIntegration {
     GithubOauth,
     /// CircleCI Server: `pipeline.schedule.name` only.
     Server,
+    /// CircleCI Cloud through GitLab: none of the three (CircleCI's docs list neither
+    /// `pipeline.trigger.type` nor `pipeline.schedule.name` for GitLab).
+    Gitlab,
 }
 
 impl Simulator {
@@ -69,6 +72,9 @@ pub fn values(integration: CircleciIntegration, event: &Event) -> Values {
         (trigger, event_name, "")
     };
     let mut values = Values::new();
+    if integration == CircleciIntegration::Gitlab {
+        return values;
+    }
     if integration != CircleciIntegration::Server {
         values.insert("pipeline.trigger.type".into(), trigger.into());
         values.insert("pipeline.event.name".into(), event_name.into());

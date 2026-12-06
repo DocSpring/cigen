@@ -666,6 +666,7 @@ the top-level `circleci: { scheduled_pipeline_signal: ... }`:
 - `pipeline.trigger.type` (the default), which CircleCI Cloud defines for projects connected through the GitHub App,
   GitHub OAuth, GitHub Enterprise Server or Bitbucket.
 - `pipeline.schedule.name`, for CircleCI Server.
+- `none`, which reads no value, for a project connected through GitLab (below).
 
 ```yaml
 # cigen.yml
@@ -687,8 +688,10 @@ as empty, so scheduled pipelines skip as they did before; neither runs fewer job
 been checked against a real CircleCI project yet, nor has either choice, only CircleCI's docs, so a release will confirm
 the default first.
 
-A project connected through GitLab has no value that works: neither is defined there, and only the deprecated
-`pipeline.trigger_source` would tell a schedule apart, so its scheduled pipelines still skip jobs that passed.
+A project connected through GitLab has no value that works: CircleCI's docs list neither `pipeline.trigger.type` nor
+`pipeline.schedule.name` for GitLab, and only the deprecated `pipeline.trigger_source` would tell a schedule apart. Set
+`scheduled_pipeline_signal: none` there, so the config compiles; its scheduled pipelines still skip jobs that passed,
+like a push.
 
 ## Merge queues
 

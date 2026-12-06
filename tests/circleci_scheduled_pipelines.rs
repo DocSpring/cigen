@@ -1,8 +1,9 @@
-//! A CircleCI scheduled pipeline never skips (known problem 31): the setup job continues with
+//! A CircleCI scheduled pipeline never skips: the setup job continues with
 //! every job, as `skip_cache` does, and their passes record as usual for the pushes after it.
 //! The setup job tells a schedule apart by one pipeline value, chosen by
 //! `circleci: { scheduled_pipeline_signal: ... }`; CircleCI refuses a config naming a value its
-//! pipeline doesn't define, so the wrong choice fails loudly rather than skipping.
+//! pipeline doesn't define, so the wrong choice fails loudly rather than skipping. `none`, for
+//! GitLab, which defines neither, reads no value, and its schedules skip as before.
 
 mod support;
 
@@ -126,6 +127,40 @@ fn a_signal_the_pipeline_lacks_fails_loudly() {
 }
 
 #[test]
+fn with_no_signal_a_gitlab_project_compiles_and_its_schedules_skip_as_before() {
+    let repo = fixture("provider: circleci\ncircleci:\n  scheduled_pipeline_signal: none\n");
+    let setup = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
+    assert!(
+        !setup.contains("pipeline.trigger.type") && !setup.contains("pipeline.schedule.name"),
+        "{setup}"
+    );
+    let mut sim = simulator(&repo, CircleciIntegration::Gitlab);
+    let sha = repo.commit("initial");
+    assert!(test_ran(&mut sim, &push(&sha)));
+    assert!(
+        !test_ran(&mut sim, &schedule(&sha)),
+        "with no signal, a scheduled pipeline skips like a push"
+    );
+}
+
+#[test]
+fn neither_signal_compiles_on_gitlab() {
+    for config in [
+        "provider: circleci\n",
+        "provider: circleci\ncircleci:\n  scheduled_pipeline_signal: pipeline.schedule.name\n",
+    ] {
+        let repo = fixture(config);
+        let mut sim = simulator(&repo, CircleciIntegration::Gitlab);
+        let sha = repo.commit("initial");
+        let error = sim.run_circleci(&push(&sha)).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("Unknown variable(s)"),
+            "{error:#}"
+        );
+    }
+}
+
+#[test]
 fn an_unknown_signal_is_an_error_that_lists_the_choices() {
     let repo = FixtureRepo::new();
     repo.write(
@@ -144,7 +179,8 @@ fn an_unknown_signal_is_an_error_that_lists_the_choices() {
     assert!(
         stderr.contains("scheduled_pipeline_signal")
             && stderr.contains("pipeline.trigger.type")
-            && stderr.contains("pipeline.schedule.name"),
+            && stderr.contains("pipeline.schedule.name")
+            && stderr.contains("`none`"),
         "{stderr}"
     );
 }
