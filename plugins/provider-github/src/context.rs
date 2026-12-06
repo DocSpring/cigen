@@ -62,6 +62,9 @@ impl PassStore {
         let mut args = format!("--store-url {}", shell_quote(&self.url));
         if let Some(s3) = &self.s3 {
             args.push_str(&format!(" --s3-region {}", shell_quote(&s3.region)));
+            // A number GitHub fills in; passes live under it, so repositories sharing a bucket
+            // never read each other's.
+            args.push_str(" --s3-repository \"${{ github.repository_id }}\"");
             if let Some(endpoint) = &s3.endpoint {
                 args.push_str(&format!(" --s3-endpoint {}", shell_quote(endpoint)));
             }

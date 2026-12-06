@@ -1,5 +1,5 @@
 //! The S3 pass-record store (DIRECTION.md, "S3/R2 and Redis"): a pass is one object, at
-//! `<prefix><pass key>`, in an S3-compatible bucket (AWS S3, Cloudflare R2, MinIO), whose JSON body
+//! `<prefix><repository>/<pass key>`, in an S3-compatible bucket (AWS S3, Cloudflare R2, MinIO), whose JSON body
 //! names its own key and who recorded it. Only a trusted run holds a key that can write, so every
 //! pass in the bucket is trusted; a lifecycle rule on the bucket expires them.
 //!
@@ -40,8 +40,11 @@ pub struct S3Location {
     pub bucket: String,
     /// `auto` for R2; an AWS region otherwise
     pub region: String,
-    /// Put before every pass key: `ci/` stores `ci/cigen/1/0/test/<hash>`
+    /// Put before every pass's repository: `ci/` stores `ci/<repository>/cigen/1/0/test/<hash>`
     pub prefix: String,
+    /// The repository whose passes these are (GitHub's repository id, which a rename keeps):
+    /// repositories sharing a bucket and prefix never read each other's passes
+    pub repository: String,
 }
 
 /// An access key. Never printed.
@@ -69,6 +72,7 @@ impl fmt::Debug for S3Credentials {
 #[derive(Debug, Clone)]
 pub struct S3Store {
     bucket: Bucket,
+    /// `<prefix><repository>/`, before every pass key.
     prefix: String,
     credentials: S3Credentials,
     /// Plain HTTP to this machine: bypass any proxy in the environment.
@@ -91,6 +95,14 @@ impl S3Store {
             Some(endpoint) => endpoint.trim_end_matches('/').to_string(),
             None => format!("https://s3.{}.amazonaws.com", location.region),
         };
+        let repository = &location.repository;
+        ensure!(
+            !repository.is_empty()
+                && repository
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')),
+            "the repository `{repository}` can't name a folder of passes: use its id (`github.repository_id`)"
+        );
         ensure!(
             may_carry_token(&endpoint),
             "the S3 endpoint `{endpoint}` can't carry the bucket's keys: use an `https://` URL with no user info (plain `http://` only to localhost)"
@@ -108,7 +120,7 @@ impl S3Store {
         .map_err(|error| anyhow!("the S3 bucket `{}`: {error}", location.bucket))?;
         Ok(Self {
             bucket,
-            prefix: location.prefix.clone(),
+            prefix: format!("{}{repository}/", location.prefix),
             credentials,
             direct,
             call_timeout: CALL_TIMEOUT,
@@ -203,7 +215,7 @@ fn parse_record(key: &PassKey, body: &str) -> Option<PassRecord> {
 fn describe(error: &ureq::Error) -> String {
     match error {
         ureq::Error::Timeout(_) => "timed out".into(),
-        ureq::Error::Io(error) => format!("{}", error.kind()),
+        ureq::Error::Io(error) => format!("a TLS or connection error ({})", error.kind()),
         ureq::Error::BodyExceedsLimit(limit) => format!("the body is over {limit} bytes"),
         ureq::Error::ConnectionFailed => "the connection failed".into(),
         ureq::Error::HostNotFound => "the host wasn't found".into(),

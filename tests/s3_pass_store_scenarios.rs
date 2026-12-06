@@ -183,7 +183,7 @@ fn an_object_naming_another_key_skips_nothing() {
     let (build, test) = (object_of(&s3, "build"), object_of(&s3, "test"));
     let other = format!(
         r#"{{"key": "{}", "sha": "{sha}", "ref": "refs/heads/main"}}"#,
-        test.strip_prefix("ci/").unwrap()
+        test.strip_prefix("ci/42/").unwrap()
     );
     s3.put(&build, other.as_bytes());
     let report = run(&mut sim, &push(&sha));

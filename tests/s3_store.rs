@@ -16,17 +16,29 @@ fn key(job: &str) -> PassKey {
     PassKey::new(1, 0, job, HASH).unwrap()
 }
 
-fn location(s3: &FakeS3) -> S3Location {
+const REPOSITORY: &str = "42";
+
+fn location(s3: &FakeS3, repository: &str) -> S3Location {
     S3Location {
         endpoint: Some(s3.endpoint()),
         bucket: BUCKET.into(),
         region: REGION.into(),
         prefix: PREFIX.into(),
+        repository: repository.into(),
     }
 }
 
-fn store(s3: &FakeS3, (id, secret): (&str, &str)) -> S3Store {
-    S3Store::new(&location(s3), S3Credentials::new(id, secret)).unwrap()
+fn store_of(s3: &FakeS3, repository: &str, (id, secret): (&str, &str)) -> S3Store {
+    S3Store::new(&location(s3, repository), S3Credentials::new(id, secret)).unwrap()
+}
+
+fn store(s3: &FakeS3, key: (&str, &str)) -> S3Store {
+    store_of(s3, REPOSITORY, key)
+}
+
+/// Where the store keeps `job`'s pass.
+fn object(job: &str) -> String {
+    format!("{PREFIX}{REPOSITORY}/{}", key(job))
 }
 
 fn main_push() -> RunIdentity {
@@ -54,12 +66,9 @@ fn a_pass_the_write_key_records_is_found_with_the_read_key() {
         .record(&main_push(), &key("test"), &record("test"))
         .unwrap();
     assert_eq!(recorded, Recorded::Yes);
-    // Stored under the prefix, at the pass's key.
+    // Stored under the prefix and the repository, at the pass's key.
     let objects = s3.objects();
-    assert_eq!(
-        objects.keys().collect::<Vec<_>>(),
-        [&format!("{PREFIX}{}", key("test"))]
-    );
+    assert_eq!(objects.keys().collect::<Vec<_>>(), [&object("test")]);
 
     let found = store(&s3, READ)
         .lookup(&main_push(), &[key("test"), key("build")])
@@ -94,7 +103,7 @@ fn an_object_that_isnt_this_keys_record_fails_the_lookup() {
     );
     for body in [other.as_str(), "not json", "{}", r#"{"key": 7}"#] {
         let s3 = FakeS3::start().unwrap();
-        s3.put(&format!("{PREFIX}{}", key("test")), body.as_bytes());
+        s3.put(&object("test"), body.as_bytes());
         let error = store(&s3, READ)
             .lookup(&main_push(), &[key("test")])
             .unwrap_err();
@@ -198,6 +207,7 @@ fn the_endpoint_must_be_https_or_this_machine() {
         bucket: BUCKET.into(),
         region: "auto".into(),
         prefix: String::new(),
+        repository: REPOSITORY.into(),
     };
     for good in [
         None,
@@ -235,6 +245,7 @@ fn a_real_bucket_records_and_finds_a_pass() {
         bucket: var("CIGEN_S3_TEST_BUCKET"),
         region: var("CIGEN_S3_TEST_REGION"),
         prefix: "cigen-test/".into(),
+        repository: "0".into(),
     };
     let store = S3Store::new(
         &location,
@@ -249,4 +260,33 @@ fn a_real_bucket_records_and_finds_a_pass() {
         .lookup(&main_push(), &[key(&job), key("never-recorded")])
         .unwrap();
     assert_eq!(found.keys().collect::<Vec<_>>(), [&key(&job)]);
+}
+
+/// Repositories sharing a bucket and prefix keep their passes apart: one never finds another's.
+#[test]
+fn a_repository_never_finds_another_repositorys_pass() {
+    let s3 = FakeS3::start().unwrap();
+    store_of(&s3, "1", WRITE)
+        .record(&main_push(), &key("test"), &record("test"))
+        .unwrap();
+    let theirs = store_of(&s3, "2", READ)
+        .lookup(&main_push(), &[key("test")])
+        .unwrap();
+    assert!(theirs.is_empty(), "{theirs:?}");
+    let ours = store_of(&s3, "1", READ)
+        .lookup(&main_push(), &[key("test")])
+        .unwrap();
+    assert_eq!(ours.len(), 1);
+}
+
+#[test]
+fn a_repository_must_name_a_folder() {
+    for bad in ["", "a/b", "..", "o'brien"] {
+        let mut at = location(&FakeS3::start().unwrap(), bad);
+        at.endpoint = Some("https://s3.example.com".into());
+        assert!(
+            S3Store::new(&at, S3Credentials::new(READ.0, READ.1)).is_err(),
+            "{bad:?}"
+        );
+    }
 }

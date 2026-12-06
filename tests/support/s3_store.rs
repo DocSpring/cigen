@@ -11,6 +11,7 @@ use cigen_s3fake::{BUCKET, FakeS3, READ, REGION, WRITE};
 
 pub const PREFIX: &str = "ci/";
 pub const ENVIRONMENT: &str = "cigen-pass-write";
+pub const REPOSITORY_ID: u64 = 42;
 
 /// Every trigger the scenarios fire.
 pub const ON: &str = "        push: {}\n        pull_request: {}\n        pull_request_target: {}\n        workflow_dispatch: {}\n        schedule: [{ cron: '0 0 * * *' }]\n";
@@ -37,19 +38,20 @@ pub fn keyed_simulator(repo: &FixtureRepo) -> Simulator {
         .secret("CIGEN_S3_SECRET_ACCESS_KEY", READ.1)
         .environment_secret(ENVIRONMENT, "CIGEN_S3_ACCESS_KEY_ID", WRITE.0)
         .environment_secret(ENVIRONMENT, "CIGEN_S3_SECRET_ACCESS_KEY", WRITE.1)
-        .environment_branches(ENVIRONMENT, &["main"]);
+        .environment_branches(ENVIRONMENT, &["main"])
+        .repository_ids(REPOSITORY_ID, 7);
     sim
 }
 
 /// The jobs with a pass in the bucket, sorted: each object's key is
-/// `<prefix>cigen/<scheme>/<generation>/<job>/<hash>`.
+/// `<prefix><repository>/cigen/<scheme>/<generation>/<job>/<hash>`.
 pub fn recorded(s3: &FakeS3) -> Vec<String> {
     let mut jobs: Vec<String> = s3
         .objects()
         .keys()
         .map(|key| {
             let rest = key.strip_prefix(PREFIX).expect("under the prefix");
-            rest.split('/').nth(3).expect("a pass key").to_string()
+            rest.split('/').nth(4).expect("a pass key").to_string()
         })
         .collect();
     jobs.sort();
@@ -61,7 +63,7 @@ pub fn recorded(s3: &FakeS3) -> Vec<String> {
 pub fn object_of(s3: &FakeS3, job: &str) -> String {
     s3.objects()
         .keys()
-        .find(|key| key.split('/').nth(4) == Some(job))
+        .find(|key| key.split('/').nth(5) == Some(job))
         .unwrap_or_else(|| panic!("no pass for `{job}`"))
         .clone()
 }

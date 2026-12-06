@@ -173,11 +173,27 @@ fn check_s3(s3: &crate::schema::S3PassStoreConfig, document: &Document) -> Vec<C
             "Give the bucket's AWS region, or `auto` for Cloudflare R2.",
         );
     }
+    if s3.region == "auto" && s3.endpoint.is_none() {
+        invalid(
+            &["region"],
+            "`region: auto` (Cloudflare R2) needs `endpoint`: without one cigen asks AWS".into(),
+            "Give R2's S3 API URL as `endpoint` (`https://<account id>.r2.cloudflarestorage.com`), or an AWS region.",
+        );
+    }
     if s3.prefix.starts_with('/') {
         invalid(
             &["prefix"],
             format!("the `prefix` `{}` starts with `/`", s3.prefix),
             "Write the prefix without a leading `/`, such as `ci/`.",
+        );
+    } else if !s3.prefix.is_empty() && !s3.prefix.ends_with('/') {
+        invalid(
+            &["prefix"],
+            format!("the `prefix` `{}` doesn't end with `/`", s3.prefix),
+            &format!(
+                "Write it as a folder, `{}/`, so passes don't share a name with other objects.",
+                s3.prefix
+            ),
         );
     }
     match &s3.trusted_branches {
@@ -197,11 +213,14 @@ fn check_s3(s3: &crate::schema::S3PassStoreConfig, document: &Document) -> Vec<C
         }
         None => {}
     }
-    if s3.write_environment.is_empty() {
+    // It goes into the gate's `environment.name` expression as a string literal.
+    if let Err(error) =
+        crate::modules::shell::check_token("write_environment", &s3.write_environment, "")
+    {
         invalid(
             &["write_environment"],
-            "`write_environment` is empty".into(),
-            "Name the GitHub environment holding the write key (`cigen-pass-write` when left out).",
+            format!("{error}"),
+            "Name the GitHub environment holding the write key with letters, digits and `._+-` (`cigen-pass-write` when left out).",
         );
     }
     if let Some(endpoint) = &s3.endpoint

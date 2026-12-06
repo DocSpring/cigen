@@ -96,6 +96,7 @@ fn the_planner_reads_the_bucket_with_the_repositorys_key_and_no_token() {
     for expected in [
         "--store-url s3://cigen-passes/ci/",
         "--s3-region auto",
+        "--s3-repository \"${{ github.repository_id }}\"",
         "--s3-endpoint https://account.r2.cloudflarestorage.com",
         "--generation 3",
         "--hash \"build=${{ steps.hashes.outputs.hash_build }}\"",
@@ -125,6 +126,7 @@ fn only_a_trusted_push_gate_names_the_write_environment_and_records() {
     for expected in [
         "--store-url s3://cigen-passes/ci/",
         "--s3-region auto",
+        "--s3-repository \"${{ github.repository_id }}\"",
         "--s3-endpoint https://account.r2.cloudflarestorage.com",
         "--generation 3",
     ] {
@@ -173,7 +175,7 @@ fn an_s3_store_without_an_endpoint_uses_aws_and_without_a_prefix_the_bucket_root
 
 #[test]
 fn a_bad_s3_store_is_a_config_error_that_says_what_to_change() {
-    let s3 = "  s3:\n    bucket: passes\n    region: auto\n";
+    let s3 = "  s3:\n    bucket: passes\n    region: eu-west-1\n";
     for (top, says) in [
         (
             format!("pass_store:\n  url: https://store.example\n{s3}"),
@@ -208,6 +210,18 @@ fn a_bad_s3_store_is_a_config_error_that_says_what_to_change() {
             "write_environment",
         ),
         (format!("pass_store:\n{s3}    prefix: /ci\n"), "prefix"),
+        (
+            format!("pass_store:\n{s3}    prefix: ci\n"),
+            "doesn't end with `/`",
+        ),
+        (
+            format!("pass_store:\n{s3}    write_environment: \"o'brien\"\n"),
+            "write_environment",
+        ),
+        (
+            "pass_store:\n  s3:\n    bucket: passes\n    region: auto\n".to_string(),
+            "needs `endpoint`",
+        ),
         (format!("pass_store:\n{s3}    ttl: 30\n"), "ttl"),
     ] {
         let repo = FixtureRepo::new();
@@ -249,6 +263,8 @@ fn record_to_a_bucket_says_why_it_recorded_nothing() {
                 "s3://passes/ci/",
                 "--s3-region",
                 "auto",
+                "--s3-repository",
+                "42",
             ])
             .args(["--job", &format!("test={hash}")]);
         for branch in trusted {

@@ -306,12 +306,44 @@ workflows:
 
 A bucket has no server to decide who may write, so cigen splits the keys:
 
-- **A read-only key in the repository's secrets**, `CIGEN_S3_ACCESS_KEY_ID` and `CIGEN_S3_SECRET_ACCESS_KEY`. On AWS,
-  an IAM user whose policy allows `s3:GetObject` on the bucket's objects, and `s3:ListBucket` on the bucket, so a
-  missing pass answers 404; on R2, an API token with Object Read only, for this bucket.
+- **A read-only key in the repository's secrets**, `CIGEN_S3_ACCESS_KEY_ID` and `CIGEN_S3_SECRET_ACCESS_KEY`. Every
+  pull request from a branch of the repository can read these.
 - **A key that can write, in an environment** named `cigen-pass-write` (or `write_environment:`), under the same two
-  names. On AWS, `s3:PutObject` as well; on R2, Object Read & Write. In the environment's settings, set **Deployment
-  branches and tags** to the trusted branches: your default branch, or `trusted_branches:` if you list them.
+  names. In the environment's settings, set **Deployment branches and tags** to the trusted branches: your default
+  branch, or `trusted_branches:` if you list them. Add no other protection rule.
+
+**The repository's key must never be able to write.** A read key with `s3:PutObject` (or an R2 token with Object Read &
+Write) lets any pull request from a branch of the repository write passes that `main` trusts and skips on.
+
+On AWS, give each key an IAM user of its own. The read key's policy, for bucket `my-ci-passes` and prefix `ci/`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::my-ci-passes/ci/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::my-ci-passes",
+      "Condition": { "StringLike": { "s3:prefix": "ci/*" } }
+    }
+  ]
+}
+```
+
+The write key's is the same with `"Action": ["s3:GetObject", "s3:PutObject"]` in the first statement. `s3:ListBucket`
+makes a missing pass answer 404 instead of 403; cigen reads both as a miss. Neither key needs `s3:DeleteObject`: the
+lifecycle rule below deletes old passes.
+
+On Cloudflare R2, create two API tokens (the **R2 object storage** page, **Manage** next to **API Tokens**), each
+scoped to this bucket alone: one with **Object Read only** for the repository's secrets, and one with **Object Read &
+Write** for the environment. Use each token's Access Key ID and Secret Access Key. R2 scopes tokens by bucket, so give
+the passes a bucket of their own.
 
 `cigen_plan` reads with the repository's key. `cigen_gate` names the environment, with `deployment: false` so no
 deployment is created, only on a push to a trusted branch (the default branch unless `trusted_branches:` lists them),
@@ -321,7 +353,8 @@ edits the workflow to name the environment is refused by its deployment branches
 `cigen record` anyway holds only the read key, and `cigen record` writes nothing to a bucket except on a trusted push.
 Other triggers (`pull_request_target`, `workflow_dispatch`, `schedule`) read and never record.
 
-Each pass is a JSON object at `<prefix>cigen/<scheme>/<generation>/<job>/<hash>` that names its own key. The planner
+Each pass is a JSON object at `<prefix><repository id>/cigen/<scheme>/<generation>/<job>/<hash>` that names its own
+key, so repositories that share a bucket and prefix never read each other's passes. The planner
 asks for each planned job's object, 8 at a time; an object whose body names another key isn't a pass. The endpoint must
 be HTTPS with no user info (plain HTTP only to `localhost`), and the planner needs no OIDC token.
 
@@ -336,6 +369,14 @@ key that can't read looks like an empty bucket: S3 answers 403 for a missing obj
 so cigen counts a 403 as a miss, and warns only when every key is refused (a key without `s3:GetObject`, or a wrong
 secret). Every job then runs and nothing breaks, so check the planner's warnings after you set the keys up. A record
 that fails is a warning: the gate still judges the jobs alone.
+
+The environment is different: GitHub applies its rules to the gate before any step runs, so two settings break the
+required check itself, on every trusted push:
+
+- **Deployment branches that leave out a trusted branch.** GitHub refuses the gate on a push to that branch, and the
+  check fails. Make the deployment branches exactly the trusted branches.
+- **Required reviewers or a wait timer.** The gate waits for an approval, or the timer, on every push to the trusted
+  branch, and the check waits with it. Use no protection rule but the deployment branches.
 
 ### Jobs the planner leaves out
 

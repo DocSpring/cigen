@@ -203,6 +203,8 @@ Options:
           The bucket's region (`auto` for Cloudflare R2), for an `s3://` store
       --s3-endpoint <ENDPOINT>
           The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out
+      --s3-repository <REPOSITORY>
+          The repository whose passes these are (`github.repository_id`), for an `s3://` store: its passes live under `<prefix><repository>/`, so repositories sharing a bucket never read each other's
       --hash <NAME=HASH>
           A planned job's hash, `<name>=<hash>`, for `--store-url`
       --generation <GENERATION>

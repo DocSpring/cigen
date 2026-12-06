@@ -22,6 +22,12 @@ pub struct S3Args {
     /// The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out
     #[arg(long = "s3-endpoint")]
     pub endpoint: Option<String>,
+
+    /// The repository whose passes these are (`github.repository_id`), for an `s3://` store: its
+    /// passes live under `<prefix><repository>/`, so repositories sharing a bucket never read
+    /// each other's
+    #[arg(long = "s3-repository")]
+    pub repository: Option<String>,
 }
 
 /// The hashing scheme in pass keys: changes only when the hashing does.
@@ -66,11 +72,19 @@ fn s3_location(url: &str, s3: &S3Args) -> Result<Option<S3Location>> {
         .region
         .clone()
         .with_context(|| format!("`{url}` needs `--s3-region` (`auto` for Cloudflare R2)"))?;
+    let repository = s3
+        .repository
+        .clone()
+        .filter(|repository| !repository.is_empty())
+        .with_context(|| {
+            format!("`{url}` needs `--s3-repository` (the repository's id, `github.repository_id`)")
+        })?;
     Ok(Some(S3Location {
         endpoint: s3.endpoint.clone(),
         bucket: bucket.to_string(),
         region,
         prefix: prefix.to_string(),
+        repository,
     }))
 }
 
