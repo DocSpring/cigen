@@ -16,3 +16,31 @@ impl Job {
         }
     }
 }
+
+impl crate::sim::Simulator {
+    /// The job with its `runs-on` expression evaluated from `github` and `vars` (and empty
+    /// `inputs`), as GitHub evaluates it before the job starts, so `runner.os` follows a
+    /// repository variable. `None` for a literal label, or for an expression mockci can't
+    /// evaluate here (one reading `matrix` or `needs`), which stays as written and counts as
+    /// Linux.
+    pub(crate) fn resolve_runs_on(&self, job: &Job, github: &crate::expr::Value) -> Option<Job> {
+        use crate::expr::{Scope, Status, Value, interpolate};
+        if !job.runs_on.contains("${{") {
+            return None;
+        }
+        let scope = Scope {
+            contexts: Value::object([
+                ("github", github.clone()),
+                ("vars", self.vars_context()),
+                ("inputs", Value::object::<&str>([])),
+            ]),
+            status: Status::Success,
+            cancelled: false,
+            workspace: None,
+        };
+        interpolate(&job.runs_on, &scope).ok().map(|label| Job {
+            runs_on: label,
+            ..job.clone()
+        })
+    }
+}

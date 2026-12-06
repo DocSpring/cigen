@@ -66,10 +66,24 @@ pub(super) fn runner_platform_error(
             .at(&["workflows", workflow, "jobs", job_id, "runner_platform"])
             .suggest(suggestion)
     };
-    if parse_stated(stated).is_none() {
+    let Some(platform) = parse_stated(stated) else {
         return Some(error(
             format!("job `{job_id}` has `runner_platform: {stated}`, which isn't a platform"),
             format!("Use one of {STATED_PLATFORMS}."),
+        ));
+    };
+    // A container job runs in its image on a Linux runner, whatever `runs-on` says.
+    let container = is_container_image(&job.image)
+        || job
+            .github
+            .as_ref()
+            .is_some_and(|keys| keys.contains_key(Value::from("container")));
+    if container && platform.os != super::RunnerOs::Linux {
+        return Some(error(
+            format!(
+                "job `{job_id}` runs in a container, which GitHub runs only on Linux, but has `runner_platform: {stated}`"
+            ),
+            "State `linux` (or `linux-x64` or `linux-arm64`).".to_string(),
         ));
     }
     if !providers.contains(&"github") {
@@ -160,6 +174,17 @@ mod tests {
                 "{found}"
             );
         }
+        // A container job can only state Linux.
+        let container =
+            "image: rust:latest\ngithub: { runs-on: '${{ vars.RUNNER }}' }\nsteps: []\n";
+        let found = error(&format!("{container}runner_platform: macos"), github).unwrap();
+        assert!(found.contains("only on Linux"), "{found}");
+        assert_eq!(
+            error(&format!("{container}runner_platform: linux-arm64"), github),
+            None
+        );
+        let block = "github: { runs-on: '${{ vars.RUNNER }}', container: alpine }\nsteps: []\n";
+        assert!(error(&format!("{block}runner_platform: windows"), github).is_some());
         // A matrix with one entry cigen can't resolve takes a stated platform for that entry.
         let matrix = "github:\n  runs-on: '${{ matrix.os }}'\n  strategy:\n    matrix:\n      os: [ubuntu-latest, '${{ vars.RUNNER }}']\nsteps: []\nrunner_platform: linux\n";
         assert_eq!(error(matrix, github), None);

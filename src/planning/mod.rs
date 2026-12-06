@@ -9,7 +9,7 @@ pub mod local;
 mod os;
 pub mod warnings;
 
-pub use install::{cigen_from, install_job, runner_platforms};
+pub use install::{cigen_from, install_job, runner_platforms, runs_on_value};
 pub use os::WINDOWS_REASON;
 
 use crate::plugin::protocol::JobDefinition;

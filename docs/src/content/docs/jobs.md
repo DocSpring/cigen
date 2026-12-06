@@ -124,10 +124,18 @@ workflows:
 ```
 
 It takes `linux`, `macos` or `windows`, optionally with `-x64` or `-arm64`. Without an architecture, the job counts as
-able to run a build for its OS on any architecture. It's part of the job's hash, so changing it reruns the job. Every
-runner the expression can pick must be on that platform: cigen can't check it, and a Windows runner stated as Linux
-checks out CRLF text and never finds its pass. A `runner_platform` on a job whose runner cigen can already tell, or in
-a config without GitHub, is an error. In a GitHub matrix, it fills in only the entries cigen can't resolve.
+able to run a build for its OS on any architecture. It's part of the job's hash, so changing it reruns the job. In a
+GitHub matrix, it fills in only the entries cigen can't resolve.
+
+What the expression resolves to in each run is hashed too: the planner and the job's hash step both evaluate it
+(`${{ toJSON(<expression>) }}`), so a new value for the variable reruns the job, though no file changed. The planner
+can only evaluate contexts that are the same in every job (`github`, `vars` and `inputs`), so a runner that reads
+`matrix`, `needs` or `env` leaves the job out of the planner, and it checks its own pass.
+
+The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
+record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an
+architecture). A `runner_platform` on a job whose runner cigen can already tell, or in a config without GitHub, is an
+error.
 
 For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
 its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be

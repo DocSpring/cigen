@@ -277,7 +277,8 @@ The planner leaves some jobs out, and they run on every commit (checking their o
 they have `inputs`): jobs with `skip: in_job`, jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
 (`github: { strategy }`), jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a
 Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the
-job states its platform with [`runner_platform`](/docs/jobs/#image)), and the `cigen_install` job.
+job states its platform with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or
+`inputs`), and the `cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
 that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
 [`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip. That doesn't help a Windows job: whatever

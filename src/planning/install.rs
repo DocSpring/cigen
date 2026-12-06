@@ -54,6 +54,20 @@ pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
 }
 
+/// For a job that states `runner_platform`, the expression its hash steps pass as
+/// `--runs-on` (`cigen::schema::runs_on_value`), or why its runner can't be evaluated in the
+/// planner. `None` for a job that states no platform.
+pub fn runs_on_value(job: &JobDefinition) -> Option<Result<String, String>> {
+    if job.runner_platform.is_empty() {
+        return None;
+    }
+    let runs_on = job
+        .extra
+        .get("runs-on")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    Some(schema::runs_on_value(runs_on.as_ref(), &job.image))
+}
+
 /// The one platform every run of `builder` builds on, if cigen can tell.
 fn built_on(builder: &JobDefinition) -> Option<Platform> {
     build_platform(&runner_platforms(builder))

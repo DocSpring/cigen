@@ -12,6 +12,20 @@ pub const WINDOWS_REASON: &str =
 /// would hash LF text where a Windows job checks out CRLF (`core.autocrlf`), so it would never
 /// find the job's pass; a runner cigen can't resolve might be Windows.
 pub(super) fn os_reason(job: &JobDefinition) -> Option<&'static str> {
+    os_platform_reason(job).or_else(|| {
+        super::runs_on_value(job)?
+            .is_err()
+            .then_some(UNEVALUATED_REASON)
+    })
+}
+
+/// The reason given for a job that states `runner_platform` but whose runner reads what the
+/// planner can't evaluate (`needs`, `matrix`, `strategy`, `env`, `github.job`), so the planner
+/// can't hash what it resolves to.
+pub const UNEVALUATED_REASON: &str = "its runner reads a context the planner can't evaluate (only `vars`, `inputs` and `github` are the same in every job), so it checks its own pass";
+
+/// `os_reason` for the runner's OS alone.
+fn os_platform_reason(job: &JobDefinition) -> Option<&'static str> {
     let oses: Vec<_> = runner_platforms(job)
         .into_iter()
         .map(|platform| platform.map(|platform| platform.os))
@@ -51,5 +65,31 @@ mod tests {
             Some(WINDOWS_REASON)
         );
         assert_eq!(os_reason(&job("[ubuntu-latest, macos-15]")), None);
+    }
+
+    /// A stated platform plans a job on a runner expression, but a stated Windows one leaves it
+    /// out for CRLF, as a Windows label would; a runner reading `matrix` leaves it out too.
+    #[test]
+    fn a_stated_platform_plans_an_expression_runner_unless_it_is_windows() {
+        let job = |runs_on: &str, platform: &str| JobDefinition {
+            image: "ubuntu-latest".into(),
+            runner_platform: platform.into(),
+            extra: [("runs-on".to_string(), runs_on.to_string())]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        let expression = "${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}";
+        assert_eq!(os_reason(&job(expression, "linux-x64")), None);
+        assert_eq!(os_reason(&job(expression, "macos")), None);
+        assert_eq!(
+            os_reason(&job(expression, "windows-x64")),
+            Some(WINDOWS_REASON)
+        );
+        assert_eq!(
+            os_reason(&job("${{ matrix.runner }}", "linux")),
+            Some(UNEVALUATED_REASON)
+        );
+        assert!(os_reason(&job(expression, "")).is_some());
     }
 }

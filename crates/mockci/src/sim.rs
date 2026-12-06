@@ -4,6 +4,7 @@
 
 use crate::db::Db;
 use crate::event::Event;
+use crate::expr::Value;
 use crate::interrupt::{Interrupt, Interruption};
 use crate::oidc::OidcProvider;
 use crate::report::{Outcome, RunOrigin, RunReport};
@@ -28,6 +29,9 @@ pub struct Simulator {
     /// Actions that fail after exporting these variables.
     pub(crate) failing_stubs: BTreeMap<String, BTreeMap<String, String>>,
     pub(crate) secrets: BTreeMap<String, String>,
+    /// The repository's variables (`vars.*`), which every run sees, a fork's pull request's
+    /// included.
+    pub(crate) vars: BTreeMap<String, String>,
     /// Each environment's secrets, by environment name: a job that names the environment sees
     /// them in place of repository secrets of the same name.
     pub(crate) environment_secrets: BTreeMap<String, BTreeMap<String, String>>,
@@ -71,6 +75,7 @@ impl Simulator {
             stubs: BTreeMap::new(),
             failing_stubs: BTreeMap::new(),
             secrets: BTreeMap::new(),
+            vars: BTreeMap::new(),
             environment_secrets: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
@@ -127,6 +132,21 @@ impl Simulator {
         std::fs::write(&path, format!("#!/bin/sh\n{script}"))?;
         crate::make_executable(&path)?;
         Ok(self)
+    }
+
+    /// A repository variable, `vars.<name>` in every job's expressions.
+    pub fn var(&mut self, name: &str, value: &str) -> &mut Self {
+        self.vars.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// The `vars` context: the repository's variables.
+    pub(crate) fn vars_context(&self) -> Value {
+        Value::object(
+            self.vars
+                .iter()
+                .map(|(name, value)| (name.clone(), Value::string(value.clone()))),
+        )
     }
 
     pub fn secret(&mut self, name: &str, value: &str) -> &mut Self {

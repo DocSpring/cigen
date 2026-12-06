@@ -87,7 +87,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   all), jobs with a run on a Windows runner or on a runner cigen can't resolve and whose job doesn't state
   `runner_platform` (`src/planning/os.rs`; `runner_platform` fills in the runs `cigen::schema::runner_platforms` can't
   resolve, through `cigen::schema::with_stated`, for the planner, `cigen_install` and replay alike; checked in
-  `src/schema/github_runner.rs`; `tests/planner_runner_platform.rs`; `src/planning/os.rs` is shared with
+  `src/schema/github_runner.rs`, where a container job may state only Linux; what the runner resolved to is hashed,
+  `--runs-on` from `${{ toJSON(expr) }}` in the planner's and each job's hash step (`src/hashing/runs_on.rs`,
+  `plugins/provider-github/src/runs_on.rs`), a runner reading other contexts than `github`, `vars` and `inputs`
+  leaves the job out (`UNEVALUATED_REASON`), and the job's first step fails it on another platform;
+  `tests/planner_runner_platform.rs`; `src/planning/os.rs` is shared with
   `cigen plan`: a Windows checkout has CRLF text where the planner's has LF, so its hash would never match; they check
   their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows
   job needs never skips. When it can plan none of a workflow's jobs, the workflow gets no planner, and

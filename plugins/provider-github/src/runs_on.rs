@@ -1,0 +1,75 @@
+//! What the jobs that state `runner_platform` pass `cigen hash --runs-on`: each one's `runs-on`
+//! as it resolves in the run (`cigen::schema::runs_on_value`), evaluated in an environment
+//! variable so the shell never parses it. Every hash step in a workflow, the planner's
+//! included, passes every such job's value, so a job's hash and the planner's agree whichever
+//! of those jobs it needs (stage needs included).
+use crate::planner::shell_quote;
+use cigen::plugin::protocol::JobDefinition;
+use cigen::schema::{Arch, RunnerOs};
+use serde_yaml::{Mapping, Value};
+
+/// Each job's config id and the expression for its resolved runner, in config-id order.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct RunsOn(Vec<(String, String)>);
+
+impl RunsOn {
+    /// The jobs in `jobs` that state a platform and whose runner the planner can evaluate. A
+    /// cigen `matrix:` job's instances share a config id, and so one value.
+    pub(crate) fn of(jobs: &[JobDefinition]) -> Self {
+        let mut values: Vec<(String, String)> = jobs
+            .iter()
+            .filter_map(|job| {
+                let value = cigen::planning::runs_on_value(job)?.ok()?;
+                Some((job.config_id.clone(), value))
+            })
+            .collect();
+        values.sort();
+        values.dedup_by(|a, b| a.0 == b.0);
+        Self(values)
+    }
+
+    /// Adds `--runs-on <id>=$CIGEN_RUNS_ON_<n>` to `args`, and each variable to `env`.
+    pub(crate) fn pass(&self, args: &mut Vec<String>, env: &mut Mapping) {
+        for (index, (config_id, value)) in self.0.iter().enumerate() {
+            let name = format!("CIGEN_RUNS_ON_{index}");
+            args.push(format!("--runs-on {}=\"${name}\"", shell_quote(config_id)));
+            env.insert(Value::String(name), Value::String(value.clone()));
+        }
+    }
+}
+
+/// For a job that states `runner_platform`, a first step that fails the job when GitHub runs it
+/// on another OS or architecture: the planner hashed it as the stated platform, so a pass on
+/// another would be recorded where the stated platform's runs look. `runner.os` and
+/// `runner.arch` are GitHub's names (`Linux`, `macOS`, `Windows`; `X64`, `ARM64`). The command
+/// is the same in bash, sh and PowerShell.
+pub(crate) fn platform_check_step(job: &JobDefinition) -> Option<Mapping> {
+    let platform = cigen::schema::parse_stated(&job.runner_platform)?;
+    let os = match platform.os {
+        RunnerOs::Linux => "Linux",
+        RunnerOs::MacOs => "macOS",
+        RunnerOs::Windows => "Windows",
+    };
+    let mut condition = format!("runner.os != '{os}'");
+    if let Some(arch) = platform.arch {
+        let arch = match arch {
+            Arch::X64 => "X64",
+            Arch::Arm64 => "ARM64",
+        };
+        condition.push_str(&format!(" || runner.arch != '{arch}'"));
+    }
+    let mut step = Mapping::new();
+    step.insert("name".into(), "Check the runner's platform".into());
+    step.insert(
+        "if".into(),
+        Value::String(format!("${{{{ {condition} }}}}")),
+    );
+    step.insert(
+        "run".into(),
+        Value::String(format!(
+            "echo \"::error title=Wrong runner::The job states runner_platform: {}, but it runs on ${{{{ runner.os }}}} ${{{{ runner.arch }}}}. Fix runs-on or runner_platform.\"; exit 1",
+            job.runner_platform
+        )),
+    );
+    Some(step)
+}

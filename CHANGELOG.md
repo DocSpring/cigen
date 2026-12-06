@@ -30,8 +30,11 @@ Each release's section is its GitHub release notes.
   (`${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}`), can state its platform with `runner_platform: linux-x64`
   (`linux`, `macos` or `windows`, optionally with `-x64` or `-arm64`). The planner then plans it, it can take
   `cigen_install`'s build, and replay counts it as skipping, as for a label naming that platform. Before, such a job
-  ran on every commit, and so did every job it needs. Changing it reruns the job; on a job whose runner cigen can
-  tell, it's an error.
+  ran on every commit, and so did every job it needs. Changing it reruns the job, and so does a runner that resolves
+  to another value (the planner and the job's hash step evaluate the expression; one that reads `matrix`, `needs` or
+  `env` leaves the job unplanned). The job's first step fails it on a runner of another platform. On a job whose
+  runner cigen can tell, or a container job stating another OS than Linux, it's an error. `cigen hash`,
+  `cigen explain` and `cigen plan --github-hashes` take the resolved runner as `--runs-on <job>=<value>`.
 
 ### Commands
 

@@ -1,0 +1,210 @@
+//! What a job whose `runs-on` is an expression passes `cigen hash --runs-on`: a GitHub
+//! expression that evaluates its `runs-on` the same way in the planner's hashes step and in the
+//! job's own hash step (`crate::hashing::runs_on`). It can only read what's the same in both
+//! jobs: `vars`, `inputs` and `github`, except `github.job` and `github.action*`, which name the
+//! job or step evaluating it. One that reads anything else (`needs`, `matrix`, `strategy`) can't
+//! be evaluated in the planner, so the job isn't planned.
+
+use serde_yaml::Value;
+
+/// The contexts a `runs-on` may read for its value to be evaluated in another job.
+const SHARED: [&str; 3] = ["github", "vars", "inputs"];
+
+/// The expression for the job's resolved runner, given its `runs-on` (or, without one, its
+/// `image`, which becomes the runner): `${{ toJSON(<expr>) }}` when the runner is one
+/// expression, else the runner as JSON, whose expressions GitHub fills in where they stand.
+/// `Err` with the reason when an expression reads what the planner can't see.
+pub fn runs_on_value(runs_on: Option<&Value>, image: &str) -> Result<String, String> {
+    let runner = runs_on
+        .cloned()
+        .unwrap_or_else(|| Value::String(image.to_string()));
+    let mut texts = Vec::new();
+    strings(&runner, &mut texts);
+    for text in &texts {
+        for expression in expressions(text) {
+            if let Some(context) = unshared(expression) {
+                return Err(format!(
+                    "its runner reads `{context}`, which the planner can't evaluate, so it checks its own pass"
+                ));
+            }
+        }
+    }
+    if let Value::String(text) = &runner {
+        let trimmed = text.trim();
+        if let Some(inner) = trimmed
+            .strip_prefix("${{")
+            .and_then(|rest| rest.strip_suffix("}}"))
+            .filter(|inner| !inner.contains("${{") && !inner.contains("}}"))
+        {
+            return Ok(format!("${{{{ toJSON({}) }}}}", inner.trim()));
+        }
+    }
+    serde_json::to_string(&runner).map_err(|error| error.to_string())
+}
+
+/// Every string in a YAML value, keys included.
+fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::String(text) => out.push(text),
+        Value::Sequence(items) => items.iter().for_each(|item| strings(item, out)),
+        Value::Mapping(map) => map.iter().for_each(|(key, item)| {
+            strings(key, out);
+            strings(item, out);
+        }),
+        Value::Tagged(tagged) => strings(&tagged.value, out),
+        _ => {}
+    }
+}
+
+/// The text inside each `${{ … }}` in `text`.
+fn expressions(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("${{") {
+        let after = &rest[start + 3..];
+        let end = after.find("}}").unwrap_or(after.len());
+        found.push(&after[..end]);
+        rest = &after[(end + 2).min(after.len())..];
+    }
+    found
+}
+
+/// The first thing `expression` reads that isn't the same in every job of the run, if any.
+fn unshared(expression: &str) -> Option<String> {
+    let code = without_strings(expression);
+    let chars: Vec<char> = code.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let follows_word = i > 0 && {
+            let before = chars[i - 1];
+            before == '.' || before.is_ascii_alphanumeric() || before == '_' || before == '-'
+        };
+        if (c.is_ascii_alphabetic() || c == '_') && !follows_word {
+            let start = i;
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '-')
+            {
+                i += 1;
+            }
+            let name: String = chars[start..i].iter().collect();
+            let mut next = i;
+            while next < chars.len() && chars[next].is_whitespace() {
+                next += 1;
+            }
+            let call = chars.get(next) == Some(&'(');
+            let literal = matches!(name.as_str(), "true" | "false" | "null");
+            if call || literal {
+                continue;
+            }
+            if !SHARED.contains(&name.as_str()) {
+                return Some(name);
+            }
+            if name == "github" {
+                match chars.get(next) {
+                    Some('.') => {
+                        let property: String = chars[next + 1..]
+                            .iter()
+                            .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
+                            .collect();
+                        if property == "job" || property.starts_with("action") {
+                            return Some(format!("github.{property}"));
+                        }
+                    }
+                    // `github['job']`, or the whole context: it can't be told apart.
+                    _ => return Some("github".to_string()),
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// `expression` with its string literals (`'…'`, with `''` for a quote) emptied, so their text
+/// isn't read as names.
+fn without_strings(expression: &str) -> String {
+    let mut out = String::new();
+    let mut in_string = false;
+    let mut chars = expression.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\'' {
+            if in_string && chars.peek() == Some(&'\'') {
+                chars.next();
+                continue;
+            }
+            in_string = !in_string;
+            out.push('\'');
+        } else if !in_string {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::runs_on_value;
+    use serde_yaml::Value;
+
+    fn value(runs_on: &str) -> Result<String, String> {
+        let runs_on: Value = serde_yaml::from_str(runs_on).unwrap();
+        runs_on_value(Some(&runs_on), "")
+    }
+
+    #[test]
+    fn one_expression_is_evaluated_as_json() {
+        assert_eq!(
+            value(r#"${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}"#).unwrap(),
+            r#"${{ toJSON(fromJSON(vars.RUNNER || '"ubuntu-latest"')) }}"#
+        );
+        assert_eq!(
+            value("${{ inputs.runner }}").unwrap(),
+            "${{ toJSON(inputs.runner) }}"
+        );
+        assert_eq!(
+            runs_on_value(None, "${{ vars.IMAGE }}").unwrap(),
+            "${{ toJSON(vars.IMAGE) }}"
+        );
+    }
+
+    #[test]
+    fn other_runners_are_json_with_their_expressions_in_place() {
+        assert_eq!(
+            value("ubuntu-${{ vars.VERSION }}").unwrap(),
+            r#""ubuntu-${{ vars.VERSION }}""#
+        );
+        assert_eq!(
+            value("[self-hosted, '${{ vars.POOL }}']").unwrap(),
+            r#"["self-hosted","${{ vars.POOL }}"]"#
+        );
+        assert_eq!(
+            value("{ group: '${{ github.repository_owner }}-runners' }").unwrap(),
+            r#"{"group":"${{ github.repository_owner }}-runners"}"#
+        );
+    }
+
+    #[test]
+    fn what_differs_between_jobs_is_refused() {
+        for (runs_on, reads) in [
+            ("${{ matrix.os }}", "matrix"),
+            ("${{ needs.setup.outputs.runner }}", "needs"),
+            ("${{ strategy.job-index == 0 && 'a' || 'b' }}", "strategy"),
+            ("${{ github.job == 'x' && 'a' || 'b' }}", "github.job"),
+            ("${{ github.action_path }}", "github.action_path"),
+            ("${{ github['job'] }}", "github"),
+            ("${{ env.RUNNER }}", "env"),
+            ("[self-hosted, '${{ matrix.pool }}']", "matrix"),
+        ] {
+            let reason = value(runs_on).unwrap_err();
+            assert!(
+                reason.contains(&format!("`{reads}`")),
+                "{runs_on}: {reason}"
+            );
+        }
+        // Names inside strings, and functions and literals, aren't contexts.
+        assert!(value("${{ vars.A == 'matrix.os' && 'x' || format('{0}', true) }}").is_ok());
+        assert!(value("${{ github.repository == 'it''s' && 'a' || 'b' }}").is_ok());
+    }
+}

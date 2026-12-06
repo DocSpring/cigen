@@ -199,6 +199,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--matrix <json>`                    | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash.                                                                                               |
 | `--pipeline-value <name>=<value>`    | A CircleCI pipeline value as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name, and the rest is the value, whatever it holds. Repeat it for more values.                                                                                                               |
 | `--uses-pipeline-value <job>=<name>` | A job, by config id, that uses a pipeline value. The value goes into that job's hash, and so into the hash of every job that needs it. A value a job uses that no `--pipeline-value` gives is an error.                                                                                                     |
+| `--runs-on <job>=<value>`            | GitHub: what a job's `runs-on` resolved to in this run (`${{ toJSON(<expression>) }}`), for a job that states `runner_platform`. It goes into that job's hash, and so into the hash of every job that needs it. Repeat it for more jobs.                                                                    |
 | `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation, naming the reason when it knows one (an image tag that moved, a Rust channel the job resolved itself), and still prints its own.                                                                        |
 | `--node-releases <json>`             | The Node releases a planner resolved the job's Node versions to (`{"22": "v22.12.0"}`). The job hashes those rather than a release published since. With `--output`, each resolved release is written as `node_release_<digest>` for `setup-node`.                                                          |
 | `--rust-channels <json>`             | The manifests a planner resolved the job's floating Rust channels to, as channel → sha256 (`{"stable": "3f…"}`); also read from `CIGEN_RUST_CHANNELS`. The job hashes those without fetching them. A channel it doesn't name, or a value that isn't 64 hex digits, the job resolves itself, with a warning. |
@@ -238,6 +239,7 @@ cigen explain test --format json   # the same, as data
 | `--format <format>`                         | `text` (the default) or `json`.                                                                        |
 | `--matrix <json>`                           | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.                         |
 | `--pipeline-value`, `--uses-pipeline-value` | As for `cigen hash`: the pipeline values each job uses, shown under "Also hashed".                     |
+| `--runs-on`                                 | As for `cigen hash`: what a job's runner resolved to, shown under "Also hashed".                       |
 
 For this config:
 
@@ -548,7 +550,9 @@ cigen plan --github-decide --github-job build --github-job test --hit build=true
 ```
 
 `--github-hashes` writes each job's hash to `$GITHUB_OUTPUT` as `hash_<name>`: the hash `cigen hash --job` gives the
-job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs.
+job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs. `--runs-on` gives what
+the runner of a job that states [`runner_platform`](/docs/jobs/#image) resolved to, as for `cigen hash`; the generated
+planner job and each hash step evaluate the same expression, so both get the same hash.
 
 `--github-decide` writes `plan_<name>=run` or `plan_<name>=skip` for every job at once, and a table of the reasons to the step
 summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and left it

@@ -110,9 +110,14 @@ impl GithubPlanArgs {
     }
 }
 
-pub fn run(args: &GithubPlanArgs, base_dir: &Path, config: Option<&Path>) -> Result<()> {
+pub fn run(
+    args: &GithubPlanArgs,
+    runs_on: &[String],
+    base_dir: &Path,
+    config: Option<&Path>,
+) -> Result<()> {
     if args.github_hashes {
-        write_outputs(&hashes(args, base_dir, config)?)
+        write_outputs(&hashes(args, runs_on, base_dir, config)?)
     } else {
         let plan = decide(&lookups(args)?);
         summarize(&plan);
@@ -142,6 +147,7 @@ fn parse_job(job: &str) -> Result<(String, String, Option<String>)> {
 
 fn hashes(
     args: &GithubPlanArgs,
+    runs_on: &[String],
     base_dir: &Path,
     config: Option<&Path>,
 ) -> Result<Vec<(String, String)>> {
@@ -164,19 +170,15 @@ fn hashes(
     if let Some(name) = entries.keys().next() {
         bail!("`--github-matrix {name}=...` names no `--github-job`");
     }
-    let mut hashes = job_hashes(
-        base_dir,
-        config,
-        &requests,
-        &cigen::hashing::PipelineValues::default(),
-    )
-    .unwrap_or_else(|error| {
-        println!(
-            "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
-        );
-        Vec::new()
-    })
-    .into_iter();
+    let runs_on = cigen::hashing::PipelineValues::default().with_runs_on(runs_on)?;
+    let mut hashes = job_hashes(base_dir, config, &requests, &runs_on)
+        .unwrap_or_else(|error| {
+            println!(
+                "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
+            );
+            Vec::new()
+        })
+        .into_iter();
     let mut outputs = Vec::new();
     for (name, id, _) in jobs {
         let hash = match hashes.next() {
