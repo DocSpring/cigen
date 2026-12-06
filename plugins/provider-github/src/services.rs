@@ -89,7 +89,6 @@ mod tests {
             commands,
             services: serde_yaml::from_str(services).unwrap(),
             workflow_defaults: Mapping::new(),
-            config_file: "cigen.yml".into(),
             config_flag: String::new(),
             install: crate::context::Install::Job("build_cigen".into()),
             pass_store: None,
