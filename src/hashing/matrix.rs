@@ -9,8 +9,8 @@
 //! runs it, so changing one entry leaves the other entries' hashes as they were. A job that
 //! needs it hashes every instance the same way, so it reruns when any one of them does.
 
-use crate::orchestrator::{job_instances, matrix::describe};
-use crate::schema::{CigenConfig, Job};
+use crate::orchestrator::{ConcreteJob, job_instances, matrix::describe};
+use crate::schema::CigenConfig;
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -38,12 +38,15 @@ pub(super) fn instance_config(
             entries.join(", ")
         );
     };
-    Ok(with_instance(config, job_id, &instance.job))
+    Ok(with_instance(config, job_id, instance))
 }
 
-fn with_instance(config: &CigenConfig, job_id: &str, instance: &Job) -> CigenConfig {
+/// `config` with `job_id` replaced by `instance`, which knows its generated name.
+fn with_instance(config: &CigenConfig, job_id: &str, instance: &ConcreteJob) -> CigenConfig {
     let mut config = config.clone();
-    config.jobs.insert(job_id.to_string(), instance.clone());
+    let mut job = instance.job.clone();
+    job.matrix_instance = Some(instance.instance_id.clone());
+    config.jobs.insert(job_id.to_string(), job);
     config
 }
 
@@ -61,7 +64,7 @@ pub(super) fn instances_digest(
     let mut hasher = Sha256::new();
     for instance in instances {
         let entry = serde_json::to_string(&instance.matrix_values)?;
-        let digest = hash(&with_instance(config, job_id, &instance.job))
+        let digest = hash(&with_instance(config, job_id, &instance))
             .with_context(|| format!("job `{}`", instance.instance_id))?;
         hasher.update(instance.instance_id.as_bytes());
         hasher.update([0u8]);

@@ -72,6 +72,8 @@ jobs:
         path: docs/dist
   ci_gate:
     runs-on: ubuntu-latest
+    env:
+      CIGEN_WAIT_CHECKS_ATTEMPTS: '360'
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4

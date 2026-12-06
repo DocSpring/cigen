@@ -11,6 +11,7 @@ mod matrix;
 mod needs;
 mod patterns;
 mod pipeline;
+mod runs_on;
 
 pub use files::{FileHasher, HashCache};
 pub use job::{
