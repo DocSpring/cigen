@@ -295,11 +295,17 @@ It fails open: no token, no key, a timeout, any non-2xx, a body that breaks the 
 lookup).
 
 **Records: the gate.** A planned job that passed (after its fork and toolchain checks) writes its hash to
-`/tmp/cigen/gate/<job>/pass/<container>` and persists it beside its gate marker. Built differently from the first
-design: every container of a `parallelism` job writes its own, so the gate records the job only when all of them passed
-with the same hash, and store mode needs no `cigen_record_<job>` recorder. `cigen_gate` installs cigen and runs
-`cigen record` for those jobs, then its check, as on GitHub. The jobs hold no write credential. A record always exits 0
-with a warning; a failed job has no pass file and records nothing.
+`/tmp/cigen/gate/<job>/pass/<workflow id>/<container>` and persists it beside its gate marker, but only when its own
+token's `oidc.circleci.com/ssh-rerun` is exactly `false`: the gate records with its own token, which says nothing of
+the job's, and CircleCI runs an SSH rerun as a workflow rerun. Built differently from the first design: every container
+of a `parallelism` job writes its own, so the gate records the job only when all of them passed with the same hash, and
+store mode needs no `cigen_record_<job>` recorder. The gate reads only its own workflow's files, since a rerun from
+failed inherits the workspace of the workflow it reruns, and ignores a file that isn't 64 lowercase hex digits; each
+`--job` is one quoted argument. `cigen_gate` installs cigen and runs `cigen record` for those jobs, then its check, as
+on GitHub. A record always exits 0 with a warning; a failed job has no pass file and records nothing. Every job can get
+a V3 token itself (`circleci run oidc get --v3 --aud cigen`), so a job's commands could record a pass directly: the
+same exposure as cache mode's `save_cache`, bounded by the store's scoping (only `main`'s code under `main`'s config
+writes trusted passes).
 
 **Only `main` writes trusted passes.**
 
@@ -311,8 +317,8 @@ with a warning; a failed job has no pass file and records nothing.
   project passes secrets to forks, and a fork's `main` would otherwise pass for the project's, and its branches would
   share the project's branches' scopes. The scope is trusted only when `checkout-ref` and `config-ref` are both a
   trusted ref (`refs/heads/main` by default); otherwise it's `ref:<checkout-ref>`. A lookup reads its own scope, then
-  trusted. A job rerun with SSH (`ssh-rerun: true`) may look up but never record, since whoever reruns it can type
-  anything into it. The protocol is unchanged: the store learns a second issuer. Passes from CircleCI have no `sha`
+  trusted. A job rerun with SSH may look up but never record, since whoever reruns it can type anything into it: a
+  token whose `ssh-rerun` is missing or anything but `false` counts as one, in the reference store too. The protocol is unchanged: the store learns a second issuer. Passes from CircleCI have no `sha`
   (the token names no commit).
 - **Any pipeline on the trusted branch records trusted passes, whatever started it** (a push, a schedule, the API or a
   manual run), unlike GitHub, where only a `push` does. On CircleCI the token can't tell them apart reliably (it names

@@ -947,13 +947,18 @@ workflows:
   `restore_cache` lookups go away.
 - A job that passed hands its hash to `cigen_gate` through the workspace (every container of a job with `parallelism`,
   so it needs no recorder job), and the gate installs cigen and records each job whose containers all passed with the
-  same hash (`cigen record`), before it checks them. The jobs hold no credential.
+  same hash in this workflow (`cigen record`), before it checks them. A rerun from failed is a new workflow, so the
+  passes of the run it reruns never add up with its own. A file in the workspace that isn't one hash records nothing.
 - The store decides each pass's scope from the token, never from what the job sends. CircleCI's token says where the
   checkout and the config came from, so a pipeline is trusted only when both are the default branch of the project's
   own repository: a branch that edits its config to write `main`'s passes still gets its own branch in both, and a
   fork build is refused. Every pipeline of `main` is trusted, whatever started it (a push, a schedule, the API): it runs
   `main`'s code under `main`'s config, and every pipeline value a job uses is in its hash. A job rerun with SSH may read
-  passes but never record one.
+  passes but never record one: each job hands its hash on only when its own token says `ssh-rerun: false`, and the
+  store refuses a record from a token that doesn't.
+- Every job can get the same kind of token the gate records with (`circleci run oidc get`), so a job's own commands
+  could record a pass, as they could save one to the cache without a store. The store still scopes it by the token, so
+  only code that runs on `main` under `main`'s config can write a pass `main` trusts.
 - Every way the store can fail runs the job, as on GitHub Actions: no token (a fork build gets none unless the project
   passes secrets to forks, and the store refuses its token then), a refusal, the store down or slow, any answer but the
   protocol's. A record that fails is a warning in the gate's log; the gate still judges the jobs alone.

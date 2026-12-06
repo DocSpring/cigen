@@ -287,8 +287,21 @@ jobs:
             circleci step halt
             exit 0
           fi
-          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/build/pass"
-          cp "${TMPDIR:-/tmp}/cigen/hashes/build" "${TMPDIR:-/tmp}/cigen/gate/build/pass/${CIRCLE_NODE_INDEX:-0}"
+          # Only a job whose own token says it's no rerun with SSH leaves its hash to record.
+          token=$(circleci run oidc get --v3 --aud cigen 2>/dev/null) || token=""
+          payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
+          case $(( ${#payload} % 4 )) in
+            2) payload="$payload==" ;;
+            3) payload="$payload=" ;;
+          esac
+          claims=$(printf '%s' "$payload" | base64 -d 2>/dev/null) || claims=""
+          if printf '%s' "$claims" | grep -Eq '"oidc\.circleci\.com/ssh-rerun" *: *false *[,}]'; then
+            pass="${TMPDIR:-/tmp}/cigen/gate/build/pass/$CIRCLE_WORKFLOW_ID"
+            mkdir -p "$pass"
+            cp "${TMPDIR:-/tmp}/cigen/hashes/build" "$pass/${CIRCLE_NODE_INDEX:-0}"
+          else
+            echo "This job's token doesn't say it isn't a rerun with SSH, so its pass isn't recorded."
+          fi
     - persist_to_workspace:
         root: /tmp/cigen/gate
         paths:
@@ -387,8 +400,21 @@ jobs:
             circleci step halt
             exit 0
           fi
-          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/test/pass"
-          cp "${TMPDIR:-/tmp}/cigen/hashes/test" "${TMPDIR:-/tmp}/cigen/gate/test/pass/${CIRCLE_NODE_INDEX:-0}"
+          # Only a job whose own token says it's no rerun with SSH leaves its hash to record.
+          token=$(circleci run oidc get --v3 --aud cigen 2>/dev/null) || token=""
+          payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
+          case $(( ${#payload} % 4 )) in
+            2) payload="$payload==" ;;
+            3) payload="$payload=" ;;
+          esac
+          claims=$(printf '%s' "$payload" | base64 -d 2>/dev/null) || claims=""
+          if printf '%s' "$claims" | grep -Eq '"oidc\.circleci\.com/ssh-rerun" *: *false *[,}]'; then
+            pass="${TMPDIR:-/tmp}/cigen/gate/test/pass/$CIRCLE_WORKFLOW_ID"
+            mkdir -p "$pass"
+            cp "${TMPDIR:-/tmp}/cigen/hashes/test" "$pass/${CIRCLE_NODE_INDEX:-0}"
+          else
+            echo "This job's token doesn't say it isn't a rerun with SSH, so its pass isn't recorded."
+          fi
     - persist_to_workspace:
         root: /tmp/cigen/gate
         paths:
@@ -464,25 +490,34 @@ jobs:
         command: |
           set -eu
           dir="${TMPDIR:-/tmp}/cigen/gate"
-          args=""
+          set --
           for entry in $CIGEN_GATE_JOBS; do
             job="${entry%%:*}"
             want=1
             case "$entry" in *:*) want="${entry#*:}" ;; esac
-            pass="$dir/$job/pass"
+            # Only this workflow's files: a rerun inherits the workspace of the workflow it reruns.
+            pass="$dir/$job/pass/$CIRCLE_WORKFLOW_ID"
             [ -d "$pass" ] || continue
             have=$(find "$pass" -maxdepth 1 -type f | wc -l | tr -d ' ')
             [ "$have" = "$want" ] || continue
-            hashes=$(for file in "$pass"/*; do printf '%s\n' "$(cat "$file")"; done | sort -u)
-            # Every container must have hashed the same inputs.
-            [ "$(printf '%s\n' "$hashes" | wc -l | tr -d ' ')" = 1 ] || continue
-            args="$args --job $job=$hashes"
+            hash=""
+            for file in "$pass"/*; do
+              this=$(cat "$file")
+              # A hash is 64 lowercase hex digits; anything else is no pass.
+              case "$this" in *[!0-9a-f]* | "") hash="" ; break ;; esac
+              [ "${#this}" = 64 ] || { hash="" ; break ; }
+              # Every container must have hashed the same inputs.
+              if [ -n "$hash" ] && [ "$hash" != "$this" ]; then hash="" ; break ; fi
+              hash="$this"
+            done
+            [ -n "$hash" ] || continue
+            set -- "$@" --job "$job=$hash"
           done
-          if [ -z "$args" ]; then
+          if [ "$#" = 0 ]; then
             echo "No job to record."
             exit 0
           fi
-          cigen record --store-url 'https://store.example.com/cigen' --generation 0$args \
+          cigen record --store-url 'https://store.example.com/cigen' --generation 0 "$@" \
             || echo "WARNING: cigen record failed, so these passes weren't recorded"
     - run:
         name: Check every job passed

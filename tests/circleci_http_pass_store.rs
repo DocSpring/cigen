@@ -19,13 +19,31 @@ const BUILD: &str = "image: cimg/base:current\ninputs: \"src/**/*\"\nsteps:\n  -
 const SPLIT: &str = "image: cimg/base:current\ncircleci:\n  parallelism: 2\ninputs: \"src/**/*\"\nsteps:\n  - run:\n      name: Split\n      command: '[ \"$CIRCLE_NODE_INDEX\" != \"$(cat src/fail)\" ]'\n";
 
 fn fixture(store: &PassStore) -> FixtureRepo {
+    fixture_with(store, "", "")
+}
+
+/// The fixture with `build_step` and `split_step` (shell, run after each job's own step) added.
+fn fixture_with(store: &PassStore, build_step: &str, split_step: &str) -> FixtureRepo {
+    let extra = |step: &str| {
+        if step.is_empty() {
+            String::new()
+        } else {
+            format!("  - run:\n      name: Extra\n      command: '{step}'\n")
+        }
+    };
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
         &format!("provider: circleci\npass_store:\n  url: {}\n", store.url()),
     )
-    .write(".cigen/workflows/ci/jobs/build.yml", BUILD)
-    .write(".cigen/workflows/ci/jobs/split.yml", SPLIT)
+    .write(
+        ".cigen/workflows/ci/jobs/build.yml",
+        &format!("{BUILD}{}", extra(build_step)),
+    )
+    .write(
+        ".cigen/workflows/ci/jobs/split.yml",
+        &format!("{SPLIT}{}", extra(split_step)),
+    )
     .write("src/build.sh", "echo building\n")
     .write("src/fail", "none\n")
     .generate();
@@ -235,4 +253,64 @@ fn circleci_takes_an_http_store_but_not_a_bucket_yet() {
         String::from_utf8_lossy(&s3.stderr)
     );
     assert!(text.contains("doesn't work on CircleCI yet"), "{text}");
+}
+
+#[test]
+fn a_job_whose_token_doesnt_say_no_ssh_rerun_records_nothing() {
+    // The gate's own token says `false`, so only the job's own check keeps its pass out.
+    for claim in [
+        Some(serde_json::Value::Bool(true)),
+        None,
+        Some(serde_json::Value::String("false".into())),
+    ] {
+        let (store, repo, mut sim) = setup();
+        let sha = repo.commit("initial");
+        sim.circleci_ssh_rerun("split", claim.clone());
+        assert_eq!(
+            ran(&mut sim, &push("main", &sha)),
+            (true, true),
+            "{claim:?}"
+        );
+        assert_eq!(passes(&store), trusted(&["build"]), "{claim:?}");
+        assert_eq!(
+            ran(&mut sim, &push("main", &sha)),
+            (false, true),
+            "{claim:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hash_file_that_isnt_one_hash_records_nothing() {
+    // `build` tries to record `split` for it, and `split`'s container 1 fails.
+    let store = PassStore::start().unwrap();
+    let repo = fixture_with(
+        &store,
+        r#"printf " --job split=%064d" 0 >> "${TMPDIR:-/tmp}/cigen/hashes/build""#,
+        "",
+    );
+    repo.write("src/fail", "1\n");
+    let mut sim = simulator(&repo, &store);
+    let sha = repo.commit("initial");
+    let report = sim.run_circleci(&push("main", &sha)).unwrap();
+    assert_eq!(
+        report.job("cigen_gate").result,
+        Outcome::Failure,
+        "{report}"
+    );
+    assert!(passes(&store).is_empty(), "{:?}", passes(&store));
+}
+
+#[test]
+fn containers_that_hashed_differently_record_nothing() {
+    let store = PassStore::start().unwrap();
+    let repo = fixture_with(
+        &store,
+        "",
+        r#"[ "$CIRCLE_NODE_INDEX" != 1 ] || printf %064d 1 > "${TMPDIR:-/tmp}/cigen/hashes/split""#,
+    );
+    let mut sim = simulator(&repo, &store);
+    let sha = repo.commit("initial");
+    assert_eq!(ran(&mut sim, &push("main", &sha)), (true, true));
+    assert_eq!(passes(&store), trusted(&["build"]));
 }

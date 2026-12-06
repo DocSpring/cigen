@@ -78,9 +78,6 @@ fn gates(root: &Value) -> BTreeSet<String> {
         .collect()
 }
 
-/// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
-/// if its file holds the job's hash from there. If it can't plan, it writes `main` unchanged,
-/// so every job runs.
 /// `--store-url`: looks every job with a hash in `hash_dir` up in the store, and writes each one
 /// found into `passed_dir` with its hash, as the cache lookups would. Whatever goes wrong (no
 /// token, the store down, slow, refusing or wrong) writes nothing, with a warning, so every job
@@ -119,6 +116,9 @@ pub fn look_up(
     Ok(())
 }
 
+/// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
+/// if its file holds the job's hash from there. If it can't plan, it writes `main` unchanged,
+/// so every job runs.
 pub fn continue_config(
     main: &Path,
     passed_dir: &Path,
