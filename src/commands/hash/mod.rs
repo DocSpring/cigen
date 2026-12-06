@@ -8,7 +8,8 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use warnings::{
-    Moved, expect_warning, planned_node_releases, planned_release_warnings, planned_rust_channels,
+    Moved, expect_warning, planned_action_refs, planned_node_releases, planned_release_warnings,
+    planned_rust_channels,
 };
 
 mod batch;
@@ -83,6 +84,8 @@ pub struct HashArgs {
 
 /// Where a planned job finds its Rust channels when `--rust-channels` isn't given.
 const RUST_CHANNELS_VAR: &str = "CIGEN_RUST_CHANNELS";
+/// Where a planned job finds the commits its plan resolved its actions' refs to.
+const ACTION_REFS_VAR: &str = "CIGEN_ACTION_REFS";
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     if let Some(job_id) = args.job.as_deref() {
@@ -90,17 +93,20 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         let planned = planned_node_releases(args.node_releases.as_deref());
         let from_env = std::env::var(RUST_CHANNELS_VAR).ok();
         let channels = planned_rust_channels(args.rust_channels.as_deref().or(from_env.as_deref()));
+        let refs = planned_action_refs(std::env::var(ACTION_REFS_VAR).ok().as_deref());
         let job_hash = cigen::hashing::floating::with_planned_rust_channels(channels, || {
-            cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
-                job_hash(
-                    &args.base_dir,
-                    args.config.as_deref(),
-                    args.cache_path.as_deref(),
-                    job_id,
-                    args.modules_digest.as_deref(),
-                    args.matrix.as_deref(),
-                    &pipeline,
-                )
+            cigen::hashing::floating::with_planned_action_refs(refs, || {
+                cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
+                    job_hash(
+                        &args.base_dir,
+                        args.config.as_deref(),
+                        args.cache_path.as_deref(),
+                        job_id,
+                        args.modules_digest.as_deref(),
+                        args.matrix.as_deref(),
+                        &pipeline,
+                    )
+                })
             })
         })?;
         if let Some(path) = &args.toolchains {
@@ -118,6 +124,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         let moved = Moved {
             image_tags: &job_hash.image_tags,
             rust_channel: cigen::hashing::floating::resolved_a_rust_channel_itself(),
+            action_ref: cigen::hashing::floating::resolved_an_action_ref_itself(),
         };
         if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &moved) {
             println!("{warning}");

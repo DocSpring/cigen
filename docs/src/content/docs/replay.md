@@ -188,6 +188,10 @@ Everything the estimate assumes, and which way each assumption moves the number:
   every tag as never changing instead, which **overstates** them (as does `--no-resolve`). Run both for the range the
   real number lies in. With either, the note says when Docker Hub last pushed each tag, if that's on or after the
   first commit replayed, since such a tag moved at least once. An image pinned by digest is exact and skips as usual.
+- **A job that uses an action by tag or branch counts the same way.** In CI its hash covers the commit the tag or
+  branch (`actions/setup-node@v4`) points to (see [actions by tag](/docs/skipping/#actions-by-tag-or-branch)), and no
+  server keeps where a ref pointed in the past, so by default the job runs on every commit, and
+  `--assume-fixed-images` treats the ref as never changing. An action pinned to a full commit SHA skips as usual.
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
 
@@ -223,7 +227,7 @@ whose config has no GitHub provider is listed with `no_github` and left out.
 | `--workflow <name>`     | Replay only this workflow, whatever its triggers. Repeat it for several.                                            |
 | `--no-expiry`           | Never expire a pass.                                                                                                |
 | `--no-resolve`          | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
-| `--assume-fixed-images` | Treat image tags (`rust:latest`) as never changing, for the upper bound (overstates skips).                         |
+| `--assume-fixed-images` | Treat image tags (`rust:latest`) and action refs (`@v4`) as never changing, for the upper bound (overstates skips). |
 | `--durations <file>`    | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
 | `--commits`             | List every commit with the jobs it ran and skipped (text output).                                                   |
 | `--format text\|json`   | Text (the default) or JSON.                                                                                         |

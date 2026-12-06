@@ -29,6 +29,11 @@ pub(super) struct Named<'a> {
     pub files: BTreeSet<String>,
     /// Why the job can't be hashed, for each thing that makes it so
     pub unhashable: Vec<String>,
+    /// Actions from other repositories by tag or branch (`owner/repo@ref`), which resolve to
+    /// the commit their ref points to (`floating::action_key`)
+    pub actions: BTreeSet<String>,
+    /// Images steps run by `uses: docker://…`, which resolve to the digest their tag points to
+    pub images: BTreeSet<String>,
     /// Action directories already read, so actions that use each other end
     visited: BTreeSet<PathBuf>,
 }
@@ -40,6 +45,8 @@ impl<'a> Named<'a> {
             submodules,
             files: BTreeSet::new(),
             unhashable: Vec::new(),
+            actions: BTreeSet::new(),
+            images: BTreeSet::new(),
             visited: BTreeSet::new(),
         }
     }
@@ -119,11 +126,22 @@ impl<'a> Named<'a> {
                     return Ok(());
                 }
             },
-            None if uses.starts_with("docker://") || is_remote(uses) => return Ok(()),
-            None => {
-                self.cannot(uses, "is a form cigen doesn't know");
-                return Ok(());
-            }
+            None => match uses.strip_prefix("docker://") {
+                Some(image) => {
+                    self.images.insert(image.to_string());
+                    return Ok(());
+                }
+                None if is_remote(uses) => {
+                    // A full commit is exact, and its text is hashed with the step.
+                    self.actions
+                        .extend(crate::hashing::floating::action_key(uses));
+                    return Ok(());
+                }
+                None => {
+                    self.cannot(uses, "is a form cigen doesn't know");
+                    return Ok(());
+                }
+            },
         };
         // An action in a submodule counts by its pin, checked out or not.
         if let Some(submodule) = self.submodule_holding(&relative) {

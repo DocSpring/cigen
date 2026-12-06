@@ -198,23 +198,18 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, flow.skip_step.clone())));
     }
     if planned {
-        let expect = format!("${{{{ needs.{PLAN_JOB}.outputs.hash_{} }}}}", job.id);
+        let output = |name: &str| format!("${{{{ needs.{PLAN_JOB}.outputs.{name}_{} }}}}", job.id);
+        let expect = output("hash");
         // Only a job with modules can have a loose Node version.
-        let node_releases = (!job.modules_digest.is_empty()).then(|| {
-            format!(
-                "${{{{ needs.{PLAN_JOB}.outputs.node_releases_{} }}}}",
-                job.id
-            )
-        });
-        // A job whose hash meets a module may resolve a Rust channel, which its plan hands it.
+        let node_releases = (!job.modules_digest.is_empty()).then(|| output("node_releases"));
+        // A job whose hash meets a module may resolve a Rust channel, and one whose hash meets
+        // an action's tag or branch resolves its commit: its plan hands it both.
         let rust_channels = planning
             .is_some_and(|planning| planning.hashes_modules(job))
-            .then(|| {
-                format!(
-                    "${{{{ needs.{PLAN_JOB}.outputs.rust_channels_{} }}}}",
-                    job.id
-                )
-            });
+            .then(|| output("rust_channels"));
+        let action_refs = planning
+            .is_some_and(|planning| planning.resolves_action_refs(job))
+            .then(|| output("action_refs"));
         let step = HashStep {
             config_id: &job.config_id,
             config_flag: &context.config_flag,
@@ -223,6 +218,7 @@ pub(crate) fn render_job(
             expect: Some(&expect),
             node_releases: node_releases.as_deref(),
             rust_channels: rust_channels.as_deref(),
+            action_refs: action_refs.as_deref(),
         };
         steps.push(Value::Mapping(with_shell(shell, step.render())));
     }

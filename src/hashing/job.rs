@@ -51,6 +51,10 @@ pub struct JobHash {
     /// jobs it needs run in or beside: their digests were resolved, and can move.
     #[serde(skip)]
     pub image_tags: Vec<String>,
+    /// The actions by tag or branch (`actions/setup-node@v4`), not commit, that the job and the
+    /// jobs it needs use: their commits were resolved, and can move.
+    #[serde(skip)]
+    pub action_tags: Vec<String>,
     /// The checksum each Rust channel resolved to while hashing the job, its needed jobs'
     /// included (`stable` → sha256), which the planner hands the job (`CIGEN_RUST_CHANNELS`).
     #[serde(skip)]
@@ -59,6 +63,10 @@ pub struct JobHash {
     /// `cigen check-toolchains` compares with what rustup installed before the job records.
     #[serde(skip)]
     pub own_rust_channels: std::collections::BTreeMap<String, String>,
+    /// The commit each action's tag or branch resolved to, its needed jobs' included
+    /// (`actions/setup-node@v4` → commit), which the planner hands the job (`CIGEN_ACTION_REFS`).
+    #[serde(skip)]
+    pub action_refs: std::collections::BTreeMap<String, String>,
 }
 
 /// One entry of a job's `inputs`.
@@ -196,11 +204,13 @@ pub fn hash_job(
     };
     // Forget what an earlier job resolved, so the record is this job's and its needs' alone.
     let _ = super::floating::take_resolved_rust_channels();
+    let _ = super::floating::take_resolved_action_refs();
     let (digest, mut explained) = JobHasher::new(config, base_dir, files)
         .with_pipeline_values(pipeline)
         .with_github_matrix_entry(github_entry)
         .explain(job_id, modules_digest)?;
     explained.rust_channels = super::floating::take_resolved_rust_channels();
+    explained.action_refs = super::floating::take_resolved_action_refs();
     explained.runs_matrix |= cigen_matrix;
     if let Some(entry) = matrix_entry {
         explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);

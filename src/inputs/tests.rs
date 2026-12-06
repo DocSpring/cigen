@@ -1,4 +1,4 @@
-use super::{derive, project_path, words};
+use super::{derive, project_path, resolves_action_refs, words};
 use crate::schema::{CigenConfig, Job};
 
 #[test]
@@ -43,4 +43,63 @@ fn paths_stay_inside_the_project() {
     assert_eq!(project_path("/etc/passwd"), None);
     assert_eq!(project_path("../outside"), None);
     assert_eq!(project_path("a/../../b"), None);
+}
+
+/// Actions from other repositories, a local composite action's included, are pinned by their
+/// tag or branch; a full commit isn't; a `docker://` step is an image.
+#[test]
+fn remote_actions_and_docker_steps_become_floating_pins() {
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "-q"]);
+    let action = root.path().join("tools/setup");
+    std::fs::create_dir_all(&action).unwrap();
+    std::fs::write(
+        action.join("action.yml"),
+        "runs:\n  using: composite\n  steps:\n    - uses: acme/nested@main\n",
+    )
+    .unwrap();
+    let commit = "1".repeat(40);
+    let steps = format!(
+        "steps:\n  - uses: actions/setup-node@v4\n  - uses: github/codeql-action/init@v3\n  \
+         - uses: actions/checkout@{commit}\n  - uses: docker://alpine:3\n  - uses: ./tools/setup\n"
+    );
+    let plain: Job = serde_yaml::from_str("steps: [{ run: make }]").unwrap();
+    let config = CigenConfig {
+        jobs: std::collections::BTreeMap::from([
+            ("test".to_string(), serde_yaml::from_str(&steps).unwrap()),
+            ("plain".to_string(), plain),
+        ]),
+        ..Default::default()
+    };
+    let derived = derive(&config, "test", root.path()).unwrap();
+    let pins: Vec<(&str, &str)> = derived
+        .floating
+        .iter()
+        .map(|pin| (pin.toolchain.as_str(), pin.channel.as_str()))
+        .collect();
+    for expected in [
+        ("action", "actions/setup-node@v4"),
+        ("action", "github/codeql-action@v3"),
+        ("action", "acme/nested@main"),
+        ("image", "alpine:3"),
+    ] {
+        assert!(pins.contains(&expected), "{expected:?} in {pins:?}");
+    }
+    assert!(
+        !pins.iter().any(|(_, channel)| channel.contains(&commit)),
+        "{pins:?}"
+    );
+    assert!(resolves_action_refs(&config, "test", root.path()));
+    assert!(!resolves_action_refs(&config, "plain", root.path()));
+    // A job cigen can't find is said to resolve refs: the plan's output is then only empty.
+    assert!(resolves_action_refs(&config, "missing", root.path()));
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(status.success());
 }

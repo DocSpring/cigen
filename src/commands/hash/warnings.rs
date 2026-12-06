@@ -68,12 +68,44 @@ pub(super) fn planned_rust_channels(json: Option<&str>) -> BTreeMap<String, Stri
         .collect()
 }
 
+/// `CIGEN_ACTION_REFS`: a JSON object of action ref (`owner/repo@ref`) → the commit its plan
+/// resolved. An entry that isn't a full commit is left out with a warning, and the job resolves
+/// that ref itself; anything else that isn't such an object is ignored with a warning.
+pub(super) fn planned_action_refs(json: Option<&str>) -> BTreeMap<String, String> {
+    let Some(json) = json.map(str::trim).filter(|json| !json.is_empty()) else {
+        return BTreeMap::new();
+    };
+    let refs: BTreeMap<String, String> = match serde_json::from_str(json) {
+        Ok(refs) => refs,
+        Err(error) => {
+            println!(
+                "::warning title=cigen hash::the planner's action refs aren't valid JSON ({error}), so this job resolves its own"
+            );
+            return BTreeMap::new();
+        }
+    };
+    refs.into_iter()
+        .map(|(key, commit)| (key, commit.trim().to_ascii_lowercase()))
+        .filter(|(key, commit)| {
+            let valid = cigen::hashing::floating::is_action_commit(commit);
+            if !valid {
+                println!(
+                    "::warning title=cigen hash::the planner's commit for action `{key}` ({commit}) isn't a full commit SHA, so this job resolves the ref itself"
+                );
+            }
+            valid
+        })
+        .collect()
+}
+
 /// Why a job's hash can differ from its plan's without a bug: what it resolved again.
 pub(super) struct Moved<'a> {
     /// Image references by tag, whose digests it resolved again
     pub image_tags: &'a [String],
     /// Whether it fetched a Rust channel the plan didn't hand it
     pub rust_channel: bool,
+    /// Whether it resolved an action's tag or branch the plan didn't hand it
+    pub action_ref: bool,
 }
 
 /// The `::warning::` annotation for a job whose hash differs from the planner's, if it does.
@@ -95,6 +127,12 @@ pub(super) fn expect_warning(
                 "its image tags ({}) may have moved to a new image",
                 moved.image_tags.join(", ")
             ));
+        }
+        if moved.action_ref {
+            reasons.push(
+                "an action's tag or branch it resolved itself (the plan didn't hand it one) may have moved"
+                    .to_string(),
+            );
         }
         if moved.rust_channel {
             reasons.push(
@@ -122,9 +160,12 @@ mod tests {
     const NONE: Moved<'static> = Moved {
         image_tags: &[],
         rust_channel: false,
+        action_ref: false,
     };
 
-    use super::{Moved, expect_warning, planned_release_warnings, planned_rust_channels};
+    use super::{
+        Moved, expect_warning, planned_action_refs, planned_release_warnings, planned_rust_channels,
+    };
 
     #[test]
     fn a_planned_release_the_job_didnt_hash_warns() {
@@ -173,6 +214,7 @@ mod tests {
         let moved = Moved {
             image_tags: &tags,
             rust_channel: false,
+            action_ref: false,
         };
         let warning = expect_warning("test", Some("def"), "abc", &moved).unwrap();
         assert!(
@@ -187,6 +229,7 @@ mod tests {
         let moved = Moved {
             image_tags: &[],
             rust_channel: true,
+            action_ref: false,
         };
         let warning = expect_warning("test", Some("def"), "abc", &moved).unwrap();
         assert!(
@@ -208,5 +251,36 @@ mod tests {
         assert!(planned_rust_channels(Some("[1]")).is_empty());
         assert!(planned_rust_channels(Some("")).is_empty());
         assert!(planned_rust_channels(None).is_empty());
+    }
+
+    #[test]
+    fn an_action_ref_the_job_resolved_itself_isnt_called_a_bug() {
+        let moved = Moved {
+            image_tags: &[],
+            rust_channel: false,
+            action_ref: true,
+        };
+        let warning = expect_warning("test", Some("def"), "abc", &moved).unwrap();
+        assert!(
+            warning.contains("An action's tag or branch it resolved itself (the plan didn't hand it one) may have moved since the plan"),
+            "{warning}"
+        );
+        assert!(!warning.contains(". This is a cigen bug"), "{warning}");
+    }
+
+    #[test]
+    fn planned_action_refs_keep_only_full_commits() {
+        let good = "a".repeat(40);
+        let json = format!(
+            r#"{{"a/b@v1":"{}","a/b@v2":"abc1234","a/c@main":" {good} "}}"#,
+            good.to_uppercase()
+        );
+        let refs = planned_action_refs(Some(&json));
+        assert_eq!(refs.len(), 2, "{refs:?}");
+        assert_eq!(refs["a/b@v1"], good);
+        assert_eq!(refs["a/c@main"], good);
+        assert!(planned_action_refs(Some("[1]")).is_empty());
+        assert!(planned_action_refs(Some("")).is_empty());
+        assert!(planned_action_refs(None).is_empty());
     }
 }

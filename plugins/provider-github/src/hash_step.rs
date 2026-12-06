@@ -32,6 +32,9 @@ pub(crate) struct HashStep<'a> {
     /// One for the manifests the planner resolved Rust channels to (`CIGEN_RUST_CHANNELS`), so
     /// the job hashes those without fetching them
     pub rust_channels: Option<&'a str>,
+    /// One for the commits the planner resolved action refs to (`CIGEN_ACTION_REFS`), so the
+    /// job hashes those without asking a server
+    pub action_refs: Option<&'a str>,
 }
 
 impl HashStep<'_> {
@@ -94,6 +97,9 @@ impl HashStep<'_> {
         }
         if let Some(channels) = self.rust_channels {
             env.insert("CIGEN_RUST_CHANNELS".into(), channels.into());
+        }
+        if let Some(refs) = self.action_refs {
+            env.insert("CIGEN_ACTION_REFS".into(), refs.into());
         }
         if !env.is_empty() {
             step.insert("env".into(), Value::Mapping(env));

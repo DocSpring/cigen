@@ -43,7 +43,8 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         );
     }
     // The Node releases each planned job with modules hashed, which it installs, and the
-    // manifests its Rust channels resolved to, which it hashes without fetching.
+    // manifests its Rust channels and the commits its action refs resolved to, which it hashes
+    // without fetching.
     for (name, job) in &planning.planned {
         let mut names = Vec::new();
         if !job.modules_digest.is_empty() {
@@ -51,6 +52,9 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         }
         if planning.hashes_modules(job) {
             names.push(format!("rust_channels_{name}"));
+        }
+        if planning.resolves_action_refs(job) {
+            names.push(format!("action_refs_{name}"));
         }
         for output in names {
             outputs.insert(
