@@ -253,6 +253,7 @@ mod tests {
             install: Install::Release {
                 version: "0.2.0".into(),
             },
+            workflow_working_directory: false,
             pass_store,
             planner_runners: BTreeMap::new(),
         }

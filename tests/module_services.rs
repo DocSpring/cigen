@@ -183,7 +183,7 @@ fn the_mysql_client_logs_in_from_its_options_file() {
     repo.write(".cigen/config.yml", "provider: github\n")
         .write(
             ".cigen/workflows/ci/jobs/test.yml",
-            "modules:\n  - services: { mysql: { version: '8.4', env: { MYSQL_DATABASE: app_test } } }\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: cat \"$HOME/.my.cnf\" && echo \"url=$DATABASE_URL\"\n",
+            "modules:\n  - services: { mysql: { version: '8.4', env: { MYSQL_DATABASE: app_test } } }\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: cat ~/.my.cnf && echo \"url=$DATABASE_URL\"\n",
         )
         .write("src/index.js", "export const one = 1;\n")
         .generate();

@@ -420,7 +420,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job e2e --modules-digest 65cd7d249fa80517 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/e2e.json")
+          hash=$(cigen hash --job e2e --modules-digest 7f4f36b00a0cb015 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/e2e.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/e2e"
           echo "Hash: $hash"
     - run:
@@ -491,10 +491,10 @@ jobs:
             exit 0
           fi
           SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
-          $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+          env $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
           debs="$HOME/.cache/playwright-debs"
           mkdir -p "$debs"
-          $SUDO chown -R "$(id -u):$(id -g)" "$debs"
+          env $SUDO chown -R "$(id -u):$(id -g)" "$debs"
           rm -rf "$debs/partial" "$debs/lock"
           count=0
           for deb in "$debs"/*.deb; do

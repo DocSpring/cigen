@@ -152,7 +152,7 @@ jobs:
         echo "REDIS_PORT=$port" >> "$GITHUB_ENV"
         echo "REDIS_URL=redis://$host:$port" >> "$GITHUB_ENV"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - run: psql -c 'select 1' && redis-cli -u "$REDIS_URL" ping
+    - run: psql -c 'select 1' && sh src/ping-redis.sh
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
       id: cigen_record

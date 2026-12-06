@@ -21,53 +21,13 @@ mod caller;
 mod cigen_steps;
 mod container;
 mod install;
+mod mapping;
 use caller::reusable_caller;
 use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
-
-/// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
-/// named `gate`).
-pub(crate) fn build_jobs_mapping(
-    jobs: &[JobDefinition],
-    context: &Context,
-    gate: String,
-) -> anyhow::Result<Mapping> {
-    if let Some(error) = crate::runs_on::environment_error(jobs) {
-        anyhow::bail!(error);
-    }
-    jobs.iter()
-        .try_for_each(crate::steps::check_job_condition)?;
-    let install_job = install_job(jobs, context)?;
-    let planning = Planning::new(jobs, install_job, gate)?;
-    let runs_on = RunsOn::of(jobs);
-    let mut mapping = Mapping::new();
-    if let Some(planning) = &planning {
-        mapping.insert(PLAN_JOB.into(), Value::Mapping(planning.plan_job(context)?));
-    }
-    for job in jobs {
-        let rendered = render_job(
-            job,
-            context,
-            jobs,
-            cigen_from(job, jobs, install_job),
-            planning.as_ref(),
-            &runs_on,
-        )?;
-        mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
-    }
-    if let Some(planning) = &planning {
-        for (name, job) in planning.behind_jobs(context)? {
-            mapping.insert(name.into(), Value::Mapping(job));
-        }
-        mapping.insert(
-            planning.gate_name().into(),
-            Value::Mapping(planning.gate_job(context)?),
-        );
-    }
-    Ok(mapping)
-}
+pub(crate) use mapping::build_jobs_mapping;
 
 /// Renders `job`, one of the workflow's `jobs`. `cigen_from` is the install job it takes cigen
 /// from and waits for (`cigen_from()`), if any.
@@ -201,6 +161,11 @@ pub(crate) fn render_job(
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 
     let mut steps: Vec<Value> = Vec::new();
+    // Steps cigen generates start in the workspace root when a default working directory would
+    // move them (`working_directory.rs`); the user's steps, kept apart here, don't.
+    let pin =
+        context.workflow_working_directory || crate::working_directory::sets_default(&job_map);
+    let mut user_range = 0..0;
 
     // A job that states its platform fails first thing on any other, before it can pass and
     // record a pass under the stated platform's hash.
@@ -281,12 +246,14 @@ pub(crate) fn render_job(
     });
 
     // PHASE 4: User-defined steps (only if not skipped)
+    user_range.start = steps.len();
     for mut rendered in user_steps {
         if let Some(condition) = skip_condition {
             apply_step_condition(&mut rendered, condition);
         }
         steps.push(Value::Mapping(rendered));
     }
+    user_range.end = steps.len();
 
     if background && (skip_flow.is_some() || planned) {
         steps.push(Value::Mapping(wait_for_background_steps()));
@@ -307,6 +274,15 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, passed_step(checked))));
     }
 
+    if pin {
+        for (index, step) in steps.iter_mut().enumerate() {
+            if let Value::Mapping(step) = step
+                && !user_range.contains(&index)
+            {
+                crate::working_directory::pin_to_workspace(step);
+            }
+        }
+    }
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
     if let Some(planning) = planning {
         if planned {
