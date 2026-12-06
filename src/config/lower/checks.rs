@@ -88,25 +88,39 @@ pub(super) fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
     errors
 }
 
-/// A pass store needs a URL that may carry the run's token, and a workflow that uses it.
+/// A pass store is an HTTP store (`url`) or a bucket (`s3`), never both; its URL or endpoint may
+/// carry the run's token or keys; and a workflow uses it.
 pub(super) fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec<ConfigError> {
     let Some(store) = &config.pass_store else {
         return Vec::new();
     };
     let mut errors = Vec::new();
-    if !crate::store::may_carry_token(&store.url) {
-        errors.push(
+    match (&store.url, &store.s3) {
+        (Some(url), None) => {
+            if !crate::store::may_carry_token(url) {
+                errors.push(
+                    document
+                        .error_at(
+                            ErrorCode::InsecurePassStore,
+                            &["pass_store", "url"],
+                            format!(
+                                "`{url}` can't carry the run's token: use an HTTPS URL with no user info"
+                            ),
+                        )
+                        .suggest("Give the store's `https://` base URL: jobs send it their OIDC token."),
+                );
+            }
+        }
+        (None, Some(s3)) => errors.extend(check_s3(s3, document)),
+        _ => errors.push(
             document
                 .error_at(
-                    ErrorCode::InsecurePassStore,
-                    &["pass_store", "url"],
-                    format!(
-                        "`{}` can't carry the run's token: use an HTTPS URL with no user info",
-                        store.url
-                    ),
+                    ErrorCode::InvalidPassStore,
+                    &["pass_store"],
+                    "`pass_store` takes one of `url` or `s3`",
                 )
-                .suggest("Give the store's `https://` base URL: jobs send it their OIDC token."),
-        );
+                .suggest("Give `url` for an HTTP pass-record store, or `s3` for an S3-compatible bucket, and not both."),
+        ),
     }
     let planned = config
         .workflows
@@ -117,6 +131,111 @@ pub(super) fn check_pass_store(config: &CigenConfig, document: &Document) -> Vec
             document
                 .error_at(ErrorCode::UnusedPassStore, &["pass_store"], "no workflow uses the pass store")
                 .suggest("Only GitHub Actions workflows with `skip: planner` use `pass_store`: set `skip: planner` on a workflow, or remove `pass_store`."),
+        );
+    }
+    errors
+}
+
+/// A branch name the generated condition can hold as a literal: what git allows in a branch
+/// name, without quotes, spaces or glob characters.
+fn plain_branch(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.ends_with('/')
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'))
+}
+
+fn check_s3(s3: &crate::schema::S3PassStoreConfig, document: &Document) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    let mut invalid = |path: &[&str], message: String, suggestion: &str| {
+        let mut full = vec!["pass_store", "s3"];
+        full.extend_from_slice(path);
+        errors.push(
+            document
+                .error_at(ErrorCode::InvalidPassStore, &full, message)
+                .suggest(suggestion),
+        );
+    };
+    if s3.bucket.is_empty() || s3.bucket.contains('/') {
+        invalid(
+            &["bucket"],
+            format!("`{}` isn't a bucket name", s3.bucket),
+            "Give the bucket's name alone: its prefix goes in `prefix`.",
+        );
+    }
+    if s3.region.is_empty() {
+        invalid(
+            &["region"],
+            "`region` is empty".into(),
+            "Give the bucket's AWS region, or `auto` for Cloudflare R2.",
+        );
+    }
+    if s3.region == "auto" && s3.endpoint.is_none() {
+        invalid(
+            &["region"],
+            "`region: auto` (Cloudflare R2) needs `endpoint`: without one cigen asks AWS".into(),
+            "Give R2's S3 API URL as `endpoint` (`https://<account id>.r2.cloudflarestorage.com`), or an AWS region.",
+        );
+    }
+    if s3.prefix.starts_with('/') {
+        invalid(
+            &["prefix"],
+            format!("the `prefix` `{}` starts with `/`", s3.prefix),
+            "Write the prefix without a leading `/`, such as `ci/`.",
+        );
+    } else if !s3.prefix.is_empty() && !s3.prefix.ends_with('/') {
+        invalid(
+            &["prefix"],
+            format!("the `prefix` `{}` doesn't end with `/`", s3.prefix),
+            &format!(
+                "Write it as a folder, `{}/`, so passes don't share a name with other objects.",
+                s3.prefix
+            ),
+        );
+    }
+    match &s3.trusted_branches {
+        Some(branches) if branches.is_empty() => invalid(
+            &["trusted_branches"],
+            "`trusted_branches` is empty, so no run would ever record a pass".into(),
+            "Name the branches whose pushes record passes, or leave `trusted_branches` out for the repository's default branch.",
+        ),
+        Some(branches) => {
+            for branch in branches.iter().filter(|branch| !plain_branch(branch)) {
+                invalid(
+                    &["trusted_branches"],
+                    format!("`{branch}` in `trusted_branches` isn't a branch name"),
+                    "Name each branch exactly (`main`, `release/2.x`): no patterns, quotes or spaces.",
+                );
+            }
+        }
+        None => {}
+    }
+    // It goes into the gate's `environment.name` expression as a string literal.
+    if let Err(error) =
+        crate::modules::shell::check_token("write_environment", &s3.write_environment, "")
+    {
+        invalid(
+            &["write_environment"],
+            format!("{error}"),
+            "Name the GitHub environment holding the write key with letters, digits and `._+-` (`cigen-pass-write` when left out).",
+        );
+    }
+    if let Some(endpoint) = &s3.endpoint
+        && !crate::store::may_carry_token(endpoint)
+    {
+        errors.push(
+            document
+                .error_at(
+                    ErrorCode::InsecurePassStore,
+                    &["pass_store", "s3", "endpoint"],
+                    format!(
+                        "the endpoint `{endpoint}` can't carry the bucket's keys: use an HTTPS URL with no user info"
+                    ),
+                )
+                .suggest("Give the S3 API's `https://` base URL, such as `https://<account>.r2.cloudflarestorage.com`."),
         );
     }
     errors
