@@ -1205,7 +1205,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     `env`) hashes the runner as unresolved, and the in-job skip key (`job-skip-<runner.os>-…`) names the OS but not
     the architecture. A runner that moves from x64 to arm64 on the same OS then finds the old pass and skips. Its
     platform check only catches a move off the stated platform, and one without an architecture (`linux`) allows
-    both. Adding `runner.arch` to the key would change every GitHub job's skip key.
+    both. Adding `runner.arch` to the key would change every GitHub job's skip key. The same holds, without a stated
+    platform, for any runner cigen can't resolve: an expression runner with no `runner_platform` is hashed as
+    unresolved too, so moving it to another label on the same OS (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the
+    job.
 
 ## Next
 

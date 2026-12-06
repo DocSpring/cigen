@@ -90,7 +90,11 @@ fn refused_or_reruns(
 /// The environment is on the stated job. The environment's variable moves `build`; `deploy`,
 /// without the environment, would hash `build`'s runner with the repository's variable.
 fn environment_on_the_stated_job(skip: &str, environment: &str) {
-    let repo = repo(skip, "build", environment, VARS_RUNNER);
+    environment_on_the_stated_job_with(skip, environment, VARS_RUNNER);
+}
+
+fn environment_on_the_stated_job_with(skip: &str, environment: &str, runs_on: &str) {
+    let repo = repo(skip, "build", environment, runs_on);
     refused_or_reruns(
         &repo,
         |sim| {
@@ -112,7 +116,11 @@ fn environment_on_the_stated_job(skip: &str, environment: &str) {
 /// variable moves `build` to the environment's value, `deploy` would find a pass recorded while
 /// `build` ran elsewhere.
 fn environment_on_the_needing_job(skip: &str) {
-    let repo = repo(skip, "deploy", "production", VARS_RUNNER);
+    environment_on_the_needing_job_with(skip, VARS_RUNNER);
+}
+
+fn environment_on_the_needing_job_with(skip: &str, runs_on: &str) {
+    let repo = repo(skip, "deploy", "production", runs_on);
     refused_or_reruns(
         &repo,
         |sim| {
@@ -154,6 +162,59 @@ fn an_environment_on_the_needing_job_under_the_planner() {
 #[test]
 fn an_environment_on_the_needing_job_in_job() {
     environment_on_the_needing_job("in_job");
+}
+
+/// Context names are case-insensitive in GitHub's expressions: `VARS.RUNNER` reads `vars` too.
+const UPPER_VARS_RUNNER: &str = "\"${{ VARS.RUNNER || 'ubuntu-latest' }}\"";
+const MIXED_VARS_RUNNER: &str = "\"${{ Vars.RUNNER || 'ubuntu-latest' }}\"";
+/// A `}}` inside a string literal doesn't end the expression, so the `vars` after it is read.
+const BRACES_IN_A_LITERAL: &str =
+    "\"${{ format('{0}{1}', '}}' == 'x' && 'x' || '', vars.RUNNER || 'ubuntu-latest') }}\"";
+
+#[test]
+fn a_runner_reading_vars_in_upper_or_mixed_case_is_refused_beside_an_environment() {
+    for runner in [UPPER_VARS_RUNNER, MIXED_VARS_RUNNER] {
+        environment_on_the_stated_job_with("planner", "production", runner);
+        environment_on_the_needing_job_with("planner", runner);
+        environment_on_the_needing_job_with("in_job", runner);
+    }
+}
+
+#[test]
+fn a_runner_reading_vars_after_braces_in_a_literal_is_refused_beside_an_environment() {
+    environment_on_the_stated_job_with("planner", "production", BRACES_IN_A_LITERAL);
+    environment_on_the_needing_job_with("planner", BRACES_IN_A_LITERAL);
+    environment_on_the_needing_job_with("in_job", BRACES_IN_A_LITERAL);
+}
+
+/// With no environment anywhere, a runner read through `VARS` is evaluated like `vars`: moving
+/// it to another Linux label reruns the stated job and the job that needs it.
+#[test]
+fn an_upper_case_vars_runner_without_an_environment_reruns_when_it_moves() {
+    for runner in [UPPER_VARS_RUNNER, BRACES_IN_A_LITERAL] {
+        let repo = repo("planner", "none", "", runner);
+        repo.try_generate().expect("generates");
+        let mut sim = simulator(&repo);
+        sim.var("RUNNER", "ubuntu-latest");
+        let sha = repo.commit("initial");
+        run(&mut sim, &push(&sha));
+        let again = run(&mut sim, &push(&sha));
+        assert_eq!(
+            again.job("build").result,
+            Outcome::Skipped,
+            "{runner}\n{again}"
+        );
+        sim.var("RUNNER", "ubuntu-24.04");
+        let moved = run(&mut sim, &push(&sha));
+        assert!(
+            worked(&moved, "build", "Build"),
+            "{runner}: build didn't rerun\n{moved}"
+        );
+        assert!(
+            worked(&moved, "deploy", "Deploy"),
+            "{runner}: false skip of deploy\n{moved}"
+        );
+    }
 }
 
 /// A runner that reads only `github` is the same with or without the environment: the config

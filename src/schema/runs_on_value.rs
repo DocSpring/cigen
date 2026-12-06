@@ -5,6 +5,7 @@
 //! job or step evaluating it. One that reads anything else (`needs`, `matrix`, `strategy`) can't
 //! be evaluated in the planner, so the job isn't planned.
 
+use crate::github_expr::{expressions, whole_expression};
 use serde_yaml::Value;
 
 /// The contexts a `runs-on` may read for its value to be evaluated in another job.
@@ -29,15 +30,10 @@ pub fn runs_on_value(runs_on: Option<&Value>, image: &str) -> Result<String, Str
             }
         }
     }
-    if let Value::String(text) = &runner {
-        let trimmed = text.trim();
-        if let Some(inner) = trimmed
-            .strip_prefix("${{")
-            .and_then(|rest| rest.strip_suffix("}}"))
-            .filter(|inner| !inner.contains("${{") && !inner.contains("}}"))
-        {
-            return Ok(format!("${{{{ toJSON({}) }}}}", inner.trim()));
-        }
+    if let Value::String(text) = &runner
+        && let Some(inner) = whole_expression(text)
+    {
+        return Ok(format!("${{{{ toJSON({inner}) }}}}"));
     }
     serde_json::to_string(&runner).map_err(|error| error.to_string())
 }
@@ -56,19 +52,6 @@ fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
-/// The text inside each `${{ … }}` in `text`.
-fn expressions(text: &str) -> Vec<&str> {
-    let mut found = Vec::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("${{") {
-        let after = &rest[start + 3..];
-        let end = after.find("}}").unwrap_or(after.len());
-        found.push(&after[..end]);
-        rest = &after[(end + 2).min(after.len())..];
-    }
-    found
-}
-
 /// The first thing `expression` reads that isn't the same in every job of the run, if any.
 fn unshared(expression: &str) -> Option<String> {
     reads(expression).into_iter().find(|name| {
@@ -80,8 +63,8 @@ fn unshared(expression: &str) -> Option<String> {
     })
 }
 
-/// The contexts `expression` reads, by name, function names and literals left out. `github` is
-/// given with its property (`github.ref`), or bare when it's read whole or indexed.
+/// The contexts `expression` reads, by name in lower case, function names and literals left out.
+/// `github` is given with its property (`github.ref`), or bare when it's read whole or indexed.
 fn reads(expression: &str) -> Vec<String> {
     let code = without_strings(expression);
     let chars: Vec<char> = code.chars().collect();
@@ -100,7 +83,12 @@ fn reads(expression: &str) -> Vec<String> {
             {
                 i += 1;
             }
-            let name: String = chars[start..i].iter().collect();
+            // Context and property names are case-insensitive in GitHub's expressions, as in
+            // mockci's: `VARS.RUNNER` reads `vars`.
+            let name: String = chars[start..i]
+                .iter()
+                .collect::<String>()
+                .to_ascii_lowercase();
             let mut next = i;
             while next < chars.len() && chars[next].is_whitespace() {
                 next += 1;
@@ -114,7 +102,8 @@ fn reads(expression: &str) -> Vec<String> {
                 let property: String = chars[next + 1..]
                     .iter()
                     .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
-                    .collect();
+                    .collect::<String>()
+                    .to_ascii_lowercase();
                 names.push(format!("github.{property}"));
             } else {
                 names.push(name);
@@ -185,6 +174,41 @@ mod tests {
             runs_on_value(None, "${{ vars.IMAGE }}").unwrap(),
             "${{ toJSON(vars.IMAGE) }}"
         );
+    }
+
+    #[test]
+    fn context_names_are_read_in_any_case() {
+        assert_eq!(
+            value("${{ VARS.RUNNER || 'ubuntu-latest' }}").unwrap(),
+            "${{ toJSON(VARS.RUNNER || 'ubuntu-latest') }}"
+        );
+        assert!(value("${{ GITHUB.ref == 'x' && 'a' || 'b' }}").is_ok());
+        assert!(value("${{ Inputs.runner }}").is_ok());
+        for unshared in [
+            "${{ MATRIX.os }}",
+            "${{ GITHUB.JOB }}",
+            "${{ Needs.a.outputs.r }}",
+        ] {
+            assert!(value(unshared).is_err(), "{unshared}");
+        }
+        let runs_on = Value::from("${{ VARS.RUNNER }}");
+        assert!(super::runner_reads_vars(Some(&runs_on), ""));
+    }
+
+    #[test]
+    fn braces_in_a_literal_dont_end_the_expression() {
+        let runner = "${{ format('{0}{1}', '}}' == 'x' && 'x' || '', matrix.os) }}";
+        assert!(
+            value(runner).is_err(),
+            "the matrix read after the literal is seen"
+        );
+        let runner = "${{ format('{0}', '}}') || vars.RUNNER }}";
+        assert_eq!(
+            value(runner).unwrap(),
+            "${{ toJSON(format('{0}', '}}') || vars.RUNNER) }}"
+        );
+        let runs_on = Value::from(runner);
+        assert!(super::runner_reads_vars(Some(&runs_on), ""));
     }
 
     #[test]
