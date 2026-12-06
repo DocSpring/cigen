@@ -30,6 +30,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -145,6 +147,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -182,6 +186,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -232,6 +238,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - run: echo done
     if: ${{ !cancelled() && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_test == 'skip') }}
   package:
@@ -245,6 +253,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -286,6 +296,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -345,12 +357,16 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - run: echo release
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
   test:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -392,6 +408,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -431,6 +449,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
@@ -468,6 +488,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install cigen 0.2.1
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
