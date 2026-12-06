@@ -41,7 +41,7 @@ pub use checks::{Check, Checks};
 pub use circleci::{CircleciIntegration, PipelineReport};
 pub use db::CacheEvent;
 pub use event::Event;
-pub use oidc::{OidcClaims, OidcGrant, OidcProvider};
+pub use oidc::{CircleciOidcClaims, OidcClaims, OidcGrant, OidcProvider};
 pub use report::{JobReport, Outcome, RunReport, StepReport};
 pub use sim::Simulator;
 

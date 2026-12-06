@@ -3,6 +3,7 @@
 //! `internal_docs/MOCK_CI.md`.
 
 mod cache;
+mod cli;
 mod config;
 mod containers;
 mod continuation;
