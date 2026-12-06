@@ -28,6 +28,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -106,6 +108,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -142,6 +146,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -208,6 +214,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -263,6 +271,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -299,6 +309,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Download cigen binary
       uses: actions/download-artifact@v4
       with:
@@ -364,6 +376,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Install protobuf compiler
       run: |
         set -euo pipefail
