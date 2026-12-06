@@ -87,7 +87,8 @@ mod tests {
     fn a_plan_that_skips_nothing_still_hands_jobs_their_channels() {
         let main = "version: 2.1\njobs:\n  test: { docker: [{ image: cimg/base:current }], steps: [{ run: make }] }\n  hold: { type: approval }\nworkflows:\n  ci:\n    jobs: [hold, { test: { requires: [hold] } }]\n";
         let channels = [("test".to_string(), "{\"stable\":\"aa\"}".to_string())].into();
-        let planned = super::super::plan(main, &Default::default(), &channels).unwrap();
+        let planned =
+            super::super::plan(main, &Default::default(), &channels, &Default::default()).unwrap();
         let root: serde_yaml::Value = serde_yaml::from_str(&planned.text).unwrap();
         assert_eq!(
             root["jobs"]["test"]["environment"]["CIGEN_RUST_CHANNELS"],
@@ -96,7 +97,13 @@ mod tests {
         assert!(planned.skipped.is_empty() && planned.dropped_approvals.is_empty());
         assert!(planned.text.contains("\"hold\""), "{}", planned.text);
         // With no channels, the config is left as it was.
-        let unchanged = super::super::plan(main, &Default::default(), &BTreeMap::new()).unwrap();
+        let unchanged = super::super::plan(
+            main,
+            &Default::default(),
+            &BTreeMap::new(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(unchanged.text, main);
     }
 }

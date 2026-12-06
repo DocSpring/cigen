@@ -65,6 +65,17 @@
         }
       ]
     },
+    "planner": {
+      "description": "The planner's and the gate's settings for every `skip: planner` workflow, which a\nworkflow's own `planner:` replaces: `{ runs_on: <label or labels> }`",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlannerConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "provider": {
       "description": "The CI provider(s) to generate for. Required in `cigen.yml` or `.cigen/config.yml`.",
       "anyOf": [
@@ -239,6 +250,10 @@
       "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",
       "type": "object",
       "properties": {
+        "after": {
+          "description": "Jobs that must succeed first (or have passed before), from which the job consumes nothing:\nno outputs, artifacts, caches or workspace. Generated like `needs`, and still in the\njob's hash, but a planned run may skip one while this job runs. Loading adds them to\n`needs` as well, so everything that waits on `needs` waits on them.",
+          "$ref": "#/$defs/OneOrMany"
+        },
         "artifacts": {
           "description": "Artifacts to store",
           "type": "array",
@@ -615,6 +630,20 @@
         "url"
       ]
     },
+    "PlannerConfig": {
+      "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",
+      "type": "object",
+      "properties": {
+        "runs_on": {
+          "description": "The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one\nlabel (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a\nself-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is\n`ubuntu-latest`.",
+          "$ref": "#/$defs/RunnerLabels"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "runs_on"
+      ]
+    },
     "ProviderName": {
       "type": "string",
       "enum": [
@@ -750,6 +779,22 @@
       "additionalProperties": true,
       "required": [
         "command"
+      ]
+    },
+    "RunnerLabels": {
+      "description": "One runner label or a list of them, as written.",
+      "anyOf": [
+        {
+          "description": "One runner label",
+          "type": "string"
+        },
+        {
+          "description": "Labels a self-hosted runner must all have",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       ]
     },
     "SaveCacheDefinition": {
@@ -976,6 +1021,17 @@
             "$ref": "#/$defs/Job"
           },
           "default": {}
+        },
+        "planner": {
+          "description": "With `skip: planner`, the planner's and the gate's settings, in place of the top-level\n`planner:`: `{ runs_on: <label or labels> }`",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlannerConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "run_when": {
           "description": "Conditions that decide whether the workflow runs",

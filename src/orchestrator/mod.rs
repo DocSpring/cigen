@@ -1,4 +1,5 @@
 /// Job dependency graph and orchestration
+pub mod after_checks;
 mod convert;
 mod dag;
 mod diagnostics;

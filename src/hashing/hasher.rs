@@ -208,6 +208,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             needs.push(NeededJob {
                 job: need.to_string(),
                 hash: hex::encode(&digest),
+                after: job.after.iter().any(|after| after == need),
             });
             Ok(digest)
         })?;

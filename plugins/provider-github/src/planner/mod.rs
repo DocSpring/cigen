@@ -4,10 +4,11 @@
 //! cancelled, and records the passes. With more than one planned workflow, each gate is named
 //! `cigen_gate_<workflow>`, so each workflow has its own required check.
 //!
-//! The planner and the gate both run on `ubuntu-latest`, so the pass markers are saved and
-//! looked up from the same kind of runner. The Actions cache's version hashes the compression
-//! method (zstd where the runner has it, gzip where it doesn't), so a marker saved from a
-//! container without zstd would never match the planner's lookup.
+//! The planner and the gate both run on the workflow's `planner: { runs_on }` (`ubuntu-latest`
+//! by default), so the pass markers are saved and looked up from the same kind of runner. The
+//! Actions cache's version hashes the compression method (zstd where the runner has it, gzip
+//! where it doesn't), so a marker saved from a container without zstd would never match the
+//! planner's lookup.
 mod condition;
 mod gate;
 mod graph;
@@ -28,6 +29,9 @@ const HASH_OUTPUT: &str = "cigen_hash";
 /// succeeded. A job with job-level `continue-on-error` that fails reports `success` to the jobs
 /// that need it, so the gate records a pass only when this output is `true`.
 pub(crate) const PASSED: &str = "cigen_passed";
+/// A planned job's output that's `true` when it ran with no plan from the planner (it failed,
+/// was cancelled, timed out, didn't run or wrote nothing), for the gate to warn.
+const UNPLANNED: &str = "cigen_unplanned";
 
 /// The gate's job id: `cigen_gate`, or `cigen_gate_<workflow>` when `several_planned`, so two
 /// workflows' gates never report check runs of the same name.
@@ -148,6 +152,11 @@ impl<'a> Planning<'a> {
         &self.gate
     }
 
+    /// The workflow the plan is for: every job's.
+    pub(crate) fn workflow(&self) -> &str {
+        self.jobs.first().map_or("", |job| job.workflow.as_str())
+    }
+
     pub(crate) fn plan_job(&self, context: &Context) -> Result<Mapping> {
         let mut job = plan_job::render(self, context)?;
         bash_steps(&mut job);
@@ -161,17 +170,12 @@ impl<'a> Planning<'a> {
     }
 
     /// Makes a rendered job a planned one: it waits for the planner, runs unless the plan is
-    /// `skip`, and outputs the hash it computed for the gate to record, and whether it passed.
+    /// `skip`, and outputs the hash it computed for the gate to record, whether it passed, and
+    /// whether it ran without a plan.
     pub(crate) fn plan(&self, job: &'a JobDefinition, job_map: &mut Mapping) -> Result<()> {
         let plan = format!("needs.{PLAN_JOB}.outputs.plan_{} != 'skip'", job.id);
         self.set_condition(job, job_map, Some(plan))?;
-
-        match job_map.get_mut("needs") {
-            Some(Value::Sequence(needs)) => needs.push(PLAN_JOB.into()),
-            _ => {
-                job_map.insert("needs".into(), Value::Sequence(vec![PLAN_JOB.into()]));
-            }
-        }
+        need_planner(job_map);
 
         let outputs = job_map
             .entry("outputs".into())
@@ -179,7 +183,7 @@ impl<'a> Planning<'a> {
         let Value::Mapping(outputs) = outputs else {
             bail!("job '{}': `outputs` must be a mapping", job.id);
         };
-        for output in [HASH_OUTPUT, PASSED] {
+        for output in [HASH_OUTPUT, PASSED, UNPLANNED] {
             if outputs.contains_key(output) {
                 bail!(
                     "job '{}' has an output named `{output}`, which cigen sets in a workflow with `skip: planner`: rename it",
@@ -194,6 +198,15 @@ impl<'a> Planning<'a> {
         outputs.insert(
             PASSED.into(),
             Value::String(format!("${{{{ steps.{PASSED}.outputs.{PASSED} }}}}")),
+        );
+        // The planner writes `run` or `skip` for every planned job, so a job that runs with
+        // neither had no plan.
+        outputs.insert(
+            UNPLANNED.into(),
+            Value::String(format!(
+                "${{{{ needs.{PLAN_JOB}.outputs.plan_{} == '' && 'true' || '' }}}}",
+                job.id
+            )),
         );
         Ok(())
     }
@@ -229,8 +242,10 @@ impl<'a> Planning<'a> {
         // `!cancelled()` turns off GitHub's rule that a job whose need failed is skipped (so a
         // failed planner runs everything): these put it back for the job's own needs.
         let mut passed = Vec::new();
+        let mut reads_plan = false;
         for need in self.needs(job) {
             passed.push(if self.is_planned(need) {
+                reads_plan = true;
                 format!(
                     "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.plan_{need} == 'skip')"
                 )
@@ -258,6 +273,26 @@ impl<'a> Planning<'a> {
             "if".into(),
             Value::String(format!("${{{{ {} }}}}", clauses.join(" && "))),
         );
+        // GitHub's `needs` context holds only a job's own needs: a clause reading a planned
+        // need's plan needs the planner itself, or it reads nothing and the job never runs when
+        // that need's plan is `skip` (a job left out that runs `after` a planned one).
+        if reads_plan {
+            need_planner(job_map);
+        }
         Ok(())
+    }
+}
+
+/// Adds the planner to a rendered job's `needs`, once, after the job's own.
+fn need_planner(job_map: &mut Mapping) {
+    match job_map.get_mut("needs") {
+        Some(Value::Sequence(needs)) => {
+            if !needs.iter().any(|need| need.as_str() == Some(PLAN_JOB)) {
+                needs.push(PLAN_JOB.into());
+            }
+        }
+        _ => {
+            job_map.insert("needs".into(), Value::Sequence(vec![PLAN_JOB.into()]));
+        }
     }
 }

@@ -113,6 +113,19 @@ pub fn plan_workflow(
         .map(|(id, _)| *id)
         .collect();
     let hash = |id: &str| hashes.get(id).cloned();
+    // `(job, a job in its after)`: it consumes nothing from that job, which needn't run with it.
+    let after: BTreeSet<(&str, &str)> = jobs
+        .iter()
+        .flat_map(|job| {
+            job.after
+                .iter()
+                .map(move |after| (job.id.as_str(), after.as_str()))
+        })
+        .collect();
+    // The dependents that make `id` run when they run: those that need it, not just after it.
+    let forcing = |id: &str, dependent: &str, needs: &Vec<&str>| {
+        needs.contains(&id) && !after.contains(&(dependent, id))
+    };
 
     // As `--github-decide` reads them: the jobs it doesn't plan, but for those whose own `if`
     // decides, always run, as does a planned job that can't hash (its key is never recorded).
@@ -138,9 +151,9 @@ pub fn plan_workflow(
     loop {
         let mut changed = Vec::new();
         for id in planned.iter().filter(|id| !running.contains_key(*id)) {
-            let dependent = needs
-                .iter()
-                .find(|(dependent, needs)| needs.contains(id) && running.contains_key(*dependent));
+            let dependent = needs.iter().find(|(dependent, needs)| {
+                forcing(id, dependent, needs) && running.contains_key(*dependent)
+            });
             if let Some((dependent, _)) = dependent {
                 changed.push((*id, format!("`{dependent}` needs it and runs")));
             }
@@ -194,7 +207,7 @@ pub fn plan_workflow(
         } else {
             let runs_if: Vec<String> = needs
                 .iter()
-                .filter(|(_, needs)| needs.contains(&id))
+                .filter(|(dependent, needs)| forcing(id, dependent, needs))
                 .filter(|(dependent, _)| planned.contains(*dependent))
                 .map(|(dependent, _)| dependent.to_string())
                 .collect();
@@ -204,6 +217,23 @@ pub fn plan_workflow(
                 reason.push_str(&format!(
                     ", and runs anyway if {} runs (it needs this job)",
                     names.join(" or ")
+                ));
+            }
+            let after_of: Vec<String> = after
+                .iter()
+                .filter(|(_, job)| *job == id)
+                .map(|(dependent, _)| format!("`{dependent}`"))
+                .collect();
+            if !after_of.is_empty() {
+                let (consume, they) = if after_of.len() == 1 {
+                    ("consumes", "it runs")
+                } else {
+                    ("consume", "they run")
+                };
+                reason.push_str(&format!(
+                    "; it's in the `after` of {}, which {consume} nothing from it, so it can skip \
+                     while {they}",
+                    after_of.join(" and ")
                 ));
             }
             let key = hash_value.as_ref().map(|hash| pass_key(id, hash));

@@ -61,7 +61,10 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     }
 
     let mut job = Mapping::new();
-    job.insert("runs-on".into(), "ubuntu-latest".into());
+    job.insert(
+        "runs-on".into(),
+        context.planner_runs_on(planning.workflow()),
+    );
     if context.pass_store.is_some() {
         job.insert("permissions".into(), store_permissions(planning, true));
     }
@@ -212,6 +215,13 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
             args.push(format!(
                 "--needs {}",
                 shell_quote(&format!("{}={need}", job.id))
+            ));
+        }
+        // The edges it consumes nothing over: a job in its `after` may skip while it runs.
+        for after in &job.after {
+            args.push(format!(
+                "--after {}",
+                shell_quote(&format!("{}={after}", job.id))
             ));
         }
     }

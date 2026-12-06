@@ -17,6 +17,18 @@ pub struct Job {
     #[schemars(with = "OneOrMany")]
     pub needs: Vec<String>,
 
+    /// Jobs that must succeed first (or have passed before), from which the job consumes nothing:
+    /// no outputs, artifacts, caches or workspace. Generated like `needs`, and still in the
+    /// job's hash, but a planned run may skip one while this job runs. Loading adds them to
+    /// `needs` as well, so everything that waits on `needs` waits on them.
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "OneOrMany")]
+    pub after: Vec<String>,
+
     /// Matrix build configuration
     #[serde(default)]
     pub matrix: Option<JobMatrix>,

@@ -14,7 +14,9 @@
 //! A planned job's `skipped` passes: the plan skipped it, or its own `if` was false. A job
 //! whose need failed is skipped too, but then that need's failure fails the gate.
 use super::plan_job::{install_steps, store_permissions};
-use super::{HASH_OUTPUT, PASSED, Planning, marker_path, pass_key, shell_quote};
+use super::{
+    HASH_OUTPUT, PASSED, PLAN_JOB, Planning, UNPLANNED, marker_path, pass_key, shell_quote,
+};
 use crate::context::{Context, PassStore};
 use anyhow::Result;
 use cigen::github_events::recording_event;
@@ -24,10 +26,11 @@ use serde_yaml::{Mapping, Value};
 const FAILS: &str = "${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
 
 pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
-    let mut steps = match &context.pass_store {
+    let mut steps = vec![Value::Mapping(unplanned_step())];
+    steps.extend(match &context.pass_store {
         Some(store) => store_steps(planning, context, store)?,
         None => cache_steps(planning),
-    };
+    });
     steps.push(Value::Mapping(check_step(planning)));
 
     let mut job = Mapping::new();
@@ -42,7 +45,10 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         ),
     );
     job.insert("if".into(), "${{ always() }}".into());
-    job.insert("runs-on".into(), "ubuntu-latest".into());
+    job.insert(
+        "runs-on".into(),
+        context.planner_runs_on(planning.workflow()),
+    );
     if context.pass_store.is_some() {
         job.insert("permissions".into(), store_permissions(planning, false));
     }
@@ -149,6 +155,36 @@ fn cache_steps(planning: &Planning) -> Vec<Value> {
     steps
 }
 
+/// Warns when a planned job ran without a plan: the planner failed, was cancelled, timed out,
+/// didn't run or wrote nothing, so skipping was off and the plan skipped no job. The gate doesn't
+/// need the planner (its failure would fail the check), so it reads the jobs' outputs. A warning
+/// only: the check still judges the jobs alone, and nothing skips because of it.
+fn unplanned_step() -> Mapping {
+    let message = format!(
+        "{PLAN_JOB} made no plan for this run (it failed, was cancelled, timed out or didn't run), \
+         so skipping was off and the plan skipped no job. This check still judges the jobs' own \
+         results. Look at the {PLAN_JOB} job to get skipping back."
+    );
+    let mut step = Mapping::new();
+    step.insert("name".into(), "Warn if the planner made no plan".into());
+    step.insert(
+        "if".into(),
+        Value::String(format!(
+            "${{{{ contains(needs.*.outputs.{UNPLANNED}, 'true') }}}}"
+        )),
+    );
+    step.insert("continue-on-error".into(), Value::Bool(true));
+    step.insert(
+        "run".into(),
+        Value::String(format!(
+            "echo \"::warning title=Skipping was off::{message}\"\n\
+             echo \"## Skipping was off\" >> \"$GITHUB_STEP_SUMMARY\"\n\
+             echo \"{message}\" >> \"$GITHUB_STEP_SUMMARY\"\n"
+        )),
+    );
+    step
+}
+
 /// Fails the gate when any job failed or was cancelled. No `cancelled()` in `run:`: GitHub allows
 /// status functions only in `if:`, and rejects the workflow file for one in `run:`.
 fn check_step(planning: &Planning) -> Mapping {
@@ -191,6 +227,7 @@ mod tests {
             },
             workflow_working_directory: false,
             pass_store,
+            planner_runners: BTreeMap::new(),
         }
     }
 
@@ -228,7 +265,19 @@ mod tests {
             check["run"].as_str().unwrap(),
             "echo 'build: ${{ needs.build.result }}'\necho 'test: ${{ needs.test.result }}'\nexit 1\n"
         );
-        let record = &gate["steps"][0];
+        let warn = &gate["steps"][0];
+        assert_eq!(
+            warn["if"],
+            Value::from("${{ contains(needs.*.outputs.cigen_unplanned, 'true') }}")
+        );
+        assert_eq!(warn["continue-on-error"], Value::Bool(true));
+        assert!(
+            warn["run"]
+                .as_str()
+                .unwrap()
+                .starts_with("echo \"::warning title=Skipping was off::cigen_plan made no plan")
+        );
+        let record = &gate["steps"][1];
         assert_eq!(
             record["if"]
                 .as_str()
@@ -259,7 +308,7 @@ mod tests {
         let gate = planning.gate_job(&context(Some(store))).unwrap();
         assert_eq!(gate["permissions"]["id-token"], Value::from("write"));
         let steps = gate["steps"].as_sequence().unwrap();
-        let (check, before) = steps.split_last().unwrap();
+        let (check, before) = steps[1..].split_last().unwrap();
         assert_eq!(
             check["run"].as_str().unwrap().lines().last(),
             Some("exit 1")

@@ -151,6 +151,28 @@ fn a_job_that_always_runs_runs_what_it_needs() {
     assert_eq!(plan["docs"]["verdict"], "looks_up");
 }
 
+/// A job that always runs has `test` in its `after`: `test` and `build` stay lookups, in the
+/// local plan and in the generated decide step (`--after`), which agree.
+#[test]
+fn a_job_in_an_always_running_jobs_after_stays_a_lookup() {
+    let repo = fixture_with_jobs(
+        "",
+        "",
+        "      notify:\n        image: rust:latest\n        after: [test]\n        \
+         steps:\n          - run: { name: Notify, command: echo done }\n",
+    );
+    let plan = agrees_with_the_planner(&repo, &workflow(&repo));
+    assert_eq!(plan["notify"]["verdict"], "runs");
+    assert_eq!(plan["test"]["verdict"], "looks_up", "{}", plan["test"]);
+    assert!(plan["test"].get("runs_if").is_none(), "{}", plan["test"]);
+    let reason = plan["test"]["reason"].as_str().unwrap();
+    assert!(
+        reason.ends_with("; it's in the `after` of `notify`, which consumes nothing from it, so it can skip while it runs"),
+        "{reason}"
+    );
+    assert_eq!(plan["build"]["verdict"], "looks_up");
+}
+
 /// `build` looks up its key, and runs anyway if `test` (which needs it) runs: never "skips".
 #[test]
 fn a_planned_job_that_another_needs_runs_if_that_one_does() {

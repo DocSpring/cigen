@@ -35,6 +35,9 @@ fn hash_differs_warning(run: &RunReport) -> Option<String> {
 
 #[test]
 fn a_tag_that_moves_after_the_plan_runs_the_job_under_its_own_hash() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = (
         digests(dir.path(), "a.json", &digest('a')),
