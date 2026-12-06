@@ -218,7 +218,8 @@ Each planned job runs unless its plan is exactly `skip`, after the jobs it needs
 `if:` still applies, added to the generated condition. A job after a planned one that the planner leaves out (it needs
 a planned job, directly or through other jobs) gets the same condition without the plan, so it still runs when the
 planner fails: GitHub would otherwise skip every job that depends, however indirectly, on a job that failed. It hashes itself with `--expect <the planner's hash>`, so a
-difference prints a warning annotation (a cigen bug); it records under its own hash either way.
+difference prints a warning annotation (a cigen bug); it records under its own hash either way. A job the planner
+couldn't hash runs, and prints a notice saying so in place of the warning.
 
 **Make `cigen_gate` the only required check.** A job the planner skips shows as skipped, and while GitHub counts a
 skipped required check as passing, other tools that read check runs may not, and a job that didn't run proves nothing
@@ -229,10 +230,62 @@ so update the required checks with it.
 
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
-zstd would never match the planner's lookup on `ubuntu-latest`, so the planner and the gate both run there. Nothing in
-a job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets, except on Windows:
+zstd would never match the planner's lookup, so the planner and the gate both run on the same runner. Nothing in a
+job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets, except on Windows:
 GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and cigen hashes the files the job builds
 from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
+
+#### The planner's runner
+
+The planner and the gate run on `ubuntu-latest` unless `planner: { runs_on }` names another runner: one label, or the
+list of labels a self-hosted runner must all have. At the top level it applies to every `skip: planner` workflow; a
+workflow's own `planner:` replaces it.
+
+```yaml
+# cigen.yml
+provider: github
+planner:
+  runs_on: ubuntu-24.04-arm
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      test:
+        image: rust:latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+  nightly:
+    skip: planner
+    planner:
+      runs_on: [self-hosted, linux]
+    jobs:
+      audit:
+        image: rust:latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo audit
+```
+
+The jobs keep their own runners. The planner's runner must be Linux, with bash, git and network access to download
+cigen. Each job hashes itself again and records its pass under its own hash, so a planner that sees more files than the
+job, or different bytes, only makes the job run. A planner that sees fewer files could skip a job whose inputs changed:
+macOS's default filesystem ignores case, so two tracked paths that differ only in case check out there as one file. So
+cigen refuses a label that names macOS or Windows anywhere (`macos-15`, `self-hosted-macos`, `mac-mini`, `osx`,
+`darwin`, `windows-latest`, `win64`; a Windows checkout's text is CRLF too), an expression (cigen can't tell which
+runner it picks), a container image, and `runs_on: { group: … }` (runner groups aren't supported). A label can't prove
+the OS, and a Linux runner's workspace can ignore case too (ext4's casefold, a directory mounted from a Mac). So the
+planner also checks where it runs: on a runner that isn't Linux, or in a workspace where a file it writes is found
+under its name in other case, it warns and plans every job to run.
+
+Changing the runner can make every job run once, when the new runner saves cache entries under another compression
+method. The same goes for a list of self-hosted labels that matches machines with different compression tools (zstd on
+some, gzip on others): a marker the gate saved on one never matches the planner's lookup on another, so jobs run that
+could have skipped. That costs time, never a false skip.
+
+On GitHub's free plan for organizations, hosted jobs wait in a queue the organization's other runs share, and every
+planned workflow waits for its planner before any job starts. On a busy organization that adds the queue's wait to
+every run, unless the planner runs elsewhere: a larger, third-party or self-hosted runner.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
 never starts leaves its outputs empty, and every job runs, while the gate still checks them. The gate then warns that
