@@ -164,7 +164,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   provider's own path (`orchestrator::expand_instances`, the modules, `config_to_proto`), the planned set from
   `cigen::planning::unplanned_reason`, which the GitHub provider now calls too (with the job-condition parsing in
   `cigen::planning::condition`), and the hashes from `job_hashes`, as `--github-hashes`. Each job is `looks_up` its key
-  (with the planned jobs that need it as `runs_if`), `runs` (with the reason: never planned, can't hash, or a job that
+  (with the planned jobs that need it as `runs_if`, through any job whose own `if` decides for itself, as
+  `decide::running` closes the plan), `runs` (with the reason: never planned, can't hash, or a job that
   always runs needs it, closed under `needs`, or a workflow that runs only on `schedule`), or `decides_itself`; never
   "skips". Keys come from `cigen::planning::pass_key`, which the provider's lookups use too. A job with GitHub's own
   matrix shows no hash. It warns outside a git repository and when tracked files differ from the last commit (CI hashes

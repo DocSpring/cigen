@@ -147,22 +147,60 @@ pub fn plan_workflow(
             }
         }
     }
-    // A planned job runs if a job that needs it runs. Repeat until nothing changes.
+    let decides_itself = |id: &str| {
+        reasons
+            .get(id)
+            .is_some_and(|reason| *reason == Some(SELF_DECIDED))
+    };
+    // A planned job runs if a job that needs it runs. So does a job whose own `if` decides for
+    // itself, as far as the jobs it needs go: a running job that needs it may read what they
+    // made, through it (`decide::running`). Repeat until nothing changes.
+    let mut through: BTreeSet<&str> = BTreeSet::new();
     loop {
+        let runs = |id: &str| running.contains_key(id) || through.contains(id);
+        let forced = |id: &str| {
+            needs
+                .iter()
+                .find(|(dependent, needs)| forcing(id, dependent, needs) && runs(dependent))
+                .map(|(dependent, _)| *dependent)
+        };
         let mut changed = Vec::new();
         for id in planned.iter().filter(|id| !running.contains_key(*id)) {
-            let dependent = needs.iter().find(|(dependent, needs)| {
-                forcing(id, dependent, needs) && running.contains_key(*dependent)
-            });
-            if let Some((dependent, _)) = dependent {
+            if let Some(dependent) = forced(id) {
                 changed.push((*id, format!("`{dependent}` needs it and runs")));
             }
         }
-        if changed.is_empty() {
+        let reached: Vec<&str> = reasons
+            .keys()
+            .copied()
+            .filter(|id| decides_itself(id) && !through.contains(id) && forced(id).is_some())
+            .collect();
+        if changed.is_empty() && reached.is_empty() {
             break;
         }
         running.extend(changed);
+        through.extend(reached);
     }
+    // The planned jobs that make `id` run when they run: those that need it, and those that need
+    // a job whose own `if` decides for itself that needs it, through any number of such jobs.
+    let runs_if_of = |id: &str| -> Vec<String> {
+        let mut found = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut queue = vec![id];
+        while let Some(job) = queue.pop() {
+            for (dependent, needs) in &needs {
+                if !forcing(job, dependent, needs) {
+                    continue;
+                }
+                if planned.contains(*dependent) {
+                    found.insert(dependent.to_string());
+                } else if decides_itself(dependent) && seen.insert(*dependent) {
+                    queue.push(dependent);
+                }
+            }
+        }
+        found.into_iter().collect()
+    };
 
     let mut plans = Vec::new();
     for id in topological(jobs, &needs) {
@@ -205,12 +243,7 @@ pub fn plan_workflow(
                 SELF_DECIDED.into(),
             )
         } else {
-            let runs_if: Vec<String> = needs
-                .iter()
-                .filter(|(dependent, needs)| forcing(id, dependent, needs))
-                .filter(|(dependent, _)| planned.contains(*dependent))
-                .map(|(dependent, _)| dependent.to_string())
-                .collect();
+            let runs_if = runs_if_of(id);
             let mut reason = "runs unless a pass is recorded under its key".to_string();
             if !runs_if.is_empty() {
                 let names: Vec<String> = runs_if.iter().map(|name| format!("`{name}`")).collect();
