@@ -12,4 +12,7 @@
 - A container job whose runner is an expression (its own `runs-on`, or a workflow `runs_on`) may state
   `runner_platform`. Before, cigen took it as Linux on any architecture: it refused a stated platform, and the planner
   planned the job without hashing what the runner resolved to, so a move from an x64 runner to an arm64 one skipped it.
-  Now, without `runner_platform`, the planner leaves it out, as it does any job on a runner it can't resolve.
+  Now, without `runner_platform`, the planner leaves it out, as it does any job on a runner it can't resolve. This
+  covers a job's own `github: { container }` on an expression `runs-on` too: without `runner_platform` it leaves the
+  plan (and so runs once), its generated scripts are written into the workflow instead of read from files, and with a
+  `cigen_install` job and `inputs` it's a config error until it states `runner_platform`.

@@ -18,12 +18,18 @@ fn items(text: &str) -> Vec<Item> {
     let mut rest = text;
     'outer: while let Some(c) = rest.chars().next() {
         for (open, close) in DELIMITERS {
+            // A GitHub expression ends at the first `}}` outside a string literal, or runs to
+            // the end of the text when nothing closes it (as `github_expr::expressions`).
+            let end = |body: &str| match open {
+                "${{" => Some(crate::github_expr::closing(body).unwrap_or(body.len())),
+                _ => body.find(close),
+            };
             if let Some(body) = rest.strip_prefix(open)
-                && let Some(end) = body.find(close)
+                && let Some(end) = end(body)
             {
                 let inner = body[..end].split_whitespace().collect::<Vec<_>>().join(" ");
                 items.push(Item::Expr(inner));
-                rest = &body[end + close.len()..];
+                rest = &body[(end + close.len()).min(body.len())..];
                 continue 'outer;
             }
         }
@@ -90,5 +96,22 @@ mod tests {
             true
         ));
         assert!(could_match("v1-<< parameters.x >>", "v1-b", true));
+    }
+
+    /// Two keys whose expressions differ only after a `}}` in a literal are different
+    /// expressions, which cigen can't compare: a possible match, so the edge is refused.
+    #[test]
+    fn an_expression_with_braces_in_a_literal_is_one_expression() {
+        assert!(could_match(
+            "${{ format('}}', hashFiles('a.lock')) }}",
+            "${{ format('}}', hashFiles('b.lock')) }}",
+            false,
+        ));
+    }
+
+    #[test]
+    fn an_unclosed_expression_runs_to_the_end_of_the_key() {
+        // Two different expressions are an unknown, so a match: never compared letter by letter.
+        assert!(could_match("deps-${{ vars.A", "deps-${{ vars.B", false));
     }
 }

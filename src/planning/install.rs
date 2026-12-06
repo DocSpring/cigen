@@ -46,15 +46,20 @@ pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
             serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone()))
         })
     };
-    let runs_on = runs_on(job);
-    let default = !job.extra.contains_key("runs-on") && !job.default_runs_on.is_empty();
     let runs = schema::runner_platforms(
-        runs_on.as_ref(),
+        runs_on(job).as_ref(),
         &job.image,
-        job.extra.contains_key("container") || (default && schema::is_container_image(&job.image)),
+        runs_in_container(job),
         key("strategy").as_ref(),
     );
     schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
+}
+
+/// Whether `job` runs in a container on its runner: its own `github: { container }`, or a
+/// container `image` under its workflow's `runs_on`.
+pub fn runs_in_container(job: &JobDefinition) -> bool {
+    let default = !job.extra.contains_key("runs-on") && !job.default_runs_on.is_empty();
+    job.extra.contains_key("container") || (default && schema::is_container_image(&job.image))
 }
 
 /// For a job that states `runner_platform`, the expression its hash steps pass as

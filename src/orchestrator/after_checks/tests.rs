@@ -347,3 +347,14 @@ fn what_a_job_upstream_of_the_after_job_produces_counts_3b_3c() {
         assert_eq!(refusals_in(&text, "github"), Vec::<String>::new());
     }
 }
+
+/// A read after a `}}` inside a string literal is still in the expression, and still read.
+#[test]
+fn a_needs_read_after_braces_in_a_literal_is_refused_3a() {
+    refused(
+        "github",
+        RUN,
+        "steps:\n  - run: echo \"${{ format('{0}}}', needs.build.result) }}\"\n",
+        "but reads `",
+    );
+}

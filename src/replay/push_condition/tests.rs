@@ -52,3 +52,13 @@ fn what_holds_on_a_push() {
     }
     assert_eq!(on_push("github.ref == 'refs/heads/main'", None), None);
 }
+
+/// A `}}` inside a string literal doesn't end an expression: this `if:` is one expression,
+/// evaluated as one, not a string with text around an expression (which always holds).
+#[test]
+fn a_closing_brace_pair_in_a_literal_is_part_of_the_expression() {
+    assert_eq!(
+        on_push("${{ startsWith('}}', 'x') }}", Some("main")),
+        Some(false)
+    );
+}

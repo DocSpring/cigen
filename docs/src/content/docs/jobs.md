@@ -57,6 +57,10 @@ workflows:
 
 Any other key is an error that says what to write instead.
 
+A condition (the job's `github: { if: }`, or a step's `if:`) is one whole `${{ }}` or has none. GitHub reads one with
+text outside its `${{ }}` (`${{ a }} && ${{ b }}`, `success() || ${{ b }}`) as a non-empty string, which is always
+true, so `cigen generate` refuses it: write `${{ a && b }}`, or `a && b`.
+
 ## Calling a reusable workflow
 
 A job whose `github:` block has `uses:` calls a [reusable workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations).
@@ -146,8 +150,9 @@ keep such a runner to one architecture.
 
 The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
 record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an
-architecture); on an expression runner, cigen can't tell its architecture, so it states its platform too. A
-`runner_platform` on a job whose runner cigen can already tell, or in a config without GitHub, is an error.
+architecture). On an expression runner, cigen can't tell its architecture: without `runner_platform`, the planner
+leaves the job out and it checks its own pass. A `runner_platform` on a job whose runner cigen can already tell, or in
+a config without GitHub, is an error.
 
 For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
 its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be

@@ -22,6 +22,7 @@ mod cigen_steps;
 mod container;
 mod install;
 use caller::reusable_caller;
+use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
@@ -36,6 +37,8 @@ pub(crate) fn build_jobs_mapping(
     if let Some(error) = crate::runs_on::environment_error(jobs) {
         anyhow::bail!(error);
     }
+    jobs.iter()
+        .try_for_each(crate::steps::check_job_condition)?;
     let install_job = install_job(jobs, context)?;
     let planning = Planning::new(jobs, install_job, gate)?;
     let runs_on = RunsOn::of(jobs);
@@ -47,6 +50,7 @@ pub(crate) fn build_jobs_mapping(
         let rendered = render_job(
             job,
             context,
+            jobs,
             cigen_from(job, jobs, install_job),
             planning.as_ref(),
             &runs_on,
@@ -62,11 +66,12 @@ pub(crate) fn build_jobs_mapping(
     Ok(mapping)
 }
 
-/// Renders `job`. `cigen_from` is the install job it takes cigen from and waits for
-/// (`cigen_from()`), if any.
+/// Renders `job`, one of the workflow's `jobs`. `cigen_from` is the install job it takes cigen
+/// from and waits for (`cigen_from()`), if any.
 pub(crate) fn render_job(
     job: &JobDefinition,
     context: &Context,
+    jobs: &[JobDefinition],
     cigen_from: Option<&str>,
     planning: Option<&Planning>,
     resolved_runners: &RunsOn,
@@ -155,7 +160,7 @@ pub(crate) fn render_job(
     let skip_flow = if !job.skip_flow || planned {
         None
     } else {
-        Some(build_skip_flow(
+        let mut flow = build_skip_flow(
             &job.id,
             scripts,
             &job.config_id,
@@ -163,7 +168,23 @@ pub(crate) fn render_job(
             &job.modules_digest,
             &matrix,
             resolved_runners,
-        ))
+        );
+        if configured_condition(job)?.is_some_and(|own| decides_itself(&own)) {
+            let behind_one = crate::artifacts::needs_of(job, jobs)
+                .into_iter()
+                .any(|need| {
+                    configured_condition(need)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|own| decides_itself(&own))
+                });
+            if behind_one {
+                flow.never_record();
+            } else {
+                flow.record_only_when_needs_succeeded();
+            }
+        }
+        Some(flow)
     };
 
     // Check what dependencies are actually needed
