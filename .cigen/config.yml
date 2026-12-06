@@ -14,6 +14,21 @@ input_groups:
     - "Cargo.toml"
     - "Cargo.lock"
 
+  # Compiled into cigen with `include_str!`: the modules' SKILL.md and README.md, the CircleCI provider's
+  # shallow checkout command, and the CLI reference the error-code table checks.
+  compiled:
+    - "plugins/**/*.yml"
+    - "src/**/*.md"
+    - "docs/src/content/docs/cli.md"
+
+  # Files the tests read beyond their own sources: the install script, the scripts they run, the fixtures
+  # (dist indexes, image digests) and cigen's own generated workflows, which mockci loads.
+  test_reads:
+    - "install.sh"
+    - "scripts/**"
+    - "tests/fixtures/**"
+    - ".github/workflows/*.yml"
+
   tests:
     - "tests/**/*.rs"
     - "tests/**/*.yml"
