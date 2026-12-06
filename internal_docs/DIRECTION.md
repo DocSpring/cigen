@@ -420,6 +420,19 @@ no outputs, artifacts, caches or workspace. It's generated exactly like `needs` 
     A cigen matrix `after` job is checked per instance; GitHub's own matrix is one job. What cigen can't see (a run step
     that fetches artifacts itself) is documented, and the kept hash covers it.
 
+### Jobs that always run (`always_run`, #35)
+
+`always_run: true` on a job (never a step) runs it on every push: the job gets no skip flow of its own
+(`AlwaysRuns::Configured`), records no pass, and the planner leaves it out, so it runs the jobs it `needs` (not those
+only in its `after`). It isn't in its hash, so the jobs that need it keep their skip flows. Built (STATUS.md has the
+details).
+
+Planned, in a later PR: `always_run` as a list of branches (`always_run: [main]`), so a deploy job runs on every push
+to `main` and skips elsewhere. It needs one matcher in the core, shared by both providers, that reads the branch the
+way each event names it: a push's branch, a `pull_request`'s head or base ref (which one is the open question), a tag
+push (`refs/tags/...`, which matches no branch), and CircleCI's tag pipelines, whose branch is empty. The GitHub
+skip step and planner, and CircleCI's setup job, would then decide per run rather than at generation.
+
 ### Migration from the per-job flow
 
 1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).

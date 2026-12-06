@@ -36,6 +36,9 @@ pub enum AlwaysRuns {
     /// A GitHub job that calls a reusable workflow runs no steps of its own, and cigen doesn't
     /// hash the workflow it calls.
     ReusableCaller,
+    /// The job sets `always_run: true`. It still has a hash, so the jobs that need it keep
+    /// their skip flows.
+    Configured,
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -47,6 +50,7 @@ impl fmt::Display for AlwaysRuns {
             Self::NeedAlwaysRuns => "a job it needs always runs",
             Self::CheckoutElsewhere(change) => return change.fmt(f),
             Self::ReusableCaller => "it calls a reusable workflow, which cigen doesn't hash",
+            Self::Configured => "it sets `always_run`",
         })
     }
 }
@@ -130,12 +134,18 @@ impl<'a> SkipFlows<'a> {
         if !seen.insert(job_id.to_string()) {
             return Ok(());
         }
-        self.needs_skip(job_id, provider, seen)
+        self.needs_skip(job_id, provider, seen)?;
+        if job.always_run {
+            return Err(AlwaysRuns::Configured);
+        }
+        Ok(())
     }
 
     /// Whether every job `job_id` needs can skip, as a job can only skip when each of them can:
     /// it uses what they made. The `cigen_install` job always runs, but every job in job mode
-    /// needs it for cigen itself, so it doesn't count (it answers `InstallBuilder`). A CircleCI
+    /// needs it for cigen itself, so it doesn't count (it answers `InstallBuilder`). Nor does a
+    /// job with `always_run` (`Configured`) whose own hash could skip: what it makes depends only
+    /// on that hash. A CircleCI
     /// approval job (`type: approval`) has no steps and hands nothing on, so the walk goes
     /// through it to its own needs.
     fn needs_skip(
@@ -156,7 +166,7 @@ impl<'a> SkipFlows<'a> {
                 _ => self.own(need, provider, seen),
             };
             match result {
-                Ok(()) | Err(AlwaysRuns::InstallBuilder) => {}
+                Ok(()) | Err(AlwaysRuns::InstallBuilder | AlwaysRuns::Configured) => {}
                 Err(_) => return Err(AlwaysRuns::NeedAlwaysRuns),
             }
         }

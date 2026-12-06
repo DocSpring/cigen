@@ -138,6 +138,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `module_placement`         | A `- modules:` step that can't place its modules                                            |
 | `reusable_caller`          | A job that calls a reusable workflow and has a key only a job with steps can have           |
 | `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs                         |
+| `misplaced_always_run`     | `always_run` on a step, or on a job with no `inputs`, where it can't change anything        |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`                             |
 | `error`                    | Any other failure                                                                           |
 

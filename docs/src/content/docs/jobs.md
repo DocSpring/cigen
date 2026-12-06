@@ -50,6 +50,7 @@ workflows:
 | `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
 | `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.             |
 | `artifacts`       | Accepted, but neither provider generates anything from it yet.                                      |
+| `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                  |
 | `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.    |
 | `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                |
 | `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`. |
@@ -295,6 +296,51 @@ artifacts through the API. If `build` does take something from a job in its `aft
 runs and leave nothing new, so `build` fails, or reads what the job's earlier pass left behind. Because the `after` job
 stays in `build`'s hash, a change to it always runs `build` again: a missed dependency shows up as a failure, never as a
 pass reused without it.
+
+## `always_run`
+
+`always_run: true` runs a job on every push, even one whose inputs haven't changed since it last passed: a deploy, a
+smoke test against a live service, a job that reads something cigen can't hash. The job never skips on a pass and
+never records one.
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      build:
+        inputs: ['src/**']
+        steps:
+          - run: ./build.sh
+      smoke:
+        always_run: true
+        needs: [build]
+        inputs: ['smoke/**']
+        steps:
+          - run: ./smoke.sh
+      report:
+        needs: [smoke]
+        inputs: ['report/**']
+        steps:
+          - run: ./report.sh
+```
+
+`always_run` isn't in the job's hash, so turning it on or off changes nothing else: `report`, which needs `smoke`,
+still skips when its own hash and `smoke`'s are unchanged. A job with no `inputs` already runs on every push, and makes
+every job that needs it run too; `always_run` with `inputs` runs only the job itself. So `cigen validate` refuses
+`always_run` on a job without `inputs` (`misplaced_always_run`), and on a step: a job skips its steps together, so a
+step that must run every time goes in a job of its own with `always_run: true`.
+
+It means "never skip on an unchanged hash", not "run after a failure", as GitHub's `always()` does. If a job it needs
+fails, the job doesn't run, as without `always_run`.
+
+**Under the planner, every job it `needs` runs too, on every push.** A job that runs makes the jobs it needs run, as a
+skipped job leaves nothing behind (see [`after`](#after)), so above, with `skip: planner`, `build` runs on every push
+because `smoke` does. If the job takes nothing from a job it waits for, put that job in its `after` instead of its
+`needs`: it then skips when it passed before. The planner leaves an `always_run` job out of the plan (`cigen plan`
+gives the reason "it sets `always_run`"), and on CircleCI the setup job never looks it up, so the continued config
+always keeps it.
 
 ## Services
 

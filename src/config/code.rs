@@ -105,6 +105,8 @@ error_codes! {
     ReusableCaller,
     /// A generated GitHub workflow file over the 512,000 bytes GitHub runs
     WorkflowTooLarge,
+    /// `always_run` on a step, or on a job with no `inputs`, where it can't change anything
+    MisplacedAlwaysRun,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -169,6 +171,7 @@ mod tests {
         "module_placement",
         "reusable_caller",
         "workflow_too_large",
+        "misplaced_always_run",
         "provider_error",
         "error",
     ];

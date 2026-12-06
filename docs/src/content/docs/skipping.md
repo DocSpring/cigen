@@ -440,7 +440,7 @@ required check itself, on every trusted push:
 ### Jobs the planner leaves out
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
-they have `inputs`): jobs with `skip: in_job`, jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
+they have `inputs`): jobs with `skip: in_job`, jobs with [`always_run: true`](/docs/jobs/#always_run) (which never check a pass), jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
 (`github: { strategy }`), jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a
 Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the
 job states its platform with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or
@@ -737,6 +737,7 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - An unchanged tree skips.
 - A changed input, or a changed job definition, runs.
 - A job that needs a job without `inputs`, directly or through other jobs, runs on every commit.
+- A job with `always_run: true` runs on every commit and records no pass, while a job that needs it still skips.
 - A failed job records no pass, so the next run tries again.
 - A job whose `if:` runs it whatever its needs did (`always()`, `!cancelled()`, `failure()`) records no pass when a
   job it needs failed, was cancelled or was skipped after a failure: it passed on a broken job's output, so the next
@@ -782,6 +783,9 @@ warning: job `package` has no inputs, so it runs on every commit, and the 4 jobs
 A need on the [`cigen_install`](#installing-cigen-on-the-runner) job doesn't count: it only builds the cigen the other
 jobs run. Nor does a CircleCI approval job (`type: approval`): it has no steps and
 hands nothing on, so a job after it skips when the jobs before the approval can.
+
+A job with [`always_run: true`](/docs/jobs/#always_run) and `inputs` doesn't count either: it runs on every commit,
+but it still has a hash, and what it makes is assumed to follow from it, as for any job that runs.
 
 ## Limits today
 

@@ -79,6 +79,13 @@ pub struct Job {
     #[serde(default)]
     pub artifacts: Vec<Artifact>,
 
+    /// Run on every push, even when nothing the job hashes changed: it never skips on a pass,
+    /// and never records one. It isn't in the job's hash, so the jobs that need it still skip
+    /// on theirs. Under the planner it also runs the jobs it `needs` (not those only in its
+    /// `after`). It doesn't run after a failure: a job it needs that fails still stops it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always_run: bool,
+
     /// `in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its
     /// own pass after it starts, as without a planner
     #[serde(default, skip_serializing_if = "Option::is_none")]
