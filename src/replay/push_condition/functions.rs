@@ -11,12 +11,12 @@ pub(super) fn interpolated(expression: &str) -> Option<Option<bool>> {
     let (mut parts, mut outside) = (0, String::new());
     while let Some(start) = rest.find("${{") {
         outside.push_str(&rest[..start]);
-        let Some(end) = rest[start..].find("}}") else {
+        let Some(end) = crate::github_expr::closing(&rest[start + 3..]) else {
             // An unclosed `${{`: leave it to the parser, which can't read it.
             return None;
         };
         parts += 1;
-        rest = &rest[start + end + 2..];
+        rest = &rest[start + 3 + end + 2..];
     }
     outside.push_str(rest);
     if parts == 0 || (parts == 1 && outside.trim().is_empty()) {

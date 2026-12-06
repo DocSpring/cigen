@@ -17,9 +17,9 @@ pub fn expressions(text: &str) -> Vec<&str> {
     found
 }
 
-/// The byte offset of the `}}` that closes an expression whose text starts `text`, skipping
-/// string literals.
-fn closing(text: &str) -> Option<usize> {
+/// The byte offset of the `}}` that closes an expression whose text (just after its `${{`)
+/// starts `text`, skipping string literals.
+pub fn closing(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut in_string = false;
     let mut i = 0;

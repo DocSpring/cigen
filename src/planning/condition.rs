@@ -105,12 +105,7 @@ pub fn replace_success(expression: &str, replacement: &str) -> Option<String> {
 
 /// The expression inside `${{ }}`, or the text itself when it isn't wrapped.
 pub fn unwrap_expression(expression: &str) -> &str {
-    let trimmed = expression.trim();
-    trimmed
-        .strip_prefix("${{")
-        .and_then(|rest| rest.strip_suffix("}}"))
-        .map(str::trim)
-        .unwrap_or(trimmed)
+    crate::github_expr::whole_expression(expression).unwrap_or(expression.trim())
 }
 
 #[cfg(test)]
@@ -158,5 +153,20 @@ mod tests {
         );
         assert_eq!(replace_success("github.ref == 'success()'", "ok"), None);
         assert_eq!(replace_success("x.success()", "ok"), None);
+    }
+
+    #[test]
+    fn only_one_whole_expression_is_unwrapped() {
+        assert_eq!(unwrap_expression(" ${{ a == 'b' }} "), "a == 'b'");
+        assert_eq!(
+            unwrap_expression("${{ format('}}', a) }}"),
+            "format('}}', a)"
+        );
+        // Two expressions with text between aren't one: nothing to unwrap.
+        assert_eq!(
+            unwrap_expression("${{ a }} && ${{ b }}"),
+            "${{ a }} && ${{ b }}"
+        );
+        assert_eq!(unwrap_expression("a && b"), "a && b");
     }
 }

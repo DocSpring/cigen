@@ -114,12 +114,7 @@ pub(crate) fn apply_condition(step: &mut Mapping, condition: &str) {
     let key = Value::String("if".into());
     if let Some(existing) = step.get(&key).and_then(Value::as_str) {
         // Strip ${{ }} from existing condition if present
-        let existing_expr = existing
-            .trim()
-            .strip_prefix("${{")
-            .and_then(|s| s.strip_suffix("}}"))
-            .map(|s| s.trim())
-            .unwrap_or(existing);
+        let existing_expr = cigen::github_expr::whole_expression(existing).unwrap_or(existing);
         // Combine expressions properly
         let combined = format!("({existing_expr}) && ({condition})");
         step.insert(key, Value::String(combined));
@@ -198,6 +193,30 @@ mod tests {
         assert!(
             error.contains("`shell` is not a GitHub step key"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn only_a_whole_expression_loses_its_braces_when_combined() {
+        let mut step = Mapping::new();
+        step.insert(
+            Value::String("if".into()),
+            Value::String("${{ format('}}', a) == 'x' }}".into()),
+        );
+        apply_condition(&mut step, "c");
+        assert_eq!(
+            step.get("if").and_then(Value::as_str),
+            Some("(format('}}', a) == 'x') && (c)")
+        );
+        let mut step = Mapping::new();
+        step.insert(
+            Value::String("if".into()),
+            Value::String("${{ a }} && ${{ b }}".into()),
+        );
+        apply_condition(&mut step, "c");
+        assert_eq!(
+            step.get("if").and_then(Value::as_str),
+            Some("(${{ a }} && ${{ b }}) && (c)")
         );
     }
 }

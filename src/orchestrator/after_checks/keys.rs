@@ -18,8 +18,13 @@ fn items(text: &str) -> Vec<Item> {
     let mut rest = text;
     'outer: while let Some(c) = rest.chars().next() {
         for (open, close) in DELIMITERS {
+            // A GitHub expression ends at the first `}}` outside a string literal.
+            let end = |body: &str| match open {
+                "${{" => crate::github_expr::closing(body),
+                _ => body.find(close),
+            };
             if let Some(body) = rest.strip_prefix(open)
-                && let Some(end) = body.find(close)
+                && let Some(end) = end(body)
             {
                 let inner = body[..end].split_whitespace().collect::<Vec<_>>().join(" ");
                 items.push(Item::Expr(inner));
@@ -90,5 +95,16 @@ mod tests {
             true
         ));
         assert!(could_match("v1-<< parameters.x >>", "v1-b", true));
+    }
+
+    /// Two keys whose expressions differ only after a `}}` in a literal are different
+    /// expressions, which cigen can't compare: a possible match, so the edge is refused.
+    #[test]
+    fn an_expression_with_braces_in_a_literal_is_one_expression() {
+        assert!(could_match(
+            "${{ format('}}', hashFiles('a.lock')) }}",
+            "${{ format('}}', hashFiles('b.lock')) }}",
+            false,
+        ));
     }
 }

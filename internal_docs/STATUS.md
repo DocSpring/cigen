@@ -445,7 +445,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
   blocks; `src/orchestrator/matrix.rs`). Inside an expression (in `${{ }}`, or an `if:` without it, which GitHub
   reads as one) `matrix.<key>` becomes the value as a literal, a string quoted and a boolean or integer bare
-  (`src/orchestrator/matrix_expr.rs`). A condition is a step's `if:` or the job's `github: { if: }`; in one, a
+  (`src/orchestrator/matrix_expr.rs`). Every place cigen finds GitHub expressions ends one at the first `}}` outside a
+  string literal (`cigen::github_expr`: `expressions`, `closing`, `whole_expression`), so a `}}` in a literal
+  (`format('{0}}}', x)`) never cuts an expression short: the image and runner-label fills, replay's push conditions,
+  the `after` checks' reads and cache keys, and unwrapping an `if:`. A condition is a step's `if:` or the job's `github: { if: }`; in one, a
   `${{ matrix.<key> }}` with other text around it is an error. A command
   whose steps read the matrix is inlined into each instance and given its values; one that declares parameters and
   reads the matrix (steps or defaults) is an error (`src/orchestrator/matrix_commands.rs`). Matrix values keep their
