@@ -20,6 +20,9 @@ Each release's section is its GitHub release notes.
   only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
+- A job the planner didn't plan says why: `cigen hash --expect` given the planner's `unplanned-…` value prints a
+  notice with the planner's reason (it couldn't hash the job, or the config didn't load), where it printed a warning that called the difference a
+  cigen bug or blamed a moved image tag.
 - A job's `after:` lists jobs that must succeed first but give it nothing it uses: no outputs, artifacts, caches or
   workspace. They're generated and hashed like `needs`, but under the planner (`skip: planner`, and skipping CircleCI
   pipelines) a job that runs no longer makes a passed job in its `after` run too: a frontend build that needs its e2e
@@ -42,6 +45,10 @@ Each release's section is its GitHub release notes.
   leaves out): when that job skips its steps it uploads nothing, and the download finds nothing. Let the planner plan
   it (`skip: planner`), which runs every job a running job needs. A download in a script (`gh run download`) goes
   unseen.
+- Depot's runner labels name their platform, in `cigen generate`, the planner and `cigen replay`: `depot-windows-*` is
+  Windows and `depot-macos-*` an Arm Mac (both used to count as Linux, so a Windows run could count as skippable), and
+  `depot-ubuntu-*-arm` with a size (`-arm-16`) is Arm. A job's `image: depot-ubuntu-24.04` is now `runs-on`; it used
+  to become a container image. A `depot-` label Depot doesn't document is a runner cigen can't resolve.
 - The lines that add cigen's state to `.git/info/exclude` are shorter (387 bytes, from 603), so a job that carries
   them inline grows less, and an entry already on a line ending in CRLF counts, so a rerun no longer adds it again.
 

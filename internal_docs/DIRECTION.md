@@ -370,7 +370,8 @@ skip-when-a-need-failed rule.
   (`Event::PullRequestTarget`: the default branch's workflow, with secrets and an OIDC token, and `actions/checkout`
   building the fork's head when a step asks for it), and `tests/pass_store_pull_request_target.rs`: the fork's code
   mints a token with the job's request and records `main`'s key, and the store refuses it (403), so `main`'s next push
-  still runs. Still to come: a fork's read-only `GITHUB_TOKEN`, and environments with deployment-branch rules.
+  still runs. Built: environments' deployment branches (`Simulator::environment_branches`), which refuse a job on another ref
+  before its first step, `deployment: false` or not. Still to come: a fork's read-only `GITHUB_TOKEN`.
 - Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
   fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.

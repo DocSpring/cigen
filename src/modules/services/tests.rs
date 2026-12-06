@@ -98,7 +98,7 @@ fn circleci_runs_them_beside_the_job_and_waits_for_their_ports() {
     assert!(!wait.contains("MYSQL_PWD"), "{wait}");
 
     // No image, or a runner label (the default), leaves nothing for services to run beside.
-    for image in ["", "ubuntu-latest", "ubuntu-24.04"] {
+    for image in ["", "ubuntu-latest", "ubuntu-24.04", "depot-ubuntu-24.04"] {
         let module = services("{redis: \"7.4\"}", image).unwrap();
         let message = format!("{:#}", module.expand("circleci").unwrap_err());
         assert!(
