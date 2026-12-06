@@ -416,10 +416,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` secrets. GitHub: kache-action's `s3-*` inputs; the job names
     `write_environment` (`kache-write`, `null` for none) only on a push to `save_branch`, with `deployment: false`, so
     that environment's write keys replace the repository's read-only ones there alone, and `save-cache` (which turns S3
-    uploads off) follows the same condition, with no `github-cache` or `cache-key-prefix` (kache-action uses no Actions
-    cache with a remote); a module key the job's own `github:` sets is refused
+    uploads off) follows the same condition, with `github-cache: false` and no `cache-key-prefix` (kache-action reads
+    an empty `s3-bucket`, such as a secret's on a fork's pull request, as no S3, and would fall back to one Actions
+    cache key every job shares); a module key the job's own `github:` sets is refused
     (`Expansion::github_job`). CircleCI: a `KACHE_CONFIG` file with the remote, read-only (and
-    `KACHE_REMOTE_READONLY=1`) off `save_branch`. No other remote stores, and no Windows yet.
+    `KACHE_REMOTE_READONLY=1`) off `save_branch`. GitHub only (CircleCI refuses them, `Remote::github_only`): a remote
+    value may be exactly `${{ vars.NAME }}` or `${{ secrets.NAME }}`, passed as written and hashed as the expression,
+    not its value (`expression`); `remote.access_key_secret`/`secret_key_secret` rename the key secrets, and
+    `manifest_key` (only with `remote`) sets kache-action's `manifest-key`, both in the hash only when set, so other
+    jobs hash as before (`src/modules/kache/remote_tests.rs`, `tests/module_kache_remote.rs`). No other remote stores,
+    and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
     or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
