@@ -43,6 +43,49 @@ impl RunsOn {
     }
 }
 
+/// Why the workflow can't be generated, if a job with a GitHub `environment` has a hash that
+/// covers a stated runner reading `vars` (its own, or that of a job it needs, directly or through
+/// others). A job naming an environment sees the environment's variables in `vars`, in place of
+/// the repository's: its hash step would evaluate the runner with other values than the job that
+/// runs on it, or than the planner and every job without the environment, so a pass could be
+/// recorded under one runner and found under another. Both skip modes evaluate it the same way.
+pub(crate) fn environment_error(jobs: &[JobDefinition]) -> Option<String> {
+    for stated in jobs
+        .iter()
+        .filter(|job| cigen::planning::stated_runner_reads_vars(job))
+    {
+        // The stated job, then every job that needs it, directly or through others.
+        let mut covering = vec![stated];
+        let mut index = 0;
+        while index < covering.len() {
+            let id = covering[index].id.as_str();
+            for job in jobs {
+                if job.needs.iter().any(|need| need == id)
+                    && !covering.iter().any(|seen| seen.id == job.id)
+                {
+                    covering.push(job);
+                }
+            }
+            index += 1;
+        }
+        if let Some(job) = covering
+            .iter()
+            .find(|job| job.extra.contains_key("environment"))
+        {
+            let whose = if job.id == stated.id {
+                "its own runner".to_string()
+            } else {
+                format!("the runner of job `{}`, which it needs", stated.config_id)
+            };
+            return Some(format!(
+                "job `{}` has a GitHub `environment`, whose variables replace the repository's in `vars`, and its hash covers {whose}: a `runs-on` that states `runner_platform` and reads `vars`. Its hash step would see other values than the runner did, so it could skip on a pass from another runner. Give job `{}` a literal `runs-on`, have it read only `github` or `inputs`, or move the `environment` off job `{}`",
+                job.config_id, stated.config_id, job.config_id
+            ));
+        }
+    }
+    None
+}
+
 /// For a job that states `runner_platform`, a first step that fails the job when GitHub runs it
 /// on another OS or architecture: the planner hashed it as the stated platform, so a pass on
 /// another would be recorded where the stated platform's runs look. `runner.os` and

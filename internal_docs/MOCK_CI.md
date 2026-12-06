@@ -191,7 +191,9 @@ what GitHub would do with it.
 - **Environments:** a job's `environment` (a name, or `{ name, url, deployment }`) is evaluated as an expression when
   the job starts, and a name that comes to `''` names none, as on GitHub (cigen-dev/kache-env-probe runs 47546197557
   and 47546197708). `Simulator::environment_secret` gives an environment secrets that replace the repository's of the
-  same name in that job only, and the job's report says which environment it ran in. A fork's pull request still gets
+  same name in that job only, and the job's report says which environment it ran in. `Simulator::environment_var`
+  gives it variables that replace the repository's in that job's `vars`, in its steps and its `runs-on` (whose
+  environment name is evaluated first); a job's `if:` still sees the repository's. A fork's pull request still gets
   no secrets at all. mockci doesn't model environments' protection rules: deployment branches, required reviewers,
   wait timers, or the deployments GitHub creates without `deployment: false`. `tests/mockci_environments.rs`.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set

@@ -16,7 +16,7 @@ pub use os::WINDOWS_REASON;
 
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Job `id`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where the planner looks
 /// its pass up and records it. The hash covers the job's runner, so the key needs no OS part.
@@ -143,36 +143,6 @@ pub fn unplanned_reason(
     })
 }
 
-/// The reason given for a job with a GitHub `environment` whose hash covers a stated runner that
-/// reads `vars` (its own, or one of a job it needs): it sees the environment's variables, which
-/// the planner doesn't, so their hashes could disagree.
-pub const ENVIRONMENT_VARS_REASON: &str = "it has a GitHub `environment`, whose variables the planner can't see, and its hash covers a runner that reads `vars`, so it checks its own pass";
-
-/// Whether `job` has a GitHub `environment` and it, or a job it needs directly or through
-/// others, states `runner_platform` with a runner that reads `vars`. Its hash step evaluates
-/// each of those runners with the environment's variables in `vars`.
-fn environment_reads_runner_vars(job: &JobDefinition, jobs: &[JobDefinition]) -> bool {
-    if !job.extra.contains_key("environment") {
-        return false;
-    }
-    let mut seen = BTreeSet::new();
-    let mut queue = vec![job];
-    while let Some(next) = queue.pop() {
-        if !seen.insert(next.id.as_str()) {
-            continue;
-        }
-        if stated_runner_reads_vars(next) {
-            return true;
-        }
-        queue.extend(
-            next.needs
-                .iter()
-                .filter_map(|need| jobs.iter().find(|other| &other.id == need)),
-        );
-    }
-    false
-}
-
 /// What the planner does with a workflow's jobs.
 pub struct WorkflowPlanning<'a> {
     /// Each job's reason for being left out, or `None` if the planner plans it.
@@ -192,11 +162,6 @@ pub fn workflow_planning<'a>(
     for job in jobs {
         reasons.insert(job.id.as_str(), unplanned_reason(job, install_job)?);
     }
-    for job in jobs {
-        if reasons[job.id.as_str()].is_none() && environment_reads_runner_vars(job, jobs) {
-            reasons.insert(job.id.as_str(), Some(ENVIRONMENT_VARS_REASON));
-        }
-    }
     let candidates: Vec<&JobDefinition> = jobs
         .iter()
         .filter(|job| reasons[job.id.as_str()].is_none())
@@ -207,6 +172,3 @@ pub fn workflow_planning<'a>(
     }
     Ok(WorkflowPlanning { reasons, checkout })
 }
-
-#[cfg(test)]
-mod environment_tests;

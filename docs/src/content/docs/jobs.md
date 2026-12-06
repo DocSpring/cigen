@@ -135,10 +135,13 @@ What the expression resolves to in each run is hashed too: the planner and the j
 
 The planner can only evaluate contexts that are the same in every job (`github`, `vars` and `inputs`), so a runner that
 reads GitHub's `matrix`, `needs` or `env` leaves the job out of the planner, and it checks its own pass. A job with a
-GitHub `environment` sees that environment's variables in `vars`, which the planner doesn't: when its hash covers a
-stated runner that reads `vars` (its own, or that of a job it needs), it's left out too. A runner the planner can't
-evaluate is hashed as unresolved, so a new value doesn't rerun its job, and a runner on the same OS but another
-architecture can find a pass from the old one: keep such a runner to one architecture.
+GitHub `environment` sees that environment's variables in `vars`, in place of the repository's, so its hash step would
+evaluate such a runner with other values than the runner was picked with, or than the other jobs. `cigen generate`
+refuses a stated runner that reads `vars` when any job whose hash covers it (the job itself, or one that needs it,
+directly or through others) has an `environment`, in either skip mode: give it a literal `runs-on`, have it read only
+`github` or `inputs`, or move the `environment` off. A runner the planner can't evaluate is hashed as unresolved, so a
+new value doesn't rerun its job, and a runner on the same OS but another architecture can find a pass from the old one:
+keep such a runner to one architecture.
 
 The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
 record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an

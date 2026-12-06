@@ -35,6 +35,9 @@ pub struct Simulator {
     /// Each environment's secrets, by environment name: a job that names the environment sees
     /// them in place of repository secrets of the same name.
     pub(crate) environment_secrets: BTreeMap<String, BTreeMap<String, String>>,
+    /// Each environment's variables, by environment name: a job that names the environment sees
+    /// them in `vars` in place of repository variables of the same name.
+    pub(crate) environment_vars: BTreeMap<String, BTreeMap<String, String>>,
     /// Commands on every step's `PATH`, like tools installed in a runner image.
     pub(crate) bin_dir: PathBuf,
     /// Environment variables set on the runner itself, visible to every step.
@@ -77,6 +80,7 @@ impl Simulator {
             secrets: BTreeMap::new(),
             vars: BTreeMap::new(),
             environment_secrets: BTreeMap::new(),
+            environment_vars: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
             oidc: None,
@@ -140,13 +144,27 @@ impl Simulator {
         self
     }
 
-    /// The `vars` context: the repository's variables.
-    pub(crate) fn vars_context(&self) -> Value {
+    /// The `vars` context of a job in `environment` (none: the repository's variables), whose
+    /// variables replace the repository's of the same name, as on GitHub.
+    pub(crate) fn vars_context(&self, environment: Option<&str>) -> Value {
+        let mut vars = self.vars.clone();
+        if let Some(own) = environment.and_then(|name| self.environment_vars.get(name)) {
+            vars.extend(own.clone());
+        }
         Value::object(
-            self.vars
-                .iter()
-                .map(|(name, value)| (name.clone(), Value::string(value.clone()))),
+            vars.into_iter()
+                .map(|(name, value)| (name, Value::string(value))),
         )
+    }
+
+    /// An environment's variable: a job that names `environment` sees it as `vars.<name>`, in
+    /// place of a repository variable of the same name, in its steps and its `runs-on`.
+    pub fn environment_var(&mut self, environment: &str, name: &str, value: &str) -> &mut Self {
+        self.environment_vars
+            .entry(environment.to_string())
+            .or_default()
+            .insert(name.to_string(), value.to_string());
+        self
     }
 
     pub fn secret(&mut self, name: &str, value: &str) -> &mut Self {

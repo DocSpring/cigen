@@ -59,7 +59,8 @@ impl Simulator {
                 &needs,
                 &reports,
                 &github,
-                &self.vars_context(),
+                // A job's `if:` sees the repository's variables, not its environment's.
+                &self.vars_context(None),
                 cancelled,
             )? {
                 let ctx = JobContext {

@@ -97,9 +97,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   `--runs-on` from `${{ toJSON(expr) }}` in the planner's and each job's hash step (`src/hashing/runs_on.rs`,
   `plugins/provider-github/src/runs_on.rs`, keyed by config id, or by generated name for a cigen `matrix:` instance,
   `Job::matrix_instance`), a runner reading other contexts than `github`, `vars` and `inputs` leaves the job out
-  (`UNEVALUATED_REASON`), so does a job with a GitHub `environment` whose hash covers a stated runner reading `vars`
-  (`ENVIRONMENT_VARS_REASON`, `src/planning/environment_tests.rs`), and the job's first step fails it on another
-  platform;
+  (`UNEVALUATED_REASON`), `cigen generate` refuses a stated runner reading `vars` when a job whose hash covers it
+  (itself, or one needing it transitively) has a GitHub `environment`, whose variables replace the repository's
+  (`environment_error` in the provider's `runs_on.rs`, both skip modes; `tests/runner_platform_environments.rs`), and
+  the job's first step fails it on another platform;
   `tests/planner_runner_platform.rs`; `src/planning/os.rs` is shared with
   `cigen plan`: a Windows checkout has CRLF text where the planner's has LF, so its hash would never match; they check
   their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows
