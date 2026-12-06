@@ -184,6 +184,9 @@ pub(crate) fn render_job(
                 flow.record_only_when_needs_succeeded();
             }
         }
+        if crate::artifacts::may_download_nothing(job, jobs, planning) {
+            flow.never_record();
+        }
         Some(flow)
     };
 

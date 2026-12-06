@@ -726,7 +726,9 @@ job it needs, directly or through other jobs, that checks its own pass in the jo
 Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
 ```
 
-It's a warning, not an error: a job can download an artifact it doesn't depend on.
+It's a warning, not an error: a job can download an artifact it doesn't depend on. A job with such a download that
+checks its own pass in the job never records it: with a `continue-on-error` download it could have passed on nothing,
+so it does its work on every run.
 
 ## Jobs that need a job without inputs
 

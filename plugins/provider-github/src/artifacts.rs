@@ -11,7 +11,9 @@
 //! and so does every job it needs. cigen sees only `actions/download-artifact` steps; a download
 //! in a script (`gh run download`) goes unseen.
 
-use cigen::planning::condition::{configured_condition, decides_itself};
+use cigen::planning::condition::{
+    configured_condition, decides_itself, runs_only_on_failure_or_cancel,
+};
 use cigen::planning::{SELF_DECIDED, downloads_artifacts, unplanned_reason};
 use cigen::plugin::protocol::{Diagnostic, JobDefinition, diagnostic};
 use std::collections::BTreeSet;
@@ -101,6 +103,27 @@ fn self_decided_warning(
         fix_hint: fix_hint.to_string(),
         loc: None,
     })
+}
+
+/// Whether `job` downloads artifacts and waits, directly or not, for a job the plan doesn't run
+/// that skips its own steps in the job when it finds its pass (`skip: in_job`, or one the planner
+/// leaves out): that job then uploads nothing, and a `continue-on-error` download lets `job` pass
+/// on nothing, so it must not record (#279). A need that runs only when something failed or was
+/// cancelled doesn't count: it skips on every green run, the only kind that records.
+pub(crate) fn may_download_nothing(
+    job: &JobDefinition,
+    jobs: &[JobDefinition],
+    planning: Option<&crate::planner::Planning>,
+) -> bool {
+    downloads_artifacts(job)
+        && needs_of(job, jobs).into_iter().any(|need| {
+            need.skip_flow
+                && !planning.is_some_and(|planning| planning.is_planned(&need.id))
+                && !configured_condition(need)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|own| runs_only_on_failure_or_cancel(&own))
+        })
 }
 
 /// Every job `job` needs, directly or through other jobs, in the order first found. A need names
