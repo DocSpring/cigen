@@ -1,8 +1,9 @@
 //! GitHub Actions' filter patterns (`branches`, `tags`, `paths`), as GitHub's "Filter pattern
 //! cheat sheet" documents them, compiled to anchored regular expressions:
 //!
-//! - `*` matches zero or more characters but not `/`; `**` matches any characters, `/` too, and
-//!   `**/` may match nothing (`**/README.md` matches `README.md`).
+//! - `*` matches zero or more characters but not `/`; `**` matches any characters, `/` and line
+//!   breaks too, and `**/` where a path part starts may match nothing (`**/README.md` matches
+//!   `README.md`, `a/**/b` matches `a/b`; `a**/b` keeps its `/`).
 //! - `?` and `+` make the character or `[...]` before them optional or repeated.
 //! - `[...]` matches one letter or digit it lists, or one in a range of `a-z`, `A-Z` or `0-9`.
 //! - `!` at the start makes a pattern negative; anywhere else it's a plain character.
@@ -11,8 +12,8 @@
 //! A list of patterns is read in order, and the last one that matches decides: a negative one
 //! excludes what an earlier positive one matched, and a later positive one includes it again.
 //!
-//! What the cheat sheet leaves undefined (a `?` after `*`, `***`, `[^a]`, a range such as `a-Z`)
-//! is an error, never a guess. The regex uses only syntax Rust's `regex` and Java's share, so
+//! What the cheat sheet leaves undefined (a `?` after `*`, `***`, `!!`, `[^a]`, a range such as
+//! `a-Z`) is an error, never a guess. An empty list matches nothing; `triggers:` refuses one. The regex uses only syntax Rust's `regex` and Java's share, so
 //! CircleCI's `matches` condition can take it too.
 
 use regex::Regex;
@@ -64,6 +65,11 @@ impl Pattern {
         if body.is_empty() {
             return Err(error("is empty"));
         }
+        if body.starts_with('!') {
+            return Err(error(
+                "starts with `!!`, which GitHub's rules don't define: write `\\!` for a literal `!`",
+            ));
+        }
         let chars: Vec<char> = body.chars().collect();
         let mut regex = String::from("^");
         let mut last = Last::Nothing;
@@ -81,6 +87,9 @@ impl Pattern {
                     last = Last::Atom;
                 }
                 '*' => {
+                    // `**/` may match nothing only where a path part starts: `a/**/b` matches
+                    // `a/b`, but `a**/b` must keep its `/`.
+                    let part_start = index == 1 || chars[index - 2] == '/';
                     let mut stars = 1;
                     while chars.get(index) == Some(&'*') {
                         stars += 1;
@@ -88,11 +97,13 @@ impl Pattern {
                     }
                     match stars {
                         1 => regex.push_str("[^/]*"),
-                        2 if chars.get(index) == Some(&'/') => {
+                        // `(?s:…)`: `**` crosses every character, line breaks included, in
+                        // Rust and in Java alike.
+                        2 if part_start && chars.get(index) == Some(&'/') => {
                             index += 1;
-                            regex.push_str("(?:.*/)?");
+                            regex.push_str("(?s:.*/)?");
                         }
-                        2 => regex.push_str(".*"),
+                        2 => regex.push_str("(?s:.*)"),
                         _ => {
                             return Err(error("has three or more `*` in a row: write `*` or `**`"));
                         }
