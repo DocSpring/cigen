@@ -164,9 +164,21 @@ fn a_refusing_server_doesnt_fall_back_to_github() {
     assert!(asked.lock().unwrap().is_empty(), "github.com was asked");
 }
 
-/// A server with no such repository passes the ref to github.com, without the token.
+/// A server with no such repository, asked without a token, passes the ref to github.com.
 #[test]
-fn a_missing_repository_falls_back_without_the_token() {
+fn a_missing_repository_falls_back_to_github() {
+    let (own, own_seen) = server(404, Vec::new());
+    let (github, github_seen) = server(200, refs(&[format!("{A} refs/tags/v4")]));
+    let result = ask_servers(&[&own, &github], None, "actions/checkout", "v4");
+    assert_eq!(result.as_deref(), Ok(A));
+    assert_eq!(own_seen.lock().unwrap().as_slice(), [String::new()]);
+    assert_eq!(github_seen.lock().unwrap().as_slice(), [String::new()]);
+}
+
+/// A server that got the token and answers 404 may hold a private copy the token can't read,
+/// which the runner would use: the ref is unresolved, and github.com isn't asked.
+#[test]
+fn a_missing_repository_with_the_token_is_final() {
     let (own, own_seen) = server(404, Vec::new());
     let (github, github_seen) = server(200, refs(&[format!("{A} refs/tags/v4")]));
     let result = ask_servers(
@@ -175,10 +187,11 @@ fn a_missing_repository_falls_back_without_the_token() {
         "actions/checkout",
         "v4",
     );
-    assert_eq!(result.as_deref(), Ok(A));
+    let error = result.unwrap_err();
+    assert!(error.contains("CIGEN_ACTIONS_TOKEN can read"), "{error}");
     let own_auth = own_seen.lock().unwrap()[0].to_ascii_lowercase();
     assert!(own_auth.starts_with("authorization: basic"), "{own_auth}");
-    assert_eq!(github_seen.lock().unwrap().as_slice(), [String::new()]);
+    assert!(github_seen.lock().unwrap().is_empty());
 }
 
 /// A server that has the repository but not the ref is final, as the runner would use it.

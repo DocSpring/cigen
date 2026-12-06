@@ -160,7 +160,7 @@ On top of the job's `inputs`, a job's hash covers:
   a variable, an input or a command's output), and absolute workspace paths (`$GITHUB_WORKSPACE/...`, or
   `/github/workspace` in a Docker action), aren't followed: the job is hashed without what they reach. An action from
   another repository (`owner/repo@ref`) is hashed by the commit its tag or branch points to, and a step's
-  `uses: docker://image:tag` by the digest its tag points to, so a ref or tag that moves to new code reruns the job
+  `uses: docker://alpine:3` by the digest its tag points to, so a ref or tag that moves to new code reruns the job
   (see [actions by tag or branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite action
   uses in turn, and the image a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its
   `action.yml`), are hashed by name only: one that moves to new code doesn't rerun the job.

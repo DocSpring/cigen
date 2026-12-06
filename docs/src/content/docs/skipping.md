@@ -459,10 +459,12 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   per action ref, not per job. It isn't an API call, so it doesn't use GitHub's API rate limit. An annotated tag counts
   as the commit it points to.
 - The server is the run's own (`GITHUB_SERVER_URL`). On GitHub Enterprise Server, an action whose repository isn't on
-  the instance comes from github.com through GitHub Connect, so when the instance answers that it has no such repository
-  (404), cigen asks github.com. Any other answer (a refusal, as an instance in private mode gives without credentials,
-  an error or a timeout) leaves the ref unresolved, since the runner would use the instance's own copy. An instance
-  that refuses unauthenticated requests needs a token (below) for its actions to skip.
+  the instance comes from github.com through GitHub Connect. cigen asks github.com only when the instance, asked
+  without a token, answers that it has no such repository (404). Any other answer (a refusal, an error or a timeout)
+  leaves the ref unresolved, since the runner would use the instance's own copy, and so does a 404 to a request that
+  carried the token: the instance may hold a private copy the token can't read. GitHub answers a request without
+  credentials for a missing repository with a refusal (401), not a 404, so in practice an action reached through
+  GitHub Connect never resolves: its jobs run every time, with a warning. Pin such actions by commit SHA to skip them.
 - Each request has 2 seconds, and all of them together 10 seconds of request time (hashing files doesn't count): a
   slow or hung server makes the jobs that use its actions run, and never stalls the plan or fails the hash step. An
   answer over 1 MB is refused.
@@ -471,9 +473,9 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   both a tag and a branch is never guessed: GitHub doesn't document which one it runs. Pin such an action by commit.
 - **Private and internal actions** need a token that can read the action's repository: set `CIGEN_ACTIONS_TOKEN` in the
   `env:` of the workflow's `github:` block, from a secret (`${{ secrets.ACTIONS_READ_TOKEN }}`), so it reaches the plan
-  job and every other job. cigen sends it as basic auth to the run's own server only, never to github.com when it falls
-  back there, and never sends `GITHUB_TOKEN` on its own: that token often can't read other repositories anyway. Without
-  a token, a job that uses a private action runs every time, with a warning.
+  job and every other job. cigen sends it as basic auth to the run's own server only, and never sends `GITHUB_TOKEN`
+  on its own: that token often can't read other repositories anyway. Without a token, a job that uses a private action
+  runs every time, with a warning.
 - Under [the planner](#the-planner), the plan looks refs up and hands each job the commits it hashed
   (`action_refs_<job>`, read as `CIGEN_ACTION_REFS`), so the job's own hash matches its plan's. The runner downloads
   the action when the job starts, after the plan, so the job's hash step, which runs after that download, asks the
@@ -481,7 +483,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   as usual but records no pass, with a warning naming the action and both commits, and runs again next time. That
   leaves a tag that moves away and back within the seconds between the job's start and its hash step, and, without the
   planner, one that moves within those seconds. Pin the action by commit SHA to close it.
-- `uses: docker://image:tag` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags).
+- `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags).
 - Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
   and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
   job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. Nor are the actions
@@ -608,6 +610,46 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
   `static.rust-lang.org`, Node's release index from `nodejs.org`, and the commits of actions by tag or branch from the
   action's server. Without access to them, every job that uses one runs. Under the planner only the plan job needs that
   access; without the planner, point `CIGEN_RUST_DIST_URL` at a mirror the jobs can reach.
+
+## On CircleCI
+
+> From 0.2.1. In 0.2.0, the generated setup job can't run end to end, so CircleCI jobs don't skip: generate with 0.2.1
+> or later.
+
+CircleCI can't skip a job from inside it, so the decision is made before the jobs exist, in a setup workflow:
+
+1. The setup job (on `cimg/base`) installs the cigen release that generated the config, then hashes every job with
+   `inputs` using `cigen plan --hash-dir`.
+2. For each job it looks up a pass marker with `restore_cache`, keyed
+   `cigen-pass-v2-<job>-{{ checksum <hash file> }}-branch:<branch>:`, first for its own branch and then for `main`.
+3. `cigen plan --circleci-continue` writes `.circleci/main.yml` without the jobs that already passed, and the
+   `circleci/continuation` orb continues the pipeline with it. A marker counts only if it holds the job's current hash.
+   A passed job stays when a job that needs it runs.
+4. Each job with `inputs` hashes itself before its steps, and after they all pass saves its marker, a copy of its hash,
+   under that hash. A job with `parallelism` leaves that to its recorder job, `cigen_record_<job>`, which requires it,
+   so it runs only when every container passed. The recorder checks out, hashes the job as the setup job does, in the
+   setup job's image, and saves the marker. `cigen plan` leaves a recorder out with its job, and `cigen_gate` doesn't
+   check it: a recorder that fails leaves no marker, so the job runs next time.
+
+`cigen_gate` requires every job with any finished status, so it runs even when one fails, and passes only if every job
+it checks left a marker in the workspace. Make it the one required check: skipped jobs don't appear at all on CircleCI.
+
+```yaml
+# generated: .circleci/main.yml
+workflows:
+  ci:
+    jobs:
+      - build
+      - test:
+          requires: [build]
+      - cigen_gate:
+          requires:
+            - build: terminal
+            - test: terminal
+```
+
+What to know:
+
 - **Forcing a rerun:** trigger a pipeline with the `skip_cache` parameter set to `true`.
 - **Which passes count:** a pipeline reuses passes recorded on its own branch and on `main`, as GitHub's cache scopes
   allow, and never another branch's. A job can behave differently on another branch (`$CIRCLE_BRANCH`,

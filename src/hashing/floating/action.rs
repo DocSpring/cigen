@@ -3,9 +3,9 @@
 //! problem 39). A full 40-hex commit is exact and needs no request.
 //!
 //! - One `ls-refs` request per ref (`ls_refs`), to `GITHUB_SERVER_URL`, and to github.com only
-//!   when that server has no such repository (an Enterprise Server takes those actions from
-//!   github.com through GitHub Connect), cached for the process: a plan hashes every job in one, so a big workflow costs one request per distinct
-//!   action ref.
+//!   when that server, asked without a token, has no such repository (an Enterprise Server
+//!   takes those actions from github.com through GitHub Connect), cached for the process: a
+//!   plan hashes every job in one, so a big workflow costs one request per distinct action ref.
 //! - Each request has 2 s, and all of them together 10 s of request time: a slow or hung server
 //!   makes the jobs that use its actions run, and never stalls a plan.
 //! - A ref that can't be resolved (no network, a private repository without
@@ -223,10 +223,11 @@ fn from_stand_in(url: &str, key: &str) -> Result<String, String> {
 }
 
 /// Asks the run's own server what `reference` points to in `repository`, and github.com only
-/// when that server has no such repository (an Enterprise Server takes such an action from
-/// github.com through GitHub Connect). Any other answer from it (a refusal, a timeout, garbage)
-/// leaves the ref unresolved: the runner would use the server's own copy. The token goes only
-/// to the first server asked.
+/// when that server, asked without a token, has no such repository (an Enterprise Server takes
+/// such an action from github.com through GitHub Connect). Any other answer from it (a refusal,
+/// a timeout, garbage, or a 404 to the token, which may hide a private copy) leaves the ref
+/// unresolved: the runner would use the server's own copy. The token goes only to the first
+/// server asked.
 fn lookup(repository: &str, reference: &str) -> Result<String, String> {
     let own = std::env::var("GITHUB_SERVER_URL")
         .ok()
@@ -255,6 +256,7 @@ fn ask_servers(
             ));
         };
         REQUESTS.with(|sent| sent.set(sent.get() + 1));
+        let with_token = token.is_some();
         let started = Instant::now();
         let answer = ls_refs::ask(
             server,
@@ -274,6 +276,13 @@ fn ask_servers(
             Ok(Found::Missing) => {
                 return Err(format!(
                     "{server} has no tag or branch `{reference}` in {repository}"
+                ));
+            }
+            // A server that got the token answers 404 for a private repository the token can't
+            // read, and the runner would use that copy, not a same-named one on github.com.
+            Ok(Found::NoRepository) if with_token => {
+                return Err(format!(
+                    "{server} has no repository {repository} that CIGEN_ACTIONS_TOKEN can read"
                 ));
             }
             Ok(Found::NoRepository) => {
