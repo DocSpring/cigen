@@ -20,4 +20,4 @@ mod workflow_config;
 mod workspace;
 
 pub use report::PipelineReport;
-pub use trigger::CircleciIntegration;
+pub use trigger::{CircleciIntegration, SCHEDULE_NAME};

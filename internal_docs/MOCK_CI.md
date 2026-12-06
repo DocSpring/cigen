@@ -252,7 +252,8 @@ A pipeline starts from a push, a pull request, a merge group or a schedule (`Eve
 other `OnBranch` is a GitHub trigger and refused). `Simulator::circleci_integration` sets how the project connects to
 its repository, which decides the trigger values it defines: the GitHub App (the default) defines
 `pipeline.trigger.type` and `pipeline.event.name`, GitHub OAuth those and `pipeline.schedule.name`, Server only
-`pipeline.schedule.name`, and GitLab none of them. A schedule gives `schedule`, `schedule` and `mockci schedule`; anything else gives
+`pipeline.schedule.name`, and GitLab none of them. A schedule gives `schedule`, `schedule` and `mockci schedule` (another name with
+`Simulator::circleci_schedule_name`); anything else gives
 `github_app` (`github_oauth` on OAuth), `push` (`pull_request` for a pull request on the GitHub App) and an empty
 name; cigen relies only on `schedule`. A config, setup or continued, that
 names a `<< pipeline.* >>` value its pipeline doesn't define anywhere is refused before any job runs ("Unknown

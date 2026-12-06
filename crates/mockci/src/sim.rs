@@ -57,6 +57,7 @@ pub struct Simulator {
     pub(crate) keep: bool,
     /// How CircleCI pipelines connect to the repository, which decides their trigger values.
     pub(crate) circleci_integration: crate::circleci::CircleciIntegration,
+    pub(crate) circleci_schedule_name: String,
     _state: TempDir,
 }
 
@@ -95,6 +96,7 @@ impl Simulator {
             interrupt: None,
             keep,
             circleci_integration: Default::default(),
+            circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
             _state: state,
         })
     }

@@ -579,7 +579,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     (`passes.rs`), and continues with the config from
     `cigen plan --circleci-continue` (or every job, with the `skip_cache` pipeline parameter or in a scheduled pipeline,
     told apart by the one pipeline value `circleci: { scheduled_pipeline_signal: ... }` names:
-    `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server; neither checked against real
+    `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server, read from a quoted heredoc since
+    CircleCI pastes a schedule's name in raw; neither checked against real
     CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing the pipeline's
     parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
     `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
@@ -757,7 +758,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   every job.
 - `tests/circleci_scheduled_pipelines.rs`: a scheduled pipeline runs a job that passed and records its pass, and pushes
   skip on it after, with the default signal (GitHub App and OAuth projects) and with `pipeline.schedule.name` on
-  Server; a signal the pipeline doesn't define fails to compile (neither compiles on GitLab), `none` compiles on a
+  Server, also when the schedule's name holds quotes, `$(...)`, a backslash and `$HOME` (it runs every job and runs
+  nothing); a signal the pipeline doesn't define fails to compile (neither compiles on GitLab), `none` compiles on a
   GitLab project and its schedules skip like a push, and an unknown signal is a generate error.
   `tests/mockci_circleci_triggers.rs`: mockci's trigger values per event and integration, and its refusal of values
   the pipeline doesn't define.

@@ -13,7 +13,8 @@ use crate::sim::Simulator;
 use anyhow::{Result, bail};
 use std::collections::BTreeSet;
 
-/// The name a scheduled pipeline's `pipeline.schedule.name` holds.
+/// The name a scheduled pipeline's `pipeline.schedule.name` holds, unless
+/// `Simulator::circleci_schedule_name` names another.
 pub const SCHEDULE_NAME: &str = "mockci schedule";
 
 /// How a CircleCI project connects to its repository, which decides the pipeline values it has.
@@ -38,6 +39,18 @@ impl Simulator {
         self.circleci_integration = integration;
         self
     }
+
+    /// The name of the schedule that starts scheduled pipelines, which CircleCI pastes raw
+    /// wherever a config says `<< pipeline.schedule.name >>` (`SCHEDULE_NAME` by default).
+    pub fn circleci_schedule_name(&mut self, name: &str) -> &mut Self {
+        self.circleci_schedule_name = name.to_string();
+        self
+    }
+
+    /// What decides the trigger values: the integration and the schedule's name.
+    pub(crate) fn circleci_trigger(&self) -> (CircleciIntegration, &str) {
+        (self.circleci_integration, &self.circleci_schedule_name)
+    }
 }
 
 /// Whether CircleCI can start a pipeline for `event`: anything but a GitHub-only trigger.
@@ -55,10 +68,10 @@ pub fn check_event(event: &Event) -> Result<()> {
 }
 
 /// The trigger values `integration` defines for a pipeline started by `event`.
-pub fn values(integration: CircleciIntegration, event: &Event) -> Values {
+pub fn values(integration: CircleciIntegration, schedule_name: &str, event: &Event) -> Values {
     let scheduled = matches!(event, Event::OnBranch { name, .. } if name == "schedule");
     let (trigger, event_name, schedule) = if scheduled {
-        ("schedule", "schedule", SCHEDULE_NAME)
+        ("schedule", "schedule", schedule_name)
     } else {
         let trigger = match integration {
             CircleciIntegration::GithubOauth => "github_oauth",

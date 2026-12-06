@@ -1,4 +1,5 @@
 //! Top-level CircleCI options read from the raw config: setup job, checkout and services.
+use crate::heredoc::read_value;
 use anyhow::{Result, bail};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
@@ -30,11 +31,21 @@ pub(crate) enum ScheduledSignal {
 }
 
 impl ScheduledSignal {
-    /// A shell test that's true in a scheduled pipeline, or none when nothing tells one apart.
-    pub(crate) fn test(self) -> Option<&'static str> {
+    /// Shell lines to run first, then a test that's true in a scheduled pipeline, or none when
+    /// nothing tells one apart. `pipeline.trigger.type` is one of a fixed set of words, but a
+    /// schedule's name is whatever its author typed, which CircleCI pastes in raw: a quote in it
+    /// would break the test (and skip), and a `$(...)` would run, so it's read from a quoted
+    /// heredoc into a variable first.
+    pub(crate) fn test(self) -> Option<(String, &'static str)> {
         match self {
-            Self::TriggerType => Some(r#"[ "<< pipeline.trigger.type >>" = "schedule" ]"#),
-            Self::ScheduleName => Some(r#"[ -n "<< pipeline.schedule.name >>" ]"#),
+            Self::TriggerType => Some((
+                String::new(),
+                r#"[ "<< pipeline.trigger.type >>" = "schedule" ]"#,
+            )),
+            Self::ScheduleName => Some((
+                read_value("cigen_schedule", "pipeline.schedule.name"),
+                r#"[ -n "$cigen_schedule" ]"#,
+            )),
             Self::None => None,
         }
     }

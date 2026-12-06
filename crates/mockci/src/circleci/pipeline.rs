@@ -40,7 +40,7 @@ impl Simulator {
         let config = config::parse(&text).with_context(|| format!("in {CONFIG_PATH}"))?;
         let id = super::env::pipeline_id();
         let (values, resolved) =
-            pipeline_values(&config, &parameters, event, self.circleci_integration, &id)?;
+            pipeline_values(&config, &parameters, event, self.circleci_trigger(), &id)?;
         trigger::check_known(&text, &values).with_context(|| format!("in {CONFIG_PATH}"))?;
         let mut report = PipelineReport {
             setup: None,
@@ -65,7 +65,7 @@ impl Simulator {
             }) => {
                 let config = config::parse(&text).context("in the continued config")?;
                 let (values, resolved) =
-                    pipeline_values(&config, &parameters, event, self.circleci_integration, &id)?;
+                    pipeline_values(&config, &parameters, event, self.circleci_trigger(), &id)?;
                 trigger::check_known(&text, &values).context("in the continued config")?;
                 report.parameters = resolved;
                 report.workflows = self.run_workflows(&config, &values, event, None)?;

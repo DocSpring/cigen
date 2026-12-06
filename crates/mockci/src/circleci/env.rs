@@ -74,7 +74,7 @@ pub fn pipeline_values(
     config: &Config,
     given: &serde_json::Map<String, serde_json::Value>,
     event: &Event,
-    integration: CircleciIntegration,
+    (integration, schedule_name): (CircleciIntegration, &str),
     id: &str,
 ) -> Result<(Values, BTreeMap<String, String>)> {
     let resolved = params::resolve(&config.parameters, &json_to_yaml(given)?, "the pipeline")?;
@@ -83,7 +83,7 @@ pub fn pipeline_values(
         ("pipeline.git.revision".to_string(), event.sha().to_string()),
         ("pipeline.id".to_string(), id.to_string()),
     ]);
-    values.extend(trigger::values(integration, event));
+    values.extend(trigger::values(integration, schedule_name, event));
     for (name, value) in &resolved {
         values.insert(format!("pipeline.parameters.{name}"), value.clone());
     }

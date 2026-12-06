@@ -104,6 +104,32 @@ fn the_schedule_name_signal_works_on_server() {
 }
 
 #[test]
+fn a_schedule_name_with_quotes_and_a_command_still_runs_every_job_and_runs_nothing() {
+    let repo = fixture(
+        "provider: circleci\ncircleci:\n  scheduled_pipeline_signal: pipeline.schedule.name\n",
+    );
+    let mut sim = simulator(&repo, CircleciIntegration::Server);
+    sim.circleci_schedule_name(r#"run "full suite" $(echo INJECTED >&2) 'nightly' \ $HOME"#);
+    let sha = repo.commit("initial");
+    assert!(test_ran(&mut sim, &push(&sha)));
+    let report = sim.run_circleci(&schedule(&sha)).expect("run the pipeline");
+    assert!(
+        report.ran("test"),
+        "a scheduled pipeline must run the job: {report}"
+    );
+    let setup: String = report
+        .job("setup")
+        .steps
+        .iter()
+        .map(|step| step.log.as_str())
+        .collect();
+    assert!(
+        !setup.contains("INJECTED"),
+        "the schedule's name ran as a command: {setup}"
+    );
+}
+
+#[test]
 fn a_signal_the_pipeline_lacks_fails_loudly() {
     let repo = fixture("provider: circleci\n");
     let mut sim = simulator(&repo, CircleciIntegration::Server);

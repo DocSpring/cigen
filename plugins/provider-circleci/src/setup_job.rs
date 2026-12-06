@@ -110,8 +110,9 @@ cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan fail
 /// Writes the config to continue with. `skip_cache`, a scheduled pipeline (which exists to catch
 /// what changed outside the inputs, so it never skips) or a failed plan continues with every job.
 fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
+    let (read, scheduled) = scheduled.test().unzip();
+    let read = read.unwrap_or_default();
     let scheduled = scheduled
-        .test()
         .map(|test| {
             format!(
                 "elif {test}; then
@@ -123,7 +124,7 @@ fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
         .unwrap_or_default();
     let command = format!(
         r#"set -eu
-if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
+{read}if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
 {scheduled}else
