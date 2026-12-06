@@ -20,6 +20,7 @@ use anyhow::{Result, bail};
 use cigen::planning::{SELF_DECIDED, workflow_planning};
 use cigen::plugin::protocol::JobDefinition;
 pub(crate) use force_input::declare_force_input;
+use graph::{add_need, need_planner};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
@@ -224,7 +225,8 @@ impl<'a> Planning<'a> {
     }
 
     /// Replaces the job's `if` with `!cancelled()`, then `plan`, then a clause for each job it
-    /// needs, then its own `if`. A `success()` in its own `if` becomes those clauses instead:
+    /// needs (and each job behind a need whose `if` decides for itself, which it then needs
+    /// too: `behind_deciding_needs`), then its own `if`. A `success()` in its own `if` becomes those clauses instead:
     /// GitHub's `success()` is false when a need was skipped, including one the plan skipped.
     fn set_condition(
         &self,
@@ -256,7 +258,8 @@ impl<'a> Planning<'a> {
         // failed planner runs everything): these put it back for the job's own needs.
         let mut passed = Vec::new();
         let mut reads_plan = false;
-        for need in self.needs(job) {
+        let behind = self.behind_deciding_needs(job);
+        for need in self.needs(job).into_iter().chain(behind.iter().copied()) {
             passed.push(if self.is_planned(need) {
                 reads_plan = true;
                 format!(
@@ -292,20 +295,9 @@ impl<'a> Planning<'a> {
         if reads_plan {
             need_planner(job_map);
         }
+        for need in behind {
+            add_need(job_map, need);
+        }
         Ok(())
-    }
-}
-
-/// Adds the planner to a rendered job's `needs`, once, after the job's own.
-fn need_planner(job_map: &mut Mapping) {
-    match job_map.get_mut("needs") {
-        Some(Value::Sequence(needs)) => {
-            if !needs.iter().any(|need| need.as_str() == Some(PLAN_JOB)) {
-                needs.push(PLAN_JOB.into());
-            }
-        }
-        _ => {
-            job_map.insert("needs".into(), Value::Sequence(vec![PLAN_JOB.into()]));
-        }
     }
 }

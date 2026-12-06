@@ -154,7 +154,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner, a left-out `always()` job whose needs the plan skipped records nothing in the job either (a plan skip reads
   as `skipped`): it loses its in-job skip, never a false one. A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
-  skipped a need. Each instance of a
+  skipped a need. Those clauses read only direct needs, so for each need whose `if:` decides for itself the job also
+  needs, and has a clause for, every job behind it (`Planning::behind_deciding_needs`, #272): such a need can succeed
+  after a failure behind it, and GitHub's `needs` context shows only direct needs. Each instance of a
   cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
   job resolve a floating Rust channel separately, so a release between the two (or a fetch only one of them could
   make) gives the job a different hash: it warns (`--expect`), runs, and records under its own hash. (PR #90.)
