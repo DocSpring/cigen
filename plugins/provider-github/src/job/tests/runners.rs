@@ -57,6 +57,30 @@ fn a_matrix_runner_with_a_windows_entry_takes_no_linux_cigen() {
     }
 }
 
+/// A runner cigen can't resolve takes the install job's build when the job states its platform
+/// (`runner_platform`) and that platform can run the build; a stated platform that can't is
+/// still an error.
+#[test]
+fn a_stated_platform_lets_an_expression_runner_take_the_build() {
+    let runner = [(
+        "runs-on",
+        "${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}",
+    )];
+    let stated = |platform: &str| JobDefinition {
+        runner_platform: platform.into(),
+        ..job_mode_job("deploy", "", &runner, true)
+    };
+    let mapping = with_linux_builder(stated("linux-x64")).unwrap();
+    let job = mapping.get("deploy").and_then(Value::as_mapping).unwrap();
+    assert!(has_step(job, "Download cigen binary"), "{job:?}");
+
+    let error = with_linux_builder(stated("macos-arm64")).unwrap_err();
+    assert!(
+        error.contains("job 'deploy' runs on macOS and checks its inputs"),
+        "{error}"
+    );
+}
+
 /// A runner cigen can't resolve might be Windows: with inputs it's an error saying how to fix it.
 /// A runner group without labels whose name is an expression is one too.
 #[test]
@@ -71,6 +95,7 @@ fn a_runner_cigen_cant_resolve_with_inputs_is_an_error() {
             "{runs_on}: {error}"
         );
         assert!(error.contains("Give it a runner label"), "{error}");
+        assert!(error.contains("`runner_platform`"), "{error}");
         let mapping = with_linux_builder(job_mode_job("deploy", "", &runner, false)).unwrap();
         let job = mapping.get("deploy").and_then(Value::as_mapping).unwrap();
         assert!(

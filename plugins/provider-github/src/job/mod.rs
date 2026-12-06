@@ -5,6 +5,7 @@ use crate::hash_step::HashStep;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::planner::{PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
+use crate::runs_on::RunsOn;
 use crate::scripts::step_scripts;
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
@@ -34,6 +35,7 @@ pub(crate) fn render_job(
     context: &Context,
     cigen_from: Option<&str>,
     planning: Option<&Planning>,
+    resolved_runners: &RunsOn,
 ) -> anyhow::Result<Mapping> {
     if job.extra.contains_key("uses") {
         return reusable_caller(job, planning);
@@ -126,6 +128,7 @@ pub(crate) fn render_job(
             &context.config_flag,
             &job.modules_digest,
             &matrix,
+            resolved_runners,
         ))
     };
 
@@ -145,6 +148,12 @@ pub(crate) fn render_job(
     let pin =
         context.workflow_working_directory || crate::working_directory::sets_default(&job_map);
     let mut user_range = 0..0;
+
+    // A job that states its platform fails first thing on any other, before it can pass and
+    // record a pass under the stated platform's hash.
+    if let Some(step) = crate::runs_on::platform_check_step(job) {
+        steps.push(Value::Mapping(with_shell(shell, step)));
+    }
 
     // PHASE 1: Minimal setup for skip check (checkout + cigen binary)
     let checkout_step = build_checkout_step(job);
@@ -194,6 +203,7 @@ pub(crate) fn render_job(
             expect: Some(&expect),
             node_releases: node_releases.as_deref(),
             rust_channels: rust_channels.as_deref(),
+            runs_on: resolved_runners,
             action_refs: action_refs.as_deref(),
         };
         steps.push(Value::Mapping(with_shell(shell, step.render())));

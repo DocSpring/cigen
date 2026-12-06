@@ -2,6 +2,7 @@
 use super::{cigen_from, install_job, render_job};
 use crate::context::Context;
 use crate::planner::{PLAN_JOB, Planning};
+use crate::runs_on::RunsOn;
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
@@ -12,8 +13,12 @@ pub(crate) fn build_jobs_mapping(
     context: &Context,
     gate: String,
 ) -> anyhow::Result<Mapping> {
+    if let Some(error) = crate::runs_on::environment_error(jobs) {
+        anyhow::bail!(error);
+    }
     let install_job = install_job(jobs, context)?;
     let planning = Planning::new(jobs, install_job, gate)?;
+    let runs_on = RunsOn::of(jobs);
     let mut mapping = Mapping::new();
     if let Some(planning) = &planning {
         let mut plan = planning.plan_job(context)?;
@@ -26,6 +31,7 @@ pub(crate) fn build_jobs_mapping(
             context,
             cigen_from(job, jobs, install_job),
             planning.as_ref(),
+            &runs_on,
         )?;
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }

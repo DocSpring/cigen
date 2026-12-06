@@ -10,6 +10,7 @@ mod job;
 mod params;
 mod planner;
 mod runner;
+mod runs_on;
 mod scripts;
 mod services;
 mod setup;

@@ -11,11 +11,12 @@ tasks:
 
   # Spelling and workflow lint, as the CI job `lint` does, with the versions scripts/tool pins.
   lint:
-    desc: Check spelling (typos), workflows (actionlint) and changelog fragments
+    desc: Check spelling (typos), workflows (actionlint), changelog fragments and the workflows' scripts (biome)
     cmds:
       - sh scripts/tool typos
       - sh scripts/tool actionlint
       - sh scripts/changelog check
+      - pnpm exec biome lint .github
 
   # Check code formatting
   fmt-check:

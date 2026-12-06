@@ -147,11 +147,12 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 
 A warning doesn't stop the config generating. Its `code` is stable in the same way as an error's.
 
-| Code                 | What it means                                                                                                                                                                                                                                                             |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nothing_planned`    | A `skip: planner` workflow whose planner can plan none of its jobs, so every job runs every time; the message gives each job's reason ([checkout options](/docs/skipping/#checkout-options))                                                                              |
-| `untrusted_checkout` | A workflow that keeps passes in the GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (`pull_request_target`, `issue_comment`, `workflow_run`), which could save a pass the default branch trusts ([skipping](/docs/skipping/)) |
-| `workflow_size`      | A GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file ([skipping](/docs/skipping/#installing-cigen-on-the-runner))                                                                                                                                |
+| Code                   | What it means                                                                                                                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nothing_planned`      | A `skip: planner` workflow whose planner can plan none of its jobs, so every job runs every time; the message gives each job's reason ([checkout options](/docs/skipping/#checkout-options))                                                                              |
+| `symlink_not_followed` | `.github`, `.github/cigen`, `.github/workflows` or `.circleci` is a symlink, so `cigen generate` didn't look in it for files it no longer writes, and removed none there ([the files cigen owns](#the-files-cigen-owns))                                                  |
+| `untrusted_checkout`   | A workflow that keeps passes in the GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (`pull_request_target`, `issue_comment`, `workflow_run`), which could save a pass the default branch trusts ([skipping](/docs/skipping/)) |
+| `workflow_size`        | A GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file ([skipping](/docs/skipping/#installing-cigen-on-the-runner))                                                                                                                                |
 
 ## `cigen generate`
 
@@ -161,6 +162,7 @@ Loads the config, checks it, and writes the generated files.
 cigen generate                      # finds cigen.yml or .cigen/ in the current directory
 cigen generate --config .cigen      # a .cigen/ directory
 cigen generate --config ci/cigen.yml --output build/ci
+cigen generate --check              # write nothing; fail if a generated file is out of date
 ```
 
 | Option                  | What it does                                                                                           |
@@ -168,9 +170,97 @@ cigen generate --config ci/cigen.yml --output build/ci
 | `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever the current directory has. |
 | `-o`, `--output <dir>`  | Where to write the files. Default: the directory that holds the config.                                |
 | `--format <format>`     | `text` (the default) or `json`.                                                                        |
+| `--check`               | Write nothing. Fail when a generated file is out of date, with a diff and the command that fixes it.   |
 
 Generated files are deterministic: the same config always gives the same bytes. Commit them, and check in CI that
-generating again changes nothing.
+generating again changes nothing: `cigen generate --check` does that.
+
+### The files cigen owns
+
+Every generated GitHub workflow and CircleCI config starts with a header that names the config it came from, by its
+path from the output directory: `.cigen` for a config in the directory cigen writes to, `app/.cigen` for one below
+it, `../shared/.cigen` for one outside it. Both are resolved through symlinks first, as the operating system resolves
+them (`ln/..` is the parent of where `ln` points), so a directory reached two ways gives one name, and a `.cigen`
+that is a symlink to a config elsewhere is named by where that config is.
+
+```yaml
+# generated: .github/workflows/ci.yml
+# DO NOT EDIT - This file is generated by cigen
+# Source: .cigen
+# Regenerate with: cigen generate
+#
+```
+
+cigen owns:
+
+- a file in `.github/workflows/` (`.yml` or `.yaml`, not in a subdirectory), `.circleci/config.yml` or
+  `.circleci/main.yml` that starts with that header, when the header names this config (a leading `./` and
+  trailing spaces aside);
+- a file in `.github/cigen/`, where cigen writes the scripts its GitHub workflows share, that carries the line
+  ``# Generated by cigen: `cigen generate` rewrites it, so don't edit it.`` first, or after its `#!` line.
+
+When the config stops generating a file it owns (a workflow you renamed or removed), `cigen generate` removes it and
+says so:
+
+```text
+  ✗ .github/workflows/old.yml (removed: cigen no longer writes it)
+```
+
+Renaming a workflow by case alone (`CI` to `ci`) removes the old file on a case-sensitive filesystem. Where the two
+names are one file (macOS, Windows), cigen writes it and removes nothing.
+
+A file without cigen's mark, such as a workflow you wrote by hand, is never removed or flagged. Keep your own files out
+of `.github/cigen/` all the same: it's cigen's. With `--format json`, the files it removed are listed in `removed`.
+
+Several configs can generate into one directory (`cigen generate --config app/.cigen --output .`, since GitHub reads
+only the repository's root `.github/workflows/`). Each header names its own config (`# Source: app/.cigen`), so each
+config removes only its own workflows, wherever the configs are. A shared script stays while another config's workflow is there, since that
+config may still run it.
+
+cigen never follows a symlink to look for files to remove. When `.github`, `.github/cigen`, `.github/workflows` or
+`.circleci` is a symlink, it removes nothing there and gives the warning `symlink_not_followed`; a symlinked file is
+never removed either.
+
+### Checking the files
+
+`cigen generate --check` renders the files as `generate` would and compares them with the ones on disk, without
+writing anything. It exits 1 when any is stale: a file that differs (it prints a unified diff from the file on disk to
+what cigen would write), a file cigen writes that isn't there, or an orphan, a file cigen owns and no longer writes. A
+file checked out with CRLF line endings matches its LF original.
+
+```text
+$ cigen generate --check
+cigen generate --check: 2 generated file(s) are out of date:
+
+--- .github/workflows/ci.yml (on disk)
++++ .github/workflows/ci.yml (generated)
+@@ -12,7 +12,7 @@
+…
+orphan: .github/workflows/old.yml (cigen wrote it, and no longer does: `cigen generate` removes it)
+
+Run `cigen generate` and commit the result.
+```
+
+The command at the end repeats the `--config` and `--output` the check was given. With `--format json`, it prints:
+
+```json
+{
+  "fresh": false,
+  "stale": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "kind": "changed",
+      "diff": "--- .github/workflows/ci.yml (on disk)\n…"
+    },
+    { "path": ".github/workflows/old.yml", "kind": "orphan" }
+  ],
+  "fix": "cigen generate",
+  "warnings": []
+}
+```
+
+`kind` is `changed`, `missing` or `orphan`, and only a changed file has a `diff`. When every file is up to date,
+`fresh` is `true`, `stale` is empty and `fix` is `null`.
 
 Errors name the file and key and say what to change. A directory with both `cigen.yml` and a `.cigen/` that holds config is an error.
 
@@ -181,6 +271,7 @@ workflow file fails generation. Providers report errors only. A failure prints [
 ```json
 {
   "files": [".github/workflows/ci.yml"],
+  "removed": [],
   "warnings": []
 }
 ```
@@ -205,6 +296,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--matrix <json>`                    | The job's matrix entry: for a job that runs GitHub's own matrix (`${{ toJSON(matrix) }}`), or for one instance of a cigen `matrix:` job, which is then hashed as that instance. Each entry gets its own hash.                                                                                                                                                                                               |
 | `--pipeline-value <name>=<value>`    | A CircleCI pipeline value as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name, and the rest is the value, whatever it holds. Repeat it for more values.                                                                                                                                                                                                               |
 | `--uses-pipeline-value <job>=<name>` | A job, by config id, that uses a pipeline value. The value goes into that job's hash, and so into the hash of every job that needs it. A value a job uses that no `--pipeline-value` gives is an error.                                                                                                                                                                                                     |
+| `--runs-on <job>=<value>`            | GitHub: what a job's `runs-on` resolved to in this run (`${{ toJSON(<expression>) }}`), for a job that states `runner_platform`, by config id, or by generated name for an instance of a cigen `matrix:` job. It goes into that job's hash, and so into the hash of every job that needs it.                                                                                                                |
 | `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation, naming the reason when it knows one (an image tag that moved, a Rust channel the job resolved itself), and still prints its own. For a job the planner didn't plan (an `unplanned-…` value) it prints a notice with the planner's reason instead (it couldn't hash the job, or the config didn't load). |
 | `--node-releases <json>`             | The Node releases a planner resolved the job's Node versions to (`{"22": "v22.12.0"}`). The job hashes those rather than a release published since. With `--output`, each resolved release is written as `node_release_<digest>` for `setup-node`.                                                                                                                                                          |
 | `--rust-channels <json>`             | The manifests a planner resolved the job's floating Rust channels to, as channel → sha256 (`{"stable": "3f…"}`); also read from `CIGEN_RUST_CHANNELS`. The job hashes those without fetching them. A channel it doesn't name, or a value that isn't 64 hex digits, the job resolves itself, with a warning.                                                                                                 |
@@ -244,6 +336,7 @@ cigen explain test --format json   # the same, as data
 | `--format <format>`                         | `text` (the default) or `json`.                                                                        |
 | `--matrix <json>`                           | For a job that runs GitHub's own matrix: one entry, to show that entry's hash.                         |
 | `--pipeline-value`, `--uses-pipeline-value` | As for `cigen hash`: the pipeline values each job uses, shown under "Also hashed".                     |
+| `--runs-on`                                 | As for `cigen hash`: what a job's runner resolved to, shown under "Also hashed".                       |
 
 For this config:
 
@@ -556,7 +649,9 @@ cigen plan --github-decide --github-job build --github-job test --hit build=true
 ```
 
 `--github-hashes` writes each job's hash to `$GITHUB_OUTPUT` as `hash_<name>`: the hash `cigen hash --job` gives the
-job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs.
+job itself. A job it can't hash gets a one-off value no pass is recorded under, so it runs. `--runs-on` gives what
+the runner of a job that states [`runner_platform`](/docs/jobs/#image) resolved to, as for `cigen hash`; the generated
+planner job and each hash step evaluate the same expression, so both get the same hash.
 
 `--github-decide` writes `plan_<name>=run` or `plan_<name>=skip` for every job at once, and a table of the reasons to the step
 summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and left it

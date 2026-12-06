@@ -123,9 +123,14 @@ impl GithubPlanArgs {
     }
 }
 
-pub fn run(args: &GithubPlanArgs, base_dir: &Path, config: Option<&Path>) -> Result<()> {
+pub fn run(
+    args: &GithubPlanArgs,
+    runs_on: &[String],
+    base_dir: &Path,
+    config: Option<&Path>,
+) -> Result<()> {
     if args.github_hashes {
-        write_outputs(&hashes(args, base_dir, config)?)
+        write_outputs(&hashes(args, runs_on, base_dir, config)?)
     } else {
         let plan = decide(&lookups(args)?);
         summarize(&plan);
@@ -155,6 +160,7 @@ fn parse_job(job: &str) -> Result<(String, String, Option<String>)> {
 
 fn hashes(
     args: &GithubPlanArgs,
+    runs_on: &[String],
     base_dir: &Path,
     config: Option<&Path>,
 ) -> Result<Vec<(String, String)>> {
@@ -184,11 +190,9 @@ fn hashes(
             .map(|(name, _, _)| (format!("hash_{name}"), super::unplanned::value(None)))
             .collect());
     }
+    let runs_on = cigen::hashing::PipelineValues::default().with_runs_on(runs_on)?;
     let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(
-        base_dir,
-        config,
-        &requests,
-        &cigen::hashing::PipelineValues::default(),
+        base_dir, config, &requests, &runs_on,
     ) {
         Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
         Ok(hashes) => bail!(

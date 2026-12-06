@@ -84,7 +84,12 @@ pub struct PlanArgs {
 
 pub fn plan_command(args: PlanArgs) -> Result<()> {
     if args.github.requested() {
-        return plan_github::run(&args.github, &args.base_dir, args.config.as_deref());
+        return plan_github::run(
+            &args.github,
+            &args.pipeline.runs_on,
+            &args.base_dir,
+            args.config.as_deref(),
+        );
     }
     if let Some(main) = &args.circleci_continue {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {
@@ -108,6 +113,11 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         if !args.pipeline.values.is_empty() || !args.pipeline.uses.is_empty() {
             bail!(
                 "a local `cigen plan` plans GitHub Actions workflows, which have no pipeline values: leave out `--pipeline-value` and `--uses-pipeline-value`"
+            );
+        }
+        if !args.pipeline.runs_on.is_empty() {
+            bail!(
+                "a local `cigen plan` can't tell what a `runs-on` resolves to in a run: leave out `--runs-on`"
             );
         }
         return plan_local::run(

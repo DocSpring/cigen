@@ -30,7 +30,6 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
         commands: &commands,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),
-        config_file: "cigen.yml".into(),
         config_flag: String::new(),
         install: Install::Release {
             version: "9.9.9".into(),
@@ -132,7 +131,6 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
         commands: &commands,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),
-        config_file: "cigen.yml".into(),
         config_flag: String::new(),
         install: Install::Release {
             version: "9.9.9".into(),
@@ -182,7 +180,6 @@ fn the_planner_and_the_gate_share_the_workflows_planner_runner() {
             commands: &commands,
             services: Mapping::new(),
             workflow_defaults: Mapping::new(),
-            config_file: "cigen.yml".into(),
             config_flag: String::new(),
             install: Install::Release {
                 version: "9.9.9".into(),

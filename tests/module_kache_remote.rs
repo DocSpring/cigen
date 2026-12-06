@@ -251,3 +251,67 @@ fn a_job_with_its_own_environment_is_refused() {
         "{stderr}"
     );
 }
+
+/// A remote whose bucket comes from a secret, with the keys under other names and a manifest
+/// key: kache-action gets the secret's value, the renamed read keys off `main` and the
+/// environment's write keys on a push to it, and the job still skips on an unchanged push and
+/// runs when one of its inputs changes.
+#[test]
+fn values_from_secrets_and_renamed_keys_reach_kache_and_the_job_still_skips() {
+    let repo = FixtureRepo::new();
+    let remote = "{ bucket: '${{ secrets.CACHE_BUCKET }}', region: auto, access_key_secret: CACHE_ID, secret_key_secret: CACHE_SECRET }";
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci.yml",
+            "github:\n  on:\n    push: {}\n    pull_request: {}\n",
+        )
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            &job(remote).replace(" }\ninputs:", ", manifest_key: app-test }\ninputs:"),
+        )
+        .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
+        .write("Cargo.lock", "version = 4\n")
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    sim.stub_action("Swatinem/rust-cache", [])
+        .stub_action(ACTION, [])
+        .fake_rustup()
+        .provide_command("cargo", "echo \"cargo $*\"\n")
+        .unwrap();
+    sim.secret("CACHE_BUCKET", "the-bucket")
+        .secret("CACHE_ID", "read-id")
+        .secret("CACHE_SECRET", "read-secret")
+        .environment_secret("kache-write", "CACHE_ID", "write-id")
+        .environment_secret("kache-write", "CACHE_SECRET", "write-secret");
+
+    let first = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    assert!(tests_ran(&first), "{first}");
+    assert_eq!(input(&first, "s3-bucket"), "the-bucket");
+    assert_eq!(input(&first, "manifest-key"), "app-test");
+    assert_eq!(
+        credentials(&first),
+        (
+            Some("kache-write".into()),
+            "write-id".into(),
+            "write-secret".into(),
+            "true".into()
+        )
+    );
+    assert!(!tests_ran(
+        &sim.run(WORKFLOW, &push(&repo.commit("same"))).unwrap()
+    ));
+
+    repo.write("src/lib.rs", "pub fn two() {}\n");
+    let changed = sim.run(WORKFLOW, &push(&repo.commit("change"))).unwrap();
+    assert!(tests_ran(&changed), "{changed}");
+
+    // Off `main`, the renamed read-only keys.
+    repo.write("src/lib.rs", "pub fn three() {}\n");
+    let branch = Event::Push {
+        branch: "feature".into(),
+        sha: repo.commit("on a branch"),
+    };
+    let off_main = sim.run(WORKFLOW, &branch).unwrap();
+    assert_eq!(credentials(&off_main), reader());
+}

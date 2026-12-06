@@ -231,3 +231,32 @@ fn a_planned_workflow_with_a_default_working_directory() {
     let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
     assert!(ran(&run), "{run}");
 }
+
+/// The step that checks a stated `runner_platform` runs before the checkout, so a workflow's
+/// default working directory, which doesn't exist yet there, must not move it: like cigen's other
+/// steps, it starts in the workspace. The job still skips and reruns on its script.
+#[test]
+fn a_stated_platforms_check_starts_in_the_workspace() {
+    let repo = fixture_in(
+        "",
+        "    github:\n      defaults:\n        run:\n          working-directory: tools\n",
+        "        runner_platform: linux\n        github:\n          \
+         runs-on: ${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}\n",
+        "          - run: { name: Run tests, command: sh check.sh }\n",
+        SCRIPT,
+    );
+    let workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
+            .unwrap();
+    let steps = workflow["jobs"]["test"]["steps"].as_sequence().unwrap();
+    let check = steps
+        .iter()
+        .find(|step| step["name"] == "Check the runner's platform")
+        .expect("the platform check step");
+    assert_eq!(
+        check["working-directory"],
+        serde_yaml::Value::from("${{ github.workspace }}"),
+        "{check:?}"
+    );
+    editing_the_script_reruns(&repo);
+}

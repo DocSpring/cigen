@@ -21,11 +21,13 @@ jobs:
 - Set `browsers:` to the browsers the tests use (`[chromium]` by default); each one costs install time and cache space.
 - Don't add a `playwright install` step, `--with-deps`, or a cache of `~/.cache/ms-playwright`: the module does all
   three.
-- The `.deb` cache is saved only from `save_branch` (`main` by default). Set it to the branch your pushes merge into.
+- Set `save_branch` (`main` by default) to the branch your pushes merge into: other branches fall back to its caches,
+  and on GitHub only it saves the `.deb` cache.
 - For Playwright in a package that isn't at the root, set `path:` to that package's directory.
 - Don't add `package.json`, the lockfile or `playwright.config.*` to `inputs`: the module adds them. Declare the tests
   and the sources they cover.
-- GitHub Actions only, so far.
+- GitHub Actions and CircleCI. On CircleCI the job's image must have Node (a `cimg/node` image, as the `node` module
+  asks).
 
 Parameters: `browsers`, `system_deps`, `deb_cache`, `save_branch`, `path`. An unknown parameter is an error that names
 the closest one.

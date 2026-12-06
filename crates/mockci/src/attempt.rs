@@ -49,11 +49,26 @@ impl Simulator {
                 reports.insert(id, report.clone());
                 continue;
             }
-            let job = &workflow.jobs[&id];
+            let resolved;
+            let job = match self.resolve_runs_on(&workflow.jobs[&id], &github) {
+                Some(job) => {
+                    resolved = job;
+                    &resolved
+                }
+                None => &workflow.jobs[&id],
+            };
             let needs = needs_context(&job.needs, &reports);
             let job_row = self.db.start_job(run_id, attempt, &id)?;
-            let report = if job_if::should_run(workflow, job, &needs, &reports, &github, cancelled)?
-            {
+            let report = if job_if::should_run(
+                workflow,
+                job,
+                &needs,
+                &reports,
+                &github,
+                // A job's `if:` sees the repository's variables, not its environment's.
+                &self.vars_context(None),
+                cancelled,
+            )? {
                 let ctx = JobContext {
                     runner_os: job.runner_os(),
                     sim: self,

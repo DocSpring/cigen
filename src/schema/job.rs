@@ -68,6 +68,13 @@ pub struct Job {
     #[serde(default = "default_image")]
     pub image: String,
 
+    /// GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an
+    /// expression (`${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}`): `linux`, `macos` or
+    /// `windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,
+    /// and it can take `cigen_install`'s build, as it would with a label naming that platform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_platform: Option<String>,
+
     /// Artifacts to store
     #[serde(default)]
     pub artifacts: Vec<Artifact>,
@@ -109,6 +116,11 @@ pub struct Job {
     /// passes to `cigen hash --matrix`
     #[serde(skip)]
     pub matrix_entry: BTreeMap<String, String>,
+
+    /// The name a cigen `matrix:` instance is generated as (`test-a`), set where the instance
+    /// replaces its job: what its `cigen hash --runs-on` value is keyed by
+    #[serde(skip)]
+    pub matrix_instance: Option<String>,
 
     /// The job's id in the config (`build/test`), set when the core expands jobs for a provider
     /// and names them by what they're generated as (`test`, or `build_test` with `stage_prefix`)

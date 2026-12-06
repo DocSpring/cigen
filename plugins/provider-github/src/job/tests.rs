@@ -17,7 +17,6 @@ fn builder_job_does_not_receive_download_step() {
         commands: &commands,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),
-        config_file: "cigen.yml".into(),
         config_flag: String::new(),
         install: crate::context::Install::Job("build_cigen".into()),
         workflow_working_directory: false,
@@ -29,6 +28,7 @@ fn builder_job_does_not_receive_download_step() {
         &context,
         cigen_from(&job, std::slice::from_ref(&job), Some("build_cigen")),
         None,
+        &Default::default(),
     )
     .unwrap();
 
@@ -63,7 +63,6 @@ fn job_mode_context(
         commands,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),
-        config_file: "cigen.yml".into(),
         config_flag: String::new(),
         install: Install::Job("build_cigen".into()),
         pass_store: None,

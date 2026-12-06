@@ -23,8 +23,6 @@ pub(crate) struct Context<'a> {
     pub(crate) services: Mapping,
     /// The top-level `github:` block, merged into every workflow's top level.
     pub(crate) workflow_defaults: Mapping,
-    /// The config's path from the project root (`cigen.yml`, `.cigen`).
-    pub(crate) config_file: String,
     /// What generated `cigen` commands append to find the config (empty for the default names).
     pub(crate) config_flag: String,
     pub(crate) install: Install,
@@ -161,7 +159,6 @@ impl<'a> Context<'a> {
             commands: &schema.commands,
             services,
             workflow_defaults: raw,
-            config_file: schema.config_file.clone(),
             config_flag: config_flag(&schema.config_file)?,
             install: install(schema, core_version)?,
             workflow_working_directory: false,
