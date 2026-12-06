@@ -416,7 +416,7 @@ jobs:
           echo 'export REDIS_PORT=6379' >> "$BASH_ENV"
           echo 'export REDIS_URL=redis://127.0.0.1:6379' >> "$BASH_ENV"
     - run:
-        command: psql -c 'select 1' && redis-cli -u "$REDIS_URL" ping
+        command: psql -c 'select 1' && sh src/ping-redis.sh
     - run:
         name: Mark job passed for cigen_gate
         command: |

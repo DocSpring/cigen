@@ -118,9 +118,24 @@ On top of the job's `inputs`, a job's hash covers:
 - **Services** the job names.
 - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
-  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A path inside a submodule
-  (`sh tools/check.sh`, with `tools` a submodule) counts the submodule's pin, whether it's checked out or not, and so
-  does a local action that is a submodule (`uses: ./tools`) or sits inside one.
+  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A word is looked up from the project root and
+  from each directory the step may start in: its `working-directory` (a CircleCI run step's `working_directory`),
+  GitHub's `defaults.run.working-directory` (the job's, the workflow's or the top-level `github:` block's), and any
+  directory a `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. cigen follows
+  the script as the shell runs it: each `cd` from wherever earlier ones went (`cd tools && cd sub` reaches
+  `tools/sub`), including directories the script creates (`mkdir -p build && cd build && sh ../configure`), with quotes
+  read as the shell reads them (`cd "a b"` is one directory). A command after `&&` or `||` runs only where the one
+  before succeeded or failed, each branch of an `if` starts where its condition went, and a `cd` that may not run
+  leaves the script in either place (`test -d app && cd app; sh x.sh` looks for `x.sh` in `app` and at the top). A
+  failing command stops the script under errexit (GitHub's default `bash -e` and `sh -e`, CircleCI's
+  `bash -eo pipefail`), and not without it (`shell: bash {0}`, `set +e`, PowerShell, cmd). A subshell, `popd` and
+  `cd -` put the script back where it was. Under PowerShell or cmd (a step's `shell`, `defaults.run.shell`, or a
+  Windows runner), a backslash separates paths
+  (`cd tools\sub`). The workspace is the project root however it's written: GitHub's
+  `${{ github.workspace }}` or `$GITHUB_WORKSPACE` (quoted or not), or the CircleCI job's `working_directory`
+  (`~/project` by default) as `~/`, `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a
+  submodule) counts the submodule's pin, whether it's checked out or not, and so does a local action that is a submodule
+  (`uses: ./tools`) or sits inside one.
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
@@ -157,8 +172,8 @@ On top of the job's `inputs`, a job's hash covers:
   `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling
   (`github['action_path']`, one inside a longer expression), or anything more in the same word. A `uses:` counts only as
   a step's own key, not inside `with:` or `env:`. Paths a step computes at run time without naming the action path (from
-  a variable, an input or a command's output), and absolute workspace paths (`$GITHUB_WORKSPACE/...`, or
-  `/github/workspace` in a Docker action), aren't followed: the job is hashed without what they reach. Actions from
+  a variable, an input or a command's output), and absolute workspace paths in the action's files
+  (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a Docker action), aren't followed: the job is hashed without what they reach. Actions from
   other repositories (`owner/repo@ref`) and `docker://` images are part of the job's config, by name only: a moving ref
   such as `@v4` or `@main` that starts pointing at new code doesn't rerun the job.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
@@ -181,7 +196,109 @@ aren't, hashing fails, naming the submodule and saying to check it out.
 ### Known gaps
 
 - Files that a named script mentions aren't followed.
-- Paths in steps are looked up from the project root, so a step with a different working directory can miss its script.
+- A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
+  about it: a script there could be any file. A step is placed only if a small strict grammar reads all of its script,
+  as the shell will (continued lines joined; on CircleCI, `\<<` as `<<`; a template such as
+  `<< pipeline.parameters.x >>` as a variable). The grammar is an allow-list: plain commands and literal words, single
+  quotes, double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and defaults that only read
+  (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, subshells, output redirections, `set` with
+  `-e`, `-u`, `-x`, `-v` or `-o pipefail`, `exit`, and `cd`, `pushd` and `popd` with literal arguments. Loops, `case`,
+  `{ }` groups, functions and a list sent to the background are read too, but only when nothing inside them changes
+  directory or sets an option. A write to `$GITHUB_ENV` or `$BASH_ENV` is read only as
+  `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
+  `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
+  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). `PATH` may gain only
+  runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path outside the checkout), whether
+  the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
+  (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
+  lets a bare command name run a script. Anything outside the allow-list makes the job always run: a here-doc or a
+  here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
+  command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
+  holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
+  even `echo << pipeline.parameters.x >>` could hold `; cd tools`), an expression in single quotes (GitHub puts it in
+  before the shell runs, quotes or not), `~+`, `~-` or `~name`, a move in a pipeline, a command word that expands
+  (`$GO tools`, `${{ matrix.cmd }}`, a glob), any other expression, a backslash escape outside quotes, any other write
+  to either file, and the commands that change how later ones run or run other code (`eval`, `source`, `.`, `alias`,
+  `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). On
+  top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
+  `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
+  place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
+  words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there. A
+  `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes the job always run,
+  and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does a
+  directory cigen can't place: a variable or an expression (`${{ matrix.dir }}`, `cd "$APP_DIR"`,
+  `cd "$(dirname "$0")"`, and the workspace followed by one: `${{ github.workspace }}/${{ matrix.package }}`), a glob
+  (`cd build-*`), a path that leaves the project (`cd ..` from the root), an absolute, home or temporary path
+  (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but the checkout's), more than 64 directory changes in one
+  step, more than 16 places the script may be in, `pushd -n`, a `popd` or `cd -` with nowhere to go back to, and, on a
+  runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a backslash in a path. Write the directory as
+  a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let the job skip. This errs towards running: a
+  step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
+  arithmetic expansion).
+- A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program
+  may expand, such as `bash -c 'sh $0' tools/check.sh`) may name the script a command runs, by any route: a shell, an
+  interpreter, a wrapper (`timeout`, `nice`, `xargs`), a pipe into a shell (`cat $S | sh`), or a script file another
+  program reads (`awk -f $S`). So such a value stands only where it can't name a script: an assignment (`S=$D`), an
+  output redirection (`> "$OUT"`), the workspace before a literal path (`"$GITHUB_WORKSPACE/tools/check.sh"`), and the
+  arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
+  `set`, `rm`, `mkdir`, `touch`, `tee` but not for its target (only GitHub's own `"$GITHUB_STEP_SUMMARY"` and
+  `"$GITHUB_OUTPUT"`), and `cd`, `pushd` and `popd`, whose directory is placed or not on its own). A few programs whose
+  arguments never name a script take one too, quoted and only as the value of a harmless option, written `--opt "$X"` or
+  `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with `--target`, `--features`, `-F`, `-p`,
+  `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`, `--profile`, `--target-dir`,
+  `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and `go build` with `-run`, `-skip`,
+  `-tags`, `-o`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl` with `-H` or `-o`, and
+  `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add` and `git ls-files` take a
+  quoted argument too. An unquoted value splits into words, any of which may be an option, so
+  `cargo build --target $TARGET` always runs, as do a value standing as an option (`F=--config; cargo build $F …`) or a
+  positional argument, `cargo run`, `go run`, and options such as `--manifest-path`, `--config`, `-exec`, `-toolexec`
+  and `-ldflags`. Anywhere else the job always runs. Name the script literally, or move the logic into a script file the
+  step names.
+- Some commands run what they're handed, so a step that uses them always runs: `sort --compress-program` (and GNU's
+  abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir`, `run-parts`,
+  `parallel`, any `xargs` but `xargs [-0] [-r] [-n N] rustfmt …`, each also behind a wrapper (`env`, `timeout 9`,
+  `nohup`, `stdbuf -oL`), and a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`,
+  `cargo() { … }`). So does arithmetic on a value cigen can't see (`[[ $S -eq 0 ]]`, `[[ -v $S ]]`, `test -v "$S"`,
+  `printf -v "$S"`), which bash evaluates, subscripts and command substitutions included, and an integer variable
+  (`declare -i`, `typeset -i`, `local -i`), whose every assignment is arithmetic; a file the step wrote through a
+  redirection, `tee` or `dd of=` and then names in a command that may run it
+  (`echo "sh tools/$S.sh" > gen.sh; sh gen.sh`); and text a shell runs with `-c` (`bash -c '…'`, `sh -c -- '…'`,
+  `bash -c -x '…'`) that holds quotes, a backslash, a glob or braces, which can build a path cigen doesn't see
+  (`sh -c "sh tools/run_''me.sh"`).
+- What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
+  `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a
+  command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
+  `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), or
+  `docker login --password-stdin`, is read; `sed` and `awk` can run commands, so they aren't. Anything else after a pipe
+  makes the job always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a
+  pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
+- A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the
+  job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each, as is a cigen
+  command's `<< parameters.x >>` with its default and each call's value, so `sh << parameters.script >>` with a default
+  of `tools/check.sh` follows that script. At most 64 combinations are read; past that, and for a value from `fromJSON`,
+  an expression, or a key only `include` sets, the job always runs.
+- The steps a [module](/docs/modules/) adds aren't read by the grammar: their text is cigen's own, and every parameter
+  that reaches it is checked as a plain value (letters, digits and a few punctuation marks) when you generate, so
+  `without: ['x; cd ..']` is an error. The module's parameters and the files it names are in the job's hash.
+- A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in the step's text (a script the step runs,
+  `python -c '…'` reading `os.environ`) isn't seen. What it writes there (a startup file, a directory variable) can move
+  later steps.
+- A CircleCI template where a value may stand (`echo`, `test`, an assignment) is pasted in as text, so a pipeline value
+  holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash. The value itself is in the hash.
+- A `cd` in a script the step runs isn't seen.
+- Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
+  `node -e`, `perl -e`) isn't seen, nor a file one step writes and a later step runs, nor a write to a target cigen
+  can't see (`> "$T"`) that a later command runs. Put such logic in a script file the step names.
+- Some programs on the allow-list run a script a variable or a file names, and cigen doesn't see it: `RUSTC_WRAPPER`,
+  `CARGO_TARGET_<triple>_RUNNER` or `GOFLAGS` set in the step or in `env:`, and a configuration file the step writes
+  (`.cargo/config.toml`, a `Makefile`). The `PATH` check doesn't catch the checkout written another way either
+  (`$HOME/work/<repo>/<repo>`, `/home/runner/./work`, `//`, or a self-hosted runner's `_work` directory).
+- A command that runs something in another directory through its own option (`sudo -D`, PowerShell's
+  `Start-Process -WorkingDirectory`; only `env -C`, `make -C`, `git -C`, `pnpm -C` and `docker run -w` are handled)
+  isn't seen. Declare the files it uses in `inputs`.
+- A `cd` through a symbolic link is followed by name. A `..` after a link in the checkout (`cd link && sh ../check.sh`,
+  or `working-directory: link` and `sh ../check.sh`) makes the job unhashable when it hashes, so it runs every time; a
+  link the job creates itself isn't seen.
 - Image tags (`rust:latest`) are resolved to the digest their registry gives when the job is hashed (see
   [moving image tags](/docs/skipping/#moving-image-tags)). A private image runs its job every time, unless it's pinned
   by digest.

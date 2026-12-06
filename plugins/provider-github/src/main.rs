@@ -17,6 +17,7 @@ mod skip;
 mod steps;
 mod user_steps;
 mod workflow;
+mod working_directory;
 mod yaml;
 
 use workflow::build_workflow_fragments;

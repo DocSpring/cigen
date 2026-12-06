@@ -7,10 +7,17 @@
 //! - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 //! - **Files its steps name**: any word in a step (a run command, an action's inputs) that is a
 //!   path to a file in the project, such as `sh scripts/test.sh` or
-//!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path` or `$/path`)
-//!   brings every file in its directory and what its `action.yml` names, and a `uses:` cigen
-//!   can't place makes the job always run (see `named`). Files other files mention are not
-//!   followed.
+//!   `require('./.github/wait-for-checks.js')`. A word is looked up from the project root and
+//!   from every directory the step may start in: its `working-directory` (GitHub) or
+//!   `working_directory` (a CircleCI run step), GitHub's `defaults.run.working-directory` (the
+//!   job's, its workflow's or the top-level `github:` block's), and each directory a `cd` or
+//!   `pushd` in the step names (each from wherever the step may be by then; see `steps`). The
+//!   workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
+//!   `working_directory` counts as the root. A job with a directory cigen can't place (a
+//!   variable, an expression, a glob, a path outside the project) always runs
+//!   (`crate::skip_flow`). A local action (`uses: ./path` or `$/path`) brings every file in its
+//!   directory and what its `action.yml` names, and a `uses:` cigen can't place makes the job
+//!   always run (see `named`). Files other files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
@@ -21,18 +28,19 @@
 mod images;
 mod named;
 mod packages;
-mod step_files;
+mod paths;
+mod steps;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
+pub(crate) use paths::project_path;
+use paths::words;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
-pub(crate) use step_files::project_path;
-use step_files::words;
 
 /// Toolchain version files, hashed into every job that has them in its project root.
 pub const TOOLCHAIN_PINS: &[&str] = &[
@@ -135,27 +143,31 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.config.sort();
 
+    let submodules: Vec<String> = crate::pathspec::submodule_pins(project_root)?
+        .into_keys()
+        .map(|path| crate::pathspec::slash(&path))
+        .collect();
+    let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
+    walk.job(config, job, &commands)?;
+    // Local actions, and what can't be hashed in them (`named`).
     let mut steps = vec![serde_json::to_value(&job.steps)?];
     for name in &commands {
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
-    let mut named = named::Named::new(
-        project_root,
-        crate::pathspec::submodule_pins(project_root)?
-            .into_keys()
-            .map(|path| crate::pathspec::slash(&path))
-            .collect(),
-    );
+    let mut named = named::Named::new(project_root, submodules);
     for value in &steps {
         named.steps(value)?;
     }
+    // What the walk couldn't place: from the config alone, the job has no skip flow already
+    // (`unplaced_directories`); what only the checkout shows (a `..` after a symbolic link)
+    // makes it unhashable here, so it runs.
     derived.floating.extend(
-        named
-            .unhashable
-            .into_iter()
+        (named.unhashable.into_iter())
+            .chain(walk.unplaced.iter().cloned())
             .map(crate::hashing::floating::FloatingPin::unhashable),
     );
     let mut files = named.files;
+    files.extend(walk.files);
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         if project_root.join(pin).is_file() {
             files.insert((*pin).to_string());
@@ -163,6 +175,17 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.files = files.into_iter().collect();
     Ok(derived)
+}
+
+/// Directories `job_id`'s steps name that cigen can't place (an expression, a variable), so it
+/// can't tell which files they reach: the job must always run.
+pub fn unplaced_directories(config: &CigenConfig, job_id: &str) -> Result<BTreeSet<String>> {
+    let Some(job) = config.jobs.get(job_id) else {
+        return Ok(BTreeSet::new());
+    };
+    let mut walk = steps::Walk::new(None);
+    walk.job(config, job, &commands_used(config, job)?)?;
+    Ok(walk.unplaced)
 }
 
 /// Commands the job's steps use, directly or through other commands. A step uses a command by

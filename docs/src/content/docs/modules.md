@@ -267,7 +267,7 @@ workflows:
           - services: { postgres: '17', redis: '7.4' }
         inputs: ['src/**']
         steps:
-          - run: psql "$DATABASE_URL" -c 'select 1' && redis-cli -u "$REDIS_URL" ping
+          - run: psql -c 'select 1' && sh tools/ping-redis.sh # psql reads PG*, the script REDIS_URL
 ```
 
 | Parameter      | Default        | Meaning                                                                    |
