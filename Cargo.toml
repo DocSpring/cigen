@@ -80,6 +80,13 @@ opt-level = "z"
 
 [profile.dev]
 opt-level = 0
+# Full debug info made each of the ~170 test binaries in tests/ about 190 MB, most of it DWARF. Line tables keep
+# file:line in cigen's own backtraces; dependencies carry none. For a debugger session, build with
+# CARGO_PROFILE_DEV_DEBUG=true.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.test]
 opt-level = 0
