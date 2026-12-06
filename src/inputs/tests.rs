@@ -1,4 +1,5 @@
-use super::{derive, project_path, resolves_action_refs, words};
+use super::paths::words;
+use super::{derive, project_path, resolves_action_refs};
 use crate::schema::{CigenConfig, Job};
 
 #[test]

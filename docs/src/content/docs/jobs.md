@@ -335,6 +335,15 @@ step that must run every time goes in a job of its own with `always_run: true`.
 It means "never skip on an unchanged hash", not "run after a failure", as GitHub's `always()` does. If a job it needs
 fails, the job doesn't run, as without `always_run`.
 
+Under `skip: in_job`, a job it needs that passed before skips its own steps and uploads nothing, so an `always_run`
+job that downloads that job's artifacts (`actions/download-artifact`) finds none on every push after the first, and
+fails. A job that takes a need's artifacts needs [`skip: planner`](/docs/skipping/#the-planner), which runs the job it
+needs with it, as below.
+
+Turning `always_run` off again lets the job skip on a pass recorded at the same hash before it was turned on: its
+hash hasn't changed. If it failed at that hash while `always_run` was on (on something cigen doesn't hash), that older
+pass still counts, as any pass does until its hash changes.
+
 **Under the planner, every job it `needs` runs too, on every push.** A job that runs makes the jobs it needs run, as a
 skipped job leaves nothing behind (see [`after`](#after)), so above, with `skip: planner`, `build` runs on every push
 because `smoke` does. If the job takes nothing from a job it waits for, put that job in its `after` instead of its
@@ -370,7 +379,12 @@ workflows:
 - **GitHub Actions:** each service becomes a service container. `environment` becomes `env`, and `ports`, `volumes`,
   `options` and `credentials` pass through. A container job (like `test` above) reaches the service by its name
   (`postgres`); a job that runs on the runner itself needs `ports`, and reaches it on `localhost`.
-- **CircleCI:** each service becomes an extra Docker image in the job's executor.
+- **CircleCI:** each service becomes an extra Docker image in the job's executor, with its `credentials` as the
+  image's `auth`.
+
+`credentials` (`{ username, password }`, for an image in a private registry) are checked as the
+[`services` module](/docs/modules/#the-services-module) checks them: only those two keys, and a password that names a
+secret, `${{ secrets.NAME }}` on GitHub Actions or `$NAME` on CircleCI, never the password itself.
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
 

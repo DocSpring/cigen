@@ -20,7 +20,7 @@ pub(super) fn report(plugin_id: &str, diagnostics: &[Diagnostic]) -> Result<()> 
         } else if collecting {
             errors.push(provider_error(plugin_id, diag));
         } else {
-            eprintln!("{text}");
+            crate::report::line(&text);
             errors.push(provider_error(plugin_id, diag));
         }
     }

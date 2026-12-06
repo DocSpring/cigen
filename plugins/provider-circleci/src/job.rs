@@ -75,6 +75,12 @@ pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Re
                         Value::Mapping(env.clone()),
                     );
                 }
+                if let Some(credentials) = &definition.credentials {
+                    service_map.insert(
+                        Value::String("auth".into()),
+                        Value::Mapping(credentials.clone()),
+                    );
+                }
                 docker_entries.push(Value::Mapping(service_map));
             } else {
                 bail!(

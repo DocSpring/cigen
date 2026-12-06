@@ -7,4 +7,5 @@
 
 ### Config
 
-- `cigen validate` refuses `always_run` on a step or on a job without `inputs` (`misplaced_always_run`).
+- `cigen validate` refuses `always_run` on a step or on a job without `inputs` (`misplaced_always_run`), and a list of
+  branches, which isn't built yet.

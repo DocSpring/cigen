@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::module_use::ModuleUse;
 use super::step::{Artifact, Step};
@@ -117,6 +117,12 @@ pub struct Job {
     /// Digest of the job's module expansions (set when modules are expanded for generation)
     #[serde(skip)]
     pub modules_digest: Option<String>,
+
+    /// The indices of the `steps` its modules added (set when modules are expanded for
+    /// generation). Their text is cigen's own, with parameters checked as
+    /// plain values, so the strict shell grammar doesn't read them (`crate::inputs::steps`).
+    #[serde(skip)]
+    pub module_steps: BTreeSet<usize>,
 
     /// The entry of a cigen `matrix:` instance (empty otherwise), which its generated hash step
     /// passes to `cigen hash --matrix`

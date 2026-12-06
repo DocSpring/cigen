@@ -102,7 +102,9 @@ what GitHub would do with it.
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
   in `5432:5432`, else the next free port from 32768, as Docker picks), so a step that finds a service by them sees
   what it would on a runner.
-- **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
+- **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters, matched as GitHub
+  documents them by `crates/filterpattern` (in order, a `!` pattern excluding what an earlier one matched; no `!` in
+  `branches-ignore`). Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
   and whose branch filters match its base branch, as a pull request's do. `Event::PullRequestTarget` runs as GitHub
   has run `pull_request_target` since 8 December 2025
@@ -245,8 +247,8 @@ mockci fails instead of guessing, so a test can't pass because something was sil
   commit) other than a composite one whose steps are `run` steps with `shell:` (and `name`, `env`) or other local
   actions: inputs, `if:` and expressions other than `${{ github.action_path }}` are refused
   (`crates/mockci/src/local_action.rs`);
-- running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
-  branch patterns and glob cache paths, which it doesn't model yet.
+- running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, a negated
+  pattern in `branches-ignore` and glob cache paths, which it doesn't model yet.
 
 ## CircleCI mode
 

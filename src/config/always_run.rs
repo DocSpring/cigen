@@ -23,7 +23,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 )
                 .at(&["workflows", workflow, "jobs", id, "steps", &index, "always_run"])
                 .suggest(format!(
-                    "Move the step into a job of its own with `always_run: true`, and list that job in `{id}`'s `needs` (or `after`, if `{id}` uses nothing it makes)."
+                    "Move the step into a job of its own with `always_run: true`. A step that runs after `{id}`'s others goes in a job that needs `{id}`; one that must run first goes in a job `{id}` needs (or has in its `after`, if `{id}` uses nothing it makes)."
                 )),
             );
         }

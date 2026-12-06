@@ -110,7 +110,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         hasher.update([0u8]);
         hasher.update(workflow.as_bytes());
         hasher.update([0u8]);
-        hasher.update(hashed_json(job)?.as_bytes());
+        // A services module's registry login stays out (see `services::hashed_job`), and so
+        // does `always_run` (see `hashed_json`).
+        let hashed = crate::modules::services::hashed_job(job);
+        hasher.update(hashed_json(hashed.as_ref())?.as_bytes());
 
         // The workflow's settings (environment, provider blocks) can change what the job does.
         // Its `runs_on` goes only into the jobs that run on it, below: a job that names its own

@@ -2,7 +2,7 @@
 //! from them.
 
 use anyhow::{Context, Result, bail};
-use globset::GlobBuilder;
+use cigen_filterpattern::Patterns;
 use serde_yaml::Value as Yaml;
 
 #[derive(Debug, Clone)]
@@ -150,10 +150,10 @@ impl Event {
             }
         };
         if let Some(patterns) = filters.get("branches") {
-            return any_match(patterns, branch);
+            return any_match(patterns, branch, false);
         }
         if let Some(patterns) = filters.get("branches-ignore") {
-            return Ok(!any_match(patterns, branch)?);
+            return Ok(!any_match(patterns, branch, true)?);
         }
         // A push filter that names only tags never runs for a branch push.
         Ok(!(matches!(self, Event::Push { .. })
@@ -161,22 +161,20 @@ impl Event {
     }
 }
 
-/// GitHub's branch filter globs: `*` stops at `/`, `**` doesn't.
-fn any_match(patterns: &Yaml, branch: &str) -> Result<bool> {
+/// Whether GitHub's branch filter patterns select `branch`: in order, the last that matches
+/// decides (`cigen_filterpattern`). In `branches-ignore`, mockci models no `!` pattern.
+fn any_match(patterns: &Yaml, branch: &str, ignore: bool) -> Result<bool> {
     let Yaml::Sequence(patterns) = patterns else {
         bail!("branch filters must be a list");
     };
-    for pattern in patterns {
-        let pattern = pattern.as_str().context("branch filters must be strings")?;
-        if pattern.starts_with('!') {
-            bail!("mockci doesn't support negated branch patterns yet: `{pattern}`");
-        }
-        let glob = GlobBuilder::new(pattern).literal_separator(true).build()?;
-        if glob.compile_matcher().is_match(branch) {
-            return Ok(true);
-        }
+    let patterns = patterns
+        .iter()
+        .map(|pattern| pattern.as_str().context("branch filters must be strings"))
+        .collect::<Result<Vec<_>>>()?;
+    if ignore && let Some(pattern) = patterns.iter().find(|p| p.starts_with('!')) {
+        bail!("mockci doesn't model a negative pattern in `branches-ignore`: `{pattern}`");
     }
-    Ok(false)
+    Ok(Patterns::parse(patterns)?.is_match(branch))
 }
 
 #[cfg(test)]
@@ -201,6 +199,20 @@ mod tests {
         assert!(push("release/1").triggers(&on).unwrap());
         assert!(!push("release/1/x").triggers(&on).unwrap());
         assert!(!push("feature").triggers(&on).unwrap());
+    }
+
+    #[test]
+    fn negative_branch_patterns_follow_githubs_order() {
+        let ordered =
+            on("push:\n  branches: ['release/**', '!release/old/**', release/old/keep]\n");
+        assert!(push("release/new/1").triggers(&ordered).unwrap());
+        assert!(!push("release/old/1").triggers(&ordered).unwrap());
+        assert!(push("release/old/keep").triggers(&ordered).unwrap());
+        let ignore = on("push:\n  branches-ignore: ['!main']\n");
+        let error = push("main").triggers(&ignore).unwrap_err().to_string();
+        assert!(error.contains("branches-ignore"), "{error}");
+        let only_negative = on("push:\n  branches: ['!main']\n");
+        assert!(push("main").triggers(&only_negative).is_err());
     }
 
     #[test]

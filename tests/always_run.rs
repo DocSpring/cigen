@@ -195,3 +195,20 @@ fn validate_refuses_it_on_a_step_and_on_a_job_without_inputs() {
         "{error}"
     );
 }
+
+#[test]
+fn a_branch_list_isnt_built_yet() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      \
+         deploy:\n        always_run: [main]\n        inputs: ['src/**']\n        steps:\n          \
+         - run: echo deploy\n",
+    );
+    let error = repo.try_generate().unwrap_err();
+    assert!(
+        error.contains("jobs.deploy.always_run")
+            && error.contains("a list of branches isn't built yet"),
+        "{error}"
+    );
+}
