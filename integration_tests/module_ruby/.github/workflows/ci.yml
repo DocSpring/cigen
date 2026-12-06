@@ -38,7 +38,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/api
-        key: job-skip-${{ runner.os }}-api-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-api-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -96,7 +96,7 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/api
-        key: job-skip-${{ runner.os }}-api-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-api-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   test:
     runs-on: ubuntu-latest
@@ -128,7 +128,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/test
-        key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -183,5 +183,5 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/test
-        key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
