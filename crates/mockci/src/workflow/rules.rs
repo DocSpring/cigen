@@ -48,9 +48,27 @@ pub(super) const STEP_KEYS: &[&str] = &[
     "background",
 ];
 
+/// A job's `runs-on`: one label, or the list of labels a self-hosted runner must all have.
+pub(super) fn runner_labels(value: &Yaml) -> Result<Vec<String>> {
+    let labels = match value {
+        Yaml::Sequence(labels) => labels
+            .iter()
+            .map(|label| scalar(label).context("in `runs-on`"))
+            .collect::<Result<Vec<_>>>()?,
+        label => vec![scalar(label).context("in `runs-on`")?],
+    };
+    if labels.is_empty() {
+        bail!("`runs-on` names no runner label");
+    }
+    for label in &labels {
+        check_runner_label(label)?;
+    }
+    Ok(labels)
+}
+
 /// GitHub-hosted, larger and third-party runner labels never contain `:` or `/`; a value
 /// that does is a container image put in the wrong place.
-pub(super) fn check_runner_label(label: &str) -> Result<()> {
+fn check_runner_label(label: &str) -> Result<()> {
     if label.starts_with("${{") {
         return Ok(());
     }

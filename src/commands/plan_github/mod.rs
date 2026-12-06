@@ -14,6 +14,7 @@
 //! whose output is missing runs.
 
 mod decide;
+mod linux_only;
 mod outputs;
 mod store;
 
@@ -176,6 +177,13 @@ fn hashes(
         .collect();
     if let Some(name) = entries.keys().next() {
         bail!("`--github-matrix {name}=...` names no `--github-job`");
+    }
+    if let Some(reason) = linux_only::refusal(base_dir) {
+        println!("::warning title=cigen plan::{reason}");
+        return Ok(jobs
+            .into_iter()
+            .map(|(name, _, _)| (format!("hash_{name}"), super::unplanned::value(None)))
+            .collect());
     }
     let runs_on = cigen::hashing::PipelineValues::default().with_runs_on(runs_on)?;
     let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(

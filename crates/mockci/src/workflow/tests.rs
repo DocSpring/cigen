@@ -23,6 +23,22 @@ fn rejects_a_container_image_as_a_runner() {
 }
 
 #[test]
+fn runs_on_takes_one_label_or_a_list() {
+    let workflow = parse(MINIMAL).unwrap();
+    assert_eq!(workflow.jobs["a"].runs_on, ["ubuntu-latest"]);
+    let text = MINIMAL.replace("ubuntu-latest", "[self-hosted, linux]");
+    let job = &parse(&text).unwrap().jobs["a"];
+    assert_eq!(job.runs_on, ["self-hosted", "linux"]);
+    assert_eq!(job.runner_os(), "Linux");
+    let text = MINIMAL.replace("ubuntu-latest", "[self-hosted, Windows]");
+    assert_eq!(parse(&text).unwrap().jobs["a"].runner_os(), "Windows");
+    for bad in ["[]", "[self-hosted, 'ubuntu:24.04']"] {
+        let text = MINIMAL.replace("ubuntu-latest", bad);
+        assert!(parse(&text).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn checks_timeout_minutes() {
     for (value, accepted) in [
         ("30", true),

@@ -13,6 +13,7 @@ pub mod json;
 mod module_use;
 mod pass_store;
 pub mod placement;
+mod planner;
 mod platform;
 mod runner_os;
 mod runs_on_value;
@@ -31,6 +32,7 @@ pub use install::CigenInstall;
 pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
 pub use pass_store::PassStoreConfig;
+pub use planner::{DEFAULT_PLANNER_RUNNER, PlannerConfig, RunnerLabels};
 pub use platform::{
     Arch, Platform, STATED_PLATFORMS, build_platform, can_run_build, parse_stated, with_stated,
 };
