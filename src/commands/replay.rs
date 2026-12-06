@@ -46,9 +46,10 @@ pub struct ReplayArgs {
     #[arg(long)]
     pub no_resolve: bool,
 
-    /// Treat image tags (`rust:latest`, `postgres:17`) as never changing, for an upper bound. By
-    /// default a job that runs in or beside an image by tag counts as running on every commit: no
-    /// registry keeps a tag's past digests, so replay can't know when it moved. Overstates skips
+    /// Treat image tags (`rust:latest`, `postgres:17`) and actions by tag or branch
+    /// (`actions/setup-node@v4`) as never changing, for an upper bound. By default a job with one
+    /// counts as running on every commit: no registry or server keeps where a tag pointed, so
+    /// replay can't know when it moved. Overstates skips
     #[arg(long)]
     pub assume_fixed_images: bool,
 

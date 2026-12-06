@@ -48,6 +48,9 @@ passes.
 - **A skip must never depend on parsing shell fully.** Check the raw text first, place only what a small strict
   grammar accepts, and make everything else always run. Six review rounds on #126 found a shell tokenizer's holes one
   by one, each a false skip.
+- **Changelog entries go in `changelog.d/`, never in CHANGELOG.md.** A PR that changes behaviour adds one fragment file
+  named after its branch ([changelog.d/README.md](changelog.d/README.md)); CI fails an `## Unreleased` section. A
+  release assembles the fragments, so PRs no longer conflict over the same lines.
 - **No tests may depend on `docspring/`.** It's a gitignored symlink to a private repository that only exists on one
   machine.
 
@@ -60,7 +63,7 @@ passes.
 
 Formatting is never a CI check: the commit hook formats staged files (rustfmt for Rust, prettier for YAML and
 Markdown, biome through ultracite for JS, JSON and CSS), fixes their typos (`typos -w`) and stages the result. CI's
-`lint` job checks spelling (typos) and workflows (actionlint); the docs build checks the site's links offline
+`lint` job checks spelling (typos), workflows (actionlint) and changelog fragments (`scripts/changelog check`); the docs build checks the site's links offline
 (lychee). `scripts/tool` pins typos, actionlint and lychee, so the hook and CI run the same versions. biome and
 prettier stay until the JS lint and format move to oxlint and oxfmt.
 
@@ -133,7 +136,9 @@ cigen's skipping: describe its ideas, never copy its code or config.
 1. Update the version in `Cargo.toml`, `plugins/provider-circleci/Cargo.toml` and `plugins/provider-github/Cargo.toml`.
 2. Run `cargo update -p cigen`, then `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures`: generated install steps
    pin the version, so fixture workflows with skip jobs change.
-3. Commit the version bump and release notes.
+3. Run `sh scripts/changelog preview` to read the release notes, then `sh scripts/changelog assemble X.Y.Z`: it writes
+   the fragments in `changelog.d/` into CHANGELOG.md as `## X.Y.Z` and deletes them, leaving earlier releases
+   unchanged. Commit the version bump and release notes.
 4. Tag with `git tag vX.Y.Z` and push the tag, or run `.github/workflows/release.yml` manually. The workflow builds
    macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`.
 5. If `docker/ci-runner/Dockerfile` depends on the version, rebuild and push it with `scripts/build-ci-runner.sh`.

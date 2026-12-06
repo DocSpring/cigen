@@ -117,3 +117,35 @@ fn a_matrix_job_with_an_image_tag_counts_each_entry_as_always_running_once() {
     assert_eq!(counts(&report, "test"), (6, 0), "{report}");
     assert_eq!(report["jobs"]["test"]["always_runs"], true, "{report}");
 }
+
+/// An action by tag or branch counts as an image tag does: no server keeps where a ref pointed.
+/// One pinned to a commit skips as usual.
+#[test]
+fn a_job_with_an_action_by_tag_runs_on_every_commit_unless_assumed_fixed() {
+    let config = |uses: &str| {
+        format!(
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: ubuntu-latest\n        \
+             inputs: ['src/**']\n        steps:\n          - uses: {uses}\n          - run: echo tested\n"
+        )
+    };
+    let repo = history_of(&config("acme/setup-thing@v1"));
+    let lower = report(repo.path(), &["--last", "3"], &[]);
+    assert_eq!(counts(&lower, "test"), (3, 0), "{lower}");
+    assert_eq!(lower["jobs"]["test"]["always_runs"], true, "{lower}");
+    let text = notes(&lower);
+    assert!(
+        text.contains("test use actions by tag or branch (acme/setup-thing@v1)"),
+        "{text}"
+    );
+
+    let upper = report(repo.path(), &["--last", "3", "--assume-fixed-images"], &[]);
+    assert_eq!(counts(&upper, "test"), (1, 2), "{upper}");
+    assert!(
+        notes(&upper).contains("image tags and action refs of test (acme/setup-thing@v1)"),
+        "{upper}"
+    );
+
+    let pinned = history_of(&config(&format!("acme/setup-thing@{}", "1".repeat(40))));
+    let pinned = report(pinned.path(), &["--last", "3"], &[]);
+    assert_eq!(counts(&pinned, "test"), (1, 2), "{pinned}");
+}

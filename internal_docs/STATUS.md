@@ -360,7 +360,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     `playwright.config.*` and the lockfile to the job's inputs. `chrome` and `msedge` install the vendor's current
     stable globally, and apt's package versions aren't pinned: neither is in the hash.
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
-    targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). It adds
+    targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). The install
+    step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
+    partial toolchain on the runner image), it uninstalls the toolchain, installs it once more, and fails clearly if
+    that fails too. It adds
     every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
     `.cargo/config.toml` in `path` and each directory above it, and the same files at any depth under `path` (a nested
     workspace such as a fuzz crate reads its own), to the job's inputs. A floating toolchain (the default `stable`
@@ -578,7 +581,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   each holding `cigen` and both providers (`.exe` on Windows, where protoc comes from its pinned win64 archive) with
   a `.sha256` beside it, installs each native build with `install.sh` (under Git Bash on Windows) and generates a
   fixture with it, then publishes a release whose notes are the version's
-  section of `CHANGELOG.md`, and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
+  section of `CHANGELOG.md` (which `sh scripts/changelog assemble` writes from the fragments in `changelog.d/`;
+  the `lint` job's `scripts/changelog check` refuses an `## Unreleased` section and a malformed fragment), and pushes `docspringcom/cigen` images. A manual run builds and checks the archives
   only. `install.sh` (POSIX sh) installs the latest release or a given version into `~/.local/bin` after checking
   the SHA-256; on Windows (`uname -s` of `MINGW*`, `MSYS*` or `CYGWIN*`) it takes the architecture from `uname -s`
   (`-ARM64` at the end is Arm; Git Bash runs as x64 there) and installs the `.exe` files (32-bit `MINGW32*` is refused). The docs site serves
@@ -1144,10 +1148,22 @@ What the code does today, checked against the code in December 2026. Where cigen
     [run 47463732213](https://github.com/DocSpring/cigen/actions/runs/47463732213)). A whole boolean or number value now
     keeps its YAML type at exactly those keys, and stays text everywhere else (`env`, `name`, `runs-on`), as GitHub
     reads them (`tests/matrix_typed_values.rs`).
-39. An action from another repository is hashed by its name (`actions/setup-node@v4`), not by the code its ref points
-    at. A moving ref (a branch such as `@main`, or a tag such as `@v4` that's moved to each release) can start running
-    new code while the job's hash stays the same, so the job keeps skipping. Pin actions to a full commit SHA to make an
-    upgrade change the hash.
+39. An action from another repository by tag or branch (`actions/setup-node@v4`, `@main`) is now hashed by the commit
+    the ref points to when the job is hashed (`src/hashing/floating/action.rs`: one git protocol v2 `ls-refs` request
+    per distinct ref, to `GITHUB_SERVER_URL`, and to github.com only when that server, asked without a token, has no
+    such repository (404; GitHub answers 401 there, so a GitHub Connect action never resolves), 2 s each and 10 s of
+    request time in all, answers capped at 1 MB, with `CIGEN_ACTIONS_TOKEN` for private repositories, sent to the first
+    server only; a ref that can't be resolved, or names both a tag and a branch, hashes a value used once, and the job
+    runs). A plan hands each job the commits it hashed (`action_refs_<job>`, `CIGEN_ACTION_REFS`), and
+    a step's `uses: docker://image:tag` resolves like an image tag (`tests/action_refs.rs`). What's left: the `uses:` a
+    remote composite action makes in turn are hashed by name only (cigen sees the action's own commit, not what its
+    `action.yml` reaches), so a nested action by tag that moves doesn't rerun the job. Reusable workflows
+    (`jobs.<id>.uses`) aren't resolved; their callers always run. The runner downloads an action at job start, after the
+    plan, so a planned job's hash step asks again: a ref that moved since the plan, or that can't be checked, makes the
+    job record no pass (`cigen check-toolchains` reads `actions_moved` from the hash step's file), and it runs again.
+    Only a ref that moves away and back between job start and the hash step (or, without the planner, moves in those
+    seconds) can still record a pass for code its hash doesn't cover; pin by commit SHA to close it. Replay can't know
+    where a ref pointed in the past, so it counts such jobs as running on every commit unless `--assume-fixed-images`.
 40. Resolved (PR #190): background steps and parallel step groups weren't run end to end, so the `wait-all:` before
     the record step was checked only in generated YAML. mockci now simulates them, and
     `tests/github_background_steps.rs` runs generated jobs with background steps in both skip modes: a named wait
@@ -1191,8 +1207,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
     needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
 44. A local Docker action is hashed by its files, not by the image they name: a Dockerfile `FROM` without a digest, or
-    `image: docker://x:tag`, can start running a new image with no change to the hash, as a moving ref can for a remote
-    action (39). Pin the image by digest to make an upgrade change the hash.
+    `image: docker://x:tag` in its `action.yml`, can start running a new image with no change to the hash. Pin the
+    image by digest to make an upgrade change the hash. (A step's own `uses: docker://x:tag` resolves its tag, as an
+    image tag does; see 39.)
 45. Resolved (PR #133): cigen's own CI missed inputs its jobs read, so each of these would have skipped with the file
     changed. `clippy` (`--all-targets`) didn't hash the tests or `.clippy.toml`. `test` didn't hash what `include_str!`
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
