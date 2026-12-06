@@ -113,7 +113,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   all), jobs with a run on a Windows runner or on a runner cigen can't resolve and whose job doesn't state
   `runner_platform` (`src/planning/os.rs`; `runner_platform` fills in the runs `cigen::schema::runner_platforms` can't
   resolve, through `cigen::schema::with_stated`, for the planner, `cigen_install` and replay alike; checked in
-  `src/schema/github_runner.rs`, where a container job may state only Linux; what the runner resolved to is hashed,
+  `src/schema/github_runner.rs`, where a container job may state only Linux; a container job on an expression runner
+  counts as unresolved, since cigen can't tell its architecture, so it may state one; what the runner resolved to is
+  hashed,
   `--runs-on` from `${{ toJSON(expr) }}` in the planner's and each job's hash step (`src/hashing/runs_on.rs`,
   `plugins/provider-github/src/runs_on.rs`, keyed by config id, or by generated name for a cigen `matrix:` instance,
   `Job::matrix_instance`), a runner reading other contexts than `github`, `vars` and `inputs` leaves the job out

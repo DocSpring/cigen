@@ -7,6 +7,7 @@ mod support;
 use cigen_mockci::{Outcome, RunReport};
 use serde_yaml::Value;
 use support::fixture_repo::FixtureRepo;
+use support::plan_reasons::reason_of;
 use support::planner::{green, run};
 use support::skip::{WORKFLOW, push, simulator};
 use support::validate::validate;
@@ -234,4 +235,54 @@ fn an_expression_runs_on_with_a_stated_platform_reruns_when_it_moves() {
             .any(|(_, _, message)| message.contains("cigen can tell")),
         "{errors:?}"
     );
+}
+
+/// A container job taking an expression `runs_on` runs its image on whatever runner the
+/// expression picks: Linux, but on an architecture cigen can't tell. With `runner_platform`, its
+/// hash covers what the expression resolves to, so a move from x64 to arm64 reruns it. Without,
+/// the planner leaves it out, as it does a job's own expression `runs-on` (it checks its own pass,
+/// under STATUS known problem 46). A job's own `github: { container }` under an expression
+/// `runs-on` may state its platform too.
+#[test]
+fn a_container_job_on_an_expression_runner_never_reuses_another_archs_pass() {
+    let expression = "${{ vars.RUNNER || 'ubuntu-latest' }}";
+    let boxed = |stated: &str| {
+        format!(
+            "provider: github\nworkflows:\n  ci:\n    skip: planner\n    runs_on: \"{expression}\"\n    \
+             jobs:\n      boxed:\n        image: rust:latest\n{stated}        inputs: ['src/**']\n        \
+             steps:\n          - run: echo boxed\n"
+        )
+    };
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &boxed("        runner_platform: linux\n"),
+    )
+    .write("src/lib.txt", "x\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    green(&run(&mut sim, &push(&sha)));
+    let again = run(&mut sim, &push(&sha));
+    green(&again);
+    assert_eq!(again.job("boxed").result, Outcome::Skipped, "{again}");
+    sim.var("RUNNER", "ubuntu-24.04-arm");
+    let moved = run(&mut sim, &push(&sha));
+    green(&moved);
+    assert_eq!(moved.job("boxed").result, Outcome::Success, "{moved}");
+
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &boxed(""))
+        .write("src/lib.txt", "x\n")
+        .generate();
+    let (verdict, reason) = reason_of(&repo, "boxed");
+    assert_eq!(verdict, "runs", "{reason}");
+    assert!(reason.contains("runner_platform"), "{reason}");
+
+    let own = "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      boxed:\n        \
+               runner_platform: linux\n        inputs: ['src/**']\n        github:\n          \
+               runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}\n          container:\n            \
+               image: rust:latest\n        steps:\n          - run: echo boxed\n";
+    let (ok, errors) = validate(own);
+    assert!(ok, "{errors:?}");
 }

@@ -146,8 +146,8 @@ keep such a runner to one architecture.
 
 The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
 record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an
-architecture). A `runner_platform` on a job whose runner cigen can already tell, or in a config without GitHub, is an
-error.
+architecture); on an expression runner, cigen can't tell its architecture, so it states its platform too. A
+`runner_platform` on a job whose runner cigen can already tell, or in a config without GitHub, is an error.
 
 For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
 its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be
@@ -205,7 +205,8 @@ so a macOS or Windows `runs_on` that a container job takes is a config error (`i
 looks like a container image, or one in a config without the GitHub provider. With CircleCI as well, its jobs run as if
 `runs_on` weren't there, with a `circleci_runs_on` warning.
 
-A `runs_on` can be an expression, like a job's own `runs-on` above: each job that takes it states its platform with
+A `runs_on` can be an expression, like a job's own `runs-on` above: each job that takes it, a container job included,
+states its platform with
 `runner_platform`, and cigen treats it as it would that job's own expression.
 
 ## `needs`

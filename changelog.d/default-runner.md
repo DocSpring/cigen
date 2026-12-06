@@ -7,4 +7,9 @@
   Setting it at all reruns those jobs once, even to `ubuntu-latest`. A `runs_on` that looks like a container image,
   a macOS or Windows one that a container job takes (GitHub runs containers only on Linux), or one in a config
   without the GitHub provider is a config error (`invalid_workflow_runner`). On CircleCI it does nothing, with a
-  `circleci_runs_on` warning.
+  `circleci_runs_on` warning. A `runs_on` can be an expression: each job that takes it states its platform with
+  `runner_platform`, as a job does for its own expression `runs-on`.
+- A container job whose runner is an expression (its own `runs-on`, or a workflow `runs_on`) may state
+  `runner_platform`. Before, cigen took it as Linux on any architecture: it refused a stated platform, and the planner
+  planned the job without hashing what the runner resolved to, so a move from an x64 runner to an arm64 one skipped it.
+  Now, without `runner_platform`, the planner leaves it out, as it does any job on a runner it can't resolve.
