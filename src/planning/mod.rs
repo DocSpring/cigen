@@ -146,11 +146,13 @@ pub fn unplanned_reason(
 }
 
 /// Whether a job whose own `if` decides for itself (`own`) is planned all the same: it calls
-/// `always()` or `cancelled()` but not `failure()`, and downloads artifacts. Left out, it would
+/// `always()` or `!cancelled()`, so it runs when everything it needs passed (never a `failure()`
+/// or a bare `cancelled()`, which can't pass on a green run, so would never record and would run
+/// the jobs it needs on every push), and downloads artifacts. Left out, it would
 /// run while the plan skipped a job it downloads from, which then uploads nothing (#240).
 /// Planned, the plan runs those jobs whenever it runs, and it keeps its own `if`.
 pub fn planned_despite_status(own: &str, job: &JobDefinition) -> bool {
-    !condition::calls_failure(own) && downloads_artifacts(job)
+    condition::runs_when_needs_pass(own) && downloads_artifacts(job)
 }
 
 /// Whether the job has an `actions/download-artifact` step. A download in a script

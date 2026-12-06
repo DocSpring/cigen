@@ -104,11 +104,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen validate` warn with each job's reason (`src/planning/warnings.rs`). It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
   its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor), except a downloader
-  (`actions/download-artifact`) whose `if:` calls `always()` or `cancelled()` but not `failure()`
+  (`actions/download-artifact`) whose `if:` calls `always()` or `!cancelled()`, never `failure()` or a bare `cancelled()`
   (`planned_despite_status`, issue #240): it's planned, its `if:` becomes its own `&& plan != 'skip'`, so the plan's
   closure runs the jobs it downloads from whenever it runs, and the gate records its pass only when every job it
-  waits for, directly or not, passed or was skipped (`Planning::needs_passed`), never on a failed or cancelled
-  producer's output. A `success()` in a
+  waits for, directly or not, passed in that run (`Planning::needs_passed`; a need skipped by its own `if:` or after a
+  failure blocks it, and a plan skip can't occur, as the closure runs them all), never on a failed, cancelled or
+  missing producer's output. The one need that may be skipped runs only on failure or cancel (`if:` of nothing but
+  `failure()` and `cancelled()`, `runs_only_on_failure_or_cancel`): it skips on every green run. A downloader whose
+  `if:` can't be true on a green run (`failure()`, a bare `cancelled()`: `runs_when_needs_pass`) stays out, as it would
+  never record and its producers would run on every push. In the job, a job whose `if:` decides for itself records only
+  when every direct need succeeded (`SkipFlow::record_only_when_needs_succeeded`), and never when another such job is
+  among the jobs it waits for (`SkipFlow::never_record`), since `needs` shows only direct needs' results. Under the
+  planner, a left-out `always()` job whose needs the plan skipped records nothing in the job either (a plan skip reads
+  as `skipped`): it loses its in-job skip, never a false one. A `success()` in a
   planned or guarded job's `if:` is replaced by the planner-aware need clauses, since GitHub's is false when the plan
   skipped a need. Each instance of a
   cigen `matrix:` job is planned on its own (`--github-matrix <name>=<entry>` passes its entry). The planner and each
@@ -1231,6 +1239,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
     fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
     each input group in a copy of the repository and checks the job's hash changes.
+46. A planned downloader that reaches the job it downloads from only through `after:` can run while the plan skips that
+    job: the planner's closure leaves `after` edges out, so the download finds nothing. cigen doesn't warn. Name the job
+    in `needs` instead.
 
 ## Next
 

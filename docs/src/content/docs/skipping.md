@@ -352,16 +352,19 @@ pass; `if: contains(needs.*.result, 'failure')` reacts only to the jobs it needs
 own check, which a job the plan skipped would fail, so cigen replaces it with the planner's checks on the jobs it
 needs, and plans the job like any other.
 
-A job that downloads artifacts (`actions/download-artifact`) and whose `if:` calls `always()` or `cancelled()`, but not
-`failure()`, is the exception: a report that runs `if: ${{ !cancelled() }}` to show what its needs did would find
+A job that downloads artifacts (`actions/download-artifact`) and whose `if:` calls `always()` or `!cancelled()`, but
+not `failure()` or a bare `cancelled()`, is the exception: a report that runs `if: ${{ !cancelled() }}` to show what its needs did would find
 nothing to download from a job the plan skipped. The planner plans it instead, so it runs the jobs it downloads from
 whenever it runs, and it skips only when they all skip too. It keeps its own `if:` (the generated one is
 `(!cancelled()) && <the plan says run>`), so it still runs when a job it needs failed, and then records no pass: it
 passed on a broken job's output, so the next run, with the same inputs, runs it and that job again. The same goes for
-a cancelled run. Without `inputs` (or with another reason the planner leaves a job out) it can't be planned, so it runs
-on every commit, and so does every job it needs; `cigen generate` warns. A `failure()` job that downloads artifacts
-stays out of the plan, and `cigen generate` warns if it downloads from a job the plan may skip: let its downloads
-tolerate a missing artifact.
+a cancelled run, and for a job it needs that was skipped by its own `if:`: it records a pass only when every job it
+waits for, directly or not, passed in that run. A job that runs only when something failed or was cancelled (an `if:`
+of nothing but `failure()` and `cancelled()`) is the one need that may be skipped, as it is on every green run. Without
+`inputs` (or with another reason the planner leaves a job out) it can't be planned, so it runs on every commit, and so
+does every job it needs; `cigen generate` warns. A job that downloads artifacts and runs only when something failed or
+was cancelled (`failure()`, or `cancelled()` without `!`) can't pass on a green run, so it stays out of the plan, and
+`cigen generate` warns if it downloads from a job the plan may skip: let its downloads tolerate a missing artifact.
 
 #### Checkout options
 
@@ -598,6 +601,8 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A job whose `if:` runs it whatever its needs did (`always()`, `!cancelled()`, `failure()`) records no pass when a
   job it needs failed, was cancelled or was skipped after a failure: it passed on a broken job's output, so the next
   run does its work again. A `failure()` job that recorded would skip its steps the next time the same failure came.
+  A job checks only its direct needs' results, so when another job whose `if:` decides for itself is among the jobs it
+  waits for (and could have succeeded after a failure behind it), it never records its pass in the job.
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
 - A pass expires after 7 days without use.

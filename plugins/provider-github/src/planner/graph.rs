@@ -81,8 +81,10 @@ impl<'a> Planning<'a> {
     /// What else job `name` needs before the gate records its pass. A planned job whose own `if`
     /// decides for itself (a downloader with `!cancelled()` or `always()`) can succeed while a job
     /// it needs failed or was cancelled: it then passed on a broken job's output, and records
-    /// nothing. Every job it waits for, directly or not, must have passed or been skipped (by
-    /// the plan, or because a job it needs didn't pass, which that job's clause catches).
+    /// nothing. Every job it waits for, directly or not, must have passed: a need that was
+    /// skipped, by its own `if` or after a failure upstream, produced no artifacts. A plan skip
+    /// can't stand in for a pass: the plan runs every job a running job needs. The exception is a
+    /// job that runs only when something failed or was cancelled, which skips on a green run.
     pub(crate) fn needs_passed(&self, name: &str) -> Option<String> {
         let job = self.planned.get(name)?;
         let own = condition::configured_condition(job).ok().flatten()?;
@@ -94,17 +96,27 @@ impl<'a> Planning<'a> {
             .into_iter()
             .map(|need| {
                 if self.is_planned(need) {
-                    format!(
-                        "(needs.{need}.result == 'skipped' || needs.{need}.outputs.{PASSED} == 'true')"
-                    )
-                } else {
+                    format!("needs.{need}.outputs.{PASSED} == 'true'")
+                } else if self.runs_only_on_failure_or_cancel(need) {
+                    // A `failure()` job skips on every green run, so skipped is fine: what it
+                    // waits for is among this job's needs, which must pass.
                     format!(
                         "(needs.{need}.result == 'success' || needs.{need}.result == 'skipped')"
                     )
+                } else {
+                    format!("needs.{need}.result == 'success'")
                 }
             })
             .collect();
         (!clauses.is_empty()).then(|| clauses.join(" && "))
+    }
+
+    fn runs_only_on_failure_or_cancel(&self, id: &str) -> bool {
+        self.jobs
+            .iter()
+            .filter(|job| job.id == id)
+            .filter_map(|job| condition::configured_condition(job).ok().flatten())
+            .any(|own| cigen::planning::condition::runs_only_on_failure_or_cancel(&own))
     }
 
     pub(crate) fn is_planned(&self, id: &str) -> bool {

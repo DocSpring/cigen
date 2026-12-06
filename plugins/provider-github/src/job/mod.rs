@@ -21,6 +21,7 @@ mod cigen_steps;
 mod container;
 mod install;
 use caller::reusable_caller;
+use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
@@ -42,6 +43,7 @@ pub(crate) fn build_jobs_mapping(
         let rendered = render_job(
             job,
             context,
+            jobs,
             cigen_from(job, jobs, install_job),
             planning.as_ref(),
         )?;
@@ -56,11 +58,12 @@ pub(crate) fn build_jobs_mapping(
     Ok(mapping)
 }
 
-/// Renders `job`. `cigen_from` is the install job it takes cigen from and waits for
-/// (`cigen_from()`), if any.
+/// Renders `job`, one of the workflow's `jobs`. `cigen_from` is the install job it takes cigen
+/// from and waits for (`cigen_from()`), if any.
 pub(crate) fn render_job(
     job: &JobDefinition,
     context: &Context,
+    jobs: &[JobDefinition],
     cigen_from: Option<&str>,
     planning: Option<&Planning>,
 ) -> anyhow::Result<Mapping> {
@@ -156,10 +159,20 @@ pub(crate) fn render_job(
             &job.modules_digest,
             &matrix,
         );
-        if cigen::planning::condition::configured_condition(job)?
-            .is_some_and(|own| cigen::planning::condition::decides_itself(&own))
-        {
-            flow.record_only_when_needs_succeeded();
+        if configured_condition(job)?.is_some_and(|own| decides_itself(&own)) {
+            let behind_one = crate::artifacts::needs_of(job, jobs)
+                .into_iter()
+                .any(|need| {
+                    configured_condition(need)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|own| decides_itself(&own))
+                });
+            if behind_one {
+                flow.never_record();
+            } else {
+                flow.record_only_when_needs_succeeded();
+            }
         }
         Some(flow)
     };

@@ -69,3 +69,34 @@ fn a_job_whose_needs_succeeded_still_records() {
     let again = sim.run(WORKFLOW, &push(&sha)).expect("run the workflow");
     assert!(!after_worked(&again), "{again}");
 }
+
+/// `a` fails; `b` (`always()`) needs it and succeeds; `after` (`!cancelled()`) needs only `b`.
+/// In the job, `after` sees only that `b` succeeded, not that `a` failed behind it, so a job
+/// whose own `if` decides for itself records nothing when another such job is among the jobs it
+/// waits for: the next run, with `a` still failing, does its work again.
+#[test]
+fn a_job_behind_another_that_decides_itself_records_nothing() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      \
+         a:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
+         - run: { name: Check, command: sh src/check.sh }\n      \
+         b:\n        image: rust:latest\n        needs: [a]\n        inputs: ['b/**']\n        \
+         github:\n          if: always()\n        steps:\n          - run: { name: B, command: echo b }\n      \
+         after:\n        image: rust:latest\n        needs: [b]\n        inputs: ['after/**']\n        \
+         github:\n          if: '!cancelled()'\n        steps:\n          \
+         - run: { name: After, command: sh after/after.sh }\n",
+    )
+    .write("src/check.sh", "echo broken; exit 1\n")
+    .write("b/x", "x\n")
+    .write("after/after.sh", "echo after\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("a failing a");
+    for attempt in 1..=2 {
+        let run = sim.run(WORKFLOW, &push(&sha)).expect("run the workflow");
+        assert_eq!(run.job("a").result, Outcome::Failure, "{run}");
+        assert!(after_worked(&run), "run {attempt}: {run}");
+    }
+}

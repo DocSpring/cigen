@@ -46,6 +46,15 @@ impl SkipFlow {
             }
         }
     }
+
+    /// For such a job when another job whose `if` decides for itself is among the jobs it waits
+    /// for: that one can succeed after a failure behind it, which the job can't see (`needs`
+    /// names only its direct needs), so it never records.
+    pub(crate) fn never_record(&mut self) {
+        for step in [&mut self.record_step, &mut self.save_step] {
+            step.insert("if".into(), Value::String("false".into()));
+        }
+    }
 }
 
 /// `job_id` is the job's generated name, which keys its pass markers. The other arguments are

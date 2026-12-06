@@ -6,8 +6,8 @@
 //! planned need never skips under it; but a job the planner leaves out (a GitHub
 //! `strategy.matrix`, a Windows runner...) checks its own pass in the job, as under
 //! `skip: in_job`. Two more cases come from jobs whose `if` decides for themselves: a
-//! `failure()` downloader stays out of the plan, so the plan may skip a job it downloads from;
-//! and an `always()` or `!cancelled()` downloader the planner can't plan runs on every commit,
+//! `failure()` or bare `cancelled()` downloader stays out of the plan, so the plan may skip a
+//! job it downloads from; and an `always()` or `!cancelled()` downloader the planner can't plan runs on every commit,
 //! and so does every job it needs. cigen sees only `actions/download-artifact` steps; a download
 //! in a script (`gh run download`) goes unseen.
 
@@ -54,7 +54,7 @@ pub(crate) fn warnings(
 }
 
 /// A warning for a downloader whose own `if` decides for itself, under `skip: planner`: one the
-/// planner leaves out for it (`failure()`) while the plan may skip a job it downloads from, or
+/// planner leaves out for it (`failure()`, a bare `cancelled()`) while the plan may skip a job it downloads from, or
 /// one the planner would plan but can't (no `inputs`, a GitHub matrix...), so that it and every
 /// job it needs run on every commit.
 fn self_decided_warning(
@@ -81,7 +81,7 @@ fn self_decided_warning(
             return None;
         }
         let message = format!(
-            "job `{}` downloads artifacts (`actions/download-artifact`) and runs on `failure()`, so the planner leaves it out, but it needs {}, which the plan may skip, and a skipped job uploads nothing: let its downloads tolerate a missing artifact (`continue-on-error: true`), or download only from jobs the planner leaves out",
+            "job `{}` downloads artifacts (`actions/download-artifact`) and its `if` (`{own}`) runs it only when something failed or was cancelled, so the planner leaves it out, but it needs {}, which the plan may skip, and a skipped job uploads nothing: let its downloads tolerate a missing artifact (`continue-on-error: true`), or download only from jobs the planner leaves out",
             job.id,
             planned.join(", ")
         );
@@ -105,7 +105,10 @@ fn self_decided_warning(
 
 /// Every job `job` needs, directly or through other jobs, in the order first found. A need names
 /// a job's id, or the config id its matrix instances share.
-fn needs_of<'a>(job: &JobDefinition, jobs: &'a [JobDefinition]) -> Vec<&'a JobDefinition> {
+pub(crate) fn needs_of<'a>(
+    job: &JobDefinition,
+    jobs: &'a [JobDefinition],
+) -> Vec<&'a JobDefinition> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut found = Vec::new();
     let mut queue: Vec<&str> = job.needs.iter().map(String::as_str).collect();

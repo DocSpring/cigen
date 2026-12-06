@@ -1,5 +1,5 @@
-//! Issue #240: under `skip: planner`, a job whose `if` calls `always()` or `cancelled()` (but not
-//! `failure()`) and that downloads artifacts is planned like any job, so the plan runs the jobs
+//! Issue #240: under `skip: planner`, a job whose `if` calls `always()` or `!cancelled()` (but not
+//! `failure()` or a bare `cancelled()`) and that downloads artifacts is planned like any job, so the plan runs the jobs
 //! it downloads from whenever it runs, and its downloads find their artifacts. It keeps its own
 //! `if`, so it still runs when a producer failed, and then records no pass: it passed on a
 //! broken producer's output. A `failure()` downloader stays out of the plan, with a warning.
@@ -257,4 +257,43 @@ fn a_downloader_the_planner_cant_plan_runs_its_needs_and_warns() {
     let again = run(&mut sim, &push(&sha));
     assert_eq!(gate(&again), Outcome::Success, "{again}");
     assert_eq!(ran(&again), JOBS, "{again}");
+}
+
+/// A need skipped by its own `if` produced nothing: only a pass counts, so a report that
+/// succeeds without it records nothing. (A running report runs every need the plan plans, so a
+/// plan skip never stands in for a pass here.)
+#[test]
+fn a_need_skipped_by_its_own_if_blocks_the_downloaders_record() {
+    let config = config("", "'!cancelled()'", INPUTS)
+        .replace(
+            "        inputs: ['capture/**']\n",
+            "        inputs: ['capture/**']\n        github:\n          if: github.event_name == 'pull_request'\n",
+        )
+        .replace(
+            "          - uses: actions/download-artifact@v4\n            with: { name: shots, path: got/shots }\n",
+            "",
+        );
+    let store = PassStore::start().expect("start the pass store");
+    store.set_default_branch(42, "main");
+    let top = format!("pass_store:\n  url: {}\n", store.url());
+    let stored = config.replacen("provider: github\n", &format!("provider: github\n{top}"), 1);
+    for (config, store) in [(config.clone(), None), (stored, Some(&store))] {
+        let repo = repo_with(&config);
+        repo.write("report/report.sh", "cat got/bin/bin\n");
+        let mut sim = simulator(&repo);
+        if let Some(store) = store {
+            sim.repository_ids(42, 7);
+            sim.oidc_provider(store.oidc());
+        }
+        let sha = repo.commit("initial");
+        let first = run(&mut sim, &push(&sha));
+        assert_eq!(first.job("capture").result, Outcome::Skipped, "{first}");
+        assert_eq!(first.job("report").result, Outcome::Success, "{first}");
+        if let Some(store) = store {
+            assert_eq!(jobs_in(store, &Scope::Trusted), ["build"]);
+        }
+        let again = run(&mut sim, &push(&sha));
+        assert_eq!(again.job("report").result, Outcome::Success, "{again}");
+        assert!(ran(&again).contains(&"report"), "{again}");
+    }
 }
