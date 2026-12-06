@@ -2,8 +2,9 @@
 use crate::conditions::WorkflowRunCondition;
 use crate::main_config::generate_main_config;
 use crate::options::{
-    CheckoutConfig, PinnedOrbs, ServiceDefinition, SetupOptions, extract_checkout_config,
-    extract_pinned_orbs, extract_services, extract_setup_options,
+    CheckoutConfig, PinnedOrbs, ScheduledSignal, ServiceDefinition, SetupOptions,
+    extract_checkout_config, extract_pinned_orbs, extract_scheduled_signal, extract_services,
+    extract_setup_options,
 };
 use crate::setup_config::generate_setup_config;
 use anyhow::{Context, Result, bail};
@@ -27,6 +28,8 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) services: BTreeMap<String, ServiceDefinition>,
     pub(crate) workflow_conditions: BTreeMap<String, Vec<WorkflowRunCondition>>,
     pub(crate) raw_config: Value,
+    /// What tells the setup job a pipeline is scheduled, so it plans nothing away.
+    pub(crate) scheduled_signal: ScheduledSignal,
     /// What generated `cigen` commands append to find the config (empty for the default names).
     pub(crate) config_flag: String,
     /// The cigen release jobs install: the version that is generating.
@@ -59,6 +62,7 @@ pub(crate) fn build_circleci_fragments(
         schema,
         setup_options: extract_setup_options(&raw_config)?,
         checkout: extract_checkout_config(&raw_config),
+        scheduled_signal: extract_scheduled_signal(&raw_config)?,
         services: extract_services(&raw_config),
         workflow_conditions: extract_workflow_conditions(schema)?,
         raw_config,

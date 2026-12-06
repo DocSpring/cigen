@@ -262,6 +262,85 @@ pull request's to use. Scoping has to be enforced by the store:
   passes into trusted, so `main` doesn't rerun the tree it just tested. If the trees differ because `main` moved,
   nothing is promoted.
 
+### Pass stores on CircleCI (known problem 28)
+
+**Step 1 of 3 built:** mockci's CircleCI OIDC and the reference store's CircleCI issuer (`crates/mockci/src/circleci/cli.rs`,
+`crates/passstore`, `tests/mockci_circleci_oidc.rs`). cigen itself doesn't use a store on CircleCI yet. Nothing here is
+checked against real CircleCI (the same missing token as #277). The rest of this section is the design as agreed.
+
+On CircleCI the cache is the only store, and every branch shares it: a branch whose config saves under `main`'s key
+isn't stopped (known problem 28). Contexts can't fix it, since a context restricted to one branch fails every other
+branch's workflow.
+
+**What makes a store possible.** CircleCI's V3 OIDC token (`circleci run oidc get --v3 --claims '{"aud": "cigen"}'`;
+only `aud` can be chosen) has
+
+`sub = org:<org>:project:<project-id>:user:<user>:checkout-source:<repo>:checkout-ref:<ref>:config-source:<repo>:config-ref:<ref>`
+
+`config-ref` is where the pipeline's config came from. A branch that edits its config to write `main`'s passes still
+gets its own ref in `checkout-ref` and `config-ref`, so a rule that requires both to be `refs/heads/main` can't be met
+from it. CircleCI's own AWS example is that condition on `sub`. V2 tokens have only `vcs-ref`, which isn't enough. A
+fork build gets no token unless the project passes secrets to forks. The token carries no commit and no event.
+Source: CircleCI's [OpenID Connect tokens](https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/)
+and [custom claims](https://circleci.com/docs/guides/permissions-authentication/oidc-tokens-with-custom-claims/) pages,
+read 6 December 2026.
+
+**Lookup: the setup job.** `Hash jobs` is unchanged. In place of the per-job `restore_cache` lookups, `Plan jobs` runs
+`cigen plan --circleci-continue … --store-url <url>` (or the S3 flags), one batched lookup. The HTTP store gets a V3
+token with audience `cigen`; S3 reads the read-only key from project environment variables, as the GitHub planner does.
+It fails open: no token, no key, a timeout, any non-2xx, a body that breaks the protocol or a refused key makes that job
+(or every job) a miss, with a warning, and the plan goes on, under the same limits as on GitHub (2 s a call, 10 s a
+lookup).
+
+**Records: the gate.** Each planned job's gate marker gains the hash `cigen hash --expect` checked (the
+`cigen_record_<job>` recorder writes it the same way for `parallelism` jobs). `cigen_gate` runs `cigen record` for every
+job that ran and passed, then its check, as on GitHub. The jobs hold no write credential. A record always exits 0 with
+a warning; a failed job has no marker and records nothing.
+
+**Only `main` writes trusted passes.**
+
+- **HTTP store (and `crates/passstore`):** the server serves a CircleCI project it was told about: its `project-id`,
+  its organization and its repository (`github.com/<org>/<repo>`). It verifies the token against that organization's
+  issuer (`https://oidc.circleci.com/org/<org-id>`; never the shared `--root-issuer`, and `org-id` must match) and
+  scopes from its claims, never the body. It refuses a token whose `checkout-source` or `config-source` isn't the
+  project's repository: CircleCI's docs say to check the repository claims, because a fork build gets a token when the
+  project passes secrets to forks, and a fork's `main` would otherwise pass for the project's, and its branches would
+  share the project's branches' scopes. The scope is trusted only when `checkout-ref` and `config-ref` are both a
+  trusted ref (`refs/heads/main` by default); otherwise it's `ref:<checkout-ref>`. A lookup reads its own scope, then
+  trusted. A job rerun with SSH (`ssh-rerun: true`) may look up but never record, since whoever reruns it can type
+  anything into it. The protocol is unchanged: the store learns a second issuer. Passes from CircleCI have no `sha`
+  (the token names no commit).
+- **Any pipeline on the trusted branch records trusted passes, whatever started it** (a push, a schedule, the API or a
+  manual run), unlike GitHub, where only a `push` does. On CircleCI the token can't tell them apart reliably (it names
+  no event), and what runs is the trusted branch's code under its own config either way. A trigger chooses only
+  pipeline parameters, and every `<< pipeline.* >>` value a job uses is in its hash, per value; a parameter a job
+  doesn't use can't change what it does. Triggering through the API takes a token with write access to the project.
+- **The client (step 2)** treats every refusal as a miss: a 401 or 403 (a fork build, a ref CircleCI reports as
+  `unknown`, an SSH rerun's record) costs a run, never a skip.
+- **S3 on AWS:** the gate trades the V3 token for write credentials with STS `AssumeRoleWithWebIdentity` for
+  `pass_store: { s3: { circleci_write_role: <arn> } }`. The docs give the trust policy (`StringLike` on `sub` with
+  `checkout-ref:refs/heads/main` and `config-ref:refs/heads/main`, the repository named in full) and the role's policy
+  (`s3:PutObject` under the prefix). On any other branch the exchange is refused and the gate records nothing. The
+  IAM OIDC provider is the organization's issuer, which pins the organization. AWS matches only `sub` and `aud`, so the
+  policy can't see `ssh-rerun`: with S3, someone who reruns a `main` job with SSH could write a trusted pass. The docs
+  will say so, and that the HTTP store refuses it.
+- **S3 elsewhere (R2, MinIO)** has no web-identity exchange, and a static write key would be readable by every branch,
+  so on CircleCI cigen refuses `s3` without `circleci_write_role`, naming the AWS role or the HTTP store as the fix.
+- **S3 keys** are under `<prefix><project-id>/`. The setup job reads the project id from the token's claims when it has
+  one, and otherwise from a required `circleci: { project_id }` setting (`CIRCLE_PROJECT_USERNAME/REPONAME` would break
+  on a rename).
+
+**Tests (mockci's CircleCI mode).** `main` passes and records, the next `main` pipeline skips, and a branch skips on
+`main`'s pass. A branch's record is never trusted on `main`: the branch records (HTTP: in its own scope; S3: STS
+refuses, nothing is written), then `main` at the same commit runs every job, also with a config the branch edited to
+name `main`. Fails open: a store that's down, slow, garbled, answers with the wrong key or 403, and no token: every job
+runs and the gate is green. Without `pass_store`, generation and every hash are unchanged.
+
+**Order.** 1. mockci's CircleCI OIDC, and the reference store learns the CircleCI issuer (built). 2. The HTTP store on
+CircleCI: the planner's lookup, the gate's records, the tests above. 3. S3 with `circleci_write_role`: the STS exchange,
+a fake STS in `crates/s3fake`, tests. Known problem 28 is resolved only for projects that use a store; the default
+cache store keeps it, and its text will say so.
+
 ### Merge queues
 
 GitHub runs a merge group on a temporary branch, `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`, with event
@@ -360,7 +439,7 @@ no outputs, artifacts, caches or workspace. It's generated exactly like `needs` 
    (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`).
 5. S3/R2 (built: `pass_store: { s3 }`), then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
-   (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too.
+   (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too ("Pass stores on CircleCI" above).
 
 What mockci needs first. It already has job `if:`, `needs.<job>.result` and outputs, status functions, and the
 skip-when-a-need-failed rule.
@@ -815,7 +894,12 @@ Docs: skipping.md's floating section (with the in-job window and `skip: planner`
 (the moving-tag sentence replaced by what's left: the in-job window, private images, and runner images such as
 `ubuntu-latest`, still unhashed; no renumbering), replay's caveats and `--assume-fixed-images`, and the CHANGELOG.
 
-#### Scheduled pipelines on CircleCI (known problem 31)
+#### Scheduled pipelines on CircleCI
+
+**Built in mockci, not yet verified against CircleCI.** The setup job's run-everything route, the
+`scheduled_pipeline_signal` setting and mockci's model of the trigger values are in (`setup_job.rs`,
+`tests/circleci_scheduled_pipelines.rs`). What's left is the throwaway-project check below, before a release settles
+the default. The rest of this section is the design as agreed.
 
 A scheduled run never skips on GitHub Actions. On CircleCI it still does: the setup workflow plans a scheduled pipeline
 like any other, so a nightly schedule that exists to catch a new compiler or a republished image skips every job whose
@@ -833,11 +917,11 @@ records under that branch only.
 **Telling a scheduled pipeline apart.** CircleCI has three pipeline values for it, none available everywhere (from
 CircleCI's [pipeline values reference](https://circleci.com/docs/reference/variables/), read 4 December 2026):
 
-| Value                    | Scheduled when | Where it exists                                              |
-| ------------------------ | -------------- | ------------------------------------------------------------ |
-| `pipeline.trigger.type`  | `schedule`     | Cloud: GitHub App, GitHub OAuth, Bitbucket                   |
-| `pipeline.event.name`    | `schedule`     | Cloud: the same                                              |
-| `pipeline.schedule.name` | not empty      | Cloud and Server: GitHub OAuth and Bitbucket, not GitHub App |
+| Value                    | Scheduled when | Where it exists                                                      |
+| ------------------------ | -------------- | -------------------------------------------------------------------- |
+| `pipeline.trigger.type`  | `schedule`     | Cloud: GitHub App, GitHub OAuth, GitHub Enterprise Server, Bitbucket |
+| `pipeline.event.name`    | `schedule`     | Cloud: the same                                                      |
+| `pipeline.schedule.name` | not empty      | Cloud and Server: GitHub OAuth and Bitbucket, not GitHub App         |
 
 `pipeline.trigger_source` (`scheduled_pipeline`) is deprecated, and CircleCI ends it on 21 September 2026. Its
 [end-of-life notice](https://circleci.com/changelog/eol-notice-for-some-pipeline-values-starting-with-pipeline), updated
@@ -856,8 +940,13 @@ So the step checks one, chosen by a `circleci:` setting (`scheduled_pipeline_sig
 - **Default, `pipeline.trigger.type`:** `[ "<< pipeline.trigger.type >>" = schedule ]`. Every Cloud pipeline type
   defines it.
 - **`pipeline.schedule.name`**, for Server: `[ -n "<< pipeline.schedule.name >>" ]`.
+- **`none`**, for GitLab: no check, so the config compiles and scheduled pipelines skip as before.
 
-The wrong choice fails loudly: CircleCI won't compile the config, and nothing skips silently. A pipeline parameter the
+The wrong choice is meant to fail loudly, with CircleCI refusing to compile the config, but CircleCI's docs don't
+confirm the refusal: they also say pipeline values can be used without declaring them, and that an empty one under
+`environment:` becomes `<nil>`. If an undefined value is filled in as empty, the wrong choice never detects a schedule,
+and scheduled pipelines skip as before. Either way nothing runs less than before. GitLab-connected projects define
+neither value; only the deprecated `pipeline.trigger_source` would cover them. A pipeline parameter the
 schedule passes (`scheduled: true`) was considered and rejected as the signal: one schedule set up without it skips
 silently.
 
@@ -869,7 +958,10 @@ unverified.
 
 So implementation starts by checking with a throwaway Cloud project: one GitHub App pipeline and one GitHub OAuth
 pipeline, each with a schedule, whose config names `pipeline.trigger.type` and then `pipeline.schedule.name`. Record
-which compile and what each holds on a scheduled run and on a push, then settle the default. Server stays unverified
+which compile and what each holds on a scheduled run and on a push, then settle the default. That includes a GitHub App
+project whose config names `pipeline.schedule.name`: whether CircleCI refuses it or fills it in as empty. And a
+multi-line pipeline parameter value: if CircleCI substitutes before parsing the YAML, a value with a newline lands in a
+block scalar at column 0 and breaks its indentation (the setup job's parameters step reads each value from one). Server stays unverified
 until someone has an instance; the docs page says so.
 
 **Test first.** mockci's CircleCI mode fills in `pipeline.trigger.type`, `pipeline.event.name` and
