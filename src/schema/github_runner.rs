@@ -14,7 +14,10 @@ pub fn is_container_image(image: &str) -> bool {
     if image.is_empty() || image.starts_with("${{") {
         return false;
     }
-    let image = super::vendor_labels::github_label(image);
+    // A vendor's label, even one cigen doesn't know, is a runner label.
+    let Some(image) = super::vendor_labels::github_label(image) else {
+        return false;
+    };
     let is_runner_label = !image.contains([':', '/'])
         && ["ubuntu", "macos", "windows"]
             .iter()
@@ -43,7 +46,15 @@ mod tests {
 
     #[test]
     fn images_and_runner_labels() {
-        for image in ["rust:latest", "alpine", "ghcr.io/org/image", "ubuntu:24.04"] {
+        for image in [
+            "rust:latest",
+            "alpine",
+            "ghcr.io/org/image",
+            "ubuntu:24.04",
+            "depot-ubuntu:24.04",
+            "depot/ubuntu",
+            "ghcr.io/x/depot-ubuntu",
+        ] {
             assert!(is_container_image(image), "{image}");
         }
         for image in [
@@ -56,6 +67,8 @@ mod tests {
             "depot-ubuntu-24.04",
             "depot-windows-2025-8",
             "depot-macos-15",
+            // One Depot doesn't document is still a runner label, not an image.
+            "depot-macos-13",
         ] {
             assert!(!is_container_image(image), "{image}");
         }

@@ -15,9 +15,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+    - name: Install cigen 0.2.1
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -92,6 +92,97 @@ jobs:
         path: .cigen/skip-cache/release
         key: job-skip-${{ runner.os }}-release-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
+  shared:
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'kache-write' || '' }}
+      deployment: false
+    runs-on: ubuntu-latest
+    container:
+      image: cimg/rust:current
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Install cigen 0.2.1
+      run: |
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
+    - name: Compute source hash
+      id: compute_hash
+      run: |
+        set -euo pipefail
+        mkdir -p .cigen/skip-cache
+        mkdir -p .cigen/cache
+        cigen hash \
+          --job shared \
+          --base-dir . \
+          --modules-digest 60a59d5aebb94ce5 \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
+          --output job_hash \
+          --cache .cigen/cache/file-hashes.json
+    - name: Restore skip cache
+      id: job_skip_cache
+      uses: actions/cache/restore@v4
+      with:
+        path: .cigen/skip-cache/shared
+        key: job-skip-${{ runner.os }}-shared-${{ steps.compute_hash.outputs.job_hash }}
+      if: ${{ env.ACT != 'true' }}
+    - name: Skip job (cached)
+      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
+      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+    - name: Prepare Node runtime for actions
+      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      run: |
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
+    - name: Install Rust toolchain
+      run: |
+        rustup toolchain install
+        rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Configure kache
+      run: |
+        echo "KACHE_ADAPTIVE_INCREMENTAL=0" >> "$GITHUB_ENV"
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Set up kache
+      uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+      with:
+        pr-comment: 'false'
+        s3-access-key-id: ${{ secrets.KACHE_S3_ACCESS_KEY }}
+        s3-bucket: build-cache
+        s3-endpoint: https://example.r2.cloudflarestorage.com
+        s3-prefix: artifacts
+        s3-region: auto
+        s3-secret-access-key: ${{ secrets.KACHE_S3_SECRET_KEY }}
+        save-cache: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        version: 2.5.0
+      continue-on-error: true
+      id: kache
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Compile without kache
+      run: |
+        echo "::warning::kache's setup failed, so this job compiles without it"
+        echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
+      if: (steps.kache.outcome == 'failure') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+    - run: cargo build
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Record job completion
+      id: cigen_record
+      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      run: |
+        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          exit 0
+        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" shared
+        echo 'recorded=true' >> "$GITHUB_OUTPUT"
+      env:
+        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+    - name: Save skip cache
+      uses: actions/cache/save@v4
+      with:
+        path: .cigen/skip-cache/shared
+        key: job-skip-${{ runner.os }}-shared-${{ steps.compute_hash.outputs.job_hash }}
+      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   test:
     runs-on: ubuntu-latest
     container:
@@ -99,9 +190,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+    - name: Install cigen 0.2.1
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |

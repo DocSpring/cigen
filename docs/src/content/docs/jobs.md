@@ -43,7 +43,7 @@ workflows:
 | `steps`     | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
 | `needs`     | Jobs that must finish first: one id or a list.                                                      |
 | `inputs`    | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1 (unreleased).        |
+| `env`       | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                     |
 | `services`  | Names from the top-level `services`.                                                                |
 | `matrix`    | Run the job once per combination of values. See below.                                              |
 | `packages`  | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
@@ -90,7 +90,8 @@ other jobs, always runs too, and the planner never plans it.
 ## `image`
 
 - **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15`, `windows-latest` or one of Depot's
-  (`depot-ubuntu-24.04`) becomes `runs-on`. Anything else is a container image, and the job runs in it on `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`.
+  (`depot-ubuntu-24.04`) becomes `runs-on`. Anything else is a container image, and the job runs in it on
+  `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`.
 - **CircleCI:** a Docker image for the job's executor. A job with no `image` runs in `cimg/base`, CircleCI's base image,
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
   the tag reruns those jobs once, as every new release does, since a job's hash includes the cigen version. Set `image`
@@ -162,7 +163,7 @@ workflows:
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
 
-From 0.2.1 (unreleased, on `main`), every name in a job's `services` must be defined under the top-level `services`,
+From 0.2.1, every name in a job's `services` must be defined under the top-level `services`,
 and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
 0.2.1, defines Postgres, Redis and MySQL services for you.
 

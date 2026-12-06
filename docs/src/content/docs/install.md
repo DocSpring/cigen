@@ -4,7 +4,7 @@ description: Install cigen on Linux or macOS with one command, or from source wi
 ---
 
 cigen is a Rust command-line tool. Each release has builds for Linux (x86_64 and arm64, statically linked) and macOS
-(x86_64 and arm64). Windows builds (x86_64 and arm64) start with the next release after 0.2.0.
+(x86_64 and arm64), and from 0.2.1 for Windows (x86_64 and arm64).
 
 ## Install
 
@@ -17,13 +17,13 @@ installs three binaries into `~/.local/bin`: `cigen` and its two provider plugin
 `cigen-provider-circleci`. cigen runs each CI provider as a separate binary and looks for them next to its own, so keep
 the three together. If `~/.local/bin` isn't on your `PATH`, the script says so and prints the line to add.
 
-From the release that has Windows builds, run the same command in Git Bash on Windows (it comes with
+On Windows, run the same command in Git Bash (it comes with
 [Git for Windows](https://gitforwindows.org); MSYS2 and Cygwin work too). It installs `cigen.exe`,
 `cigen-provider-github.exe` and `cigen-provider-circleci.exe`. 32-bit Windows has no build.
 
 Options:
 
-- A version: `curl -fsSL https://cigen.dev/install.sh | sh -s -- 0.2.0` (or set `CIGEN_VERSION`).
+- A version: `curl -fsSL https://cigen.dev/install.sh | sh -s -- 0.2.1` (or set `CIGEN_VERSION`).
 - Another directory: set `CIGEN_INSTALL_DIR`.
 - A mirror of the GitHub releases: set `CIGEN_DOWNLOAD_URL` to the directory that holds the assets.
 
@@ -35,14 +35,27 @@ download, not a release someone replaced.
 
 Each release on [GitHub](https://github.com/DocSpring/cigen/releases) has an archive per platform,
 `cigen-<target>.tar.gz`, with a `.sha256` beside it. The targets are `x86_64-unknown-linux-musl`,
-`aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`, and from the next release after 0.2.0
-also `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. Each archive holds the three binaries (`.exe` files on
-Windows); put them in one directory on your `PATH`.
+`aarch64-unknown-linux-musl`, `x86_64-apple-darwin` and `aarch64-apple-darwin`, and from 0.2.1 also
+`x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. Each archive holds the three binaries (`.exe` files on Windows);
+put them in one directory on your `PATH`.
 
 ### Docker
 
 The `docspringcom/cigen` image has cigen and both providers on its `PATH`, tagged with each release's version and
 `latest`.
+
+## Upgrading
+
+Run the install command again: it installs the latest release over the one you have. Then run `cigen generate` and
+commit the generated files with the upgrade, since each generated install step installs the release that generated it
+([installing cigen on the runner](/docs/skipping/#installing-cigen-on-the-runner)).
+
+**The first push after upgrading cigen runs every job.** Each job's hash covers the version of cigen that hashed it,
+along with the job's definition and its workflow's settings (`cigen explain <job>` lists them under "Also hashed"). A
+new version gives every job a new hash that no earlier pass matches, so every job runs once and records a new pass, and
+from the next push jobs skip again. On one project with 15 jobs, that first push ran all 15, about 38 job-minutes. A
+release's Upgrading notes in the [changelog](https://github.com/DocSpring/cigen/blob/main/CHANGELOG.md) list anything
+else that changes.
 
 ## From source
 

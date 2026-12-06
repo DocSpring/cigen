@@ -196,10 +196,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -363,16 +363,198 @@ jobs:
         key: 'cigen-pass-v2-release-{{ checksum "/tmp/cigen/hashes/release" }}-branch:{{ .Branch }}:'
         paths:
         - /tmp/cigen/passed/release
+  shared:
+    docker:
+    - image: cimg/rust:current
+    steps:
+    - checkout
+    - run:
+        name: Install cigen 0.2.1
+        command: |
+          set -eu
+          version=0.2.1
+          base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+          system=$(uname -s)
+          case "$system" in
+            Linux) os=unknown-linux-musl ;;
+            Darwin) os=apple-darwin ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
+          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
+          asset="cigen-$arch-$os.tar.gz"
+          dir="${TMPDIR:-/tmp}/cigen-install"
+          mkdir -p "$dir/bin"
+          fetch() {
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 3 "$1" -o "$2"
+            else
+              wget -q "$1" -O "$2"
+            fi
+          }
+          fetch "$base/v$version/$asset" "$dir/$asset"
+          fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+          expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
+          else
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
+          fi
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
+            exit 1
+          fi
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
+          echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
+    - run:
+        name: Hash inputs
+        command: |
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
+          hash=$(cigen hash --job shared --modules-digest 60a59d5aebb94ce5 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/shared.json")
+          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/shared"
+          echo "Hash: $hash"
+    - run:
+        name: Install Rust toolchain
+        command: |
+          rustup toolchain install
+          rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
+    - restore_cache:
+        name: Restore cargo cache
+        keys:
+        - cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}
+        - cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-
+    - restore_cache:
+        name: Restore the kache store
+        keys:
+        - kache-v1-{{ arch }}-shared-2.5.0-main~
+    - run:
+        name: Set up kache
+        command: |
+          echo 'export KACHE_ADAPTIVE_INCREMENTAL=0' >> "$BASH_ENV"
+          echo 'export KACHE_CACHE_DIR="$HOME/.cache/kache"' >> "$BASH_ENV"
+          target=
+          expected=
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64) target=x86_64-unknown-linux-musl; expected=483ddab1e0453cdf2c28285383e4ca16551fcd58ac6faed88c112edc44d3dca3 ;;
+            Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-musl; expected=c785a59884b10ce3d5f0468f697456effc70e2657bcad615933ddcbf508c65c0 ;;
+            Darwin-x86_64) target=x86_64-apple-darwin; expected=fbb1111b16fab93fd841717b0d0dbd0bdcab0f6bb3944edba613f51a81e0a928 ;;
+            Darwin-arm64) target=aarch64-apple-darwin; expected=7dd1919c113afeb84a09aeb79de14f79b6ed60139da304872d2857a3fd92ed97 ;;
+          esac
+          install_kache() {
+            [ -n "$target" ] || { echo "kache has no release for $(uname -sm)"; return 1; }
+            dir=$(mktemp -d) || return 1
+            archive="kache-$target.tar.gz"
+            url="https://github.com/kunobi-ninja/kache/releases/download/v2.5.0/$archive"
+            curl -fsSL --retry 3 -o "$dir/$archive" "$url" || return 1
+            actual=$( (sha256sum "$dir/$archive" 2>/dev/null || shasum -a 256 "$dir/$archive") | cut -d ' ' -f 1)
+            if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+              echo "kache's archive doesn't match its checksum"
+              return 1
+            fi
+            tar -xzf "$dir/$archive" -C "$dir" kache kache-engine || return 1
+            mkdir -p "$HOME/.local/bin" || return 1
+            cp "$dir/kache" "$dir/kache-engine" "$HOME/.local/bin/"
+          }
+          if install_kache; then
+            config="$HOME/.config/cigen/kache.toml"
+            mkdir -p "$HOME/.config/cigen"
+            : > "$config"
+            if [ "${CIRCLE_BRANCH:-}" != "main" ]; then
+              printf '[cache]\nremote_readonly = true\n\n' >> "$config"
+              echo 'export KACHE_REMOTE_READONLY=1' >> "$BASH_ENV"
+            fi
+            printf '%s\n' '[cache.remote]' 'type = "s3"' 'bucket = "build-cache"' 'region = "auto"' 'prefix = "artifacts"' 'endpoint = "https://example.r2.cloudflarestorage.com"' >> "$config"
+            echo "export KACHE_CONFIG=\"$config\"" >> "$BASH_ENV"
+            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+            echo 'export RUSTC_WRAPPER="$HOME/.local/bin/kache"' >> "$BASH_ENV"
+          else
+            echo "kache's setup failed, so this job compiles without it" >&2
+          fi
+    - run:
+        command: cargo build
+    - run:
+        name: Stop kache
+        command: |
+          if [ -x "$HOME/.local/bin/kache" ]; then
+            "$HOME/.local/bin/kache" daemon stop || true
+          fi
+          if [ "${CIRCLE_BRANCH:-}" != "main" ]; then
+            rm -rf "$HOME/.cache/kache"
+            mkdir -p "$HOME/.cache/kache"
+          fi
+    - save_cache:
+        name: Save the kache store
+        key: kache-v1-{{ arch }}-shared-2.5.0-{{ .Branch }}~{{ .Revision }}
+        paths:
+        - ~/.cache/kache
+    - save_cache:
+        name: Save cargo cache
+        key: cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}
+        paths:
+        - ~/.cargo/registry
+        - ~/.cargo/git
+        - target
+    - run:
+        name: Mark job passed for cigen_gate
+        command: |
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/shared"
+          touch "${TMPDIR:-/tmp}/cigen/gate/shared/${CIRCLE_NODE_INDEX:-0}"
+    - persist_to_workspace:
+        root: /tmp/cigen/gate
+        paths:
+        - shared
+    - run:
+        name: Mark pass
+        command: |
+          set -eu
+          if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
+            echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/shared.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/shared")"; then
+            circleci step halt
+            exit 0
+          fi
+          mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
+          cp "${TMPDIR:-/tmp}/cigen/hashes/shared" "${TMPDIR:-/tmp}/cigen/passed/shared"
+    - save_cache:
+        name: Record pass
+        key: 'cigen-pass-v2-shared-{{ checksum "/tmp/cigen/hashes/shared" }}-branch:{{ .Branch }}:'
+        paths:
+        - /tmp/cigen/passed/shared
   test:
     docker:
     - image: cimg/rust:current
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -540,7 +722,7 @@ jobs:
     docker:
     - image: cimg/base:2026.11
     environment:
-      CIGEN_GATE_JOBS: release test
+      CIGEN_GATE_JOBS: release shared test
     steps:
     - attach_workspace:
         at: /tmp/cigen/gate
@@ -555,7 +737,8 @@ jobs:
             want=1
             case "$entry" in *:*) want="${entry#*:}" ;; esac
             have=0
-            if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -type f | wc -l | tr -d ' '); fi
+            # Only the markers directly in the job's directory: its recorder's copies sit below them.
+            if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -maxdepth 1 -type f | wc -l | tr -d ' '); fi
             if [ "$have" -lt "$want" ]; then missing="$missing $job"; fi
           done
           if [ -n "$missing" ]; then
@@ -567,8 +750,10 @@ workflows:
   ci:
     jobs:
     - release
+    - shared
     - test
     - cigen_gate:
         requires:
         - release: terminal
+        - shared: terminal
         - test: terminal

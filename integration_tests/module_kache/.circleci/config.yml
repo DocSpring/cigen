@@ -202,10 +202,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.0
+        name: Install cigen 0.2.1
         command: |
           set -eu
-          version=0.2.0
+          version=0.2.1
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -265,14 +265,20 @@ jobs:
           set -eu
           dir="${TMPDIR:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job release=b12bd33165f4f150 --job test=4b75faaacb2846a8 || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job release=b12bd33165f4f150 --job shared=60a59d5aebb94ce5 --job test=4b75faaacb2846a8 || echo "cigen plan failed, so every job runs"
           [ -s "$dir/release" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/release"
+          [ -s "$dir/shared" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/shared"
           [ -s "$dir/test" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/test"
     - restore_cache:
         name: 'Look up pass: release'
         keys:
         - 'cigen-pass-v2-release-{{ checksum "/tmp/cigen/hashes/release" }}-branch:{{ .Branch }}:'
         - 'cigen-pass-v2-release-{{ checksum "/tmp/cigen/hashes/release" }}-branch:main:'
+    - restore_cache:
+        name: 'Look up pass: shared'
+        keys:
+        - 'cigen-pass-v2-shared-{{ checksum "/tmp/cigen/hashes/shared" }}-branch:{{ .Branch }}:'
+        - 'cigen-pass-v2-shared-{{ checksum "/tmp/cigen/hashes/shared" }}-branch:main:'
     - restore_cache:
         name: 'Look up pass: test'
         keys:
