@@ -143,6 +143,7 @@ impl Simulator {
                     outputs: BTreeMap::new(),
                     cache_events: Vec::new(),
                     environment: None,
+                    error: None,
                 }
             } else {
                 let job = &config.jobs[&entry.job];

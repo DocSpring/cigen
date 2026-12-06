@@ -219,7 +219,8 @@ Each planned job runs unless its plan is exactly `skip`, after the jobs it needs
 `if:` still applies, added to the generated condition. A job after a planned one that the planner leaves out (it needs
 a planned job, directly or through other jobs) gets the same condition without the plan, so it still runs when the
 planner fails: GitHub would otherwise skip every job that depends, however indirectly, on a job that failed. It hashes itself with `--expect <the planner's hash>`, so a
-difference prints a warning annotation (a cigen bug); it records under its own hash either way.
+difference prints a warning annotation (a cigen bug); it records under its own hash either way. A job the planner
+couldn't hash runs, and prints a notice saying so in place of the warning.
 
 **Make `cigen_gate` the only required check.** A job the planner skips shows as skipped, and while GitHub counts a
 skipped required check as passing, other tools that read check runs may not, and a job that didn't run proves nothing

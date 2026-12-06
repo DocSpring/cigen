@@ -76,7 +76,8 @@ pub(super) struct Moved<'a> {
     pub rust_channel: bool,
 }
 
-/// The `::warning::` annotation for a job whose hash differs from the planner's, if it does.
+/// The `::warning::` annotation for a job whose hash differs from the planner's, if it does, or
+/// the `::notice::` for one the planner didn't plan, saying why.
 /// The job records under its own hash either way, so a planner bug can't record a wrong pass.
 /// A job that runs in an image by tag resolved its digest again, and one that fetched a Rust
 /// channel itself resolved its manifest again: either may have moved since the plan, which is
@@ -88,6 +89,13 @@ pub(super) fn expect_warning(
     moved: &Moved<'_>,
 ) -> Option<String> {
     let expect = expect.filter(|expect| !expect.is_empty())?;
+    // The planner chose not to plan the job, which is no mismatch to explain.
+    if let Some(why) = super::super::unplanned::reason_of(expect) {
+        return Some(format!(
+            "::notice title=cigen ran a job the planner didn't plan::job `{job_id}` ran because \
+             the planner didn't plan it: {why}. If it passes, it records under {hash}."
+        ));
+    }
     (expect != hash).then(|| {
         let mut reasons = Vec::new();
         if !moved.image_tags.is_empty() {
@@ -165,6 +173,26 @@ mod tests {
         assert!(warning.contains("job `test` hashed to abc"), "{warning}");
         assert!(warning.contains("planner computed def"), "{warning}");
         assert!(warning.contains("This is a cigen bug"), "{warning}");
+    }
+
+    #[test]
+    fn a_job_the_planner_didnt_plan_says_why_and_blames_nothing_else() {
+        let moved = Moved {
+            image_tags: &["rust:latest".to_string()],
+            rust_channel: true,
+        };
+        let notice = |expect: &str| expect_warning("test", Some(expect), "abc", &moved).unwrap();
+        assert_eq!(
+            notice("unplanned-cant-hash-12-345"),
+            "::notice title=cigen ran a job the planner didn't plan::job `test` ran because the \
+             planner didn't plan it: it couldn't hash the job (the planner's log says why). If \
+             it passes, it records under abc."
+        );
+        assert_eq!(
+            notice("unplanned-4821"),
+            "::notice title=cigen ran a job the planner didn't plan::job `test` ran because the \
+             planner didn't plan it: it gave no reason. If it passes, it records under abc."
+        );
     }
 
     #[test]

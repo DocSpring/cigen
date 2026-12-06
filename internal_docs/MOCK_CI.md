@@ -194,8 +194,14 @@ what GitHub would do with it.
   same name in that job only, and the job's report says which environment it ran in. `Simulator::environment_var`
   gives it variables that replace the repository's in that job's `vars`, in its steps and its `runs-on` (whose
   environment name is evaluated first); a job's `if:` still sees the repository's. A fork's pull request still gets
-  no secrets at all. mockci doesn't model environments' protection rules: deployment branches, required reviewers,
-  wait timers, or the deployments GitHub creates without `deployment: false`. `tests/mockci_environments.rs`.
+  no secrets at all. `Simulator::environment_branches` gives an environment deployment branches ("Selected
+  branches": `*` stops at `/`, `**` doesn't). A job whose run's ref matches none fails before its first step, its
+  report's `error` says `Branch "<branch>" is not allowed to deploy to <environment> due to environment protection
+rules.`, and the environment's secrets never reach it. That's `deployment: false` or not, and a pull request's
+  `refs/pull/<n>/merge` is refused too (cigen-dev/env-branch-probe runs 47611909815, 47611909543 and 47612106422).
+  `pull_request_target` runs on the default branch's ref, so that branch's rule lets it in. mockci doesn't model
+  tag rules, required reviewers, wait timers, or the deployments GitHub creates without `deployment: false`.
+  `tests/mockci_environments.rs`.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
 - **Cleanup:** the state directory (`mockci-*` in the temp directory, with each job's workspace and a copy of cigen,

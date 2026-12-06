@@ -38,6 +38,9 @@ pub struct Simulator {
     /// Each environment's variables, by environment name: a job that names the environment sees
     /// them in `vars` in place of repository variables of the same name.
     pub(crate) environment_vars: BTreeMap<String, BTreeMap<String, String>>,
+    /// Each environment's deployment branches, by environment name: a job on any other ref is
+    /// refused. An environment without them takes every ref.
+    pub(crate) environment_branches: BTreeMap<String, Vec<String>>,
     /// Commands on every step's `PATH`, like tools installed in a runner image.
     pub(crate) bin_dir: PathBuf,
     /// Environment variables set on the runner itself, visible to every step.
@@ -81,6 +84,7 @@ impl Simulator {
             vars: BTreeMap::new(),
             environment_secrets: BTreeMap::new(),
             environment_vars: BTreeMap::new(),
+            environment_branches: BTreeMap::new(),
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
             oidc: None,
@@ -173,13 +177,26 @@ impl Simulator {
     }
 
     /// A secret of the environment `environment`. A job whose `environment` names it sees this
-    /// value in place of a repository secret of the same name, as on GitHub. mockci models no
-    /// protection rules: no deployment branches, reviewers or wait timers.
+    /// value in place of a repository secret of the same name, as on GitHub. Its deployment
+    /// branches come from [`Simulator::environment_branches`]; reviewers and wait timers aren't
+    /// modelled.
     pub fn environment_secret(&mut self, environment: &str, name: &str, value: &str) -> &mut Self {
         self.environment_secrets
             .entry(environment.to_string())
             .or_default()
             .insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// The environment's deployment branches ("Selected branches"): branch-name patterns, where
+    /// `*` stops at `/` and `**` doesn't. A job whose run's ref matches none is refused before its
+    /// first step and fails, with `deployment: false` too, as on GitHub. A `pull_request` run's
+    /// ref (`refs/pull/1/merge`) and a tag never match.
+    pub fn environment_branches(&mut self, environment: &str, branches: &[&str]) -> &mut Self {
+        self.environment_branches.insert(
+            environment.to_string(),
+            branches.iter().map(|branch| branch.to_string()).collect(),
+        );
         self
     }
 
