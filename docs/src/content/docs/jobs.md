@@ -128,9 +128,15 @@ able to run a build for its OS on any architecture. It's part of the job's hash,
 GitHub matrix, it fills in only the entries cigen can't resolve.
 
 What the expression resolves to in each run is hashed too: the planner and the job's hash step both evaluate it
-(`${{ toJSON(<expression>) }}`), so a new value for the variable reruns the job, though no file changed. The planner
-can only evaluate contexts that are the same in every job (`github`, `vars` and `inputs`), so a runner that reads
-`matrix`, `needs` or `env` leaves the job out of the planner, and it checks its own pass.
+(`${{ toJSON(<expression>) }}`), so a new value for the variable reruns the job, though no file changed. In a cigen
+[`matrix:`](#matrix) job, each instance's runner has its own values filled in, and each instance hashes its own.
+
+The planner can only evaluate contexts that are the same in every job (`github`, `vars` and `inputs`), so a runner that
+reads GitHub's `matrix`, `needs` or `env` leaves the job out of the planner, and it checks its own pass. A job with a
+GitHub `environment` sees that environment's variables in `vars`, which the planner doesn't: when its hash covers a
+stated runner that reads `vars` (its own, or that of a job it needs), it's left out too. A runner the planner can't
+evaluate is hashed as unresolved, so a new value doesn't rerun its job, and a runner on the same OS but another
+architecture can find a pass from the old one: keep such a runner to one architecture.
 
 The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
 record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an

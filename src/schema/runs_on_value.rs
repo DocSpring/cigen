@@ -71,8 +71,21 @@ fn expressions(text: &str) -> Vec<&str> {
 
 /// The first thing `expression` reads that isn't the same in every job of the run, if any.
 fn unshared(expression: &str) -> Option<String> {
+    reads(expression).into_iter().find(|name| {
+        let context = name.split('.').next().unwrap_or(name);
+        !SHARED.contains(&context)
+            || name == "github"
+            || name == "github.job"
+            || name.starts_with("github.action")
+    })
+}
+
+/// The contexts `expression` reads, by name, function names and literals left out. `github` is
+/// given with its property (`github.ref`), or bare when it's read whole or indexed.
+fn reads(expression: &str) -> Vec<String> {
     let code = without_strings(expression);
     let chars: Vec<char> = code.chars().collect();
+    let mut names = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -97,29 +110,34 @@ fn unshared(expression: &str) -> Option<String> {
             if call || literal {
                 continue;
             }
-            if !SHARED.contains(&name.as_str()) {
-                return Some(name);
-            }
-            if name == "github" {
-                match chars.get(next) {
-                    Some('.') => {
-                        let property: String = chars[next + 1..]
-                            .iter()
-                            .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
-                            .collect();
-                        if property == "job" || property.starts_with("action") {
-                            return Some(format!("github.{property}"));
-                        }
-                    }
-                    // `github['job']`, or the whole context: it can't be told apart.
-                    _ => return Some("github".to_string()),
-                }
+            if name == "github" && chars.get(next) == Some(&'.') {
+                let property: String = chars[next + 1..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
+                    .collect();
+                names.push(format!("github.{property}"));
+            } else {
+                names.push(name);
             }
             continue;
         }
         i += 1;
     }
-    None
+    names
+}
+
+/// Whether the job's runner, as given to [`runs_on_value`], reads the `vars` context. A job with
+/// a GitHub `environment` sees that environment's variables too, which the planner doesn't.
+pub fn runner_reads_vars(runs_on: Option<&Value>, image: &str) -> bool {
+    let runner = runs_on
+        .cloned()
+        .unwrap_or_else(|| Value::String(image.to_string()));
+    let mut texts = Vec::new();
+    strings(&runner, &mut texts);
+    texts
+        .iter()
+        .flat_map(|text| expressions(text))
+        .any(|expression| reads(expression).iter().any(|name| name == "vars"))
 }
 
 /// `expression` with its string literals (`'…'`, with `''` for a quote) emptied, so their text

@@ -34,7 +34,7 @@ pub use platform::{
     Arch, Platform, STATED_PLATFORMS, build_platform, can_run_build, parse_stated, with_stated,
 };
 pub use runner_os::{RunnerOs, labels as runner_labels, runner_oses, runner_platforms};
-pub use runs_on_value::runs_on_value;
+pub use runs_on_value::{runner_reads_vars, runs_on_value};
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,

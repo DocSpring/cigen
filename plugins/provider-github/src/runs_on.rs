@@ -13,18 +13,23 @@ use serde_yaml::{Mapping, Value};
 pub(crate) struct RunsOn(Vec<(String, String)>);
 
 impl RunsOn {
-    /// The jobs in `jobs` that state a platform and whose runner the planner can evaluate. A
-    /// cigen `matrix:` job's instances share a config id, and so one value.
+    /// The jobs in `jobs` that state a platform and whose runner the planner can evaluate, by
+    /// config id, or for an instance of a cigen `matrix:` job by the name it's generated as: each
+    /// instance's `runs-on` has its own entry's values filled in, so each has its own value.
     pub(crate) fn of(jobs: &[JobDefinition]) -> Self {
         let mut values: Vec<(String, String)> = jobs
             .iter()
             .filter_map(|job| {
                 let value = cigen::planning::runs_on_value(job)?.ok()?;
-                Some((job.config_id.clone(), value))
+                let key = if job.matrix_entry.is_empty() {
+                    &job.config_id
+                } else {
+                    &job.id
+                };
+                Some((key.clone(), value))
             })
             .collect();
         values.sort();
-        values.dedup_by(|a, b| a.0 == b.0);
         Self(values)
     }
 

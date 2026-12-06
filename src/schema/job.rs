@@ -99,6 +99,11 @@ pub struct Job {
     #[serde(skip)]
     pub matrix_entry: BTreeMap<String, String>,
 
+    /// The name a cigen `matrix:` instance is generated as (`test-a`), set where the instance
+    /// replaces its job: what its `cigen hash --runs-on` value is keyed by
+    #[serde(skip)]
+    pub matrix_instance: Option<String>,
+
     /// The job's id in the config (`build/test`), set when the core expands jobs for a provider
     /// and names them by what they're generated as (`test`, or `build_test` with `stage_prefix`)
     #[serde(skip)]

@@ -126,3 +126,53 @@ fn a_runner_that_resolves_elsewhere_reruns_the_job() {
     green(&run(&mut sim, &push(&sha)));
     assert!(!did_work(&run(&mut sim, &push(&sha))));
 }
+
+/// A cigen `matrix:` job whose runner reads the matrix inside the expression: each instance's
+/// `runs-on` has its own entry filled in, so each hashes its own runner. Moving instance `b`'s
+/// runner reruns `b` (whose platform check then fails it) and leaves `a` skipping.
+#[test]
+fn each_matrix_instance_hashes_its_own_runner() {
+    let repo = support::fixture_repo::FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      test:\n        \
+         matrix:\n          lane: [a, b]\n        inputs: ['src/**']\n        runner_platform: linux\n        \
+         github:\n          runs-on: \"${{ matrix.lane == 'a' && vars.RUNNER_A || vars.RUNNER_B }}\"\n        \
+         steps:\n          - run: { name: Run tests, command: sh src/t.sh }\n",
+    )
+    .write("src/t.sh", "echo testing\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    sim.var("RUNNER_A", "ubuntu-latest")
+        .var("RUNNER_B", "ubuntu-latest");
+    let sha = repo.commit("initial");
+    let result = |run: &RunReport, job: &str| run.job(job).result;
+    green(&run(&mut sim, &push(&sha)));
+    let same = run(&mut sim, &push(&sha));
+    green(&same);
+    assert_eq!(result(&same, "test-a"), Outcome::Skipped, "{same}");
+    assert_eq!(result(&same, "test-b"), Outcome::Skipped, "{same}");
+
+    // Another Linux runner for `b` alone: `b` reruns and passes, `a` still skips.
+    sim.var("RUNNER_B", "ubuntu-24.04");
+    let moved = run(&mut sim, &push(&sha));
+    green(&moved);
+    assert_eq!(result(&moved, "test-a"), Outcome::Skipped, "{moved}");
+    assert_eq!(result(&moved, "test-b"), Outcome::Success, "{moved}");
+
+    // macOS for `b`: it runs, and its platform check fails it.
+    sim.var("RUNNER_B", "macos-latest");
+    let elsewhere = run(&mut sim, &push(&sha));
+    assert_eq!(
+        result(&elsewhere, "test-a"),
+        Outcome::Skipped,
+        "{elsewhere}"
+    );
+    let b = elsewhere.job("test-b");
+    assert_eq!(b.result, Outcome::Failure, "{elsewhere}");
+    assert_eq!(
+        b.step("Check the runner's platform").outcome,
+        Outcome::Failure,
+        "{elsewhere}"
+    );
+}

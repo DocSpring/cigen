@@ -68,6 +68,19 @@ pub fn runs_on_value(job: &JobDefinition) -> Option<Result<String, String>> {
     Some(schema::runs_on_value(runs_on.as_ref(), &job.image))
 }
 
+/// Whether `job` states `runner_platform` and its runner reads `vars`, which a job with a GitHub
+/// `environment` sees differently from the planner.
+pub fn stated_runner_reads_vars(job: &JobDefinition) -> bool {
+    if job.runner_platform.is_empty() {
+        return false;
+    }
+    let runs_on = job
+        .extra
+        .get("runs-on")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    schema::runner_reads_vars(runs_on.as_ref(), &job.image)
+}
+
 /// The one platform every run of `builder` builds on, if cigen can tell.
 fn built_on(builder: &JobDefinition) -> Option<Platform> {
     build_platform(&runner_platforms(builder))

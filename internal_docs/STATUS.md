@@ -95,8 +95,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   resolve, through `cigen::schema::with_stated`, for the planner, `cigen_install` and replay alike; checked in
   `src/schema/github_runner.rs`, where a container job may state only Linux; what the runner resolved to is hashed,
   `--runs-on` from `${{ toJSON(expr) }}` in the planner's and each job's hash step (`src/hashing/runs_on.rs`,
-  `plugins/provider-github/src/runs_on.rs`), a runner reading other contexts than `github`, `vars` and `inputs`
-  leaves the job out (`UNEVALUATED_REASON`), and the job's first step fails it on another platform;
+  `plugins/provider-github/src/runs_on.rs`, keyed by config id, or by generated name for a cigen `matrix:` instance,
+  `Job::matrix_instance`), a runner reading other contexts than `github`, `vars` and `inputs` leaves the job out
+  (`UNEVALUATED_REASON`), so does a job with a GitHub `environment` whose hash covers a stated runner reading `vars`
+  (`ENVIRONMENT_VARS_REASON`, `src/planning/environment_tests.rs`), and the job's first step fails it on another
+  platform;
   `tests/planner_runner_platform.rs`; `src/planning/os.rs` is shared with
   `cigen plan`: a Windows checkout has CRLF text where the planner's has LF, so its hash would never match; they check
   their own pass), and the `cigen_install` job; the planner runs every job those need, so a Linux job that a Windows
@@ -1150,6 +1153,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
     fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
     each input group in a copy of the repository and checks the job's hash changes.
+46. A stated `runner_platform` job whose runner reads what the planner can't evaluate (GitHub's `matrix`, `needs`,
+    `env`) hashes the runner as unresolved, and the in-job skip key (`job-skip-<runner.os>-…`) names the OS but not
+    the architecture. A runner that moves from x64 to arm64 on the same OS then finds the old pass and skips. Its
+    platform check only catches a move off the stated platform, and one without an architecture (`linux`) allows
+    both. Adding `runner.arch` to the key would change every GitHub job's skip key.
 
 ## Next
 

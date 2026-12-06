@@ -216,11 +216,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
         // A runner from an expression with a stated platform: what it resolved to in the run,
         // since no file or config text changes when its variable does (`super::runs_on`).
+        // A cigen `matrix:` instance's value is its own, keyed by the name it's generated as.
         if job.runner_platform.is_some() {
-            also_hashed.push(super::runs_on::mix(
-                &mut hasher,
-                self.pipeline.runs_on(job_id),
-            ));
+            let key = job.matrix_instance.as_deref().unwrap_or(job_id);
+            also_hashed.push(super::runs_on::mix(&mut hasher, self.pipeline.runs_on(key)));
         }
 
         let digest = hasher.finalize().to_vec();
