@@ -85,13 +85,8 @@ impl Simulator {
         for (name, workflow) in &config.workflows {
             let when = match &workflow.when {
                 None => true,
-                Some(when) => match params::substitute_yaml(when, values)? {
-                    Yaml::Bool(b) => b,
-                    Yaml::String(s) if s == "true" || s == "false" => s == "true",
-                    other => bail!(
-                        "workflow `{name}`: mockci models only a boolean `when`, found {other:?}"
-                    ),
-                },
+                Some(when) => super::logic::evaluate(&params::substitute_yaml(when, values)?)
+                    .with_context(|| format!("workflow `{name}`'s `when`"))?,
             };
             if when {
                 let run = self

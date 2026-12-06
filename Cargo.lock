@@ -441,6 +441,7 @@ dependencies = [
  "cigen-filterpattern",
  "globset",
  "hex",
+ "regex",
  "rusqlite",
  "serde_json",
  "serde_yaml",
