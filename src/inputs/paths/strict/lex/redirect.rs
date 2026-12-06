@@ -31,6 +31,7 @@ impl Lexer<'_> {
             literal: true,
             expands: false,
             assignment: false,
+            split: false,
             expansions: Vec::new(),
         };
         if operator.ends_with('&') && descriptor {

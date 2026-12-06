@@ -23,12 +23,20 @@ impl Parser<'_> {
         let tee = (if name == Some("tee") { args } else { &[] })
             .iter()
             .filter(|word| !word.text.starts_with('-'));
+        // `dd of=FILE` writes FILE.
+        let dd = (if name == Some("dd") { args } else { &[] })
+            .iter()
+            .filter_map(|word| word.text.strip_prefix("of=").map(|text| (word, text)));
         let written = (redirects.iter().filter(|r| !r.reads).map(|r| &r.target))
             .chain(tee)
             .filter(|word| {
                 !word.expands && !word.text.is_empty() && !word.text.starts_with("/dev/")
             })
             .map(|word| file_name(&word.text).to_string())
+            .chain(
+                dd.filter(|(word, _)| !word.expands)
+                    .map(|(_, text)| file_name(text).to_string()),
+            )
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
         self.written.extend(written);
     }

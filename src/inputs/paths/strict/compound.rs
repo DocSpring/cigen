@@ -4,8 +4,8 @@
 //! calling it can't either.
 
 use super::checks::{REFUSED, check_words};
-use super::expansions;
 use super::lex::Word;
+use super::programs;
 use super::{Kind, Move, Parser, Refusal};
 
 /// Names a function may not take: calling one would look like a builtin cigen reads.
@@ -36,10 +36,10 @@ impl Parser<'_> {
         if !name.literal || reserved {
             return Err(("a function cigen can't read", at));
         }
-        // A function named like a command trusted to run nothing (`cat() { xargs sh; }`) would
-        // run in its place.
-        if expansions::reads_without_running(&name.text) {
-            return Err(("a function named like a command that runs nothing", at));
+        // A function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`)
+        // would run in its place.
+        if programs::trusted(&name.text) {
+            return Err(("a function named like a command cigen trusts", at));
         }
         self.index += 1;
         if self.peek() != Some(&Kind::Op(")")) {

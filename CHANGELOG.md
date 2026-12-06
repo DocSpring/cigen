@@ -25,24 +25,27 @@ Each release's section is its GitHub release notes.
   parameter's default and each call's value, all plain words) is put in, and the step read once with each. A value cigen
   can't see (a variable, a command's output, a glob, or a `$` in text another program runs, such as `bash -c 'sh $0' x`)
   stands only where it can't name a script: an assignment, an output redirection, or the arguments of `echo`, `printf`,
-  `test`, `true`, `exit`, `rm`, `mkdir`, `touch`, `tee`, `cd` and their kin, and of a short allow-list of programs whose
-  arguments never name a script (`cargo build --target "$TARGET"`, `go test -run "$P"`, `rustup target add`, `curl -H`,
-  `docker login --password-stdin`, `git ls-files`; not `cargo run`, `go run` or `--manifest-path "$X"`). `PATH` may gain
-  only runner directories, in the step, through `$GITHUB_ENV` or `$BASH_ENV`, or as a `$GITHUB_PATH` line. Everything
-  else (a here-doc, a carriage return, whitespace bash doesn't split on, `$[ ]`, such a value anywhere else, whatever
-  runs it (`sh $S`, `cat $S | sh`, `awk -f $S`), a command substitution holding one, a command after a `|` that may run
-  what it reads (anything but `cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`, `xargs rustfmt`
+  `test`, `true`, `exit`, `rm`, `mkdir`, `touch`, `tee` (not its target, but for GitHub's step summary and outputs),
+  `cd` and their kin, and, quoted and as the value of a harmless option, of a short allow-list of programs whose
+  arguments never name a script (`cargo build --target "$TARGET"`, `go test -run "$P"`, `rustup target add "$T"`,
+  `curl -H "…"`, `docker login --password-stdin`, `git ls-files "$D"`; not unquoted, not as an option or positional
+  argument, and not `cargo run`, `go run` or `--manifest-path "$X"`). `PATH` may gain only runner directories, in the
+  step, through `$GITHUB_ENV` or `$BASH_ENV`, or as a `$GITHUB_PATH` line. Everything else (a here-doc, a carriage
+  return, whitespace bash doesn't split on, `$[ ]`, such a value anywhere else, whatever runs it (`sh $S`,
+  `cat $S | sh`, `awk -f $S`), a command substitution holding one, a command after a `|` that may run what it reads
+  (anything but `cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`, `xargs [-0] [-r] [-n N] rustfmt`
   and commands that run nothing, so `curl … | sh` always runs), a project directory on `PATH`, a program that runs what
-  it's handed (`sort --compress-program`, `find -exec`, `run-parts`, `parallel`, `xargs sh`), a function named like a
-  command that runs nothing, arithmetic on a value cigen can't see (`[[ $S -eq 0 ]]`, `test -v`, `printf -v`), a file
-  the step writes and then runs (`echo … > gen.sh; sh gen.sh`), quotes, escapes, globs or braces in a shell's `-c` text,
-  a template whose value cigen doesn't know, an expression in single quotes, `~+` or `~name`, `eval`, `source`, `alias`,
-  `trap`, `shopt`, a command word that expands, another command's directory option, any other write to either file)
-  makes the job always run, and a raw-text check for anything that could move can only refuse more. A `..` after a
-  symbolic link in the checkout makes the job unhashable, so it runs. The warning shows each refused line as the step
-  wrote it, with what to change for its reason. PowerShell and cmd scripts are placed only as one plain command; an
-  unknown `shell:`, and `BASH_ENV`, `ENV` or a variable `cd` reads in an `env:` block, make the job always run. The
-  steps modules add aren't read: every module parameter that reaches a step is checked as a plain value.
+  it's handed (`sort --compress-program`, `find -exec`, `run-parts`, `parallel`, `xargs sh`, behind a wrapper too), a
+  function named like a command cigen trusts, arithmetic on a value cigen can't see (`[[ $S -eq 0 ]]`, `test -v`,
+  `printf -v`, `declare -i`), a file the step writes and then runs (`echo … > gen.sh; sh gen.sh`, `dd of=`, `tee "$T"`),
+  quotes, escapes, globs or braces in a shell's `-c` text, a template whose value cigen doesn't know, an expression in
+  single quotes, `~+` or `~name`, `eval`, `source`, `alias`, `trap`, `shopt`, a command word that expands, another
+  command's directory option, any other write to either file) makes the job always run, and a raw-text check for
+  anything that could move can only refuse more. A `..` after a symbolic link in the checkout makes the job unhashable,
+  so it runs. The warning shows each refused line as the step wrote it, with what to change for its reason. PowerShell
+  and cmd scripts are placed only as one plain command; an unknown `shell:`, and `BASH_ENV`, `ENV` or a variable `cd`
+  reads in an `env:` block, make the job always run. The steps modules add aren't read: every module parameter that
+  reaches a step is checked as a plain value.
 - The `playwright` module's apt clean-up runs `env $SUDO rm` and `env $SUDO chown`, so its job keeps skipping.
 - With GitHub's `defaults.run.working-directory` on a job or workflow, cigen's own steps (installing cigen, hashing,
   the skip check, recording) start in the workspace root (`working-directory: ${{ github.workspace }}`). They started

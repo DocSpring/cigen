@@ -956,37 +956,41 @@ What the code does today, checked against the code in December 2026. Where cigen
    variable, command substitution, template or glob other than the workspace root, or a `$` or backtick in quoted text
    another program may expand, such as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the
    arguments of a command that runs nothing: `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`,
-   `return`, `set`, `rm`, `mkdir`, `touch`, `tee`, `cd`, `pushd` and `popd`, and on an allow-list of programs whose
-   arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`, `clippy`, `fmt` and `doc` but
-   not with a value after `--manifest-path`, `--config`, `-C` or `-Z`, `go test` and `go build` but not after `-exec`,
-   `-toolexec`, `-overlay`, `-modfile`, `-C` or `-pkgdir`, `rustup target add` and `rustup component add`, `curl -H` and
-   `-o` values, `docker login -u` with `--password-stdin`, and `git ls-files`), a command substitution whose commands
-   hold such a value, wherever it stands, a command after a `|` other than one that runs nothing or a filter that runs
-   nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`; not `sed` or `awk`),
-   `xargs` running `rustfmt` or a command that runs nothing, or `docker login --password-stdin`, since a pipe may carry
-   a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen can't
-   hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs), a `~`
-   other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a command word that expands,
-   an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from `strategy.matrix` is
-   put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`; one from `fromJSON`,
-   an expression or a key only `include` sets stays), a backslash escape, commands that change how later ones run or run
-   other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`, `command`, `builtin`,
-   `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`, `HOME`, `OLDPWD`, `PWD`,
-   `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS` and others), any
-   other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, a change to `PATH` or a `$GITHUB_PATH` line that may
-   name a project directory (only runner directories and absolute paths outside the checkout may join it,
-   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), a program that runs what it's given (`sort --co…`, GNU's
-   abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`, `run-parts`, `parallel`, and
-   `xargs` with any program but `rustfmt` or one that runs nothing, or reading `-a`), a function named like a command
-   trusted to run nothing (`cat() { xargs sh; }`), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or
-   `-v`, `test -v`, `printf -v`: bash evaluates a subscript's command substitution), a file the step wrote through a
-   redirection or `tee` and then names in a command other than one that runs nothing or a filter (`strict/written.rs`:
-   `echo "sh $S" > gen.sh; sh gen.sh`), and text a shell runs with `-c` holding quotes, a backslash, a glob or braces,
-   which can build a path cigen doesn't see (`sh -c "sh run_''me.sh"`). The raw-text check (move words even split by
-   quotes, `$'…'`, `/dev/stdin`, the directory options of `env`, `make`, `git`, `pnpm`, `docker` and `podman`) is an
-   extra refusal only: it never places a step. PowerShell and cmd scripts are placed only as one plain literal command;
-   a `shell:` cigen doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a job's, block's or step's `env:`,
-   are unplaced. The steps a module adds aren't walked (`Job::module_steps`): their text is cigen's own, and
+   `return`, `set`, `rm`, `mkdir`, `touch`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"`
+   and `"$GITHUB_STATE"`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
+   allow-list of programs whose arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`,
+   `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
+   `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
+   plus a quoted argument of `rustup target add`, `rustup component add` and `git ls-files`; an unquoted value, which
+   splits, a value standing as an option or a positional argument, and every other option are refused), a command
+   substitution whose commands hold such a value, wherever it stands, a command after a `|` other than one that runs
+   nothing or a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`,
+   `jq`; not `sed` or `awk`), `xargs [-0] [-r] [-n N] rustfmt`, or `docker login --password-stdin`, since a pipe may
+   carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
+   can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
+   a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a command word that
+   expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
+   `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
+   one from `fromJSON`, an expression or a key only `include` sets stays), a backslash escape, commands that change how
+   later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
+   `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
+   `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
+   `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, a change to `PATH` or a
+   `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths outside the
+   checkout may join it, `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), a program that runs what it's
+   given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
+   `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
+   so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
+   any program on the allow-list), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
+   `test -v`, `printf -v`: bash evaluates a subscript's command substitution), an integer variable (`declare`, `typeset`
+   or `local` with `-i`), a file the step wrote through a redirection, `tee` or `dd of=` and then names in a command
+   other than one that runs nothing or a filter (`strict/written.rs`: `echo "sh $S" > gen.sh; sh gen.sh`), and text a
+   shell runs with `-c` (after any options and `--`) holding quotes, a backslash, a glob or braces, which can build a
+   path cigen doesn't see (`sh -c "sh run_''me.sh"`). The raw-text check (move words even split by quotes, `$'…'`,
+   `/dev/stdin`, the directory options of `env`, `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only:
+   it never places a step. PowerShell and cmd scripts are placed only as one plain literal command; a `shell:` cigen
+   doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a job's, block's or step's `env:`, are unplaced. The
+   steps a module adds aren't walked (`Job::module_steps`): their text is cigen's own, and
    `src/modules/plain_parameters.rs` fails if any module parameter set to shell syntax loads and reaches a step (every
    module checks them with `shell::check_token` today). Other strings in a step (`with:`, `env:`) always are. A job with
    a directory cigen can't place (a variable, expression or template, alone or after the workspace, including a CircleCI
@@ -1003,19 +1007,22 @@ What the code does today, checked against the code in December 2026. Where cigen
    hashed. A `cd` in a script the step runs isn't seen, nor a command that runs in another directory through its own
    option (`sudo -D`, `Start-Process -WorkingDirectory`), nor inline interpreter code that builds a script's path
    (`python3 -c "os.system('sh tools/' + 'x.sh')"`, `node -e`, `perl -e`), nor a file one step writes and a later step
-   runs, and a `cd` through a symbolic link is followed by name, not to where the link points (a `..` after one is
-   unplaced, but a link the job creates itself isn't seen). Image tags (`rust:latest`) resolve to the digest their
-   registry gives when the job hashes (`src/hashing/floating/image.rs`), with these limits: the job pulls its image
-   before its hash step asks, so a tag that moves in between records a pass for the old image under the new digest
-   (pinning by digest closes it; the planner pinning the job's image to the digest it planned is the fix, in
-   DIRECTION.md); a private image runs its job every time (cigen sends no credentials); an image from an expression
-   other than `${{ matrix.<key> }}` or a pipeline value the hash step was given runs every time; hosted runner images
-   (`ubuntu-latest`) aren't resolved, nor is the `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves
-   `image` at its default; replay can't know a tag's past digests, so a job with one counts as running on every commit
-   unless `--assume-fixed-images`. A Rust toolchain a step installs itself (`dtolnay/rust-toolchain@stable`, `rustup` in
-   a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as words; only the `rust` module's channel is
-   resolved (known problem 31). Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust
-   jobs.
+   runs, nor a write to a target cigen can't see (`> "$T"`) that a later command runs, nor a variable or file that makes
+   an allowed program run a script (`RUSTC_WRAPPER`, `CARGO_TARGET_<triple>_RUNNER`, `GOFLAGS`, a step-written
+   `.cargo/config.toml` or `Makefile`), nor the checkout on `PATH` written another way (`$HOME/work/<repo>/<repo>`,
+   `/./`, `//`, a self-hosted runner's `_work`; follow-ups in #244), and a `cd` through a symbolic link is followed by
+   name, not to where the link points (a `..` after one is unplaced, but a link the job creates itself isn't seen).
+   Image tags (`rust:latest`) resolve to the digest their registry gives when the job hashes
+   (`src/hashing/floating/image.rs`), with these limits: the job pulls its image before its hash step asks, so a tag
+   that moves in between records a pass for the old image under the new digest (pinning by digest closes it; the planner
+   pinning the job's image to the digest it planned is the fix, in DIRECTION.md); a private image runs its job every
+   time (cigen sends no credentials); an image from an expression other than `${{ matrix.<key> }}` or a pipeline value
+   the hash step was given runs every time; hosted runner images (`ubuntu-latest`) aren't resolved, nor is the
+   `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves `image` at its default; replay can't know a
+   tag's past digests, so a job with one counts as running on every commit unless `--assume-fixed-images`. A Rust
+   toolchain a step installs itself (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}`
+   with GitHub's own matrix) hashes as words; only the `rust` module's channel is resolved (known problem 31). Toolchain
+   pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs.
 2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
    still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix always
    runs under the planner (each entry checks its own pass in the job), and the planner costs a runner on the critical

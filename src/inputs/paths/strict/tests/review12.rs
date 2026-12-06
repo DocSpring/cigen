@@ -60,9 +60,7 @@ fn options_and_runners_that_run_a_program_are_refused() {
     read("cd a; git ls-files | sort -u | sort -r");
     read("cd a; find src -type f -print");
     read("cd a; git ls-files '*.rs' | xargs rustfmt --check");
-    read("cd a; git ls-files | xargs -n 1 -P 4 rustfmt");
-    read("cd a; ls | xargs");
-    read("cd a; xargs -a list.txt rustfmt --check");
+    read("cd a; git ls-files -z | xargs -0 -r -n 1 rustfmt");
 }
 
 #[test]
@@ -70,7 +68,7 @@ fn a_function_named_like_a_trusted_command_is_refused() {
     for name in ["cat", "grep", "echo", "tee", "test", "rm", "sort"] {
         refused_because(
             &format!("{name}() {{ xargs sh; }}; echo x | {name}"),
-            "a function named like a command that runs nothing",
+            "a function named like a command cigen trusts",
         );
     }
     read("cd a; build() { cargo build; }; build");
@@ -99,7 +97,7 @@ fn a_file_the_step_wrote_is_not_run() {
         "printf 'sh tools/%s.sh' run_me > gen.sh; sh gen.sh",
         "echo \"sh tools/$S.sh\" > gen.sh; bash ./gen.sh",
         "echo x | tee gen.sh; sh gen.sh",
-        "echo x | tee -a l; xargs echo < l; sh l",
+        "echo x | tee -a l; cat < l; sh l",
         "echo x > l; bash < l",
         "echo x > gen.sh; chmod +x gen.sh; ./gen.sh",
         "{ echo x; } > l; while read f; do echo \"$f\"; done < l",
@@ -133,12 +131,11 @@ fn text_a_shell_runs_must_be_plain_words() {
 #[test]
 fn programs_whose_arguments_never_name_a_script_take_a_value() {
     for text in [
-        "cargo build --release --target $TARGET",
+        "cargo build --release --target \"$TARGET\"",
         "cargo test --features \"$FEATURES\"",
         "cargo build -j \"$(nproc)\"",
-        "cargo clippy --all-targets -- -D warnings $EXTRA",
         "rustup target add \"$TARGET\"",
-        "rustup component add $C",
+        "rustup component add \"$C\"",
         "go test ./... -run \"$PATTERN\"",
         "go build -o \"$OUT\" ./cmd/x",
         "curl -fsSL -H \"Authorization: Bearer $TOKEN\" https://example.com/x -o x",

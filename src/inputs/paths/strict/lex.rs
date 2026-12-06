@@ -37,6 +37,8 @@ pub(super) struct Word {
     pub expands: bool,
     /// It's `NAME=…` with the name and `=` unquoted, so it assigns rather than names a command.
     pub assignment: bool,
+    /// It holds an expansion outside double quotes, which bash splits into words and globs.
+    pub split: bool,
     /// Where in `text` each expansion stands, as written (`$D`, `${D}`, `$(…)`); a `$` quoted
     /// or escaped to be literal isn't one.
     pub expansions: Vec<std::ops::Range<usize>>,
@@ -168,6 +170,7 @@ impl Lexer<'_> {
         let mut literal = true;
         let mut expands = false;
         let mut expansions = Vec::new();
+        let mut split = false;
         // The length of the start of the word that's plain, unquoted characters
         let mut plain = None;
         // `~+` is the current directory, `~-` the last one and `~name` a user's home: none of
@@ -258,6 +261,7 @@ impl Lexer<'_> {
                     let start = text.len();
                     if self.expansion(&mut text)? {
                         expands = true;
+                        split = true;
                         expansions.push(start..text.len());
                     }
                 }
@@ -278,6 +282,7 @@ impl Lexer<'_> {
                 text,
                 expands,
                 assignment,
+                split,
                 expansions,
             }),
             at,

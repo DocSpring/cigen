@@ -241,38 +241,45 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   program reads (`awk -f $S`). So such a value stands only where it can't name a script: an assignment (`S=$D`), an
   output redirection (`> "$OUT"`), the workspace before a literal path (`"$GITHUB_WORKSPACE/tools/check.sh"`), and the
   arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
-  `set`, `rm`, `mkdir`, `touch`, `tee`, and `cd`, `pushd` and `popd`, whose directory is placed or not on its own). A
-  few programs whose arguments never name a script take one too: `cargo build`, `test`, `check`, `clippy`, `fmt` and
-  `doc` (`cargo build --target "$TARGET"`; not `cargo run`, and not a value for `--manifest-path`, `--config`, `-C` or
-  `-Z`), `go test` and `go build` (not `go run`, and not a value for `-exec`, `-toolexec`, `-overlay`, `-modfile`, `-C`
-  or `-pkgdir`), `rustup target add` and `rustup component add`, `curl`'s `-H` and `-o` values, `docker login -u` with
-  `--password-stdin`, and `git ls-files`. Anywhere else the job always runs. Name the script literally, or move the
-  logic into a script file the step names.
+  `set`, `rm`, `mkdir`, `touch`, `tee` but not for its target (only GitHub's own `"$GITHUB_STEP_SUMMARY"` and
+  `"$GITHUB_OUTPUT"`), and `cd`, `pushd` and `popd`, whose directory is placed or not on its own). A few programs whose
+  arguments never name a script take one too, quoted and only as the value of a harmless option, written `--opt "$X"` or
+  `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with `--target`, `--features`, `-F`, `-p`,
+  `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`, `--profile`, `--target-dir`,
+  `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and `go build` with `-run`, `-skip`,
+  `-tags`, `-o`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl` with `-H` or `-o`, and
+  `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add` and `git ls-files` take a
+  quoted argument too. An unquoted value splits into words, any of which may be an option, so
+  `cargo build --target $TARGET` always runs, as do a value standing as an option (`F=--config; cargo build $F …`) or a
+  positional argument, `cargo run`, `go run`, and options such as `--manifest-path`, `--config`, `-exec`, `-toolexec`
+  and `-ldflags`. Anywhere else the job always runs. Name the script literally, or move the logic into a script file the
+  step names.
 - Some commands run what they're handed, so a step that uses them always runs: `sort --compress-program` (and GNU's
   abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir`, `run-parts`,
-  `parallel`, `xargs` running anything but `rustfmt` or a command that runs nothing, or reading a list with `-a`, and a
-  function named like a command cigen trusts (`cat() { xargs sh; }`). So does arithmetic on a value cigen can't see
-  (`[[ $S -eq 0 ]]`, `[[ -v $S ]]`, `test -v "$S"`, `printf -v "$S"`), which bash evaluates, subscripts and command
-  substitutions included; a file the step wrote through a redirection or `tee` and then names in a command that may run
-  it (`echo "sh tools/$S.sh" > gen.sh; sh gen.sh`); and text a shell runs with `-c` (`bash -c '…'`) that holds quotes, a
-  backslash, a glob or braces, which can build a path cigen doesn't see (`sh -c "sh tools/run_''me.sh"`).
+  `parallel`, any `xargs` but `xargs [-0] [-r] [-n N] rustfmt …`, each also behind a wrapper (`env`, `timeout 9`,
+  `nohup`, `stdbuf -oL`), and a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`,
+  `cargo() { … }`). So does arithmetic on a value cigen can't see (`[[ $S -eq 0 ]]`, `[[ -v $S ]]`, `test -v "$S"`,
+  `printf -v "$S"`), which bash evaluates, subscripts and command substitutions included, and an integer variable
+  (`declare -i`, `typeset -i`, `local -i`), whose every assignment is arithmetic; a file the step wrote through a
+  redirection, `tee` or `dd of=` and then names in a command that may run it
+  (`echo "sh tools/$S.sh" > gen.sh; sh gen.sh`); and text a shell runs with `-c` (`bash -c '…'`, `sh -c -- '…'`,
+  `bash -c -x '…'`) that holds quotes, a backslash, a glob or braces, which can build a path cigen doesn't see
+  (`sh -c "sh tools/run_''me.sh"`).
 - What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
   `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a
   command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
-  `cut`, `tr`, `jq`), `xargs` running `rustfmt` or a command that runs nothing
-  (`git ls-files '*.rs' | xargs rustfmt --check`), or `docker login --password-stdin`, is read; `sed` and `awk` can run
-  commands, so they aren't. Anything else after a pipe makes the job always run, a `curl … | sh` installer included: a
-  remote script is an input cigen can't hash. Download a pinned file, check its checksum and run it, or run a script
-  from the repository, to let the job skip.
+  `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), or
+  `docker login --password-stdin`, is read; `sed` and `awk` can run commands, so they aren't. Anything else after a pipe
+  makes the job always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a
+  pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
 - A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the
   job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each, as is a cigen
   command's `<< parameters.x >>` with its default and each call's value, so `sh << parameters.script >>` with a default
   of `tools/check.sh` follows that script. At most 64 combinations are read; past that, and for a value from `fromJSON`,
   an expression, or a key only `include` sets, the job always runs.
-- The steps a [module](/docs/modules/) adds aren't read by the grammar: their text is cigen's own, and every
-  parameter that reaches it is checked as a plain value (letters, digits and a few punctuation marks) when you
-  generate, so `without: ['x; cd ..']` is an error. The module's parameters and the files it names are in the job's
-  hash.
+- The steps a [module](/docs/modules/) adds aren't read by the grammar: their text is cigen's own, and every parameter
+  that reaches it is checked as a plain value (letters, digits and a few punctuation marks) when you generate, so
+  `without: ['x; cd ..']` is an error. The module's parameters and the files it names are in the job's hash.
 - A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in the step's text (a script the step runs,
   `python -c '…'` reading `os.environ`) isn't seen. What it writes there (a startup file, a directory variable) can move
   later steps.
@@ -280,8 +287,12 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash. The value itself is in the hash.
 - A `cd` in a script the step runs isn't seen.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
-  `node -e`, `perl -e`) isn't seen, nor a file one step writes and a later step runs. Put such logic in a script file
-  the step names.
+  `node -e`, `perl -e`) isn't seen, nor a file one step writes and a later step runs, nor a write to a target cigen
+  can't see (`> "$T"`) that a later command runs. Put such logic in a script file the step names.
+- Some programs on the allow-list run a script a variable or a file names, and cigen doesn't see it: `RUSTC_WRAPPER`,
+  `CARGO_TARGET_<triple>_RUNNER` or `GOFLAGS` set in the step or in `env:`, and a configuration file the step writes
+  (`.cargo/config.toml`, a `Makefile`). The `PATH` check doesn't catch the checkout written another way either
+  (`$HOME/work/<repo>/<repo>`, `/home/runner/./work`, `//`, or a self-hosted runner's `_work` directory).
 - A command that runs something in another directory through its own option (`sudo -D`, PowerShell's
   `Start-Process -WorkingDirectory`; only `env -C`, `make -C`, `git -C`, `pnpm -C` and `docker run -w` are handled)
   isn't seen. Declare the files it uses in `inputs`.

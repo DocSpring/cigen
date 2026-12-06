@@ -44,7 +44,7 @@ fn a_script_handed_to_a_runner_always_runs() {
         ),
         (
             "cat() { xargs sh; }; echo tools/check.sh | cat",
-            "a function named like a command that runs nothing",
+            "a function named like a command cigen trusts",
         ),
         (
             "S='x[$(sh tools/check.sh >&2)]'; [[ $S -eq 0 ]] || true",
@@ -77,14 +77,14 @@ fn common_steps_with_values_cigen_cant_see_still_skip() {
         "",
         &block_step(
             "PATH=\"$HOME/.cargo/bin:$PATH\"\n\
-             sh tools/check.sh | tee -a \"${GITHUB_STEP_SUMMARY:-/dev/null}\"\n\
+             sh tools/check.sh | tee -a \"$GITHUB_WORKSPACE/summary.log\"\n\
              T=x\n\
              cargo build --target \"$T\" 2>/dev/null || true\n\
              rustup target add \"$T\" 2>/dev/null || true\n\
              go test ./... -run \"$T\" 2>/dev/null || true\n\
              curl -fsS -H \"X-T: $T\" -o /dev/null file:///dev/null || true\n\
              git ls-files \"$T\"\n\
-             git ls-files '*.rs' | xargs rustfmt --check 2>/dev/null || true",
+             git ls-files -z '*.rs' | xargs -0 -r rustfmt --check 2>/dev/null || true",
         ),
     );
     editing_reruns(&repo, "tools/check.sh");

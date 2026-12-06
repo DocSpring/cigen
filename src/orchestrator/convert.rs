@@ -265,10 +265,10 @@ fn skip_flow(
                 Ok(unplaced) => unplaced.into_iter().collect(),
                 Err(error) => vec![format!("a step cigen couldn't read ({error:#})")],
             };
-            eprintln!(
+            crate::report::line(format!(
                 "warning: job `{id}` always runs: {}",
                 always_runs::why(&unplaced, provider)
-            );
+            ));
             false
         }
         Err(_) => false,
