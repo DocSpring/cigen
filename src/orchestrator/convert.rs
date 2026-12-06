@@ -47,7 +47,7 @@ pub fn config_to_proto(
         workflows: config
             .workflows
             .iter()
-            .map(|(id, workflow)| workflow_to_proto(id, workflow, provider))
+            .map(|(id, workflow)| workflow_to_proto(config, id, workflow, provider))
             .collect(),
         source_file_groups: config
             .input_groups
@@ -153,6 +153,7 @@ fn job_to_proto(
     JobDefinition {
         id: id.to_string(),
         needs: job.needs.clone(),
+        after: job.after.clone(),
         matrix: matrix_dimensions_map,
         matrix_rows: matrix_rows_vec,
         steps: job.steps.iter().map(step_to_proto).collect(),
@@ -205,6 +206,7 @@ fn skip_mode(config: &schema::CigenConfig, job: &schema::Job) -> &'static str {
 }
 
 fn workflow_to_proto(
+    config: &schema::CigenConfig,
     id: &str,
     workflow: &schema::WorkflowConfig,
     provider: &str,
@@ -221,6 +223,7 @@ fn workflow_to_proto(
             .iter()
             .map(workflow_condition_to_proto)
             .collect(),
+        planner_runs_on: config.planner_runs_on(id),
     }
 }
 

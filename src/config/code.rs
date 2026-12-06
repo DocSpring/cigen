@@ -59,6 +59,14 @@ error_codes! {
     NeedsItself,
     /// A job that needs a job that isn't defined
     UnknownNeed,
+    /// A job named in both a job's `needs` and its `after`
+    NeedsAndAfter,
+    /// A job that consumes something from a job in its `after` (an output, an artifact, a cache,
+    /// the workspace), or names one of cigen's own jobs there
+    AfterConsumed,
+    /// A job whose `after` job has a CircleCI approval upstream of it that the job doesn't need
+    /// itself, which leaving the `after` job out would leave out too
+    AfterApproval,
     /// A job with both a cigen `matrix:` and a GitHub `strategy`
     MatrixAndStrategy,
     /// A workflow condition with no kind, or an empty expression
@@ -75,6 +83,10 @@ error_codes! {
     UnusedPassStore,
     /// `skip: planner` where there's no planner (no GitHub provider, or a workflow without one)
     NoPlanner,
+    /// A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image)
+    InvalidPlannerRunner,
+    /// A `planner:` no workflow uses
+    UnusedPlanner,
     /// A module that isn't in the registry
     UnknownModule,
     /// A module parameter the module doesn't take
@@ -131,6 +143,9 @@ mod tests {
         "no_jobs",
         "needs_itself",
         "unknown_need",
+        "needs_and_after",
+        "after_consumed",
+        "after_approval",
         "matrix_and_strategy",
         "invalid_condition",
         "unsupported_condition",
@@ -139,6 +154,8 @@ mod tests {
         "insecure_pass_store",
         "unused_pass_store",
         "no_planner",
+        "invalid_planner_runner",
+        "unused_planner",
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",

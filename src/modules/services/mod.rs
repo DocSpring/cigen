@@ -208,16 +208,12 @@ fn version_tag(value: Value) -> Result<String> {
     Ok(tag)
 }
 
-/// A job's `image` is a runner label (the default `ubuntu-latest`, or `macos-15`) rather than a
-/// container image when it's empty, or has no `:` or `/` and names a runner OS, as the GitHub
-/// provider reads it.
+/// A job's `image` is a runner label (the default `ubuntu-latest`, `macos-15` or
+/// `depot-ubuntu-24.04`) rather than a container image when it's empty, or isn't an expression and
+/// isn't a container image as the GitHub provider reads it.
 fn is_runner_label(image: &str) -> bool {
     let image = image.trim();
-    image.is_empty()
-        || (!image.contains([':', '/'])
-            && ["ubuntu", "macos", "windows"]
-                .iter()
-                .any(|os| image.starts_with(os)))
+    image.is_empty() || (!image.starts_with("${{") && !crate::schema::is_container_image(image))
 }
 
 fn service_id(name: &str) -> bool {

@@ -1,6 +1,6 @@
 # Changelog
 
-Each release's section is its GitHub release notes. Changes not yet released are in [changelog.d/](changelog.d/README.md).
+Each release's section is its GitHub release notes.
 
 ## 0.2.1
 

@@ -5,8 +5,9 @@
 //! a job that needs it runs, or one the planner leaves out (which always runs, as far as the
 //! planner can tell). A job replay leaves out of its counts for its `if:` is planned all the same
 //! (the planner reads only the status functions in a job's `if:`), and since replay takes it as
-//! never running, it runs what it needs on every push. Under `skip: in_job` each job checks its
-//! own pass, so nothing changes.
+//! never running, it runs what it needs on every push. A job in a running job's `after` isn't run
+//! by it (the plan's `runs_if` leaves `after` edges out): the report says it skipped while that
+//! job ran. Under `skip: in_job` each job checks its own pass, so nothing changes.
 
 use super::commit::Pending;
 use super::model::Outcome;
@@ -15,13 +16,23 @@ use crate::schema::{CigenConfig, SkipMode};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Applies the planner's rule to one commit's runs, by name. A config with a `skip: planner`
+/// What the planner's rule changed at one commit, by run name.
+#[derive(Default)]
+pub(super) struct Closure {
+    /// Runs that passed but ran, because these running jobs need them
+    pub ran_for: BTreeMap<String, BTreeSet<String>>,
+    /// Runs that skipped while these jobs, which have them in their `after`, ran
+    pub skipped_while: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// Applies the planner's rule to one commit's runs, by name, and says what it changed. A config with a `skip: planner`
 /// workflow the planner can't read gives the error, and the caller counts every run as ran:
 /// generating it would fail too. A config without one is left as it is.
 pub(super) fn run_needs(
     config: &CigenConfig,
     root: &Path,
     runs: &mut [Pending],
+    closure: &mut Closure,
 ) -> Result<(), String> {
     let planned = |name: &str| {
         config
@@ -110,11 +121,42 @@ pub(super) fn run_needs(
                 runs_now.insert(name_of(id));
             }
         }
+        for job in plan
+            .jobs
+            .iter()
+            .filter(|job| job.verdict == Verdict::LooksUp)
+        {
+            let name = name_of(&job.id);
+            closure.ran_for.entry(name).or_default().extend(
+                job.runs_if
+                    .iter()
+                    .filter(|dependent| running.contains(dependent.as_str()))
+                    .map(|dependent| name_of(dependent)),
+            );
+        }
+        for dependent in jobs.iter().filter(|job| running.contains(job.id.as_str())) {
+            for after in dependent
+                .after
+                .iter()
+                .filter(|after| !running.contains(after.as_str()))
+            {
+                closure
+                    .skipped_while
+                    .entry(name_of(after))
+                    .or_default()
+                    .insert(name_of(&dependent.id));
+            }
+        }
     }
+    // Only a pass the rule turned into a run ran for anyone. (A job in an `after` is recorded only
+    // when nothing runs it.)
+    let mut forced = BTreeSet::new();
     for run in runs.iter_mut() {
         if runs_now.contains(&run.name) && run.outcome == Ok(Outcome::Skipped) {
             run.outcome = Ok(Outcome::Ran);
+            forced.insert(run.name.clone());
         }
     }
+    closure.ran_for.retain(|name, _| forced.contains(name));
     unread.map_or(Ok(()), Err)
 }

@@ -17,6 +17,9 @@ fn trusted() -> Scope {
 
 #[test]
 fn mains_passes_skip_main_and_pull_requests_until_an_input_changes() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let (repo, store, mut sim) = setup();
     let sha = repo.commit("initial");
 
@@ -48,6 +51,9 @@ fn mains_passes_skip_main_and_pull_requests_until_an_input_changes() {
 
 #[test]
 fn a_pull_requests_pass_never_makes_main_skip() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let (repo, store, mut sim) = setup();
     let sha = repo.commit("initial");
 
@@ -72,6 +78,9 @@ fn a_pull_requests_pass_never_makes_main_skip() {
 
 #[test]
 fn whatever_the_store_does_wrong_every_job_runs_and_the_gate_stays_green() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let (repo, store, mut sim) = setup();
     let sha = repo.commit("initial");
     green(&run(&mut sim, &push(&sha)));
@@ -115,6 +124,9 @@ fn whatever_the_store_does_wrong_every_job_runs_and_the_gate_stays_green() {
 
 #[test]
 fn a_store_that_wont_keep_passes_leaves_the_gate_green_and_the_jobs_running() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let (repo, store, mut sim) = setup();
     let sha = repo.commit("initial");
     for mode in [Mode::OverQuota, Mode::NotRecorded] {

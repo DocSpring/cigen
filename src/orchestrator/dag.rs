@@ -74,6 +74,10 @@ impl JobDAG {
                 .unwrap_or(&default_config);
 
             let mut new_needs = BTreeSet::new();
+            // The instances its `after` entries name, which consume nothing (also in `needs`).
+            let mut new_after = BTreeSet::new();
+            // The instances some other `needs` entry, or its stage, names: those it may consume.
+            let mut consumed = BTreeSet::new();
 
             // 2a. Explicit Dependencies: an exact instance id, or every instance of a job id.
             // With stage prefixing, a job takes the instances in its own stage when there are
@@ -93,8 +97,14 @@ impl JobDAG {
                         needed_job_id
                     );
                 }
+                let after = concrete_job.job.after.contains(needed_job_id);
                 for candidate_id in matched {
                     graph.update_edge(node_map[&candidate_id], dependent_node, ());
+                    if after {
+                        new_after.insert(candidate_id.clone());
+                    } else {
+                        consumed.insert(candidate_id.clone());
+                    }
                     new_needs.insert(candidate_id);
                 }
             }
@@ -110,6 +120,7 @@ impl JobDAG {
                         if &candidate.stage == needed_stage_name {
                             // Only depend on jobs in the same workflow
                             if candidate.job.workflow == concrete_job.job.workflow {
+                                consumed.insert(candidate_id.clone());
                                 new_needs.insert(candidate_id.clone());
                                 graph.update_edge(node_map[candidate_id], dependent_node, ());
                             }
@@ -121,6 +132,8 @@ impl JobDAG {
             // Update the job with fully resolved needs
             concrete_job.job.needs = new_needs.into_iter().collect();
             concrete_job.job.needs.sort(); // Deterministic output
+            // An instance a consuming entry also names is a need: `after` never weakens one.
+            concrete_job.job.after = new_after.difference(&consumed).cloned().collect();
             jobs.insert(instance_id, concrete_job);
         }
 

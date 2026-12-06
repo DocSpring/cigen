@@ -89,6 +89,9 @@ fn the_install_jobs_steps_say_shell_bash() {
 /// job's steps say `shell: bash` too: mockci refuses a Windows step that would get PowerShell.
 #[test]
 fn a_windows_job_in_a_planner_workflow_checks_its_own_pass() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",

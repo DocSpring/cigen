@@ -189,8 +189,14 @@ what GitHub would do with it.
   the job starts, and a name that comes to `''` names none, as on GitHub (cigen-dev/kache-env-probe runs 47546197557
   and 47546197708). `Simulator::environment_secret` gives an environment secrets that replace the repository's of the
   same name in that job only, and the job's report says which environment it ran in. A fork's pull request still gets
-  no secrets at all. mockci doesn't model environments' protection rules: deployment branches, required reviewers,
-  wait timers, or the deployments GitHub creates without `deployment: false`. `tests/mockci_environments.rs`.
+  no secrets at all. `Simulator::environment_branches` gives an environment deployment branches ("Selected
+  branches": `*` stops at `/`, `**` doesn't). A job whose run's ref matches none fails before its first step, its
+  report's `error` says `Branch "<branch>" is not allowed to deploy to <environment> due to environment protection
+rules.`, and the environment's secrets never reach it. That's `deployment: false` or not, and a pull request's
+  `refs/pull/<n>/merge` is refused too (cigen-dev/env-branch-probe runs 47611909815, 47611909543 and 47612106422).
+  `pull_request_target` runs on the default branch's ref, so that branch's rule lets it in. mockci doesn't model
+  tag rules, required reviewers, wait timers, or the deployments GitHub creates without `deployment: false`.
+  `tests/mockci_environments.rs`.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
 - **Cleanup:** the state directory (`mockci-*` in the temp directory, with each job's workspace and a copy of cigen,
@@ -305,6 +311,13 @@ so the fork scenario sets `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME` as proje
 `tests/skip_scenarios.rs` shows the pattern: build a throwaway repository with `tests/support/fixture_repo.rs`, run
 `cigen generate` in it, commit, then run the workflow in a `Simulator` and assert on the `RunReport`. Change files,
 commit, advance the clock with `advance_days`, and run again: the cache and the record carry over between runs.
+
+Tests that assert a planned skip need a case-sensitive temp directory. Steps see `GITHUB_ACTIONS=true`, so the planner
+checks its workspace as on a runner, and where the filesystem folds case (macOS's default, a casefold directory on
+Linux) it plans every job to run by design (`src/commands/plan_github/linux_only.rs`). Those tests start with
+`if support::case_folding::planned_skips_refused() { return; }`, so on a Mac they print why and pass without checking
+the skip. Run them on Linux or with `scripts/on-dev`. `a_planner_in_a_workspace_that_folds_case_runs_every_job` in
+`tests/planner_runner.rs` checks the guard itself there.
 
 ```rust
 let mut sim = Simulator::new(repo.path())?;

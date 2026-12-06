@@ -129,10 +129,13 @@ jobs:
           --always 'lint=`skip: in_job`' \
           --always 'notify=it has no inputs to check' \
           --always 'platforms=it runs GitHub'\''s own matrix, so each entry checks its own pass' \
+          --always 'release=it has no inputs to check' \
           --needs notify=test \
           --needs package=build \
           --needs package=test \
           --needs platforms=build \
+          --needs release=build \
+          --after release=build \
           --needs test=build
       shell: bash
   build:
@@ -171,6 +174,7 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_build == '' && 'true' || '' }}
   lint:
     runs-on: ubuntu-latest
     container:
@@ -224,6 +228,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
     - test
+    - cigen_plan
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -267,6 +272,7 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_package == '' && 'true' || '' }}
   platforms:
     strategy:
       matrix:
@@ -276,6 +282,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
     - build
+    - cigen_plan
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -330,6 +337,16 @@ jobs:
         key: job-skip-${{ runner.os }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+  release:
+    runs-on: ubuntu-latest
+    needs:
+    - build
+    - cigen_plan
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - run: echo release
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
   test:
     steps:
     - name: Checkout repository
@@ -367,6 +384,7 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test == '' && 'true' || '' }}
   toolchains-beta:
     runs-on: ubuntu-latest
     container:
@@ -405,6 +423,7 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_toolchains-beta == '' && 'true' || '' }}
   toolchains-stable:
     runs-on: ubuntu-latest
     container:
@@ -443,6 +462,7 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_toolchains-stable == '' && 'true' || '' }}
   web:
     runs-on: ubuntu-latest
     steps:
@@ -500,6 +520,7 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_web == '' && 'true' || '' }}
   cigen_gate:
     needs:
     - build
@@ -507,6 +528,7 @@ jobs:
     - notify
     - package
     - platforms
+    - release
     - test
     - toolchains-beta
     - toolchains-stable
@@ -514,6 +536,14 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
+    - name: Warn if the planner made no plan
+      if: ${{ contains(needs.*.outputs.cigen_unplanned, 'true') }}
+      continue-on-error: true
+      run: |
+        echo "::warning title=Skipping was off::cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back."
+        echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
+        echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
+      shell: bash
     - name: Record build
       if: needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
@@ -618,6 +648,7 @@ jobs:
         echo 'notify: ${{ needs.notify.result }}'
         echo 'package: ${{ needs.package.result }}'
         echo 'platforms: ${{ needs.platforms.result }}'
+        echo 'release: ${{ needs.release.result }}'
         echo 'test: ${{ needs.test.result }}'
         echo 'toolchains-beta: ${{ needs.toolchains-beta.result }}'
         echo 'toolchains-stable: ${{ needs.toolchains-stable.result }}'

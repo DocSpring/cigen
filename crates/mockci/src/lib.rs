@@ -13,6 +13,7 @@ mod cache;
 mod checks;
 mod circleci;
 mod db;
+mod environments;
 mod event;
 pub mod expr;
 pub mod git;

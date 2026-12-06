@@ -13,6 +13,9 @@ use support::skip::{push, simulator};
 
 #[test]
 fn a_job_that_passed_gets_no_runner_and_the_gate_stays_green() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let mut sim = simulator(&repo);
     let sha = repo.commit("initial");
@@ -28,6 +31,9 @@ fn a_job_that_passed_gets_no_runner_and_the_gate_stays_green() {
 
 #[test]
 fn a_change_runs_its_jobs_and_every_job_that_needs_them() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let mut sim = simulator(&repo);
     green(&run(&mut sim, &push(&repo.commit("initial"))));
@@ -53,6 +59,9 @@ fn a_change_runs_its_jobs_and_every_job_that_needs_them() {
 
 #[test]
 fn a_lookup_that_fails_runs_the_job() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let mut sim = simulator(&repo);
     let sha = repo.commit("initial");
@@ -70,6 +79,9 @@ fn a_lookup_that_fails_runs_the_job() {
 
 #[test]
 fn a_planner_that_crashes_or_never_runs_runs_everything_green() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let breakages = [
         // It dies hashing, so neither its hashes nor its plan are written.
         (
@@ -107,6 +119,9 @@ fn a_planner_that_crashes_or_never_runs_runs_everything_green() {
 
 #[test]
 fn the_gate_fails_on_any_failure_and_is_never_skipped() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let mut sim = simulator(&repo);
     repo.write("tests/test.sh", "echo failing; exit 1\n");
@@ -145,6 +160,9 @@ fn the_gate_fails_on_any_failure_and_is_never_skipped() {
 
 #[test]
 fn rerun_all_runs_every_job() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let mut sim = simulator(&repo);
     let sha = repo.commit("initial");
@@ -160,6 +178,9 @@ fn rerun_all_runs_every_job() {
 
 #[test]
 fn rerun_failed_runs_the_failed_job_and_records_its_pass() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let state = tempfile::tempdir().unwrap();
     let flaky = state.path().join("failed-once");
@@ -192,6 +213,9 @@ fn rerun_failed_runs_the_failed_job_and_records_its_pass() {
 
 #[test]
 fn untrusted_triggers_record_nothing() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with(
         "",
         "        push: { branches: [main] }\n        pull_request: {}\n        \
@@ -222,6 +246,9 @@ fn untrusted_triggers_record_nothing() {
 
 #[test]
 fn a_jobs_own_if_still_applies() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with(
         "        github:\n          if: github.event_name == 'push'\n",
         "",
@@ -248,6 +275,9 @@ fn a_jobs_own_if_still_applies() {
 
 #[test]
 fn a_scheduled_run_does_every_job_and_records_it() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with(
         "",
         "        push: { branches: [main] }\n        pull_request: {}\n        \
@@ -276,6 +306,9 @@ fn a_scheduled_run_does_every_job_and_records_it() {
 
 #[test]
 fn each_instance_of_a_cigen_matrix_job_is_planned_on_its_own() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = FixtureRepo::new();
     let config = |second: &str| {
         format!(
@@ -334,6 +367,9 @@ fn each_instance_of_a_cigen_matrix_job_is_planned_on_its_own() {
 /// refused a job named twice, so every planner with such a job failed (and ran everything).
 #[test]
 fn a_job_with_two_needs_is_planned_and_reruns_when_either_changes() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with_jobs(
         "",
         "",

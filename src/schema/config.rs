@@ -42,6 +42,9 @@ pub struct CigenConfig {
     /// An HTTP pass-record store for `skip: planner` workflows, if the config names one
     pub pass_store: Option<super::PassStoreConfig>,
 
+    /// The planner's and the gate's settings for every `skip: planner` workflow without its own
+    pub planner: Option<super::PlannerConfig>,
+
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,
 
@@ -92,6 +95,44 @@ impl CigenConfig {
                     )
                     .at(&at);
                     errors.push(match closest(needed_job, &ids) {
+                        Some(close) => error.suggest(format!("did you mean `{close}`?")),
+                        None => error.suggest(format!("Job ids: {}.", ids.join(", "))),
+                    });
+                }
+            }
+        }
+
+        for (job_id, job) in &self.jobs {
+            let workflow = job.workflow.as_deref().unwrap_or_default();
+            let at = ["workflows", workflow, "jobs", job_id, "after"];
+            for after in &job.after {
+                if after == job_id {
+                    errors.push(
+                        ConfigError::new(
+                            ErrorCode::NeedsItself,
+                            format!("job `{job_id}` has itself in its `after`"),
+                        )
+                        .at(&at)
+                        .suggest(format!("Remove `{job_id}` from its `after`.")),
+                    );
+                } else if job.needs.contains(after) {
+                    errors.push(
+                        ConfigError::new(
+                            ErrorCode::NeedsAndAfter,
+                            format!("job `{job_id}` has `{after}` in both its `needs` and its `after`"),
+                        )
+                        .at(&at)
+                        .suggest(format!(
+                            "Keep `{after}` in `needs` if `{job_id}` uses anything it produces, otherwise in `after` only."
+                        )),
+                    );
+                } else if !self.jobs.contains_key(after) && !broken.contains(after) {
+                    let error = ConfigError::new(
+                        ErrorCode::UnknownNeed,
+                        format!("job `{job_id}` has `{after}` in its `after`, which isn't a job"),
+                    )
+                    .at(&at);
+                    errors.push(match closest(after, &ids) {
                         Some(close) => error.suggest(format!("did you mean `{close}`?")),
                         None => error.suggest(format!("Job ids: {}.", ids.join(", "))),
                     });

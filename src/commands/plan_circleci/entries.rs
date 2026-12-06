@@ -141,3 +141,19 @@ pub(super) fn check_names(workflows: &[(String, Vec<Entry<'_>>)]) -> Result<()> 
     }
     Ok(())
 }
+
+/// `--after <job>=<a job in its after>`, as `(job, after job)` pairs.
+pub fn after_edges(values: &[String]) -> Result<BTreeSet<(String, String)>> {
+    values
+        .iter()
+        .map(|pair| {
+            let (job, after) = pair
+                .split_once('=')
+                .filter(|(job, after)| !job.is_empty() && !after.is_empty() && !after.contains('='))
+                .with_context(|| {
+                    format!("`--after {pair}` should be `<job>=<a job in its after>`")
+                })?;
+            Ok((job.to_string(), after.to_string()))
+        })
+        .collect()
+}
