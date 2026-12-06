@@ -630,8 +630,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     becomes its `when:` in `main.yml`: `pushes` as `matches` on `<< pipeline.git.branch >>` combined in order with
     `and`/`or`/`not`, `pull_requests` as any branch (a base-branch list is a `circleci_ignores_pull_request_bases`
     warning), `manual` as a declared boolean parameter `run_<workflow>`, all `and` any `run_when`; `tags` and
-    `schedules` are `invalid_triggers` on CircleCI for now. A workflow whose triggers leave out pull requests gets the
-    `gate_without_pull_requests` warning. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
+    `schedules` are `invalid_triggers` on CircleCI for now. `pushes` selects every pipeline on a matching branch,
+    scheduled, API and manual ones without `run_<workflow>` included (extra runs, never a skip; PR 4 of #36 keeps
+    scheduled pipelines out). A workflow whose triggers leave out pull requests gets the `gate_without_pull_requests`
+    warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its `pushes` is `'**'`. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`; with `pass_store: { url }`, `cigen plan --store-url` looks them all up in one request with the
     pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate

@@ -100,7 +100,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 errors.push(error(
                     "schedules",
                     "a schedule has an empty `name`".to_string(),
-                    "Name it: a CircleCI schedule of the same name starts the workflow.",
+                    "Name it: each schedule needs its own name.",
                 ));
             } else if !names.insert(schedule.name.as_str()) {
                 errors.push(error(
@@ -225,7 +225,10 @@ fn github_on(triggers: &Triggers) -> Mapping {
 
 /// One warning for each workflow with a gate check whose `triggers:` leave out pull requests: the
 /// gate never reports on a pull request, so as a required check it blocks every merge. On GitHub
-/// Actions only a `skip: planner` workflow has a gate; on CircleCI every workflow does.
+/// Actions only a `skip: planner` workflow has a gate; on CircleCI every workflow does, and
+/// `pushes` that take every branch run it on a pull request's branch too. Each provider names the
+/// gate `cigen_gate`, or `cigen_gate_<workflow>` when it has several: GitHub counts the planned
+/// workflows, CircleCI every workflow.
 pub fn gate_warnings(config: &CigenConfig) -> Vec<String> {
     let has = |provider: &str| config.providers.iter().any(|p| p == provider);
     let planned = config
@@ -233,33 +236,53 @@ pub fn gate_warnings(config: &CigenConfig) -> Vec<String> {
         .values()
         .filter(|workflow| workflow.skip_mode() == SkipMode::Planner)
         .count();
-    config
-        .workflows
-        .iter()
-        .filter(|(_, workflow)| {
-            workflow
-                .triggers
-                .as_ref()
-                .is_some_and(|triggers| triggers.pull_requests.is_none())
-        })
-        .filter_map(|(name, workflow)| {
-            let gate = if has("circleci") {
-                "cigen_gate".to_string()
-            } else if has("github") && workflow.skip_mode() == SkipMode::Planner {
-                // The GitHub provider names each gate after its workflow when several are planned.
-                if planned > 1 {
-                    format!("cigen_gate_{name}")
-                } else {
-                    "cigen_gate".to_string()
-                }
-            } else {
-                return None;
-            };
-            Some(format!(
-                "workflow `{name}` has a `{gate}` check, but its `triggers:` leave out pull requests, so the check never reports on one: don't make it a required check, or no pull request can merge"
-            ))
-        })
-        .collect()
+    let gate = |name: &str, several: bool| {
+        if several {
+            format!("`cigen_gate_{name}`")
+        } else {
+            "`cigen_gate`".to_string()
+        }
+    };
+    let mut warnings = Vec::new();
+    for (name, workflow) in &config.workflows {
+        let Some(triggers) = &workflow.triggers else {
+            continue;
+        };
+        if triggers.pull_requests.is_some() {
+            continue;
+        }
+        let mut gates = Vec::new();
+        if has("github") && workflow.skip_mode() == SkipMode::Planner {
+            gates.push(format!("{} on GitHub Actions", gate(name, planned > 1)));
+        }
+        if has("circleci") && !every_branch(triggers.pushes.as_deref()) {
+            gates.push(format!(
+                "{} on CircleCI",
+                gate(name, config.workflows.len() > 1)
+            ));
+        }
+        if gates.is_empty() {
+            continue;
+        }
+        warnings.push(format!(
+            "workflow `{name}`'s gate check ({}) never reports on a pull request, because its `triggers:` leave pull requests out: don't make it a required check, or no pull request can merge",
+            gates.join(", and ")
+        ));
+    }
+    warnings
+}
+
+/// Whether `pushes` take every branch, as `'**'` does: then a CircleCI pipeline on a pull
+/// request's branch runs the workflow anyway.
+fn every_branch(pushes: Option<&[String]>) -> bool {
+    let Some(patterns) = pushes else {
+        return false;
+    };
+    let Ok(patterns) = Patterns::parse(patterns.iter().map(String::as_str)) else {
+        return false;
+    };
+    !patterns.iter().any(|pattern| pattern.is_negated())
+        && patterns.iter().any(|pattern| pattern.as_str() == "**")
 }
 
 /// The warning's stable code for base branches CircleCI can't filter on.

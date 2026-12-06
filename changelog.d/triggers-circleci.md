@@ -11,3 +11,6 @@
 
 - `triggers: { pull_requests: [...] }` gives GitHub's `merge_group` the same base branches, so a merge queue into
   another branch no longer runs the workflow.
+- The `gate_without_pull_requests` warning names each provider's gate (`cigen_gate_<workflow>` when the provider has
+  several workflows), and on CircleCI leaves out a workflow whose `pushes` is `'**'`, which runs on a pull request's
+  branch anyway.

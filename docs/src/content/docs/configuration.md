@@ -239,7 +239,10 @@ GitHub's rules leave undefined (`*?`, `***`, `[^a]`), is an error that says what
 On CircleCI, every pipeline runs the setup workflow, and `triggers:` becomes the `when:` of the workflow it continues
 with:
 
-- **`pushes`** match `<< pipeline.git.branch >>`, with the same patterns read in the same order.
+- **`pushes`** match `<< pipeline.git.branch >>`, with the same patterns read in the same order. CircleCI's pipeline
+  says only which branch it builds, so `pushes` runs the workflow on every pipeline for a matching branch: a scheduled
+  pipeline, one started through the API, or a manual run without `run_<workflow>` too, where GitHub runs it only for a
+  push.
 - **`pull_requests`** runs on every branch: a CircleCI pipeline builds a branch and knows nothing of a pull request's
   base, so base branches are a warning (`circleci_ignores_pull_request_bases`), and the project's "Only build pull
   requests" setting decides which branches get pipelines. A pull request from a fork builds `pull/<number>`, which
@@ -250,8 +253,9 @@ with:
 
 A workflow's settings are part of each of its jobs' hashes, so changing its triggers runs every job once. A workflow
 with a gate (on GitHub Actions, one with `skip: planner`; on CircleCI, every workflow) whose triggers leave out pull
-requests gets a warning (`gate_without_pull_requests`): its gate check never reports on a pull request, so as a
-required check it would block every merge.
+requests gets a warning (`gate_without_pull_requests`) naming its gate (`cigen_gate`, or `cigen_gate_<workflow>` when
+the provider has several): the check never reports on a pull request, so as a required check it would block every
+merge. On CircleCI, `pushes: ['**']` runs on a pull request's branch too, so it gets no warning there.
 
 ## Provider blocks
 
