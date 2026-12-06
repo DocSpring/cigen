@@ -144,12 +144,10 @@ pub(crate) fn render_workflow_file(
     let jobs_mapping = build_jobs_mapping(jobs, context, gate)?;
     workflow_map.insert(Value::String("jobs".into()), Value::Mapping(jobs_mapping));
 
-    let mut yaml = cigen::generated::header(&context.config_file, &context.config_flag);
-
+    // The core puts cigen's header in front (`cigen::generated::stamp`).
     let rendered = serde_yaml::to_string(&workflow_map)
         .with_context(|| format!("Failed to serialize workflow {workflow_name}"))?;
-    yaml.push_str(&rendered);
-    Ok(yaml)
+    Ok(rendered)
 }
 
 pub(crate) fn default_on_value() -> Value {

@@ -71,16 +71,14 @@ fn write(rendered: &Rendered, say: &dyn Fn(String)) -> Result<(Vec<PathBuf>, Vec
         written.push(file.full.clone());
     }
     let mut removed = Vec::new();
-    for orphan in rendered.orphans()? {
-        let full = if rendered.output_dir.as_os_str() == "." {
-            PathBuf::from(&orphan)
-        } else {
-            rendered.output_dir.join(&orphan)
-        };
-        std::fs::remove_file(&full)
-            .with_context(|| format!("Failed to remove file: {}", full.display()))?;
+    for orphan in &rendered.orphans {
+        cigen::generated::remove(&rendered.output_dir, orphan)?;
         say(format!("  ✗ {orphan} (removed: cigen no longer writes it)"));
-        removed.push(full);
+        removed.push(if rendered.output_dir.as_os_str() == "." {
+            PathBuf::from(orphan)
+        } else {
+            rendered.output_dir.join(orphan)
+        });
     }
     Ok((written, removed))
 }

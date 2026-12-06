@@ -2,7 +2,6 @@
 
 use super::{determine_plugin_dir, project_root};
 use anyhow::{Context, Result};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The code of the warning about a workflow that runs untrusted code where it keeps passes
@@ -20,35 +19,38 @@ pub(super) struct File {
     pub content: String,
 }
 
-/// Everything `cigen generate` would write, and what it needs to find the files it owns.
+/// Everything `cigen generate` would write, and the files it owns and no longer writes.
 pub(super) struct Rendered {
-    /// The config's file name (`.cigen` or `cigen.yml`), which a generated file's header names.
-    pub config_file: String,
     pub output_dir: PathBuf,
     pub files: Vec<File>,
+    /// The files in the output directory cigen owns and doesn't write, relative to it, found
+    /// before anything is written.
+    pub orphans: Vec<String>,
+    /// The directories cigen didn't look in for orphans because they're symlinks.
+    symlinks: Vec<String>,
     /// The warnings to give once the files are written or checked.
     planned_warnings: Vec<String>,
 }
 
 impl Rendered {
-    /// The files cigen owns in the output directory that it no longer writes, relative to it.
-    pub fn orphans(&self) -> Result<Vec<String>> {
-        let rendered: BTreeSet<&str> = self.files.iter().map(|f| f.relative.as_str()).collect();
-        Ok(
-            cigen::generated::owned_files(&self.output_dir, &self.config_file)?
-                .into_iter()
-                .filter(|path| !rendered.contains(path.as_str()))
-                .collect(),
-        )
-    }
-
-    /// Gives the warnings about jobs nothing plans.
+    /// Gives the warnings about jobs nothing plans and directories cigen didn't scan.
     pub fn warn(&self) {
         for warning in &self.planned_warnings {
             cigen::report::warn(
                 cigen::planning::warnings::CODE,
                 warning.clone(),
                 format!("warning: {warning}"),
+            );
+        }
+        for dir in &self.symlinks {
+            let message = format!(
+                "{dir} is a symlink, so cigen didn't look in it for files it no longer writes, \
+                 and removes none there: make it a directory to have them removed"
+            );
+            cigen::report::warn(
+                cigen::generated::SYMLINK_CODE,
+                message.clone(),
+                format!("warning: {message}"),
             );
         }
     }
@@ -94,11 +96,25 @@ pub(super) fn render(
     let output_dir = output
         .map(PathBuf::from)
         .unwrap_or_else(|| project_root(&config_path));
+    // Each workflow and CircleCI config names the config it came from, by its path from the
+    // output directory, so configs that share one each own only their own files.
+    let source = cigen::generated::source(&config_path, &output_dir)?;
+    let config_flag = cigen::plugin::config_file::config_flag(config_file)?;
+    let stamped: Vec<(String, String)> = result
+        .files
+        .iter()
+        .map(|(path, content)| {
+            let relative = relative_to_output(path, &output_dir)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let content = cigen::generated::stamp(&relative, content, &source, &config_flag);
+            (path.clone(), content)
+        })
+        .collect();
 
     // A workflow GitHub would refuse is never written; one near the limit is a warning.
     let size_warnings = cigen::workflow_size::check(
-        result
-            .files
+        stamped
             .iter()
             .map(|(path, content)| (path.as_str(), content.as_str())),
         &config_path,
@@ -111,8 +127,7 @@ pub(super) fn render(
         );
     }
 
-    let files = result
-        .files
+    let files: Vec<File> = stamped
         .iter()
         .map(|(path, content)| {
             let relative = relative_to_output(path, &output_dir);
@@ -131,10 +146,13 @@ pub(super) fn render(
             }
         })
         .collect();
+    let relative: Vec<&str> = files.iter().map(|file| file.relative.as_str()).collect();
+    let orphans = cigen::generated::orphans(&output_dir, &source, &relative)?;
     Ok(Rendered {
-        config_file: config_file.to_string(),
         output_dir,
         files,
+        orphans: orphans.paths,
+        symlinks: orphans.symlinks,
         planned_warnings,
     })
 }

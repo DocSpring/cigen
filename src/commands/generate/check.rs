@@ -112,9 +112,9 @@ pub(super) fn stale(rendered: &Rendered) -> Result<Vec<Stale>> {
             });
         }
     }
-    for orphan in rendered.orphans()? {
+    for orphan in &rendered.orphans {
         stale.push(Stale {
-            path: orphan,
+            path: orphan.clone(),
             kind: Kind::Orphan,
             diff: None,
         });
