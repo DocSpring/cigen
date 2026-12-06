@@ -179,6 +179,9 @@ what GitHub would do with it.
   A lookup without a token, as a fork's job sends, names its `repository_id` in the body: once `set_public` lists that
   repository, it gets the repository's trusted passes and nothing else; otherwise, and for any tokenless record, a 401.
   A malformed `Authorization` header is refused, never read as no token.
+- **Repository variables:** `Simulator::var` sets a `vars.<name>`, read by expressions in `if:`, steps and a job's
+  `runs-on`. A `runs-on` expression is evaluated with `github`, `vars` and an empty `inputs` before the job picks
+  its runner (`fromJSON(vars.RUNNER || '"ubuntu-latest"')`); one that reads anything else stays as written.
 - **Tools in the image:** `Simulator::provide_file` places a file in the workspace after every checkout, the way a
   prebuilt runner image would provide a tool. `Simulator::provide_command` puts a command first on every step's `PATH`
   (a fake `rustup` that records how it was called), the way a runner image provides its tools. `Simulator::runner_env`
@@ -191,7 +194,9 @@ what GitHub would do with it.
 - **Environments:** a job's `environment` (a name, or `{ name, url, deployment }`) is evaluated as an expression when
   the job starts, and a name that comes to `''` names none, as on GitHub (cigen-dev/kache-env-probe runs 47546197557
   and 47546197708). `Simulator::environment_secret` gives an environment secrets that replace the repository's of the
-  same name in that job only, and the job's report says which environment it ran in. A fork's pull request still gets
+  same name in that job only, and the job's report says which environment it ran in. `Simulator::environment_var`
+  gives it variables that replace the repository's in that job's `vars`, in its steps and its `runs-on` (whose
+  environment name is evaluated first); a job's `if:` still sees the repository's. A fork's pull request still gets
   no secrets at all. `Simulator::environment_branches` gives an environment deployment branches ("Selected
   branches": `*` stops at `/`, `**` doesn't). A job whose run's ref matches none fails before its first step, its
   report's `error` says `Branch "<branch>" is not allowed to deploy to <environment> due to environment protection

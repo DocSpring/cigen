@@ -16,6 +16,7 @@ pub mod placement;
 mod planner;
 mod platform;
 mod runner_os;
+mod runs_on_value;
 mod step;
 mod step_parse;
 mod vendor_labels;
@@ -32,8 +33,11 @@ pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
 pub use pass_store::{PassStoreConfig, S3PassStoreConfig, WRITE_ENVIRONMENT};
 pub use planner::{DEFAULT_PLANNER_RUNNER, PlannerConfig, RunnerLabels};
-pub use platform::{Arch, Platform, build_platform, can_run_build};
+pub use platform::{
+    Arch, Platform, STATED_PLATFORMS, build_platform, can_run_build, parse_stated, with_stated,
+};
 pub use runner_os::{RunnerOs, labels as runner_labels, runner_oses, runner_platforms};
+pub use runs_on_value::{runner_reads_vars, runs_on_value};
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
