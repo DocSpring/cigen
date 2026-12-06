@@ -276,7 +276,7 @@ cigen refuses a label that names macOS or Windows anywhere (`macos-15`, `self-ho
 runner it picks), a container image, and `runs_on: { group: … }` (runner groups aren't supported). A label can't prove
 the OS, and a Linux runner's workspace can ignore case too (ext4's casefold, a directory mounted from a Mac). So the
 planner also checks where it runs: on a runner that isn't Linux, or in a workspace where a file it writes is found
-under its name in other case, it warns and plans every job to run.
+under its name in other case, it warns and plans every job to run, and each job's `cigen hash` notice says which.
 
 Changing the runner can make every job run once, when the new runner saves cache entries under another compression
 method. The same goes for a list of self-hosted labels that matches machines with different compression tools (zstd on
