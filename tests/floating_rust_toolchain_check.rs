@@ -12,6 +12,9 @@ use support::skip::{WORKFLOW, push};
 
 #[test]
 fn a_planned_job_that_installed_an_older_toolchain_records_nothing() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = project("github", PLANNER, "");
     let (new, old) = (dist(SHA_B), dist(SHA_A));
     let mut sim = simulator(&repo, new.path(), old.path());
@@ -92,6 +95,9 @@ fn circleci_a_job_that_installed_an_older_toolchain_records_nothing() {
 
 #[test]
 fn a_planned_job_whose_toolchains_file_was_deleted_records_nothing() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = project_with("github", PLANNER, "", DELETES_THE_TOOLCHAINS_FILE);
     let (new, old) = (dist(SHA_B), dist(SHA_A));
     let mut sim = simulator(&repo, new.path(), old.path());

@@ -72,3 +72,10 @@ workflows:
         needs: [test]
         steps:
           - run: echo done
+      release:
+        image: ubuntu-latest
+        # Left out (no inputs), and runs after `build` without taking anything from it: it
+        # waits for the planner too, whose plan may skip `build`.
+        after: [build]
+        steps:
+          - run: echo release

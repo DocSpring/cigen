@@ -15,7 +15,7 @@ pub use step_groups::StepGroup;
 
 use crate::services::{self, Service};
 use crate::yaml::{check_keys, optional_bool, optional_scalar, scalar, string_map};
-use rules::{JOB_KEYS, STEP_KEYS, WORKFLOW_KEYS, check_runner_label};
+use rules::{JOB_KEYS, STEP_KEYS, WORKFLOW_KEYS, runner_labels};
 
 #[derive(Debug, Clone)]
 pub struct Workflow {
@@ -30,7 +30,8 @@ pub struct Job {
     pub id: String,
     /// The job's `name:`, which names its check run. Expressions in it aren't evaluated.
     pub name: Option<String>,
-    pub runs_on: String,
+    /// Its runner labels: one, or the list a self-hosted runner must all have.
+    pub runs_on: Vec<String>,
     pub container: Option<String>,
     pub needs: Vec<String>,
     pub condition: Option<String>,
@@ -158,8 +159,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     let has_matrix = map
         .get("strategy")
         .is_some_and(|strategy| strategy.get("matrix").is_some());
-    let runs_on = optional_scalar(map, "runs-on")?.context("job has no `runs-on`")?;
-    check_runner_label(&runs_on)?;
+    let runs_on = runner_labels(map.get("runs-on").context("job has no `runs-on`")?)?;
     let container = match map.get("container") {
         None => None,
         Some(Yaml::Mapping(container)) => optional_scalar(container, "image")?,

@@ -21,6 +21,7 @@ fn builder_job_does_not_receive_download_step() {
         config_flag: String::new(),
         install: crate::context::Install::Job("build_cigen".into()),
         pass_store: None,
+        planner_runners: Default::default(),
     };
     let rendered = render_job(
         &job,
@@ -65,6 +66,7 @@ fn job_mode_context(
         config_flag: String::new(),
         install: Install::Job("build_cigen".into()),
         pass_store: None,
+        planner_runners: Default::default(),
     }
 }
 

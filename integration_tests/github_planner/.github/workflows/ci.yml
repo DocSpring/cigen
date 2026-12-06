@@ -135,10 +135,13 @@ jobs:
           --always 'lint=`skip: in_job`' \
           --always 'notify=it has no inputs to check' \
           --always 'platforms=it runs GitHub'\''s own matrix, so each entry checks its own pass' \
+          --always 'release=it has no inputs to check' \
           --needs notify=test \
           --needs package=build \
           --needs package=test \
           --needs platforms=build \
+          --needs release=build \
+          --after release=build \
           --needs test=build
       shell: bash
   build:
@@ -231,6 +234,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
     - test
+    - cigen_plan
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -284,6 +288,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
     - build
+    - cigen_plan
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -337,6 +342,16 @@ jobs:
         path: .cigen/skip-cache/platforms
         key: job-skip-${{ runner.os }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+  release:
+    runs-on: ubuntu-latest
+    needs:
+    - build
+    - cigen_plan
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - run: echo release
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
   test:
     steps:
@@ -519,6 +534,7 @@ jobs:
     - notify
     - package
     - platforms
+    - release
     - test
     - toolchains-beta
     - toolchains-stable
@@ -638,6 +654,7 @@ jobs:
         echo 'notify: ${{ needs.notify.result }}'
         echo 'package: ${{ needs.package.result }}'
         echo 'platforms: ${{ needs.platforms.result }}'
+        echo 'release: ${{ needs.release.result }}'
         echo 'test: ${{ needs.test.result }}'
         echo 'toolchains-beta: ${{ needs.toolchains-beta.result }}'
         echo 'toolchains-stable: ${{ needs.toolchains-stable.result }}'

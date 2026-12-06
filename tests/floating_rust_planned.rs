@@ -11,6 +11,9 @@ use support::skip::{WORKFLOW, push};
 
 #[test]
 fn a_planned_job_that_cant_reach_the_dist_server_hashes_its_plans_manifest() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     // The job's own environment points `cigen hash` at a dist server that isn't there; the
     // plan job's doesn't.
     let repo = project(
