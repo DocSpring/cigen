@@ -349,7 +349,7 @@ no outputs, artifacts, caches or workspace. It's generated exactly like `needs` 
 3. Generate the planner, the job conditions and the gate behind `skip: planner` (done in PR #90, with cigen's own CI
    switched to it). Jobs lose their in-job lookup, early exit and record step: the gate records each planned job that
    succeeded, under the hash the job output, because the Actions cache's entry version hashes the compression method
-   (zstd or gzip, by what the runner has), so only a save from the planner's kind of runner (`ubuntu-latest`) matches
+   (zstd or gzip, by what the runner has), so only a save from the planner's kind of runner (`ubuntu-latest`, or its `planner: { runs_on }`) matches
    its lookup. Keys move to the new format, so the first run after upgrading runs every job. Once cigen's own CI has
    run green on it for a while, `planner` becomes the default and `in_job` the opt-out.
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI

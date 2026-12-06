@@ -146,19 +146,20 @@ steps:
 
 ## Top-level keys
 
-| Key             | What it is                                                                                                                                                                  |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider`      | Required. `github`, `circleci`, or a list of both.                                                                                                                          |
-| `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                           |
-| `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                              |
-| `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                         |
-| `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                        |
-| `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                               |
-| `pass_store`    | Where `skip: planner` workflows keep their passes: an HTTP pass-record store (`url`) or an S3-compatible bucket (`s3`). See [skipping](/docs/skipping/#an-http-pass-store). |
-| `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                  |
-| `github`        | Passed to the GitHub provider untouched.                                                                                                                                    |
-| `circleci`      | Passed to the CircleCI provider untouched.                                                                                                                                  |
-| `$schema`       | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                                                                                                   |
+| Key             | What it is                                                                                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider`      | Required. `github`, `circleci`, or a list of both.                                                                                                                               |
+| `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                                |
+| `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                   |
+| `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                              |
+| `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                             |
+| `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                    |
+| `pass_store`    | Where `skip: planner` workflows keep their passes: an HTTP pass-record store (`url`) or an S3-compatible bucket (`s3`). See [skipping](/docs/skipping/#an-http-pass-store).      |
+| `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner). From 0.2.2 (unreleased). |
+| `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                       |
+| `github`        | Passed to the GitHub provider untouched.                                                                                                                                         |
+| `circleci`      | Passed to the CircleCI provider untouched.                                                                                                                                       |
+| `$schema`       | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                                                                                                        |
 
 A config with no `provider` is an error:
 
@@ -177,14 +178,15 @@ workflows:
 
 Everything under `workflows.<name>` other than `jobs`:
 
-| Key                      | What it is                                                                                                             |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                   |
-| `circleci`               | CircleCI workflow keys.                                                                                                |
-| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.        |
-| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`. |
-| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                        |
-| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.             |
+| Key                      | What it is                                                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                                                     |
+| `circleci`               | CircleCI workflow keys.                                                                                                                                                                  |
+| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                                          |
+| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.                                                                   |
+| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                                                                                          |
+| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.                                                                               |
+| `planner`                | With `skip: planner`, the runner of the workflow's planner and gate, in place of the top-level `planner:`. See [skipping](/docs/skipping/#the-planners-runner). From 0.2.2 (unreleased). |
 
 A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`.
 

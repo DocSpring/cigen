@@ -45,7 +45,10 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         ),
     );
     job.insert("if".into(), "${{ always() }}".into());
-    job.insert("runs-on".into(), "ubuntu-latest".into());
+    job.insert(
+        "runs-on".into(),
+        context.planner_runs_on(planning.workflow()),
+    );
     if let Some(store) = &context.pass_store {
         job.insert(
             "permissions".into(),
@@ -250,6 +253,7 @@ mod tests {
                 version: "0.2.0".into(),
             },
             pass_store,
+            planner_runners: BTreeMap::new(),
         }
     }
 

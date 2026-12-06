@@ -76,6 +76,9 @@ fn planned_fixture(later: &Path) -> FixtureRepo {
 
 #[test]
 fn a_planned_job_installs_the_release_its_plan_hashed() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let planned = tempfile::tempdir().unwrap();
     publish(planned.path(), &["v22.11.0"]);
     let later = tempfile::tempdir().unwrap();

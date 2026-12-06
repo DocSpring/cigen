@@ -61,7 +61,10 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     }
 
     let mut job = Mapping::new();
-    job.insert("runs-on".into(), "ubuntu-latest".into());
+    job.insert(
+        "runs-on".into(),
+        context.planner_runs_on(planning.workflow()),
+    );
     if let Some(store) = &context.pass_store {
         job.insert(
             "permissions".into(),
