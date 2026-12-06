@@ -77,12 +77,17 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     Ok(job)
 }
 
-/// Job `name`'s hash if it passed (every step succeeded, so not a failure hidden by job-level
-/// `continue-on-error`), as a condition.
-fn passed(name: &str) -> String {
-    format!(
+/// Whether job `name` passed (every step succeeded, so not a failure hidden by job-level
+/// `continue-on-error`) with a hash, and may record it (`Planning::needs_passed`), as a
+/// condition.
+fn passed(planning: &Planning, name: &str) -> String {
+    let mut condition = format!(
         "needs.{name}.result == 'success' && needs.{name}.outputs.{PASSED} == 'true' && needs.{name}.outputs.{HASH_OUTPUT} != ''"
-    )
+    );
+    if let Some(needs) = planning.needs_passed(name) {
+        condition.push_str(&format!(" && {needs}"));
+    }
+    condition
 }
 
 /// Installs cigen and records every planned job that passed with one `cigen record`, only under
@@ -117,7 +122,7 @@ fn store_steps(planning: &Planning, context: &Context, store: &PassStore) -> Res
             Value::String(variable.clone()),
             Value::String(format!(
                 "${{{{ {} && needs.{name}.outputs.{HASH_OUTPUT} || '' }}}}",
-                passed(name)
+                passed(planning, name)
             )),
         );
         script.push_str(&format!(" \\\n  --job \"{name}=${variable}\""));
@@ -140,10 +145,7 @@ fn cache_steps(planning: &Planning) -> Vec<Value> {
         let hash = format!("needs.{name}.outputs.{HASH_OUTPUT}");
         // Only a job that passed (every step succeeded, so not a failure hidden by job-level
         // `continue-on-error`), and only under a trigger that runs its own ref's code.
-        let records = format!(
-            "needs.{name}.result == 'success' && needs.{name}.outputs.{PASSED} == 'true' && {hash} != '' && {}",
-            recording_event()
-        );
+        let records = format!("{} && {}", passed(planning, name), recording_event());
 
         let mut env = Mapping::new();
         env.insert(

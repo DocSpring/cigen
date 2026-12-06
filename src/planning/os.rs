@@ -1,12 +1,16 @@
 //! Jobs the planner leaves out for their runner: on Windows, text checks out with CRLF, so the
 //! planner (on Linux) would hash other bytes than the job does.
-use super::runner_platforms;
+use super::{runner_platforms, runs_in_container};
 use crate::plugin::protocol::JobDefinition;
 use crate::schema::RunnerOs;
 
 /// The reason given for a job on a Windows runner, which checks its own pass.
 pub const WINDOWS_REASON: &str =
     "it runs on Windows, where text files check out with CRLF, so it checks its own pass";
+
+/// The reason given for a container job on a runner an expression picks: Linux, but on an
+/// architecture cigen can't tell, so the planner can't hash what the runner resolves to.
+pub const CONTAINER_EXPRESSION_REASON: &str = "it runs in a container on a runner an expression picks, on an architecture cigen can't tell, so it checks its own pass (give it `runner_platform` to plan it)";
 
 /// Why the planner leaves a job out because of its runner, if it does. The planner, on Linux,
 /// would hash LF text where a Windows job checks out CRLF (`core.autocrlf`), so it would never
@@ -32,6 +36,8 @@ fn os_platform_reason(job: &JobDefinition) -> Option<&'static str> {
         .collect();
     if oses.contains(&Some(RunnerOs::Windows)) {
         Some(WINDOWS_REASON)
+    } else if oses.contains(&None) && runs_in_container(job) {
+        Some(CONTAINER_EXPRESSION_REASON)
     } else if oses.contains(&None) {
         Some(
             "its runner is an expression cigen can't resolve, and on Windows its text would check out with CRLF, so it checks its own pass (give it `runner_platform` to plan it)",
@@ -91,5 +97,26 @@ mod tests {
             Some(UNEVALUATED_REASON)
         );
         assert!(os_reason(&job(expression, "")).is_some());
+    }
+
+    /// A container job on an expression runner is left out for its architecture: it runs on
+    /// Linux, so the reason never names Windows or CRLF.
+    #[test]
+    fn a_container_job_on_an_expression_runner_is_left_out_for_its_architecture() {
+        let job = JobDefinition {
+            image: "rust:latest".into(),
+            extra: [
+                (
+                    "runs-on".to_string(),
+                    "${{ vars.RUNNER || 'ubuntu-latest' }}".to_string(),
+                ),
+                ("container".to_string(), "image: rust:latest".to_string()),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        assert_eq!(os_reason(&job), Some(CONTAINER_EXPRESSION_REASON));
+        assert!(!CONTAINER_EXPRESSION_REASON.contains("CRLF"));
     }
 }

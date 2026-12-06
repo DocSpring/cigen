@@ -130,3 +130,19 @@ fn a_pipeline_value_the_hash_wasnt_given_makes_the_job_run_every_time() {
         assert_eq!(pins[0].toolchain, "unhashable", "{reference}");
     }
 }
+
+/// A `}}` inside a string literal doesn't end the expression: cigen reads it whole, and says so.
+#[test]
+fn an_expression_with_braces_in_a_literal_is_read_whole() {
+    let job =
+        job("image: ubuntu-latest\ngithub:\n  container: \"${{ format('{0}}}', matrix.tag) }}\"\n");
+    let pins = pins(&config("{}"), "t", &job);
+    assert_eq!(pins[0].toolchain, "unhashable");
+    assert!(
+        pins[0]
+            .channel
+            .contains("comes from `${{ format('{0}}}', matrix.tag) }}`"),
+        "{}",
+        pins[0].channel
+    );
+}

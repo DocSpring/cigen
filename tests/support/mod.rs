@@ -26,6 +26,7 @@ pub mod rust_planned;
 pub mod s3_store;
 pub mod skip;
 pub mod submodule;
+pub mod validate;
 pub mod working_directory;
 
 use assert_cmd::Command;

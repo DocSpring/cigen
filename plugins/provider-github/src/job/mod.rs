@@ -23,16 +23,18 @@ mod container;
 mod install;
 mod mapping;
 use caller::reusable_caller;
+use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
 pub(crate) use mapping::build_jobs_mapping;
 
-/// Renders `job`. `cigen_from` is the install job it takes cigen from and waits for
-/// (`cigen_from()`), if any.
+/// Renders `job`, one of the workflow's `jobs`. `cigen_from` is the install job it takes cigen
+/// from and waits for (`cigen_from()`), if any.
 pub(crate) fn render_job(
     job: &JobDefinition,
     context: &Context,
+    jobs: &[JobDefinition],
     cigen_from: Option<&str>,
     planning: Option<&Planning>,
     resolved_runners: &RunsOn,
@@ -51,7 +53,7 @@ pub(crate) fn render_job(
     // A `runs-on` of the job's own (a self-hosted runner) replaces only the runner: a container
     // `image:` still runs as the job's container, as its hash covers that image.
     let runs_on_key = Value::String("runs-on".into());
-    let (runs_on, container) = determine_runner(&job.image);
+    let (runs_on, container) = determine_runner(&job.image, &job.default_runs_on);
     if !job_map.contains_key(&runs_on_key)
         && let Some(runs_on_value) = runs_on
     {
@@ -121,7 +123,7 @@ pub(crate) fn render_job(
     let skip_flow = if !job.skip_flow || planned {
         None
     } else {
-        Some(build_skip_flow(
+        let mut flow = build_skip_flow(
             &job.id,
             scripts,
             &job.config_id,
@@ -129,7 +131,23 @@ pub(crate) fn render_job(
             &job.modules_digest,
             &matrix,
             resolved_runners,
-        ))
+        );
+        if configured_condition(job)?.is_some_and(|own| decides_itself(&own)) {
+            let behind_one = crate::artifacts::needs_of(job, jobs)
+                .into_iter()
+                .any(|need| {
+                    configured_condition(need)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|own| decides_itself(&own))
+                });
+            if behind_one {
+                flow.never_record();
+            } else {
+                flow.record_only_when_needs_succeeded();
+            }
+        }
+        Some(flow)
     };
 
     // Check what dependencies are actually needed

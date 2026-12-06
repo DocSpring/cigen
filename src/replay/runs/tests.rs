@@ -1,5 +1,5 @@
 use super::{CigenSource, entries, version_numbers};
-use crate::schema::{Arch, Platform, RunnerOs};
+use crate::schema::{Arch, CigenConfig, Platform, RunnerOs};
 
 const RELEASE: CigenSource = CigenSource::Release { windows: true };
 const LINUX_JOB: CigenSource = CigenSource::Job(Some(Platform {
@@ -126,6 +126,7 @@ fn a_matrix_from_an_expression_isnt_counted() {
     assert_eq!(count("'${{ fromJSON(needs.plan.outputs.matrix) }}'"), None);
     assert_eq!(count("{ rust: '${{ fromJSON(inputs.rust) }}' }"), None);
     let entries = entries(
+        &CigenConfig::default(),
         &job("  strategy:\n    matrix: '${{ fromJSON(x) }}'\n"),
         RELEASE,
     );
@@ -139,13 +140,19 @@ fn runs_on_another_os_than_the_install_job_are_counted() {
     );
     assert_eq!(
         (
-            entries(&matrix, RELEASE).count,
-            entries(&matrix, RELEASE).no_cigen
+            entries(&CigenConfig::default(), &matrix, RELEASE).count,
+            entries(&CigenConfig::default(), &matrix, RELEASE).no_cigen
         ),
         (3, 0)
     );
-    assert_eq!(entries(&matrix, LINUX_JOB).no_cigen, 2);
-    assert_eq!(entries(&matrix, WINDOWS_JOB).no_cigen, 2);
+    assert_eq!(
+        entries(&CigenConfig::default(), &matrix, LINUX_JOB).no_cigen,
+        2
+    );
+    assert_eq!(
+        entries(&CigenConfig::default(), &matrix, WINDOWS_JOB).no_cigen,
+        2
+    );
     // Labels name the OS; a runner cigen can't resolve can't run the build either.
     for (runs_on, no_cigen) in [
         ("[self-hosted, windows, x64]", 1),
@@ -153,12 +160,16 @@ fn runs_on_another_os_than_the_install_job_are_counted() {
         ("[self-hosted, linux]", 0),
     ] {
         let job = job(&format!("  runs-on: {runs_on}\n"));
-        assert_eq!(entries(&job, LINUX_JOB).no_cigen, no_cigen, "{runs_on}");
+        assert_eq!(
+            entries(&CigenConfig::default(), &job, LINUX_JOB).no_cigen,
+            no_cigen,
+            "{runs_on}"
+        );
     }
     // A runner from an expression can't be told, under any install.
     let job = job("  runs-on: '${{ inputs.runner }}'\n");
     for source in [LINUX_JOB, RELEASE] {
-        let entries = entries(&job, source);
+        let entries = entries(&CigenConfig::default(), &job, source);
         assert_eq!((entries.no_cigen, entries.unresolved), (0, 1));
     }
 }
@@ -170,7 +181,7 @@ fn without_a_windows_release_windows_runs_cant_install_cigen() {
     );
     let old = CigenSource::Release { windows: false };
     let counts = |source| {
-        let entries = entries(&matrix, source);
+        let entries = entries(&CigenConfig::default(), &matrix, source);
         (entries.no_cigen, entries.unresolved)
     };
     // The entry from an expression can't be told, with a Windows release or without.

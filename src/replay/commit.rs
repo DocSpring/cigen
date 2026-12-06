@@ -100,7 +100,7 @@ pub(super) fn replay_commit(
             let instances = runs::instances(config, id)
                 .unwrap_or_else(|_| vec![runs::Instance::whole(id, job)]);
             for instance in instances {
-                pending.push(never_runs(instance, source));
+                pending.push(never_runs(config, instance, source));
             }
             continue;
         }
@@ -119,11 +119,11 @@ pub(super) fn replay_commit(
                     .left_out_jobs
                     .entry(instance.name.clone())
                     .or_insert_with(|| reason.clone());
-                pending.push(never_runs(instance, source));
+                pending.push(never_runs(config, instance, source));
                 continue;
             }
             let name = instance.name;
-            let entries = runs::entries(&instance.job, source);
+            let entries = runs::entries(config, &instance.job, source);
             let mut image_tags = false;
             let outcome = match eligible {
                 Err(reason) => {
@@ -257,9 +257,13 @@ pub(super) fn replay_commit(
 /// A run of a job left out for its `if:` ([`super::left_out`]): it isn't counted, and it never
 /// runs on a push, so it never records a pass; the planner runs it (GitHub then skips it for its
 /// `if:`), and so the jobs it needs, every time.
-fn never_runs(instance: runs::Instance, source: runs::CigenSource) -> Pending {
+fn never_runs(
+    config: &CigenConfig,
+    instance: runs::Instance,
+    source: runs::CigenSource,
+) -> Pending {
     Pending {
-        entries: runs::entries(&instance.job, source),
+        entries: runs::entries(config, &instance.job, source),
         name: instance.name,
         outcome: Ok(Outcome::Ran),
         image_tags: false,
