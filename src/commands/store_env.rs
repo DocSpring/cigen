@@ -125,7 +125,8 @@ pub fn key(generation: u32, name: &str, hash: &str) -> Result<PassKey> {
     PassKey::new(SCHEME, generation, name, hash)
 }
 
-/// Whether `hash` is one no pass can have: empty, or an unplannable job's `unplanned-…`.
+/// Whether `hash` is one no pass can have: empty, or the `unplanned-…` value of a job the planner
+/// didn't plan.
 pub fn unplannable(hash: &str) -> bool {
-    hash.is_empty() || hash.starts_with("unplanned")
+    hash.is_empty() || super::unplanned::reason_of(hash).is_some()
 }

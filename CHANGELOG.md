@@ -20,6 +20,9 @@ Each release's section is its GitHub release notes.
   only its keys that aren't the matrix's own dimensions, and a key it adds in another case replaces the earlier one.
 - `cigen generate` warns once for each job without `inputs` that a job with `inputs` needs (`no_inputs_need`), saying
   how many jobs it keeps from skipping. Give the needed job `inputs` to let them skip again.
+- A job the planner didn't plan says why: `cigen hash --expect` given the planner's `unplanned-…` value prints a
+  notice with the planner's reason (it couldn't hash the job, or the config didn't load), where it printed a warning that called the difference a
+  cigen bug or blamed a moved image tag.
 - A job's `after:` lists jobs that must succeed first but give it nothing it uses: no outputs, artifacts, caches or
   workspace. They're generated and hashed like `needs`, but under the planner (`skip: planner`, and skipping CircleCI
   pipelines) a job that runs no longer makes a passed job in its `after` run too: a frontend build that needs its e2e
