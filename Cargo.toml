@@ -2,6 +2,7 @@
 members = [
     ".",
     "crates/mockci",
+    "crates/filterpattern",
     "plugins/provider-github",
     "plugins/provider-circleci",
     "crates/passstore",
