@@ -54,18 +54,22 @@ impl Kache {
             if let Some(endpoint) = &remote.endpoint {
                 with.insert("s3-endpoint".to_string(), Value::from(endpoint.clone()));
             }
+            let access_key = &remote.access_key_secret;
+            let secret_key = &remote.secret_key_secret;
             with.insert(
                 "s3-access-key-id".to_string(),
-                Value::from(format!("${{{{ secrets.{} }}}}", remote.access_key_secret)),
+                Value::from(format!("${{{{ secrets.{access_key} }}}}")),
             );
             with.insert(
                 "s3-secret-access-key".to_string(),
-                Value::from(format!("${{{{ secrets.{} }}}}", remote.secret_key_secret)),
+                Value::from(format!("${{{{ secrets.{secret_key} }}}}")),
             );
-        }
-        // kache-action keeps the store in the Actions cache only without a remote (at the pinned
-        // commit, `useGitHubCache` needs no `s3-bucket`), so with one these would do nothing.
-        if self.remote.is_none() {
+            // kache-action reads an empty `s3-bucket` as no S3 (`isS3Configured`) and then falls
+            // back to the Actions cache under its default prefix, one key every job would share
+            // and overwrite. A bucket from a secret is empty on a fork's pull request, and one
+            // from an unset variable everywhere, so with a remote the Actions cache stays off.
+            with.insert("github-cache".to_string(), Value::from("false"));
+        } else {
             with.insert("github-cache".to_string(), Value::from("true"));
             with.insert(
                 "cache-key-prefix".to_string(),

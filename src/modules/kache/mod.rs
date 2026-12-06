@@ -51,7 +51,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         Parameter {
             name: "manifest_key",
             default: "none: kache-action's own",
-            meaning: "GitHub: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; jobs that build the same crates can share one",
+            meaning: "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload",
         },
     ],
     readme: include_str!("README.md"),
@@ -141,7 +141,7 @@ impl Remote {
 /// `${{ secrets.NAME }}`, the only expressions a remote value may be: anything more could read
 /// other data, and the value goes into the action's inputs as written.
 fn expression(value: &str) -> Option<&str> {
-    let inner = value.trim().strip_prefix("${{")?.strip_suffix("}}")?.trim();
+    let inner = value.strip_prefix("${{")?.strip_suffix("}}")?.trim();
     let (context, name) = inner.split_once('.')?;
     (matches!(context, "vars" | "secrets") && secret_name(name)).then_some(inner)
 }
@@ -223,7 +223,18 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         check_token("write_environment", name, "")?;
     }
     if let Some(key) = &params.manifest_key {
-        check_token("manifest_key", key, "")?;
+        // kache-action reads `manifest-key` only with S3.
+        if params.remote.is_none() {
+            bail!(
+                "`manifest_key` names the manifest kache keeps in the remote, so it needs `remote`; set `remote` or remove it"
+            );
+        }
+        let plain = |c: char| c.is_ascii_alphanumeric() || "._+-".contains(c);
+        if key.is_empty() || !key.chars().all(plain) {
+            bail!(
+                "`manifest_key: {key}` can only contain letters, digits and `._+-`, because it goes into kache-action's inputs and the remote's object names"
+            );
+        }
     }
     Ok(Box::new(Kache {
         version,
@@ -316,12 +327,12 @@ impl Module for Kache {
         match provider {
             "github" => Ok(self.github()),
             "circleci" => {
-                let github_only = self
-                    .remote
-                    .as_ref()
-                    .and_then(Remote::github_only)
-                    .or(self.manifest_key.as_ref().map(|_| "`manifest_key`"));
-                if let Some(what) = github_only {
+                if self.manifest_key.is_some() {
+                    bail!(
+                        "`manifest_key` sets kache-action's `manifest-key`, which is for GitHub Actions only; remove it for CircleCI"
+                    );
+                }
+                if let Some(what) = self.remote.as_ref().and_then(Remote::github_only) {
                     bail!(
                         "{what} is for GitHub Actions only; on CircleCI, write the remote's values out, and give the keys as `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY` in the job's environment"
                     );

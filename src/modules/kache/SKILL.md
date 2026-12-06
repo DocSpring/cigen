@@ -31,8 +31,8 @@ jobs:
   go in repository secrets and write keys in the `kache-write` environment (deployment branches: `save_branch`), which
   the job names only on a push to `save_branch`. Don't set the job's own `github: { environment }` beside it.
 - On GitHub, a remote value can be exactly `${{ vars.NAME }}` or `${{ secrets.NAME }}`, nothing longer. Secrets under
-  other names go in `remote.access_key_secret` and `remote.secret_key_secret`; `manifest_key` sets kache-action's
-  `manifest-key`. CircleCI refuses all of these.
+  other names go in `remote.access_key_secret` and `remote.secret_key_secret`; `manifest_key` (only with `remote`)
+  sets kache-action's `manifest-key`, one per kind of build. CircleCI refuses all of these.
 
 Parameters: `version`, `save_branch`, `remote`, `write_environment`, `manifest_key`. An unknown parameter is an error
 that names the closest one.

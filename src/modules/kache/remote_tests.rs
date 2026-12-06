@@ -42,8 +42,9 @@ fn install(expansion: &Expansion) -> String {
 fn github_reads_with_the_repositorys_keys_and_writes_only_on_a_push_to_the_save_branch() {
     let expansion = kache(REMOTE).unwrap().expand("github").unwrap();
     let with = &setup(&expansion).with;
-    // kache-action uses no Actions cache with a remote, so the module doesn't pretend it does.
-    assert!(!with.contains_key("github-cache"), "{with:?}");
+    // kache-action reads an empty bucket as no S3 and falls back to the Actions cache under one
+    // shared key, so with a remote the module turns that cache off.
+    assert_eq!(with["github-cache"], Value::from("false"), "{with:?}");
     assert!(!with.contains_key("cache-key-prefix"), "{with:?}");
     assert_eq!(with["s3-bucket"], Value::from("build-cache"));
     assert_eq!(with["s3-region"], Value::from("auto"));
@@ -234,7 +235,22 @@ fn bad_remotes_are_errors_with_a_fix() {
             "{ remote: { bucket: b, secret_key_secret: 1KEY } }",
             "isn't a secret's name",
         ),
-        ("{ manifest_key: 'a b' }", "can only contain"),
+        (
+            "{ remote: { bucket: b }, manifest_key: 'a b' }",
+            "can only contain letters, digits and `._+-`, because it goes into kache-action's inputs",
+        ),
+        (
+            "{ manifest_key: app }",
+            "`manifest_key` names the manifest kache keeps in the remote, so it needs `remote`",
+        ),
+        (
+            "{ remote: { bucket: ' ${{ vars.BUCKET }}' } }",
+            "exactly `${{ vars.NAME }}`",
+        ),
+        (
+            "{ remote: { bucket: b, endpoint: '${{ vars.ENDPOINT }} ' } }",
+            "exactly `${{ vars.NAME }}`",
+        ),
     ] {
         let error = format!(
             "{:#}",
@@ -287,7 +303,7 @@ fn circleci_refuses_github_only_values() {
         "{ remote: { bucket: '${{ vars.BUCKET }}' } }",
         "{ remote: { bucket: b, endpoint: '${{ vars.ENDPOINT }}' } }",
         "{ remote: { bucket: b, access_key_secret: OTHER } }",
-        "{ manifest_key: app }",
+        "{ remote: { bucket: b }, manifest_key: app }",
     ] {
         let error = format!(
             "{:#}",
@@ -301,7 +317,33 @@ fn circleci_refuses_github_only_values() {
             error.contains("for GitHub Actions only"),
             "{params}: {error}"
         );
+        // Each says what to do about its own value.
+        assert_eq!(
+            params.contains("manifest_key"),
+            error.contains("remove it for CircleCI"),
+            "{params}: {error}"
+        );
         assert!(kache(params).unwrap().expand("github").is_ok(), "{params}");
     }
     assert!(kache(REMOTE).unwrap().expand("circleci").is_ok());
+}
+
+/// A bucket from a secret is empty on a fork's pull request, and one from an unset variable
+/// everywhere; kache-action then reads no S3 and would fall back to the Actions cache under its
+/// default key, which every job shares. With a remote from expressions, that cache stays off.
+#[test]
+fn a_bucket_that_may_be_empty_never_falls_back_to_a_shared_actions_cache() {
+    for params in [
+        "{ remote: { bucket: '${{ secrets.KACHE_BUCKET }}' } }",
+        "{ remote: { bucket: '${{ vars.KACHE_BUCKET }}' } }",
+    ] {
+        let expansion = kache(params).unwrap().expand("github").unwrap();
+        let with = &setup(&expansion).with;
+        assert_eq!(
+            with["github-cache"],
+            Value::from("false"),
+            "{params}: {with:?}"
+        );
+        assert!(!with.contains_key("cache-key-prefix"), "{params}: {with:?}");
+    }
 }

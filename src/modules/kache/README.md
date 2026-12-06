@@ -16,13 +16,13 @@ jobs:
 
 ## Parameters
 
-| Parameter           | Default                                            | Meaning                                                                                                                                                                                                     |
-| ------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`)              | a kache release, such as `2.5.0`                                                                                                                                                                            |
-| `save_branch`       | `main`                                             | the only branch that saves the kache store; other branches read it                                                                                                                                          |
-| `remote`            | none: the store is kept in the CI provider's cache | an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); see [the remote](#an-s3-compatible-remote) |
-| `write_environment` | `kache-write`, when `remote` is set                | GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none                                                                                           |
-| `manifest_key`      | none: kache-action's own                           | GitHub: kache-action's `manifest-key`, the name of the list of what the job compiled, which the next run prefetches                                                                                         |
+| Parameter           | Default                                            | Meaning                                                                                                                                                                                                                             |
+| ------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`)              | a kache release, such as `2.5.0`                                                                                                                                                                                                    |
+| `save_branch`       | `main`                                             | the only branch that saves the kache store; other branches read it                                                                                                                                                                  |
+| `remote`            | none: the store is kept in the CI provider's cache | an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`) and the key secrets' names; see [the remote](#an-s3-compatible-remote) |
+| `write_environment` | `kache-write`, when `remote` is set                | GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none                                                                                                                   |
+| `manifest_key`      | none: kache-action's own                           | GitHub, with `remote`: kache-action's `manifest-key`, the name of the list of what the job compiled, which the next run prefetches; it also turns on sharded prefetch and upload                                                    |
 
 The module installs the release it pins, never "latest", so a job runs the same kache on every commit. A new cigen
 version may pin a newer release, and `version:` picks another one.
@@ -89,12 +89,13 @@ Whoever can write the bucket decides what every build restores, and a poisoned c
   request's code) all get the read-only keys, and `save-cache` is false for them, which also turns S3 uploads off. The
   environment is named with `deployment: false`, so it creates no deployments; a name that comes to `''` names none, so
   its branch rules never stop another run. kache itself writes only on a push to a protected branch, so protect
-  `save_branch` (branch protection or a ruleset). With a remote, kache-action keeps no store in the Actions cache, so
-  the module leaves out `github-cache` and `cache-key-prefix`; a fork's pull request gets no secrets at all, so kache
-  warns and compiles cold. With `write_environment: null` the job names no environment and the repository's keys are
-  used everywhere: if they're read-only, every push to `save_branch` still tries to upload and warns when the bucket
-  refuses, which costs nothing else. The module sets the job's `environment`, so a job whose `github:` sets one is
-  refused.
+  `save_branch` (branch protection or a ruleset). With a remote, the module sets `github-cache: false`: kache-action
+  reads an empty bucket (a secret's on a fork's pull request, an unset variable's anywhere) as no remote, and would
+  otherwise fall back to one Actions cache key that every job shares. A fork's pull request gets no secrets at all,
+  so kache warns and compiles cold. With `write_environment: null` the job names no environment and the
+  repository's keys are used everywhere: if they're read-only, every push to `save_branch` still tries to upload and
+  warns when the bucket refuses, which costs nothing else. The module sets the job's `environment`, so a job whose
+  `github:` sets one is refused.
 - **CircleCI**: once kache installs, the job writes the remote to `~/.config/cigen/kache.toml` and points
   `KACHE_CONFIG` at it (the kache daemon doesn't read `KACHE_S3_*`), outside the store so no cache saves it. On every
   branch but `save_branch` the file sets `remote_readonly` and the job sets `KACHE_REMOTE_READONLY=1`. The keys come from
@@ -110,10 +111,13 @@ cigen can't check that an endpoint from a variable is `https://`, but kache refu
 `access_key_secret` and `secret_key_secret` name the secrets holding the keys, when they aren't `KACHE_S3_ACCESS_KEY`
 and `KACHE_S3_SECRET_KEY`: the same names in the repository's secrets (read-only) and the write environment's
 (read-write).
-`manifest_key` sets kache-action's `manifest-key`, the name of the list of what the job compiled, which the next run
-prefetches; jobs that build the same crates can share one. On CircleCI, all of these are errors: write the values out.
+`manifest_key` (with `remote`) sets kache-action's `manifest-key`, the name of the list of what the job compiled,
+which the next run prefetches. It also turns on kache-action's sharded prefetch and upload. Give each kind of build
+its own key (clippy, test, release), as kache-action advises. On CircleCI, all of these are errors: write the values
+out, and leave out `manifest_key`.
 
 ```yaml
+# fragment
 - kache:
     remote:
       bucket: ${{ vars.KACHE_BUCKET }}
