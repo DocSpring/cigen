@@ -178,17 +178,17 @@ workflows:
 
 Everything under `workflows.<name>` other than `jobs`:
 
-| Key                      | What it is                                                                                                                                                                               |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers). GitHub only for now. From 0.2.2 (unreleased).                          |
-| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                                                     |
-| `circleci`               | CircleCI workflow keys.                                                                                                                                                                  |
-| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                                          |
-| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.                                                                   |
-| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                                                                                          |
-| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.                                                                               |
-| `planner`                | With `skip: planner`, the runner of the workflow's planner and gate, in place of the top-level `planner:`. See [skipping](/docs/skipping/#the-planners-runner). From 0.2.2 (unreleased). |
-| `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner). From 0.2.2 (unreleased).                        |
+| Key                      | What it is                                                                                                                                                                                          |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers). CircleCI renders `pushes`, `pull_requests` and `manual`. From 0.2.2 (unreleased). |
+| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                                                                |
+| `circleci`               | CircleCI workflow keys.                                                                                                                                                                             |
+| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                                                     |
+| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.                                                                              |
+| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                                                                                                     |
+| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.                                                                                          |
+| `planner`                | With `skip: planner`, the runner of the workflow's planner and gate, in place of the top-level `planner:`. See [skipping](/docs/skipping/#the-planners-runner). From 0.2.2 (unreleased).            |
+| `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner). From 0.2.2 (unreleased).                                   |
 
 A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`.
 
@@ -225,20 +225,33 @@ workflows:
   A list needs at least one pattern without `!`. With only `pushes`, a tag push starts nothing; with only `tags`, a
   branch push starts nothing.
 - **`pull_requests`** is `true` for any base branch, or patterns the base branch must match. It also runs the workflow
-  in [merge queues](/docs/skipping/#merge-queues), as the default does.
+  in [merge queues](/docs/skipping/#merge-queues) into those base branches, as the default does.
 - **`schedules`** each have a `name` and a five-field `cron` in UTC. A [scheduled run](/docs/skipping/#scheduled-runs)
-  runs every job, even ones that passed.
+  runs every job, even ones that passed. GitHub Actions has no name for a schedule, so there the name isn't written
+  anywhere.
 - **`manual`** lets the workflow be started by hand. With `skip: planner`, a manual run skips what passed unless
   `cigen_force` is ticked.
 
 On GitHub Actions, `triggers:` becomes the workflow's `on:`, so setting `on:` in the workflow's `github:` block too is
 an error: use that block's `on:` for events `triggers:` doesn't name. A pattern or cron that isn't valid, or that
 GitHub's rules leave undefined (`*?`, `***`, `[^a]`), is an error that says what to write (`invalid_triggers`).
-CircleCI doesn't render `triggers:` yet, so a config that generates CircleCI with it is an error too.
+
+On CircleCI, every pipeline runs the setup workflow, and `triggers:` becomes the `when:` of the workflow it continues
+with:
+
+- **`pushes`** match `<< pipeline.git.branch >>`, with the same patterns read in the same order.
+- **`pull_requests`** runs on every branch: a CircleCI pipeline builds a branch and knows nothing of a pull request's
+  base, so base branches are a warning (`circleci_ignores_pull_request_bases`), and the project's "Only build pull
+  requests" setting decides which branches get pipelines. A pull request from a fork builds `pull/<number>`, which
+  `pull_requests` runs on and `pushes: [main]` doesn't.
+- **`manual`** declares a boolean pipeline parameter, `run_<workflow>`: a pipeline started by hand or through the API
+  with it set runs the workflow on any branch, and skips what passed unless `skip_cache` is set too.
+- **`tags`** and **`schedules`** aren't rendered on CircleCI yet, so they're errors there.
 
 A workflow's settings are part of each of its jobs' hashes, so changing its triggers runs every job once. A workflow
-with `skip: planner` and triggers that leave out pull requests gets a warning: its `cigen_gate` check never reports
-on a pull request, so as a required check it would block every merge.
+with a gate (on GitHub Actions, one with `skip: planner`; on CircleCI, every workflow) whose triggers leave out pull
+requests gets a warning (`gate_without_pull_requests`): its gate check never reports on a pull request, so as a
+required check it would block every merge.
 
 ## Provider blocks
 

@@ -249,6 +249,15 @@ fn workflow_to_proto(
             .map(workflow_condition_to_proto)
             .collect(),
         planner_runs_on: config.planner_runs_on(id),
+        triggers_yaml: workflow
+            .triggers
+            .as_ref()
+            .map(|triggers| {
+                serialize_value(
+                    &serde_yaml::to_value(triggers).expect("triggers serialize to YAML"),
+                )
+            })
+            .unwrap_or_default(),
     }
 }
 

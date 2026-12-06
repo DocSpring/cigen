@@ -59,7 +59,7 @@ fn triggers_render_as_githubs_on() {
         on(&repo),
         yaml(
             "push:\n  branches: [main, 'release/**', '!release/old/**']\n  tags: ['v*']\n\
-             pull_request:\n  branches: [main]\nmerge_group: {}\n\
+             pull_request:\n  branches: [main]\nmerge_group:\n  branches: [main]\n\
              schedule:\n  - cron: '0 3 * * *'\n\
              workflow_dispatch:\n  inputs:\n    cigen_force:\n      \
              description: Run every job, even one that passed before with the same inputs\n      \
@@ -181,11 +181,6 @@ fn bad_triggers_are_errors_with_a_fix() {
         "    triggers:\n      pushes: [main]\n    github:\n      on: push\n",
         github,
         "both `triggers:` and an `on:`",
-    );
-    refused(
-        "    triggers:\n      pushes: [main]\n",
-        "circleci",
-        "CircleCI doesn't render yet",
     );
     refused(
         "    triggers:\n      pushes: ['[a-Z]']\n",
