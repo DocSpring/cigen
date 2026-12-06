@@ -1138,10 +1138,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     reads them (`tests/matrix_typed_values.rs`).
 39. An action from another repository by tag or branch (`actions/setup-node@v4`, `@main`) is now hashed by the commit
     the ref points to when the job is hashed (`src/hashing/floating/action.rs`: one git protocol v2 `ls-refs` request
-    per distinct ref, to `GITHUB_SERVER_URL` and then github.com, 2 s each and 10 s in all, with `CIGEN_ACTIONS_TOKEN`
-    for private repositories; a ref that can't be resolved, or names both a tag and a branch, hashes a value used once,
-    and the job runs). A plan hands each job the commits it hashed (`action_refs_<job>`, `CIGEN_ACTION_REFS`), and a
-    step's `uses: docker://image:tag` resolves like an image tag (`tests/action_refs.rs`). What's left: the `uses:` a
+    per distinct ref, to `GITHUB_SERVER_URL`, and to github.com only when that server has no such repository (404), 2 s
+    each and 10 s of request time in all, answers capped at 1 MB, with `CIGEN_ACTIONS_TOKEN` for private repositories,
+    sent to the first server only; a ref that can't be resolved, or names both a tag and a branch, hashes a value used
+    once, and the job runs). A plan hands each job the commits it hashed (`action_refs_<job>`, `CIGEN_ACTION_REFS`), and
+    a step's `uses: docker://image:tag` resolves like an image tag (`tests/action_refs.rs`). What's left: the `uses:` a
     remote composite action makes in turn are hashed by name only (cigen sees the action's own commit, not what its
     `action.yml` reaches), so a nested action by tag that moves doesn't rerun the job. Reusable workflows
     (`jobs.<id>.uses`) aren't resolved; their callers always run. The runner downloads an action at job start, after the

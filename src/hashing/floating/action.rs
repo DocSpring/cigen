@@ -2,12 +2,12 @@
 //! tag or branch points to now, so a job reruns when the ref moves to new code (STATUS known
 //! problem 39). A full 40-hex commit is exact and needs no request.
 //!
-//! - One `ls-refs` request per ref (`ls_refs`), to `GITHUB_SERVER_URL` and then github.com (an
-//!   Enterprise Server takes actions from github.com through GitHub Connect), cached for the
-//!   process: a plan hashes every job in one, so a big workflow costs one request per distinct
+//! - One `ls-refs` request per ref (`ls_refs`), to `GITHUB_SERVER_URL`, and to github.com only
+//!   when that server has no such repository (an Enterprise Server takes those actions from
+//!   github.com through GitHub Connect), cached for the process: a plan hashes every job in one, so a big workflow costs one request per distinct
 //!   action ref.
-//! - Each request has 2 s, and all of them together 10 s: a slow or hung server makes the jobs
-//!   that use its actions run, and never stalls a plan.
+//! - Each request has 2 s, and all of them together 10 s of request time: a slow or hung server
+//!   makes the jobs that use its actions run, and never stalls a plan.
 //! - A ref that can't be resolved (no network, a private repository without
 //!   `CIGEN_ACTIONS_TOKEN`, a name that's both a tag and a branch, or neither) hashes a value
 //!   used once, so the job runs, with a warning.
@@ -34,8 +34,8 @@ const GITHUB: &str = "https://github.com";
 
 /// Each ref's lookup, once per process.
 static LOOKUPS: Mutex<BTreeMap<String, Result<String, String>>> = Mutex::new(BTreeMap::new());
-/// When this process first asked a server, for the overall deadline.
-static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
+/// How long this process's requests have taken together, for the overall deadline.
+static SPENT: Mutex<Duration> = Mutex::new(Duration::ZERO);
 thread_local! {
     /// How many requests this thread sent (tests check a pinned commit sends none).
     static REQUESTS: Cell<usize> = const { Cell::new(0) };
@@ -222,7 +222,11 @@ fn from_stand_in(url: &str, key: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{path} has no commit for `{key}`"))
 }
 
-/// Asks the run's own server, then github.com, what `reference` points to in `repository`.
+/// Asks the run's own server what `reference` points to in `repository`, and github.com only
+/// when that server has no such repository (an Enterprise Server takes such an action from
+/// github.com through GitHub Connect). Any other answer from it (a refusal, a timeout, garbage)
+/// leaves the ref unresolved: the runner would use the server's own copy. The token goes only
+/// to the first server asked.
 fn lookup(repository: &str, reference: &str) -> Result<String, String> {
     let own = std::env::var("GITHUB_SERVER_URL")
         .ok()
@@ -231,17 +235,36 @@ fn lookup(repository: &str, reference: &str) -> Result<String, String> {
     let token = std::env::var(TOKEN_VAR)
         .ok()
         .filter(|token| !token.is_empty());
-    let mut errors = Vec::new();
-    for server in own.iter().map(String::as_str).chain([GITHUB]) {
+    let servers: Vec<&str> = own.iter().map(String::as_str).chain([GITHUB]).collect();
+    ask_servers(&servers, token, repository, reference)
+}
+
+/// [`lookup`] on `servers`, in order, with `token` for the first.
+fn ask_servers(
+    servers: &[&str],
+    mut token: Option<String>,
+    repository: &str,
+    reference: &str,
+) -> Result<String, String> {
+    let mut missing = Vec::new();
+    for &server in servers {
         let Some(timeout) = time_left() else {
-            errors.push(format!(
-                "cigen stopped resolving action refs after {} s",
+            return Err(format!(
+                "cigen stopped resolving action refs after {} s of requests",
                 DEADLINE.as_secs()
             ));
-            break;
         };
         REQUESTS.with(|sent| sent.set(sent.get() + 1));
-        match ls_refs::ask(server, repository, reference, token.as_deref(), timeout) {
+        let started = Instant::now();
+        let answer = ls_refs::ask(
+            server,
+            repository,
+            reference,
+            token.take().as_deref(),
+            timeout,
+        );
+        *SPENT.lock().unwrap() += started.elapsed();
+        match answer {
             Ok(Found::Commit(commit)) => return Ok(commit),
             Ok(Found::Both { tag, branch }) => {
                 return Err(format!(
@@ -249,20 +272,23 @@ fn lookup(repository: &str, reference: &str) -> Result<String, String> {
                 ));
             }
             Ok(Found::Missing) => {
-                errors.push(format!(
+                return Err(format!(
                     "{server} has no tag or branch `{reference}` in {repository}"
                 ));
             }
-            Err(error) => errors.push(format!("{error:#}")),
+            Ok(Found::NoRepository) => {
+                missing.push(format!("{server} has no repository {repository}"))
+            }
+            Err(error) => return Err(format!("{error:#}")),
         }
     }
-    Err(errors.join("; "))
+    Err(missing.join("; "))
 }
 
-/// The time the next request may take: its own limit, or what's left of the overall deadline.
+/// The time the next request may take: its own limit, or what's left of the time all of this
+/// process's requests may take together. Only time spent in requests counts, not hashing.
 fn time_left() -> Option<Duration> {
-    let started = *STARTED.lock().unwrap().get_or_insert_with(Instant::now);
-    let left = DEADLINE.checked_sub(started.elapsed())?;
+    let left = DEADLINE.checked_sub(*SPENT.lock().unwrap())?;
     (!left.is_zero()).then(|| left.min(PER_REQUEST))
 }
 

@@ -1,6 +1,7 @@
 use super::super::{ReplayChannels, Source};
 use super::*;
 use std::rc::Rc;
+use std::sync::Mutex;
 
 const A: &str = "1111111111111111111111111111111111111111";
 const B: &str = "2222222222222222222222222222222222222222";
@@ -96,4 +97,104 @@ fn the_stand_in_names_each_refs_commit() {
     std::fs::write(&path, format!(r#"{{"a/b@v1": "{A}"}}"#)).unwrap();
     assert!(from_stand_in(&url, "c/d@v2").is_err());
     assert!(from_stand_in(path.to_str().unwrap(), "a/b@v1").is_err());
+}
+
+/// A server on 127.0.0.1 that answers every request with `status` and `body`, and keeps each
+/// request's `Authorization` header (empty when there was none).
+fn server(status: u16, body: Vec<u8>) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let (mut length, mut auth) = (0, String::new());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                let lower = line.to_ascii_lowercase();
+                if let Some(value) = lower.strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+                if lower.starts_with("authorization:") {
+                    auth = line.trim().to_string();
+                }
+            }
+            let mut request = vec![0; length];
+            let _ = reader.read_exact(&mut request);
+            kept.lock().unwrap().push(auth);
+            let head = format!(
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+    });
+    (url, seen)
+}
+
+fn refs(lines: &[String]) -> Vec<u8> {
+    let mut body: Vec<u8> = lines
+        .iter()
+        .flat_map(|line| {
+            let text = format!("{line}\n");
+            let mut packet = format!("{:04x}", text.len() + 4).into_bytes();
+            packet.extend_from_slice(text.as_bytes());
+            packet
+        })
+        .collect();
+    body.extend_from_slice(b"0000");
+    body
+}
+
+/// An Enterprise Server that refuses (401, as one in private mode does) is never passed over
+/// for github.com: the runner would run the server's own copy.
+#[test]
+fn a_refusing_server_doesnt_fall_back_to_github() {
+    let (own, _) = server(401, Vec::new());
+    let (github, asked) = server(200, refs(&[format!("{A} refs/tags/v4")]));
+    let result = ask_servers(&[&own, &github], None, "actions/checkout", "v4");
+    assert!(result.is_err(), "{result:?}");
+    assert!(asked.lock().unwrap().is_empty(), "github.com was asked");
+}
+
+/// A server with no such repository passes the ref to github.com, without the token.
+#[test]
+fn a_missing_repository_falls_back_without_the_token() {
+    let (own, own_seen) = server(404, Vec::new());
+    let (github, github_seen) = server(200, refs(&[format!("{A} refs/tags/v4")]));
+    let result = ask_servers(
+        &[&own, &github],
+        Some("secret".to_string()),
+        "actions/checkout",
+        "v4",
+    );
+    assert_eq!(result.as_deref(), Ok(A));
+    let own_auth = own_seen.lock().unwrap()[0].to_ascii_lowercase();
+    assert!(own_auth.starts_with("authorization: basic"), "{own_auth}");
+    assert_eq!(github_seen.lock().unwrap().as_slice(), [String::new()]);
+}
+
+/// A server that has the repository but not the ref is final, as the runner would use it.
+#[test]
+fn a_missing_ref_on_the_own_server_is_final() {
+    let (own, _) = server(200, refs(&[]));
+    let (github, asked) = server(200, refs(&[format!("{A} refs/tags/v4")]));
+    assert!(ask_servers(&[&own, &github], None, "a/b", "v4").is_err());
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+/// An answer over the cap is an error, not a process that fills the memory.
+#[test]
+fn an_oversized_answer_is_refused() {
+    let line = format!("{A} refs/tags/v4");
+    let (own, _) = server(200, refs(&vec![line; 30_000]));
+    let error = ask_servers(&[&own], None, "a/b", "v4").unwrap_err();
+    assert!(error.contains("at most"), "{error}");
 }

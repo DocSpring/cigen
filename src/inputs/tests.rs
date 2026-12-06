@@ -95,11 +95,55 @@ fn remote_actions_and_docker_steps_become_floating_pins() {
     assert!(resolves_action_refs(&config, "missing", root.path()));
 }
 
+/// Runs git in `dir`. Inside a git hook, an inherited `GIT_DIR` or `GIT_INDEX_FILE` would
+/// point it at this repository instead.
 fn git(dir: &std::path::Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .status()
-        .unwrap();
-    assert!(status.success());
+    let mut command = std::process::Command::new("git");
+    command.args(args).current_dir(dir);
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(name);
+        }
+    }
+    assert!(command.status().unwrap().success());
+}
+
+/// Steps in a `parallel:` group are steps like any other: a remote action's ref is pinned, and
+/// a local action's files are hashed.
+#[test]
+fn steps_in_a_parallel_group_are_walked() {
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "-q"]);
+    let action = root.path().join("tools/setup");
+    std::fs::create_dir_all(&action).unwrap();
+    std::fs::write(
+        action.join("action.yml"),
+        "runs:\n  using: composite\n  steps:\n    - run: echo hi\n      shell: bash\n",
+    )
+    .unwrap();
+    let job: Job = serde_yaml::from_str(
+        "steps:\n  - parallel:\n      - uses: acme/x@v1\n      - uses: ./tools/setup\n",
+    )
+    .unwrap();
+    let config = CigenConfig {
+        jobs: std::collections::BTreeMap::from([("test".to_string(), job)]),
+        ..Default::default()
+    };
+    let derived = derive(&config, "test", root.path()).unwrap();
+    assert!(
+        derived
+            .floating
+            .iter()
+            .any(|pin| pin.toolchain == "action" && pin.channel == "acme/x@v1"),
+        "{:?}",
+        derived.floating
+    );
+    assert!(
+        derived
+            .files
+            .iter()
+            .any(|file| file.starts_with("tools/setup")),
+        "{:?}",
+        derived.files
+    );
 }

@@ -15,7 +15,13 @@ pub(super) enum Found {
     Missing,
     /// Both a tag and a branch have the name, at these commits.
     Both { tag: String, branch: String },
+    /// The server has no such repository (it answered 404).
+    NoRepository,
 }
+
+/// The most an answer may hold: a few refs take a few hundred bytes, and a hostile server
+/// mustn't fill the memory.
+const MOST: u64 = 1 << 20;
 
 /// One pkt-line: four hex digits of length (its own four included), then the payload.
 fn pkt(text: &str) -> Vec<u8> {
@@ -64,7 +70,10 @@ pub(super) fn parse(answer: &[u8], name: &str) -> Result<Found> {
             bail!("a ref line cigen can't read: {line}");
         };
         let peeled = fields.find_map(|field| field.strip_prefix("peeled:"));
-        let commit = peeled.unwrap_or(oid).to_string();
+        let commit = peeled.unwrap_or(oid).to_ascii_lowercase();
+        if !super::is_commit(&commit) {
+            bail!("a ref line names `{commit}`, which isn't a full commit SHA: {line}");
+        }
         if refname == format!("refs/tags/{name}") {
             tag = Some(commit);
         } else if refname == format!("refs/heads/{name}") {
@@ -112,14 +121,18 @@ pub(super) fn ask(
         .with_context(|| format!("asking {url}"))?;
     match response.status().as_u16() {
         200 => {}
-        401 | 403 | 404 => bail!(
-            "{server} has no repository `{repository}` cigen can read (it may be private: set `CIGEN_ACTIONS_TOKEN`)"
+        404 => return Ok(Found::NoRepository),
+        401 | 403 => bail!(
+            "{server} won't show `{repository}` without credentials (it may be private: set `CIGEN_ACTIONS_TOKEN`)"
         ),
         status => bail!("{url} answered {status}"),
     }
-    let mut answer = Vec::new();
-    std::io::Read::read_to_end(&mut response.body_mut().as_reader(), &mut answer)
-        .with_context(|| format!("reading {url}"))?;
+    let answer = response
+        .body_mut()
+        .with_config()
+        .limit(MOST)
+        .read_to_vec()
+        .with_context(|| format!("reading {url} (at most {MOST} bytes)"))?;
     parse(&answer, name)
 }
 
@@ -202,5 +215,8 @@ mod tests {
         assert!(parse(b"00", "v1").is_err());
         assert!(parse(b"0005", "v1").is_err());
         assert!(parse(b"zzzz", "v1").is_err());
+        // An object id must be a full commit SHA.
+        assert!(parse(&answer(&["abc refs/tags/v1"]), "v1").is_err());
+        assert!(parse(&answer(&[&format!("{A} refs/tags/v1 peeled:xyz")]), "v1").is_err());
     }
 }
