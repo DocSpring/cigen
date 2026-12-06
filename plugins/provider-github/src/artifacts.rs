@@ -1,15 +1,19 @@
-//! A warning for a job that downloads artifacts from a job that can skip its own steps.
+//! Warnings for a job that downloads artifacts from a job that may upload nothing.
 //!
 //! A job with `skip: in_job` that finds its pass skips its steps, so it uploads no artifacts,
 //! however the jobs that need it fare: `actions/download-artifact` in one of them then finds
-//! nothing. Under `skip: planner` the planner runs every job a running job needs, so a planned
-//! need never skips under a job that runs; but a job the planner leaves out (a GitHub
-//! `strategy.matrix`, a Windows runner, an `if: always()`...) checks its own pass in the job, as
-//! under `skip: in_job`. cigen sees only `actions/download-artifact` steps; a download in a
-//! script (`gh run download`) goes unseen.
+//! nothing. Under `skip: planner` the planner runs every job a running planned job needs, so a
+//! planned need never skips under it; but a job the planner leaves out (a GitHub
+//! `strategy.matrix`, a Windows runner...) checks its own pass in the job, as under
+//! `skip: in_job`. Two more cases come from jobs whose `if` decides for themselves: a
+//! `failure()` or bare `cancelled()` downloader stays out of the plan, so the plan may skip a
+//! job it downloads from; and an `always()` or `!cancelled()` downloader the planner can't plan runs on every commit,
+//! and so does every job it needs. cigen sees only `actions/download-artifact` steps; a download
+//! in a script (`gh run download`) goes unseen.
 
-use cigen::planning::unplanned_reason;
-use cigen::plugin::protocol::{Diagnostic, JobDefinition, diagnostic, step};
+use cigen::planning::condition::{configured_condition, decides_itself};
+use cigen::planning::{SELF_DECIDED, downloads_artifacts, unplanned_reason};
+use cigen::plugin::protocol::{Diagnostic, JobDefinition, diagnostic};
 use std::collections::BTreeSet;
 
 pub(crate) const CODE: &str = "GITHUB_ARTIFACT_FROM_SKIPPING_JOB";
@@ -25,6 +29,9 @@ pub(crate) fn warnings(
 ) -> Vec<Diagnostic> {
     let mut warnings = Vec::new();
     for job in jobs.iter().filter(|job| downloads_artifacts(job)) {
+        if let Some(warning) = self_decided_warning(workflow, job, jobs, install_job) {
+            warnings.push(warning);
+        }
         for need in needs_of(job, jobs) {
             let planned = matches!(unplanned_reason(need, install_job), Ok(None));
             if !need.skip_flow || planned {
@@ -46,22 +53,62 @@ pub(crate) fn warnings(
     warnings
 }
 
-fn downloads_artifacts(job: &JobDefinition) -> bool {
-    job.steps.iter().any(|step| match &step.step_type {
-        Some(step::StepType::Uses(uses)) => {
-            // GitHub reads an action's owner and name in any case.
-            uses.module
-                .trim()
-                .to_ascii_lowercase()
-                .starts_with("actions/download-artifact@")
+/// A warning for a downloader whose own `if` decides for itself, under `skip: planner`: one the
+/// planner leaves out for it (`failure()`, a bare `cancelled()`) while the plan may skip a job it downloads from, or
+/// one the planner would plan but can't (no `inputs`, a GitHub matrix...), so that it and every
+/// job it needs run on every commit.
+fn self_decided_warning(
+    workflow: &str,
+    job: &JobDefinition,
+    jobs: &[JobDefinition],
+    install_job: Option<&str>,
+) -> Option<Diagnostic> {
+    if job.skip_mode != "planner" {
+        return None;
+    }
+    let own = configured_condition(job).ok().flatten()?;
+    if !decides_itself(&own) {
+        return None;
+    }
+    let reason = unplanned_reason(job, install_job).ok().flatten()?;
+    let (message, fix_hint) = if reason == SELF_DECIDED {
+        let planned: Vec<String> = needs_of(job, jobs)
+            .into_iter()
+            .filter(|need| matches!(unplanned_reason(need, install_job), Ok(None)))
+            .map(|need| format!("`{}`", need.id))
+            .collect();
+        if planned.is_empty() {
+            return None;
         }
-        _ => false,
+        let message = format!(
+            "job `{}` downloads artifacts (`actions/download-artifact`) and its `if` (`{own}`) runs it only when something failed or was cancelled, so the planner leaves it out, but it needs {}, which the plan may skip, and a skipped job uploads nothing: let its downloads tolerate a missing artifact (`continue-on-error: true`), or download only from jobs the planner leaves out",
+            job.id,
+            planned.join(", ")
+        );
+        (message, "let the downloads tolerate a missing artifact")
+    } else {
+        let message = format!(
+            "job `{}` downloads artifacts and its `if` runs it whatever its needs did, so the planner would plan it and the jobs it downloads from together, but it can't ({reason}): it runs on every commit, and so does every job it needs. Give it `inputs` (and no GitHub matrix or other reason `cigen plan` gives) so they can skip",
+            job.id
+        );
+        (message, "give the downloading job `inputs`")
+    };
+    Some(Diagnostic {
+        level: diagnostic::Level::Warning as i32,
+        code: CODE.to_string(),
+        title: format!("`{}` may download nothing in workflow '{workflow}'", job.id),
+        message,
+        fix_hint: fix_hint.to_string(),
+        loc: None,
     })
 }
 
 /// Every job `job` needs, directly or through other jobs, in the order first found. A need names
 /// a job's id, or the config id its matrix instances share.
-fn needs_of<'a>(job: &JobDefinition, jobs: &'a [JobDefinition]) -> Vec<&'a JobDefinition> {
+pub(crate) fn needs_of<'a>(
+    job: &JobDefinition,
+    jobs: &'a [JobDefinition],
+) -> Vec<&'a JobDefinition> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut found = Vec::new();
     let mut queue: Vec<&str> = job.needs.iter().map(String::as_str).collect();

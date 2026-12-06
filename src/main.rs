@@ -36,6 +36,11 @@ enum Commands {
         /// Output format: JSON prints the files written and the warnings, or the errors, on stdout
         #[arg(long, value_enum, default_value_t = commands::report::OutputFormat::Text)]
         format: commands::report::OutputFormat,
+
+        /// Write nothing: compare the generated files with the ones on disk, and fail with a
+        /// diff and the command that fixes them when any is out of date
+        #[arg(long)]
+        check: bool,
     },
     /// Compute hashes for file patterns or jobs
     Hash {
@@ -135,8 +140,14 @@ fn run(cli: Cli) -> Result<bool> {
             config,
             output,
             format,
+            check,
         }) => {
-            commands::generate_command(config, output, format)?;
+            return commands::generate_command(commands::GenerateArgs {
+                config,
+                output,
+                format,
+                check,
+            });
         }
         Some(Commands::Hash { args }) => {
             commands::hash_command(args)?;
@@ -154,7 +165,12 @@ fn run(cli: Cli) -> Result<bool> {
         }
         None => {
             // Default to generate command
-            commands::generate_command(None, None, OutputFormat::Text)?;
+            return commands::generate_command(commands::GenerateArgs {
+                config: None,
+                output: None,
+                format: OutputFormat::Text,
+                check: false,
+            });
         }
     }
 
