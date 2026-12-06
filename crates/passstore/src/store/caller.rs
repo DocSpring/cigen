@@ -97,9 +97,9 @@ impl State {
             repository,
             sha: String::new(),
             git_ref: git_ref.clone(),
-            // Whoever reruns a job with SSH can type anything into it.
-            refuse_record: claims
-                .ssh_rerun
+            // Whoever reruns a job with SSH can type anything into it. A token without the claim,
+            // or with anything but `false`, counts as such a rerun.
+            refuse_record: (!claims.not_ssh_rerun())
                 .then_some("a job rerun with SSH may not record passes"),
         })
     }

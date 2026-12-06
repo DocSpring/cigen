@@ -102,6 +102,11 @@ fn a_cancelled_job_leaves_no_pass_and_its_dependent_doesnt_skip() {
             "{cancelled}"
         );
         assert!(cancelled.job("test").steps.is_empty(), "{cancelled}");
+        let check = &cancelled
+            .job("cigen_gate")
+            .step("Check the jobs' results")
+            .log;
+        assert!(check.contains("`build` was cancelled"), "{cancelled}");
         let (done, unfinished) = finished(&cancelled);
         if let Some(jobs) = stored(&passes) {
             assert_eq!(jobs, done, "only a job that finished has a pass");

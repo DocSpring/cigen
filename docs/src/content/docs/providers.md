@@ -11,9 +11,9 @@ its own binary (`cigen-provider-github`, `cigen-provider-circleci`) and returns 
 `cigen generate` writes one file per workflow: `workflows.ci` becomes `.github/workflows/ci.yml`. Its header names the
 config it came from and the command that regenerates it (`cigen generate`, with `--config` for any other config name).
 
-- The workflow's `github:` block supplies the workflow keys (`on`, `permissions`, `concurrency`). Without `on:`, the
-  workflow runs on pull requests, on pushes to `main`, and on merge groups (see
-  [merge queues](/docs/skipping/#merge-queues)).
+- The workflow's `github:` block supplies the workflow keys (`on`, `permissions`, `concurrency`). A workflow's
+  [`triggers:`](/docs/configuration/#triggers) becomes its `on:`. Without either, the workflow runs on pull requests,
+  on pushes to `main`, and on merge groups (see [merge queues](/docs/skipping/#merge-queues)).
 - Each job gets `runs-on` from its `image`, or runs in a container on `ubuntu-latest` (see [jobs](/docs/jobs/#image)).
 - Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`, with
   `persist-credentials: false` unless `checkout:` sets it: the job's `GITHUB_TOKEN` isn't left in `.git/config` for

@@ -110,9 +110,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         hasher.update([0u8]);
         hasher.update(workflow.as_bytes());
         hasher.update([0u8]);
-        // A services module's registry login stays out (see `services::hashed_job`).
+        // A services module's registry login stays out (see `services::hashed_job`), and so
+        // does `always_run` (see `hashed_json`).
         let hashed = crate::modules::services::hashed_job(job);
-        hasher.update(inputs::canonical_json(hashed.as_ref())?.as_bytes());
+        hasher.update(hashed_json(hashed.as_ref())?.as_bytes());
 
         // The workflow's settings (environment, provider blocks) can change what the job does.
         // Its `runs_on` goes only into the jobs that run on it, below: a job that names its own
@@ -278,4 +279,15 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         };
         Ok((digest, explained))
     }
+}
+
+/// The job as its hash reads it: everything but `always_run`, which decides only whether the
+/// job skips, never what it does, so turning it on or off keeps the passes of the jobs that
+/// need it.
+fn hashed_json(job: &crate::schema::Job) -> Result<String> {
+    let mut value = serde_json::to_value(job)?;
+    if let Some(map) = value.as_object_mut() {
+        map.remove("always_run");
+    }
+    inputs::canonical_json(&value)
 }

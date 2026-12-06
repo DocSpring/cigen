@@ -1,0 +1,7 @@
+$schema: https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/cigen.schema.json
+
+provider: circleci
+pass_store:
+  url: https://store.example.com/cigen
+workflows:
+  ci: {}

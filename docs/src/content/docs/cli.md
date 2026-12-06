@@ -132,12 +132,14 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `invalid_planner_runner`   | A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image) |
 | `unused_planner`           | A `planner:` no workflow uses                                                               |
 | `invalid_workflow_runner`  | A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run       |
+| `invalid_triggers`         | A workflow `triggers:` with a bad pattern or cron, set with a GitHub `on:`, or on CircleCI  |
 | `unknown_module`           | A module that isn't in the registry                                                         |
 | `unknown_module_parameter` | A module parameter the module doesn't take                                                  |
 | `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong                   |
 | `module_placement`         | A `- modules:` step that can't place its modules                                            |
 | `reusable_caller`          | A job that calls a reusable workflow and has a key only a job with steps can have           |
 | `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs                         |
+| `misplaced_always_run`     | `always_run` on a step, or on a job with no `inputs`, where it can't change anything        |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`                             |
 | `error`                    | Any other failure                                                                           |
 

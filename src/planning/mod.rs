@@ -43,12 +43,15 @@ pub const SELF_DECIDED: &str =
 pub const NEED_ALWAYS_RUNS: &str = "a job it needs always runs";
 
 /// Why a job without a skip flow (`JobDefinition.skip_flow`) always runs: it has no inputs, its
-/// checkout keeps its hash from reading this commit's files, or a job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
+/// checkout keeps its hash from reading this commit's files, it sets `always_run`, or a job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
 pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
     if job.source_files.is_empty() {
         "it has no inputs to check"
     } else if let Some(reason) = checkout::tree_reason(job) {
         reason
+    } else if job.always_run {
+        // Its own setting first, even when a job it needs always runs as well.
+        "it sets `always_run`"
     } else {
         NEED_ALWAYS_RUNS
     }

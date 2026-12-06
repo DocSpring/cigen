@@ -52,13 +52,40 @@ pub struct CircleciOidcClaims {
     /// `oidc.circleci.com/job-id`
     pub job_id: String,
     /// `oidc.circleci.com/ssh-rerun`: whether the job is a rerun with SSH, where whoever reruns it
-    /// can type anything. mockci has no SSH reruns, so its jobs' tokens say `false`.
-    pub ssh_rerun: bool,
+    /// can type anything. `Some(false)` by default (`Simulator::circleci_ssh_rerun` sets it);
+    /// `None` leaves the claim out. Anything but `false` counts as a rerun.
+    pub ssh_rerun: Option<serde_json::Value>,
 }
 
 impl CircleciOidcClaims {
     pub fn issuer(&self) -> String {
         format!("https://oidc.circleci.com/org/{}", self.org_id)
+    }
+
+    /// Whether the token says the job is no SSH rerun: the claim is exactly `false`.
+    pub fn not_ssh_rerun(&self) -> bool {
+        self.ssh_rerun == Some(serde_json::Value::Bool(false))
+    }
+
+    /// The token's payload for `audience`, as a V3 JWT carries it.
+    pub fn payload(&self, audience: &str) -> serde_json::Value {
+        let mut claims = serde_json::json!({
+            "iss": self.issuer(),
+            "sub": self.sub(),
+            "aud": audience,
+            "oidc.circleci.com/org-id": self.org_id,
+            "oidc.circleci.com/project-id": self.project_id,
+            "oidc.circleci.com/user-id": self.user_id,
+            "oidc.circleci.com/checkout-source": self.checkout_source,
+            "oidc.circleci.com/checkout-ref": self.checkout_ref,
+            "oidc.circleci.com/config-source": self.config_source,
+            "oidc.circleci.com/config-ref": self.config_ref,
+            "oidc.circleci.com/job-id": self.job_id,
+        });
+        if let Some(rerun) = &self.ssh_rerun {
+            claims["oidc.circleci.com/ssh-rerun"] = rerun.clone();
+        }
+        claims
     }
 
     /// `sub`, as an AWS trust policy matches it.

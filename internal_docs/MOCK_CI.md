@@ -275,7 +275,9 @@ empty, and the throwaway-project check (sc-8527) settles which.
   CircleCI's API and writes to `/tmp` on the host. It models what the orb (version 1.0.0) checks: the continuation key,
   `parameters` as JSON or as a path to a JSON file. It also models what the continue API refuses: a second
   continuation, a setup config, and parameters the continued config doesn't declare or that have the wrong type. The
-  continued config then runs with those parameters, and a workflow whose `when` is false is left out.
+  continued config then runs with those parameters, and a workflow whose `when` is false is left out. A workflow's
+  `when` takes CircleCI's logic statements (`and`, `or`, `not`, `equal`, and `matches`, a whole-value regex), with
+  CircleCI's truthiness (`circleci/logic.rs`).
 - **Jobs and steps:** workflow `requires` order, with statuses (`build: failed`, `build: [success, failed]`,
   `build: terminal`; plain `build` means `success`). A job whose requirements aren't met is blocked, reported as
   skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
@@ -337,7 +339,7 @@ with `~`. A step that writes to a literal `/tmp` path reaches the host's: config
 the host since the job started (anything under it, allowing 2 seconds for filesystems that stamp files with a coarse
 clock) is an error that says so. It also fails on unknown keys, orbs other
 than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular expressions in branch
-filters, logic statements in `when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't
+filters, logic statements in a step's `when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't
 render. The `docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this, and
