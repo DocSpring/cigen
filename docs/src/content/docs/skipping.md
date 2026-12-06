@@ -199,7 +199,8 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   the hash each job's own `cigen hash --job` gives). It looks each hash up with a lookup-only `actions/cache/restore`
   under `cigen/1/0/<job>/<hash>`, then writes `run` or `skip` for every job at once (`cigen plan --github-decide`), with
   the reasons in the step summary. A job that a running job needs runs too, since a skipped job leaves no outputs or
-  artifacts behind. "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
+  artifacts behind, unless it's in the running job's [`after`](/docs/jobs/#after), which takes nothing from it.
+  "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
   code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
   `on:`.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow. It fails when any
@@ -234,7 +235,10 @@ GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and c
 from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
-never starts leaves its outputs empty, and every job runs, while the gate still checks them. (A planner that times out
+never starts leaves its outputs empty, and every job runs, while the gate still checks them. The gate then warns that
+skipping was off for the run, with a `::warning::` annotation and a note in the run's summary, so a broken planner
+doesn't go unnoticed; the warning never fails the check, which still judges the jobs alone. On CircleCI, a `cigen plan`
+that fails in the setup job continues with every job and prints a warning there. (A planner that times out
 ends `cancelled`, which makes GitHub mark the whole run failed, though the gate passes once every job has.) A run cancelled while the
 planner runs is cancelled whole, and the gate fails.
 

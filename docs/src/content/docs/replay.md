@@ -33,8 +33,10 @@ cigen replay --last 100 --format json   # the same, as data
    replay and its marker hasn't expired; otherwise as **ran**.
 7. In a [`skip: planner`](/docs/skipping/#the-planner) workflow, counts a job that would have skipped as **ran** when
    a job that needs it runs, directly or through other jobs, or one the planner leaves out needs it: the planner runs
-   every job a running job needs, since a skipped job leaves no outputs or artifacts behind. Under `skip: in_job` each
-   job checks its own pass, so a job skips even when a job that needs it runs.
+   every job a running job needs, since a skipped job leaves no outputs or artifacts behind. A job in a running job's
+   [`after`](/docs/jobs/#after) can still skip. The jobs table notes both: "ran after passing when `build` ran" and
+   "skipped while `build` ran" (`ran_for` and `skipped_while` in JSON). Under `skip: in_job` each job checks its own
+   pass, so a job skips even when a job that needs it runs.
 
 For this config, over five commits:
 
@@ -287,6 +289,6 @@ assumptions:
 replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given with
 `--config`. `resolve_channels` is `false` with `--no-resolve`, `assume_fixed_images` is `true` with
 `--assume-fixed-images`, and `floating_channels` lists the floating channels the replay met, as `<toolchain> <channel>` (left out when there are none). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
-`no_github: true` or `hash_errors` (each with its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons, and a matrix job has `entries`, its runs per
+`no_github: true` or `hash_errors` (each with its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons; under the planner, `ran_for` and `skipped_while` name the jobs it ran with or skipped beside; and a matrix job has `entries`, its runs per
 push. `left_out`, when present, maps each
 workflow left out to why.

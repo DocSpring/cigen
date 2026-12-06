@@ -152,6 +152,10 @@ impl DerivedFile {
 pub struct NeededJob {
     pub job: String,
     pub hash: String,
+    /// It's in the job's `after`: hashed like a need, but the job consumes nothing from it, so a
+    /// planned run may skip it while the job runs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub after: bool,
 }
 
 /// Hashes `job_id`. `base_dir` is the project root, where patterns and step paths are looked up.

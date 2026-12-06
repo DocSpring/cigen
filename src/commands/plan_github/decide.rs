@@ -8,6 +8,9 @@
 //!   never skips.
 //! - Skips are closed under `needs`: a skipped job leaves no outputs or artifacts behind, so a job
 //!   skips only if every job that needs it skips too. A job the planner doesn't plan always runs.
+//! - Except over `after` edges: a job consumes nothing from the jobs in its `after`, so one of
+//!   those may skip while it runs. Its hash still covers them, so when one's inputs change, it
+//!   runs, and so does the job.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,8 +27,10 @@ pub struct Lookups {
     pub planned: BTreeMap<String, String>,
     /// Jobs in the workflow it doesn't plan, which always run, with the reason
     pub always: BTreeMap<String, String>,
-    /// `job → the jobs it needs`, over every job in the workflow
+    /// `job → the jobs it needs`, over every job in the workflow, its `after` jobs included
     pub needs: BTreeMap<String, BTreeSet<String>>,
+    /// `(job, a job in its after)`: edges that don't make the needed job run
+    pub after: BTreeSet<(String, String)>,
     /// `github.run_attempt`
     pub run_attempt: u32,
     /// Whether the run asked for every job to run (`cigen_force`)
@@ -56,14 +61,16 @@ pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
         let mut changed = Vec::new();
         for (job, _) in plan.iter().filter(|(_, decision)| decision.skip) {
             let dependent = lookups.needs.iter().find(|(dependent, needs)| {
-                needs.contains(job) && running.contains(dependent.as_str())
+                needs.contains(job)
+                    && running.contains(dependent.as_str())
+                    && !lookups.after.contains(&((*dependent).clone(), job.clone()))
             });
             if let Some((dependent, _)) = dependent {
                 changed.push((job.clone(), dependent.clone()));
             }
         }
         if changed.is_empty() {
-            return plan;
+            return with_after_reasons(lookups, plan);
         }
         for (job, dependent) in changed {
             plan.insert(
@@ -75,6 +82,37 @@ pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
             );
         }
     }
+}
+
+/// Says why a skipped job didn't run for a dependent that runs: it's in that job's `after`.
+fn with_after_reasons(
+    lookups: &Lookups,
+    mut plan: BTreeMap<String, Decision>,
+) -> BTreeMap<String, Decision> {
+    let running: BTreeSet<String> = lookups
+        .always
+        .keys()
+        .cloned()
+        .chain(
+            plan.iter()
+                .filter(|(_, decision)| !decision.skip)
+                .map(|(job, _)| job.clone()),
+        )
+        .collect();
+    // Named once, by the first such dependent in order, so the reason stays deterministic.
+    let mut named = BTreeSet::new();
+    for (dependent, job) in &lookups.after {
+        if !running.contains(dependent) || !named.insert(job) {
+            continue;
+        }
+        if let Some(decision) = plan.get_mut(job).filter(|decision| decision.skip) {
+            decision.reason = format!(
+                "{}; `{job}` is in `{dependent}`'s `after`: `{dependent}` consumes nothing from it",
+                decision.reason
+            );
+        }
+    }
+    plan
 }
 
 fn first_decision(lookups: &Lookups, hit: &str) -> Decision {
@@ -194,3 +232,7 @@ mod tests {
         assert!(skipped(&decide(&input)).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "decide_after_tests.rs"]
+mod after_tests;
