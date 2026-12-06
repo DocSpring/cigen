@@ -250,5 +250,5 @@ jobs:
           --job 'build_cigen=never*' \
           --job fuzz=never:lint \
           --job images=never:lint \
-          --job lint=plan
+          --job lint=plan --planned lint
       shell: bash

@@ -901,11 +901,11 @@ jobs:
         fi
         cigen gate-check \
           --job 'build_cigen=never*' \
-          --job clippy=plan \
-          --job lint=plan \
+          --job clippy=plan --planned clippy \
+          --job lint=plan --planned lint \
           --job 'self_check=never*' \
-          --job test-1=plan \
-          --job test-2=plan \
-          --job test-3=plan \
+          --job test-1=plan --planned test-1 \
+          --job test-2=plan --planned test-2 \
+          --job test-3=plan --planned test-3 \
           --job 'windows=never*'
       shell: bash

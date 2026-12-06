@@ -113,8 +113,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   cancelled one up the chain explains its skip. A skip behind a failure is reported through the failure, every other
   unexplained skip beside it. The planner's own result (`CIGEN_GATE_PLANNER`) is never judged, but when it failed it
   explains the skip of a `*` or `!` job with a planned job up its chain (or planned itself), as GitHub's `failure()`
-  and `success()` read it (`tests/gate_planner_crash.rs`). Each job's result and plan reach it through
-  `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`, the plan's set only for a planned job. The gate installs cigen for it in both recording modes
+  and `success()` read it (`tests/gate_planner_crash.rs`). The planned jobs are named in the command (`--planned`),
+  never read from the environment, which a workflow's own `env:` can add to. Each job's result and plan reach it
+  through `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`. The gate installs cigen for it in both recording modes
   (`if: !cancelled()`, `continue-on-error`, an `id` each), and the check fails, saying so, unless every install step's
   `outcome` was `success`: a cigen already on the runner's `PATH` never stands in for one that failed to install
   (`tests/gate_unexplained_skip.rs`). It records and saves the pass of each planned job
@@ -1361,7 +1362,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     environment variable, where the contexts it reads are the gate's too (`github`, `vars`), and excuse the skip only
     when it was false. The same holds for a job whose `if` may be true or false after a job before it skipped
     (`success() || failure() || github.event_name == 'push'`): after such a skip, the gate excuses its skip, though on
-    a push GitHub runs it.
+    a push GitHub runs it. And a failed planner excuses the skip of any job whose own `if` runs it past skipped jobs
+    (`!`) with a planned job before it, though only `!failure()` and its kin skip then: `always()` and `!cancelled()`
+    run anyway.
 
 ## Next
 

@@ -150,6 +150,16 @@ fn the_gate_needs_every_job_and_the_planner_and_checks_them_with_cigen() {
     for job in ["build=plan", "test=plan", "images=never"] {
         assert!(script.contains(&format!("--job {job}")), "{script}");
     }
+    // The planned jobs come from the command, never the environment.
+    assert!(
+        script.contains("--job build=plan --planned build"),
+        "{script}"
+    );
+    assert!(
+        script.contains("--job test=plan --planned test"),
+        "{script}"
+    );
+    assert!(!script.contains("--planned images"), "{script}");
     // No job's result or outputs is ever written into the script.
     assert!(!script.contains("${{"), "{script}");
 }

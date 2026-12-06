@@ -212,5 +212,5 @@ jobs:
           exit 1
         fi
         cigen gate-check \
-          --job audit=plan
+          --job audit=plan --planned audit
       shell: bash

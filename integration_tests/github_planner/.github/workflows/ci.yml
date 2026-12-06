@@ -766,14 +766,14 @@ jobs:
           exit 1
         fi
         cigen gate-check \
-          --job build=plan \
+          --job build=plan --planned build \
           --job 'lint=never*' \
           --job notify=never:test \
-          --job 'package=plan:build,test' \
+          --job 'package=plan:build,test' --planned package \
           --job platforms=never:build \
           --job release=never:build \
-          --job test=if:build \
-          --job toolchains-beta=plan \
-          --job toolchains-stable=plan \
-          --job web=plan
+          --job test=if:build --planned test \
+          --job toolchains-beta=plan --planned toolchains-beta \
+          --job toolchains-stable=plan --planned toolchains-stable \
+          --job web=plan --planned web
       shell: bash

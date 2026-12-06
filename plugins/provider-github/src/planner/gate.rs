@@ -275,6 +275,11 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
             " \\\n  --job {}",
             shell_quote(&format!("{name}={}", rules[name.as_str()]))
         ));
+        // Which jobs the planner plans comes from the command, never the environment, which a
+        // workflow's own `env:` can add to.
+        if planning.is_planned(name) {
+            script.push_str(&format!(" --planned {}", shell_quote(name)));
+        }
     }
     script.push('\n');
     let mut check = Mapping::new();
