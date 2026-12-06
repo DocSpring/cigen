@@ -47,7 +47,7 @@ fn circleci_caches_the_browsers_and_packages_per_branch_falling_back_to_save_bra
             "Save Playwright's browsers",
         ]
     );
-    let browsers = "playwright-browsers-v2-{{ arch }}-{{ checksum \"/tmp/cigen-playwright_version-browsers\" }}-";
+    let browsers = "playwright-browsers-v2-{{ arch }}-{{ checksum \"node_modules/.cache/cigen-playwright/playwright_version-browsers\" }}-";
     assert_eq!(
         keys(&steps[1]),
         [
@@ -56,7 +56,7 @@ fn circleci_caches_the_browsers_and_packages_per_branch_falling_back_to_save_bra
         ]
     );
     assert_eq!(keys(&steps[7]), [format!("{browsers}{{{{ .Branch }}}}~")]);
-    let debs = "playwright-debs-v2-{{ arch }}-{{ checksum \"/tmp/cigen-playwright_version-os\" }}-";
+    let debs = "playwright-debs-v2-{{ arch }}-{{ checksum \"node_modules/.cache/cigen-playwright/playwright_version-os\" }}-";
     assert_eq!(
         keys(&steps[2]),
         [format!("{debs}{{{{ .Branch }}}}~"), format!("{debs}trunk~")]
@@ -64,7 +64,7 @@ fn circleci_caches_the_browsers_and_packages_per_branch_falling_back_to_save_bra
     assert_eq!(
         keys(&steps[5]),
         [format!(
-            "{debs}{{{{ .Branch }}}}~{{{{ checksum \"/tmp/cigen-playwright_version-debs\" }}}}"
+            "{debs}{{{{ .Branch }}}}~{{{{ checksum \"node_modules/.cache/cigen-playwright/playwright_version-debs\" }}}}"
         )]
     );
     // The browsers key follows Playwright's version and the browsers in order; the packages
@@ -72,13 +72,13 @@ fn circleci_caches_the_browsers_and_packages_per_branch_falling_back_to_save_bra
     let version = command(&steps[0]);
     assert!(
         version.contains(
-            "printf '%s\\n' \"$version\" \"$os\" webkit-chromium > \"${TMPDIR:-/tmp}/cigen-playwright_version-browsers\""
+            "printf '%s\\n' \"$version\" \"$os\" webkit-chromium > \"node_modules/.cache/cigen-playwright/playwright_version-browsers\""
         ),
         "{version}"
     );
     assert!(
         version.contains(
-            "printf '%s\\n' \"$os\" chromium+webkit > \"${TMPDIR:-/tmp}/cigen-playwright_version-os\""
+            "printf '%s\\n' \"$os\" chromium+webkit > \"node_modules/.cache/cigen-playwright/playwright_version-os\""
         ),
         "{version}"
     );
@@ -88,7 +88,16 @@ fn circleci_caches_the_browsers_and_packages_per_branch_falling_back_to_save_bra
         panic!("expected a run step")
     };
     assert_eq!(prune.extra.get("when"), Some(&Value::from("always")));
-    assert!(!command(&steps[4]).contains("GITHUB_OUTPUT"));
+    let prune = command(&steps[4]);
+    assert!(!prune.contains("GITHUB_OUTPUT"), "{prune}");
+    // A `macos:` job has no apt: both apt steps stop first, and the save finds nothing.
+    for step in [&steps[3], &steps[4]] {
+        let script = command(step);
+        assert!(
+            script.contains("if [ \"$(uname -s)\" != Linux ]; then"),
+            "{script}"
+        );
+    }
     assert_eq!(
         command(&steps[6]),
         "pnpm exec playwright install webkit chromium"
@@ -130,7 +139,9 @@ fn two_modules_in_one_circleci_job_keep_their_own_key_files() {
         .before;
     let version = command(&steps[0]);
     assert!(
-        version.contains("/cigen-playwright_version_e2e_sapp-browsers\""),
+        version.contains(
+            "e2e/app/node_modules/.cache/cigen-playwright/playwright_version_e2e_sapp-browsers\""
+        ),
         "{version}"
     );
 }

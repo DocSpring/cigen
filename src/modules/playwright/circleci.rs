@@ -1,31 +1,34 @@
 //! The steps the playwright module adds on CircleCI.
 //!
 //! The same steps as on GitHub Actions, with CircleCI's cache: it has no step outputs, so the
-//! version step writes what the keys need to files under `/tmp`, and the keys read them with
-//! `checksum`. CircleCI's cache is one scope for every branch, so each branch saves under a key
+//! version step writes what the keys need to files in the job's checkout (under `path`'s
+//! `node_modules/.cache`, so two jobs on one machine never read each other's), and the keys read
+//! them with `checksum`. CircleCI's cache is one scope for every branch, so each branch saves under a key
 //! that names it (`~` can't be in a branch name, so no branch's key starts with another's), and
 //! restores its own cache first, then `save_branch`'s. A branch never restores another feature
 //! branch's browsers or packages.
 use super::Playwright;
 use super::expand::{BROWSERS_DIR, DEBS_DIR, OS_RELEASE, PRUNE_SCRIPT, SUDO, VERSION_ID};
-use crate::modules::Expansion;
 use crate::modules::steps::{restore_cache, run, save_cache};
+use crate::modules::{Expansion, in_path};
 use crate::schema::Step;
 
 impl Playwright {
     pub(super) fn circleci(&self) -> Expansion {
         let browsers = self.browsers.join(" ");
-        let files = Files::new(&self.id(VERSION_ID));
+        let files = Files::new(&self.path, &self.id(VERSION_ID));
         // The browsers follow Playwright's version, the OS release and which browsers; the
         // system packages only the OS release and which browsers.
         let write = format!(
             "os=$({OS_RELEASE})\n\
+             mkdir -p {dir}\n\
              printf '%s\\n' \"$os\" {set} > \"{os}\"\n\
              printf '%s\\n' \"$version\" \"$os\" {list} > \"{version}\"\n",
             set = self.browser_set().join("+"),
             list = self.browsers.join("-"),
-            os = in_tmpdir(&files.os),
-            version = in_tmpdir(&files.version),
+            dir = files.dir,
+            os = files.os,
+            version = files.version,
         );
         let mut before = vec![run(
             "Find Playwright's version",
@@ -80,10 +83,14 @@ impl Playwright {
             "playwright-debs-v2-{{{{ arch }}}}-{{{{ checksum \"{}\" }}}}-",
             files.os
         );
+        // With no `.deb` left (an image that has the packages already), the directory goes, so
+        // the save finds nothing to save. Off Linux there are no packages, and an empty list.
         let prune = format!(
-            "{SUDO}{PRUNE_SCRIPT}if [ \"$count\" = 0 ]; then rm -rf \"$debs\"; fi\n\
-             ls \"$debs\" 2>/dev/null | sort > \"{}\"\n",
-            in_tmpdir(&files.debs)
+            "mkdir -p {dir}\n{NOT_LINUX}  : > \"{list}\"\n  exit 0\nfi\n\
+             {SUDO}{PRUNE_SCRIPT}if [ \"$count\" = 0 ]; then rm -rf \"$debs\"; fi\n\
+             {{ ls \"$debs\" 2>/dev/null || true; }} | sort > \"{list}\"\n",
+            dir = files.dir,
+            list = files.debs
         );
         vec![
             restore_cache(
@@ -92,7 +99,10 @@ impl Playwright {
             ),
             run(
                 "Install Playwright's system packages",
-                format!("{SUDO}{}", self.install_deps_script(browsers)),
+                format!(
+                    "{NOT_LINUX}  echo \"Not on Linux, so there are no system packages to install\"\n  exit 0\nfi\n{SUDO}{}",
+                    self.install_deps_script(browsers)
+                ),
             ),
             always(run("Prune Playwright's system packages", prune)),
             save_cache(
@@ -115,30 +125,28 @@ impl Playwright {
     }
 }
 
-/// The files the keys read, under `/tmp`, named for the module's step id so two playwright
-/// modules in one job keep their own.
+/// Opens a shell `if` that's true off Linux (a `macos:` job), where apt has nothing to install.
+const NOT_LINUX: &str = "if [ \"$(uname -s)\" != Linux ]; then\n";
+
+/// The files the keys read, relative to the working directory: in the job's own checkout, under
+/// `path`'s `node_modules/.cache`, named for the module's step id so two playwright modules in
+/// one job keep their own.
 struct Files {
+    dir: String,
     os: String,
     version: String,
     debs: String,
 }
 
 impl Files {
-    fn new(id: &str) -> Self {
+    fn new(path: &str, id: &str) -> Self {
+        let dir = in_path(path, "node_modules/.cache/cigen-playwright");
         Self {
-            os: format!("/tmp/cigen-{id}-os"),
-            version: format!("/tmp/cigen-{id}-browsers"),
-            debs: format!("/tmp/cigen-{id}-debs"),
+            os: format!("{dir}/{id}-os"),
+            version: format!("{dir}/{id}-browsers"),
+            debs: format!("{dir}/{id}-debs"),
+            dir,
         }
-    }
-}
-
-/// `path` under `/tmp`, as a step writes it: through `$TMPDIR` when that's set (mockci gives each
-/// job its own), which is where `checksum` reads it.
-fn in_tmpdir(path: &str) -> String {
-    match path.strip_prefix("/tmp/") {
-        Some(rest) => format!("${{TMPDIR:-/tmp}}/{rest}"),
-        None => path.to_string(),
     }
 }
 

@@ -217,3 +217,31 @@ fn circleci_without_the_deb_cache_installs_with_deps_and_saves_only_the_browsers
         "{report}"
     );
 }
+
+/// An image that has the system packages already: apt downloads nothing, so no `.deb` is left.
+/// The prune step must still pass (it runs `when: always`, so failing would fail the job), and
+/// the save stores nothing.
+#[test]
+fn circleci_with_the_packages_in_the_image_passes_and_saves_no_deb_cache() {
+    let repo = fixture("");
+    repo.write("debs.txt", "");
+    let mut sim = playwright_simulator(&repo);
+    let sha = repo.commit("initial");
+    let report = run_on(&mut sim, "main", &sha);
+    assert_eq!(report.job("test").result, Outcome::Success, "{report}");
+    let report = run_on(&mut sim, "main", &sha);
+    assert!(!report.ran("test"), "a job that passed skips\n{report}");
+    repo.write("src/index.js", "export const one = 2;\n");
+    let changed = repo.commit("change src");
+    let report = run_on(&mut sim, "main", &changed);
+    let job = report.job("test");
+    assert!(report.ran("test"), "{report}");
+    assert_eq!(job.result, Outcome::Success, "{report}");
+    let saves: Vec<&str> = job
+        .cache_events
+        .iter()
+        .filter(|event| event.action == "save" && event.key.starts_with("playwright-debs-"))
+        .map(|event| event.result.as_str())
+        .collect();
+    assert_eq!(saves, ["no-files"], "{report}");
+}

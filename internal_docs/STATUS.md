@@ -1222,6 +1222,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
     fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
     each input group in a copy of the repository and checks the job's hash changes.
+46. On CircleCI, the generated steps write their files to `${TMPDIR:-/tmp}` (mockci gives each job its own `/tmp`
+    through `TMPDIR`), but a cache key's `checksum` reads the path it names literally. The pass keys read
+    `{{ checksum "/tmp/cigen/hashes/<job>" }}` (`plugins/provider-circleci/src/passes.rs`) for a file the hash step
+    writes to `${TMPDIR:-/tmp}/cigen/hashes/<job>`. In an image that sets `TMPDIR` to anything but `/tmp`, the key
+    checksums a file that isn't there. What CircleCI renders for a missing file isn't checked: if it's a constant,
+    every hash of that job shares one key, and a pass would skip a changed job. Writing to `/tmp` literally needs
+    mockci's literal `/tmp` writes mapped to the job's `/tmp` first.
 
 ## Next
 

@@ -63,21 +63,28 @@ Without it, generation fails and says so.
 4. `playwright install <browsers>`, with `--with-deps` when `system_deps` is on and `deb_cache` is off.
 
 **CircleCI**, after the `node` module's steps, the same steps with CircleCI's cache. CircleCI has no step outputs, so
-the first step writes what the keys need to files in `/tmp`, which the keys read with `checksum`. Its cache is one
+the first step writes what the keys need to files in the job's checkout, under `path`'s `node_modules/.cache`, which
+the keys read with `checksum`. Its cache is one
 scope for every branch, so each branch saves under a key that names it, and restores its own newest cache first, then
 `save_branch`'s; a branch never restores another feature branch's browsers or packages.
 
 1. A step that reads the installed Playwright's version and a checksum of `/etc/os-release`, and writes them, with the
-   browsers, to `/tmp/cigen-playwright_version-browsers` and `/tmp/cigen-playwright_version-os` (the step id's
+   browsers, to `node_modules/.cache/cigen-playwright/playwright_version-browsers` and `…-os` in `path` (the step id's
    suffix for `path` goes into the names, as on GitHub).
 2. `restore_cache` of `~/.cache/ms-playwright`, keyed by the architecture, Playwright's version, the OS release and the
    browsers, then the branch.
 3. With `deb_cache`, the same install and prune steps as on GitHub (the prune step has `when: always`), between a
    `restore_cache` of `~/.cache/playwright-debs` keyed by the architecture, the OS release and the set of browsers,
    then the branch, and a `save_cache` under a key that also names the `.deb` files left. Every branch saves its own,
-   and CircleCI skips a save whose key exists already, so a new key is saved only when the packages change.
+   and CircleCI skips a save whose key exists already, so a new key is saved only when the packages change. When no
+   `.deb` is left (an image that has the packages already), the prune step removes the directory and the save stores
+   nothing. Off Linux (a `macos:` job) both apt steps stop at once.
 4. `playwright install <browsers>`, with `--with-deps` when `system_deps` is on and `deb_cache` is off.
 5. `save_cache` of `~/.cache/ms-playwright` under its key.
+
+CircleCI can't skip a `save_cache` on a condition, so the first run on each new branch saves its own copy of the
+browsers (hundreds of MB) and of the `.deb` files, even when it restored `save_branch`'s. They expire with CircleCI's
+cache retention.
 
 Commands run after `cd <path> &&` when `path` isn't `.`.
 

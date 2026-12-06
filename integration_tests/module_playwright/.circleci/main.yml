@@ -258,7 +258,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job cross_browser --modules-digest 4ba506510eccbeb7 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/cross_browser.json")
+          hash=$(cigen hash --job cross_browser --modules-digest f17dba7e56ae70bb --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/cross_browser.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/cross_browser"
           echo "Hash: $hash"
     - run:
@@ -288,19 +288,20 @@ jobs:
             exit 1
           fi
           os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)
-          printf '%s\n' "$os" firefox+webkit > "${TMPDIR:-/tmp}/cigen-playwright_version-os"
-          printf '%s\n' "$version" "$os" firefox-webkit > "${TMPDIR:-/tmp}/cigen-playwright_version-browsers"
+          mkdir -p node_modules/.cache/cigen-playwright
+          printf '%s\n' "$os" firefox+webkit > "node_modules/.cache/cigen-playwright/playwright_version-os"
+          printf '%s\n' "$version" "$os" firefox-webkit > "node_modules/.cache/cigen-playwright/playwright_version-browsers"
     - restore_cache:
         name: Restore Playwright's browsers
         keys:
-        - playwright-browsers-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-browsers" }}-{{ .Branch }}~
-        - playwright-browsers-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-browsers" }}-main~
+        - playwright-browsers-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-browsers" }}-{{ .Branch }}~
+        - playwright-browsers-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-browsers" }}-main~
     - run:
         name: Install Playwright's browsers
         command: pnpm exec playwright install --with-deps firefox webkit
     - save_cache:
         name: Save Playwright's browsers
-        key: playwright-browsers-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-browsers" }}-{{ .Branch }}~
+        key: playwright-browsers-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-browsers" }}-{{ .Branch }}~
         paths:
         - ~/.cache/ms-playwright
     - run:
@@ -408,7 +409,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job e2e --modules-digest 9c6162a7c21d4397 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/e2e.json")
+          hash=$(cigen hash --job e2e --modules-digest 42560a7d5e992b2a --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/e2e.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/e2e"
           echo "Hash: $hash"
     - run:
@@ -438,21 +439,26 @@ jobs:
             exit 1
           fi
           os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)
-          printf '%s\n' "$os" chromium > "${TMPDIR:-/tmp}/cigen-playwright_version-os"
-          printf '%s\n' "$version" "$os" chromium > "${TMPDIR:-/tmp}/cigen-playwright_version-browsers"
+          mkdir -p node_modules/.cache/cigen-playwright
+          printf '%s\n' "$os" chromium > "node_modules/.cache/cigen-playwright/playwright_version-os"
+          printf '%s\n' "$version" "$os" chromium > "node_modules/.cache/cigen-playwright/playwright_version-browsers"
     - restore_cache:
         name: Restore Playwright's browsers
         keys:
-        - playwright-browsers-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-browsers" }}-{{ .Branch }}~
-        - playwright-browsers-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-browsers" }}-main~
+        - playwright-browsers-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-browsers" }}-{{ .Branch }}~
+        - playwright-browsers-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-browsers" }}-main~
     - restore_cache:
         name: Restore Playwright's system packages
         keys:
-        - playwright-debs-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-os" }}-{{ .Branch }}~
-        - playwright-debs-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-os" }}-main~
+        - playwright-debs-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-os" }}-{{ .Branch }}~
+        - playwright-debs-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-os" }}-main~
     - run:
         name: Install Playwright's system packages
         command: |
+          if [ "$(uname -s)" != Linux ]; then
+            echo "Not on Linux, so there are no system packages to install"
+            exit 0
+          fi
           SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
           debs="$HOME/.cache/playwright-debs"
           mkdir -p "$debs/partial"
@@ -461,6 +467,11 @@ jobs:
     - run:
         name: Prune Playwright's system packages
         command: |
+          mkdir -p node_modules/.cache/cigen-playwright
+          if [ "$(uname -s)" != Linux ]; then
+            : > "node_modules/.cache/cigen-playwright/playwright_version-debs"
+            exit 0
+          fi
           SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
           $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
           debs="$HOME/.cache/playwright-debs"
@@ -479,11 +490,11 @@ jobs:
             fi
           done
           if [ "$count" = 0 ]; then rm -rf "$debs"; fi
-          ls "$debs" 2>/dev/null | sort > "${TMPDIR:-/tmp}/cigen-playwright_version-debs"
+          { ls "$debs" 2>/dev/null || true; } | sort > "node_modules/.cache/cigen-playwright/playwright_version-debs"
         when: always
     - save_cache:
         name: Save Playwright's system packages
-        key: playwright-debs-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-os" }}-{{ .Branch }}~{{ checksum "/tmp/cigen-playwright_version-debs" }}
+        key: playwright-debs-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-os" }}-{{ .Branch }}~{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-debs" }}
         paths:
         - ~/.cache/playwright-debs
     - run:
@@ -491,7 +502,7 @@ jobs:
         command: pnpm exec playwright install chromium
     - save_cache:
         name: Save Playwright's browsers
-        key: playwright-browsers-v2-{{ arch }}-{{ checksum "/tmp/cigen-playwright_version-browsers" }}-{{ .Branch }}~
+        key: playwright-browsers-v2-{{ arch }}-{{ checksum "node_modules/.cache/cigen-playwright/playwright_version-browsers" }}-{{ .Branch }}~
         paths:
         - ~/.cache/ms-playwright
     - run:
