@@ -452,7 +452,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job shared --modules-digest a1b956a32c1a74db --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/shared.json")
+          hash=$(cigen hash --job shared --modules-digest 39457b1d1ad91be6 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/shared.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/shared"
           echo "Hash: $hash"
     - run:
