@@ -80,13 +80,21 @@ pub fn decides_itself(expression: &str) -> bool {
         .any(|(name, _, _)| *name != "success")
 }
 
-/// Whether the status call at `start` is negated (`!cancelled()`).
+/// Whether the status call at `start` is negated (`!cancelled()`): an odd number of `!` before
+/// it, spaces between them allowed.
 fn negated(expression: &str, start: usize) -> bool {
-    expression[..start].trim_end().ends_with('!')
+    let bangs = expression[..start]
+        .chars()
+        .rev()
+        .filter(|c| !c.is_whitespace())
+        .take_while(|c| *c == '!')
+        .count();
+    bangs % 2 == 1
 }
 
 /// Whether a job with this `if` can run when every job it needs passed: it calls `always()` or
-/// `!cancelled()`, and neither `failure()` nor a `cancelled()` that isn't negated. A job that
+/// `!cancelled()`, and neither `failure()`, a `cancelled()` that isn't negated, nor a negated
+/// `success()` or `always()`. A job that
 /// runs only when something failed or was cancelled never passes on a green run.
 pub fn runs_when_needs_pass(expression: &str) -> bool {
     let mut runs = false;
@@ -94,6 +102,8 @@ pub fn runs_when_needs_pass(expression: &str) -> bool {
         match name {
             "failure" => return false,
             "cancelled" if !negated(expression, start) => return false,
+            // `!success()` and `!always()` are false when every need passed.
+            "success" | "always" if negated(expression, start) => return false,
             "cancelled" | "always" => runs = true,
             _ => {}
         }
@@ -192,6 +202,7 @@ mod tests {
             "always()",
             "!cancelled()",
             "! cancelled() && github.event_name == 'push'",
+            "!!!cancelled()",
         ] {
             assert!(runs_when_needs_pass(expression), "{expression}");
         }
@@ -201,6 +212,9 @@ mod tests {
             "always() && cancelled()",
             "!cancelled() && failure()",
             "!(cancelled())",
+            "!!cancelled()",
+            "!cancelled() && !success()",
+            "!always()",
             "success()",
             "github.event_name == 'push'",
         ] {

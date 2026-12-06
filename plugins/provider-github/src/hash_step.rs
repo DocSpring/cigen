@@ -32,6 +32,9 @@ pub(crate) struct HashStep<'a> {
     /// One for the manifests the planner resolved Rust channels to (`CIGEN_RUST_CHANNELS`), so
     /// the job hashes those without fetching them
     pub rust_channels: Option<&'a str>,
+    /// What the workflow's jobs that state `runner_platform` resolve their `runs-on` to
+    /// (`cigen hash --runs-on`)
+    pub runs_on: &'a crate::runs_on::RunsOn,
     /// One for the commits the planner resolved action refs to (`CIGEN_ACTION_REFS`), so the
     /// job hashes those without asking a server
     pub action_refs: Option<&'a str>,
@@ -58,6 +61,12 @@ impl HashStep<'_> {
         // any action ref its plan handed it that moved since.
         if !self.modules_digest.is_empty() || self.action_refs.is_some() {
             args.push_str(&format!("  --toolchains {TOOLCHAINS_FILE} \\\n"));
+        }
+        let mut runs_on_args = Vec::new();
+        let mut runs_on_env = Mapping::new();
+        self.runs_on.pass(&mut runs_on_args, &mut runs_on_env);
+        for arg in runs_on_args {
+            args.push_str(&format!("  {arg} \\\n"));
         }
         let script = format!(
             concat!(
@@ -100,6 +109,7 @@ impl HashStep<'_> {
         if let Some(channels) = self.rust_channels {
             env.insert("CIGEN_RUST_CHANNELS".into(), channels.into());
         }
+        env.extend(runs_on_env);
         if let Some(refs) = self.action_refs {
             env.insert("CIGEN_ACTION_REFS".into(), refs.into());
         }

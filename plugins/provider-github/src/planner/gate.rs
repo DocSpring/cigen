@@ -49,8 +49,29 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         "runs-on".into(),
         context.planner_runs_on(planning.workflow()),
     );
-    if context.pass_store.is_some() {
-        job.insert("permissions".into(), store_permissions(planning, false));
+    if let Some(store) = &context.pass_store {
+        job.insert(
+            "permissions".into(),
+            store_permissions(planning, false, store.uses_oidc()),
+        );
+        if let Some(s3) = &store.s3 {
+            // Named only where the bucket may be written, so its write key replaces the
+            // repository's read key there and nowhere else. A pull request's gate names none:
+            // the environment's deployment branches (the trusted branches) would refuse it.
+            // `deployment: false` keeps those rules (cigen-dev/env-branch-probe) and creates no
+            // deployment.
+            let mut environment = Mapping::new();
+            environment.insert(
+                "name".into(),
+                Value::String(format!(
+                    "${{{{ {} && '{}' || '' }}}}",
+                    s3.trusted_push(),
+                    s3.write_environment
+                )),
+            );
+            environment.insert("deployment".into(), Value::Bool(false));
+            job.insert("environment".into(), Value::Mapping(environment));
+        }
     }
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(job)
@@ -70,10 +91,14 @@ fn passed(planning: &Planning, name: &str) -> String {
 }
 
 /// Installs cigen and records every planned job that passed with one `cigen record`, only under
-/// a trigger that runs its own ref's code. A job that didn't pass gets an empty hash, which
+/// a trigger that runs its own ref's code (with a bucket, only a push to a trusted branch: the
+/// run that holds the write key). A job that didn't pass gets an empty hash, which
 /// `cigen record` skips. `continue-on-error`, so even a broken install never fails the gate.
 fn store_steps(planning: &Planning, context: &Context, store: &PassStore) -> Result<Vec<Value>> {
-    let condition = recording_event();
+    let condition = match &store.s3 {
+        Some(s3) => format!("${{{{ {} }}}}", s3.trusted_push()),
+        None => recording_event(),
+    };
     let mut steps = Vec::new();
     // No checkout here, so no shared script: the gate installs from the inline one.
     for step in install_steps(planning, context, crate::scripts::StepScripts::Inline)? {
@@ -84,11 +109,13 @@ fn store_steps(planning: &Planning, context: &Context, store: &PassStore) -> Res
         step.insert("continue-on-error".into(), Value::Bool(true));
         steps.push(Value::Mapping(step));
     }
-    let mut script = format!("cigen record --store-url {}", shell_quote(&store.url));
-    if store.generation != 0 {
-        script.push_str(&format!(" --generation {}", store.generation));
+    let mut script = format!("cigen record {}", store.args());
+    if let Some(s3) = &store.s3 {
+        for branch in &s3.trusted_branches {
+            script.push_str(&format!(" --trusted-branch {}", shell_quote(branch)));
+        }
     }
-    let mut env = Mapping::new();
+    let mut env = store.env();
     for (index, name) in planning.planned.keys().enumerate() {
         let variable = format!("CIGEN_HASH_{index}");
         env.insert(
@@ -305,6 +332,7 @@ mod tests {
         let store = PassStore {
             url: "https://store.example/cigen".into(),
             generation: 2,
+            s3: None,
         };
         let gate = planning.gate_job(&context(Some(store))).unwrap();
         assert_eq!(gate["permissions"]["id-token"], Value::from("write"));

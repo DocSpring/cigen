@@ -5,6 +5,7 @@ use crate::hash_step::HashStep;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::planner::{PLAN_JOB, Planning};
 use crate::runner::{determine_runner, job_needs_node_runtime};
+use crate::runs_on::RunsOn;
 use crate::scripts::step_scripts;
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
@@ -33,8 +34,12 @@ pub(crate) fn build_jobs_mapping(
     context: &Context,
     gate: String,
 ) -> anyhow::Result<Mapping> {
+    if let Some(error) = crate::runs_on::environment_error(jobs) {
+        anyhow::bail!(error);
+    }
     let install_job = install_job(jobs, context)?;
     let planning = Planning::new(jobs, install_job, gate)?;
+    let runs_on = RunsOn::of(jobs);
     let mut mapping = Mapping::new();
     if let Some(planning) = &planning {
         mapping.insert(PLAN_JOB.into(), Value::Mapping(planning.plan_job(context)?));
@@ -46,6 +51,7 @@ pub(crate) fn build_jobs_mapping(
             jobs,
             cigen_from(job, jobs, install_job),
             planning.as_ref(),
+            &runs_on,
         )?;
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
     }
@@ -66,6 +72,7 @@ pub(crate) fn render_job(
     jobs: &[JobDefinition],
     cigen_from: Option<&str>,
     planning: Option<&Planning>,
+    resolved_runners: &RunsOn,
 ) -> anyhow::Result<Mapping> {
     if job.extra.contains_key("uses") {
         return reusable_caller(job, planning);
@@ -158,6 +165,7 @@ pub(crate) fn render_job(
             &context.config_flag,
             &job.modules_digest,
             &matrix,
+            resolved_runners,
         );
         if configured_condition(job)?.is_some_and(|own| decides_itself(&own)) {
             let behind_one = crate::artifacts::needs_of(job, jobs)
@@ -188,6 +196,12 @@ pub(crate) fn render_job(
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 
     let mut steps: Vec<Value> = Vec::new();
+
+    // A job that states its platform fails first thing on any other, before it can pass and
+    // record a pass under the stated platform's hash.
+    if let Some(step) = crate::runs_on::platform_check_step(job) {
+        steps.push(Value::Mapping(with_shell(shell, step)));
+    }
 
     // PHASE 1: Minimal setup for skip check (checkout + cigen binary)
     let checkout_step = build_checkout_step(job);
@@ -237,6 +251,7 @@ pub(crate) fn render_job(
             expect: Some(&expect),
             node_releases: node_releases.as_deref(),
             rust_channels: rust_channels.as_deref(),
+            runs_on: resolved_runners,
             action_refs: action_refs.as_deref(),
         };
         steps.push(Value::Mapping(with_shell(shell, step.render())));
