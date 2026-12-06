@@ -277,9 +277,29 @@ fn edges(values: &[String]) -> Result<Vec<(String, String)>> {
         .map(|pair| {
             let (job, need) = pair
                 .split_once('=')
-                .filter(|(job, need)| !job.is_empty() && !need.is_empty())
+                // Job names hold no `=`, so `c=a=b` is a mistake, not an edge to `a=b`.
+                .filter(|(job, need)| !job.is_empty() && !need.is_empty() && !need.contains('='))
                 .with_context(|| format!("`--needs {pair}` should be `<job>=<a job it needs>`"))?;
             Ok((job.to_string(), need.to_string()))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edges;
+
+    #[test]
+    fn edges_keeps_every_edge_of_a_job_with_several_needs() {
+        let args = ["c=a", "c=b", "d=c", "c=b"].map(String::from);
+        let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            list.iter()
+                .map(|(job, need)| (job.to_string(), need.to_string()))
+                .collect()
+        };
+        assert_eq!(
+            edges(&args).unwrap(),
+            pairs(&[("c", "a"), ("c", "b"), ("d", "c"), ("c", "b")])
+        );
+    }
 }

@@ -60,8 +60,11 @@ what GitHub would do with it.
   whole workspace and `HOME` (a 200 MB workspace of 20,000 files took 13.6 s against 1.6 s without the copy); a race
   where both sides only read isn't detected; a process the step starts with `setsid` leaves its process group, so it
   outlives a cancel and the job's end; since every step runs in its own process group, Ctrl-C on the test run doesn't
-  reach a step's processes; GitHub's limit on background steps running at once isn't enforced; and a background step
-  that never ends hangs the run at its wait, as a foreground one does.
+  reach a step's processes; GitHub runs at most 10 background steps at once and queues the rest until one ends, which
+  mockci doesn't model (each runs at its wait, so a step queued behind others on GitHub starts later there); and a
+  background step that never ends hangs the run at its wait, as a foreground one does. A step that fails to run after
+  starting a process (a bad `GITHUB_OUTPUT` line) has its process group killed at once, and the job keeps only the
+  groups that still have a process when their step ends, so a group id reused since isn't killed.
   A `wait` or `cancel` naming a step that ran in the foreground or that its `if` skipped does nothing; one naming an
   id no step has had is an error. `background` takes `true`, `false`, `'true'`, `'false'` or an expression.
   `continue-on-error` is honoured on the background step (its failure doesn't fail the wait) and on the `wait` or
@@ -181,6 +184,12 @@ what GitHub would do with it.
   `Simulator::scratch_dir` (the fake `rustup` in `tests/support/mod.rs` uses one for `RUSTUP_HOME`). The skip tests point
   `CIGEN_RELEASE_URL` at a fake release on disk (`tests/support/release.rs`), so the generated install step downloads
   cigen and checks its checksum as it would from GitHub.
+- **Environments:** a job's `environment` (a name, or `{ name, url, deployment }`) is evaluated as an expression when
+  the job starts, and a name that comes to `''` names none, as on GitHub (cigen-dev/kache-env-probe runs 47546197557
+  and 47546197708). `Simulator::environment_secret` gives an environment secrets that replace the repository's of the
+  same name in that job only, and the job's report says which environment it ran in. A fork's pull request still gets
+  no secrets at all. mockci doesn't model environments' protection rules: deployment branches, required reviewers,
+  wait timers, or the deployments GitHub creates without `deployment: false`. `tests/mockci_environments.rs`.
 - **A record:** every run, job, step (with its log), cache lookup and save, and artifact goes into SQLite. Set
   `MOCKCI_KEEP=1` to keep the state directory (it prints the path) and open `mockci.sqlite` with `sqlite3`.
 - **Cleanup:** the state directory (`mockci-*` in the temp directory, with each job's workspace and a copy of cigen,

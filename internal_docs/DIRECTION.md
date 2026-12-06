@@ -948,8 +948,12 @@ follows:
 - **One store per job**, because a cache key is written once.
 - **Downloads are checked against pinned checksums** for the default version.
 
-Not yet: S3-compatible and other remotes (the next module work in STATUS), Windows runners (cigen's skip steps can't run
-there yet), C/C++ caching.
+- **A remote is written only by trusted runs, enforced by the store.** Built: an S3-compatible `remote`. On GitHub the
+  write keys live in an environment the job names only on a push to `save_branch` (the pattern for S3 and Redis pass
+  stores below), every other run gets read-only keys, and the bucket's policy is the boundary. On CircleCI the
+  read-only setting is in the generated config, so known problem 28 applies.
+
+Not yet: other remotes (GCS, OCI), Windows runners (cigen's skip steps can't run there yet), C/C++ caching.
 
 **`mirror` (candidate)**: every image CI pulls comes from the repository's own copy on GitHub's container registry,
 pinned by digest, so an outage or rate limit at Docker Hub (or any upstream registry) can't fail CI. Planned after

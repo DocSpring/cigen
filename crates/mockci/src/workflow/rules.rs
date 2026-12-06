@@ -141,3 +141,23 @@ pub(super) fn run_defaults(map: &Mapping) -> Result<RunDefaults> {
         working_directory: value("working-directory")?,
     })
 }
+
+/// The job's environment name as written: `environment: <name>`, or the `name` of
+/// `environment: { name, url, deployment }`.
+pub(super) fn environment(map: &Mapping) -> Result<Option<String>> {
+    match map.get("environment") {
+        None => Ok(None),
+        Some(Yaml::Mapping(environment)) => {
+            check_keys(environment, &["name", "url", "deployment"], "environment")?;
+            let name =
+                optional_scalar(environment, "name")?.context("`environment` has no `name`")?;
+            crate::expr::check_interpolation(&name)?;
+            Ok(Some(name))
+        }
+        Some(other) => {
+            let name = scalar(other).context("`environment` must be a name or a mapping")?;
+            crate::expr::check_interpolation(&name)?;
+            Ok(Some(name))
+        }
+    }
+}
