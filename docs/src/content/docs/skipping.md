@@ -148,8 +148,9 @@ workflows:
 The install job's build runs only on its own OS and architecture. A job on another one (Windows or macOS, or an Arm
 runner, when the install job runs on Linux x64), or one whose runner is an expression cigen can't resolve (`runs-on:
 ${{ inputs.runner }}`), neither waits for the install job nor downloads its artifact, and it can't have `inputs`:
-`cigen generate` refuses them, since its hash step would run that build. A GitHub matrix whose entries pick the runner
-(`${{ matrix.os }}`) counts each entry, filled in from the entry's value: a nested key
+`cigen generate` refuses them, since its hash step would run that build. A job whose runner is such an expression can
+state its platform with [`runner_platform`](/docs/jobs/#image), and then counts as on that platform. A GitHub matrix
+whose entries pick the runner (`${{ matrix.os }}`) counts each entry, filled in from the entry's value: a nested key
 (`${{ matrix.platform.runs-on }}`), a key in any case (`matrix.OS`) or indexed (`matrix['os']`), and a list of labels
 as the value. A runner group whose name is an expression and that has no `labels:` (`group: ${{ vars.GROUP }}`) can't
 be resolved either, nor can a matrix value that is a map. Run such a job on every commit, or leave out `cigen_install`
@@ -436,8 +437,9 @@ required check itself, on every trusted push:
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
 they have `inputs`): jobs with `skip: in_job`, jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
 (`github: { strategy }`), jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a
-Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve, and the
-`cigen_install` job.
+Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the
+job states its platform with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or
+`inputs`), and the `cigen_install` job.
 **Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
 that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
 [`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip. That doesn't help a Windows job: whatever

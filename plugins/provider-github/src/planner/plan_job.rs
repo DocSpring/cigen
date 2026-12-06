@@ -153,6 +153,10 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
             ));
         }
     }
+    // What the runners of the jobs that state `runner_platform` resolve to, as each job's own
+    // hash step passes them.
+    let mut env = Mapping::new();
+    crate::runs_on::RunsOn::of(planning.jobs).pass(&mut args, &mut env);
     let mut step = Mapping::new();
     step.insert("name".into(), "Hash the planned jobs".into());
     step.insert("id".into(), "hashes".into());
@@ -163,6 +167,9 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
             &args,
         )),
     );
+    if !env.is_empty() {
+        step.insert("env".into(), Value::Mapping(env));
+    }
     step
 }
 

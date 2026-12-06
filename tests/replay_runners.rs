@@ -186,6 +186,32 @@ fn a_runner_group_from_an_expression_never_skips() {
     assert_eq!(counts(&built, "labelled"), (1, 4));
 }
 
+/// A runner from an expression with a stated platform (`runner_platform`) counts as that
+/// platform: on Linux it skips like a labelled job, and takes the install job's build.
+#[test]
+fn a_stated_platform_lets_an_expression_runner_skip() {
+    let runner = "        github:\n          runs-on: '${{ vars.RUNNER }}'\n";
+    let jobs = job(
+        "test",
+        &format!("{runner}        runner_platform: linux-x64\n"),
+    ) + &job("unstated", runner);
+    let release = report(
+        five_commits(&config("github", "", &jobs)).path(),
+        &["--last", "5"],
+        &[("CIGEN_REPLAY_VERSION", "0.2.1")],
+    );
+    assert_eq!(counts(&release, "test"), (1, 4));
+    assert_eq!(counts(&release, "unstated"), (5, 0));
+
+    let install = job("build_cigen", "") + &jobs;
+    let built = report(
+        five_commits(&install_job_config(&install)).path(),
+        &["--last", "5"],
+        &[],
+    );
+    assert_eq!(counts(&built, "test"), (1, 4));
+}
+
 /// An include that matches a Windows entry only partly (`runner: [self-hosted]`) adds its other
 /// keys and leaves the runner as it is, so the run stays on Windows: with an install job that
 /// builds on Linux it never skips (GitHub's `MatrixBuilder`).
