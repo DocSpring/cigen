@@ -467,7 +467,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       instead makes every other job in that workflow `need` that job and take cigen from the `cigen-bin` artifact it
       uploads. The job must exist and share a workflow with the jobs that skip. Only a job whose every run is on the
       install job's platform takes it (`cigen::planning::install_job`, which `cigen plan` shares, with
-      `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one; `${{ matrix.<key> }}` in a runner
+      `cigen::schema::can_run_build`): the same OS, and the same architecture where both runners' labels name one (a
+      Depot label reads as the GitHub label it mirrors, and an undocumented `depot-` label is unresolved,
+      `src/schema/vendor_labels.rs`); `${{ matrix.<key> }}` in a runner
       is filled in per entry, a nested key included (`matrix.platform.runs-on`), keys ignoring case or indexed
       (`matrix['os']`), a list value becoming that many labels; a map value, a group named by an expression without
       `labels:` (`src/schema/runner_os.rs` `labels`) and any other expression stay unresolved
