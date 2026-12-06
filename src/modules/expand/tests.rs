@@ -36,7 +36,7 @@ fn modules_wrap_the_job_steps_in_order() {
     assert_eq!(
         steps,
         [
-            "rustup toolchain install stable --profile minimal",
+            "cigen_rust_install() {",
             "restore",
             "cd tool",
             "cargo test",
@@ -172,7 +172,7 @@ fn a_marker_puts_the_modules_steps_where_it_is() {
         steps,
         [
             "apt-get install -y libssl-dev",
-            "rustup toolchain install stable --profile minimal",
+            "cigen_rust_install() {",
             "restore",
             "cargo test",
             "save",

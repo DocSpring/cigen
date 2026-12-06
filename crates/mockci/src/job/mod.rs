@@ -67,7 +67,15 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         ctx.run_id,
         ctx.attempt,
         ctx.sim.repository_ids,
+        &ctx.sim.default_branch,
     );
+    // The event's payload, where `GITHUB_EVENT_PATH` points, as on a runner.
+    let event_path = job_env::event_path(ctx);
+    std::fs::create_dir_all(event_path.parent().expect("a directory"))?;
+    std::fs::write(
+        &event_path,
+        crate::expr::to_json(&github.get("event")).to_string(),
+    )?;
     let (defaults, _grant) = job_env::defaults(ctx, job);
     let mut state = State {
         defaults,

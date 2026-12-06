@@ -201,8 +201,9 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   the reasons in the step summary. A job that a running job needs runs too, since a skipped job leaves no outputs or
   artifacts behind, unless it's in the running job's [`after`](/docs/jobs/#after), which takes nothing from it.
   "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run unchanged
-  code again) and a `workflow_dispatch` run with a `cigen_force` input set to `true`, if you add one to the workflow's
-  `on:`.
+  code again) and a manual run with `cigen_force` ticked. When the workflow's `on:` has `workflow_dispatch`, cigen
+  declares that boolean input on it (off by default), next to any inputs of your own; a `cigen_force` input you declare
+  yourself is kept as you wrote it. cigen never adds the trigger itself.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow. It fails when any
   of them failed or was cancelled. When a run is cancelled, GitHub cancels every job that hadn't started yet (unless
   its `if` has `always()` or `cancelled()`) rather than skipping it, so a cancelled run never shows a green gate. It's
@@ -328,7 +329,107 @@ The URL must be HTTPS, with no user info. Jobs' hashes don't change.
 
 Every way the store can fail runs the job: no token, the store down or slower than 2 seconds a request (10 for the
 whole lookup), any answer but the protocol's. A record that fails, or a store over its quota, is a warning: the gate
-still judges the jobs alone. There's no hosted store yet: VisualCI's is planned, and you can run your own.
+still judges the jobs alone. There's no hosted store yet: VisualCI's is planned, and you can run your own, or use [a bucket](#an-s3-or-r2-bucket).
+
+### An S3 or R2 bucket
+
+The passes can also live in an S3-compatible bucket you own (AWS S3, Cloudflare R2, MinIO), one small object per pass.
+Name it under `pass_store:` in place of `url`:
+
+```yaml
+# cigen.yml
+provider: github
+pass_store:
+  s3:
+    bucket: my-ci-passes
+    region: auto # an AWS region for S3; `auto` for R2
+    endpoint: https://ACCOUNT_ID.r2.cloudflarestorage.com # your account ID; leave out for AWS
+    prefix: ci/ # optional: put before every pass's key
+  generation: 0
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      test:
+        image: rust:latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+```
+
+A bucket has no server to decide who may write, so cigen splits the keys:
+
+- **A read-only key in the repository's secrets**, `CIGEN_S3_ACCESS_KEY_ID` and `CIGEN_S3_SECRET_ACCESS_KEY`. Every
+  pull request from a branch of the repository can read these.
+- **A key that can write, in an environment** named `cigen-pass-write` (or `write_environment:`), under the same two
+  names. In the environment's settings, set **Deployment branches and tags** to the trusted branches: your default
+  branch, or `trusted_branches:` if you list them. Add no other protection rule.
+
+**The repository's key must never be able to write.** A read key with `s3:PutObject` (or an R2 token with Object Read &
+Write) lets any pull request from a branch of the repository write passes that `main` trusts and skips on.
+
+On AWS, give each key an IAM user of its own. The read key's policy, for bucket `my-ci-passes` and prefix `ci/`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::my-ci-passes/ci/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::my-ci-passes",
+      "Condition": { "StringLike": { "s3:prefix": "ci/*" } }
+    }
+  ]
+}
+```
+
+The write key's is the same with `"Action": ["s3:GetObject", "s3:PutObject"]` in the first statement. `s3:ListBucket`
+makes a missing pass answer 404 instead of 403; cigen reads both as a miss. Neither key needs `s3:DeleteObject`: the
+lifecycle rule below deletes old passes.
+
+On Cloudflare R2, create two API tokens (the **R2 object storage** page, **Manage** next to **API Tokens**), each
+scoped to this bucket alone: one with **Object Read only** for the repository's secrets, and one with **Object Read &
+Write** for the environment. Use each token's Access Key ID and Secret Access Key. R2 scopes tokens by bucket, so give
+the passes a bucket of their own.
+
+`cigen_plan` reads with the repository's key. `cigen_gate` names the environment, with `deployment: false` so no
+deployment is created, only on a push to a trusted branch (the default branch unless `trusted_branches:` lists them),
+and records only then. A pull request's gate names no environment, so it never holds the write key, and its passes are
+never written: a pull request skips on what the trusted branch passed, and can't make it skip. A pull request that
+edits the workflow to name the environment is refused by its deployment branches before any step runs; one that runs
+`cigen record` anyway holds only the read key, and `cigen record` writes nothing to a bucket except on a trusted push.
+Other triggers (`pull_request_target`, `workflow_dispatch`, `schedule`) read and never record.
+
+Each pass is a JSON object at `<prefix><repository id>/cigen/<scheme>/<generation>/<job>/<hash>` that names its own
+key, so repositories that share a bucket and prefix never read each other's passes. The planner
+asks for each planned job's object, 8 at a time; an object whose body names another key isn't a pass. The endpoint must
+be HTTPS with no user info (plain HTTP only to `localhost`), and the planner needs no OIDC token.
+
+**Expire old passes with a lifecycle rule.** cigen never deletes passes. Add a rule to the bucket that expires objects
+under the prefix after 30 days (S3: a lifecycle expiration rule; R2: an object lifecycle rule). A pass then expires 30
+days after it was written, not after it was last used: a job whose inputs haven't changed in 30 days runs again on the
+next push to the trusted branch, which records it again, and pull requests in between run it too.
+
+Every way the bucket can fail runs the job, with a warning: no keys (a fork's pull request gets no secrets), the bucket
+down, slower than 2 seconds a request (10 for the whole lookup), a 5xx or a redirect, or an object that isn't a pass. A
+key that can't read looks like an empty bucket: S3 answers 403 for a missing object when the key can't list the bucket,
+so cigen counts a 403 as a miss, and warns only when every key is refused (a key without `s3:GetObject`, or a wrong
+secret). Every job then runs and nothing breaks, so check the planner's warnings after you set the keys up. A record
+that fails is a warning: the gate still judges the jobs alone.
+
+The environment is different: GitHub applies its rules to the gate before any step runs, so two settings break the
+required check itself, on every trusted push:
+
+- **Deployment branches that leave out a trusted branch.** GitHub refuses the gate on a push to that branch, and the
+  check fails. Make the deployment branches exactly the trusted branches.
+- **Required reviewers or a wait timer.** The gate waits for an approval, or the timer, on every push to the trusted
+  branch, and the check waits with it. Use no protection rule but the deployment branches.
 
 ### Jobs the planner leaves out
 
@@ -648,7 +749,8 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
   `issue_comment` or `workflow_run` runs it in the default branch's cache scope, and that code can save to the cache
   directly (publicly described as GitHub Actions cache poisoning), including a pass key `main` would skip on. cigen's
   own steps never save under those triggers, but they can't stop other code. If any workflow does that, keep passes in
-  an [HTTP pass store](#an-http-pass-store) with `skip: planner`: its server refuses passes from those triggers. cigen
+  an [HTTP pass store](#an-http-pass-store) or an [S3 or R2 bucket](#an-s3-or-r2-bucket) with `skip: planner`:
+  its server refuses passes from those triggers, and only a trusted push holds the bucket's write key. cigen
   only sees its own workflows: `cigen generate` warns when one of them has such a trigger and a job checks out the pull
   request's code (an `actions/checkout` or `checkout:` `ref` naming `github.event.pull_request.head.*`,
   `github.event.pull_request.merge_commit_sha`, `github.head_ref`, `github.event.workflow_run.head_sha` or

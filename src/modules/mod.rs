@@ -19,7 +19,7 @@ pub mod ruby;
 pub mod rust;
 mod service;
 pub mod services;
-mod shell;
+pub(crate) mod shell;
 mod steps;
 mod versions;
 
