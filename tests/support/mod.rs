@@ -27,6 +27,7 @@ pub mod s3_store;
 pub mod skip;
 pub mod submodule;
 pub mod validate;
+pub mod working_directory;
 
 use assert_cmd::Command;
 use std::path::{Path, PathBuf};

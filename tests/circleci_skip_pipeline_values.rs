@@ -54,6 +54,9 @@ fn none() -> serde_json::Value {
     serde_json::json!({})
 }
 
+// The value is read only where it can't name a script (`test`): handed to `src/run.sh`, it could
+// (`sh "$1"`), so such a step always runs (#126's eleventh review).
+
 /// Passes with the default, skips with it again, reruns (and fails) with `full`, and skips
 /// again on the default's pass.
 fn check(repo: &FixtureRepo) {
@@ -97,7 +100,7 @@ fn a_job_that_names_a_pipeline_parameter_skips_per_value() {
     repo.write(".cigen/config.yml", CONFIG);
     job(
         &repo,
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: sh src/run.sh << pipeline.parameters.suite >>\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: test << pipeline.parameters.suite >> = full && exit 1; sh src/run.sh\n",
     );
     check(&repo);
 }
@@ -108,7 +111,7 @@ fn a_job_whose_command_names_a_pipeline_parameter_skips_per_value() {
     repo.write(".cigen/config.yml", CONFIG)
         .write(
             ".cigen/commands/suite.yml",
-            "description: Run the suite\nsteps:\n  - run: sh src/run.sh << pipeline.parameters.suite >>\n",
+            "description: Run the suite\nsteps:\n  - run: test << pipeline.parameters.suite >> = full && exit 1; sh src/run.sh\n",
         )
         .write(
             ".cigen/commands/tests.yml",
@@ -127,7 +130,7 @@ fn a_value_in_the_jobs_environment_skips_per_value() {
     repo.write(".cigen/config.yml", CONFIG);
     job(
         &repo,
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nenv:\n  SUITE: << pipeline.parameters.suite >>\nsteps:\n  - run: sh src/run.sh \"$SUITE\"\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nenv:\n  SUITE: << pipeline.parameters.suite >>\nsteps:\n  - run: test \"$SUITE\" = full && exit 1; sh src/run.sh\n",
     );
     check(&repo);
 }
@@ -161,7 +164,7 @@ fn integers_and_text_with_quotes_and_newlines_skip_per_value() {
         .write("src/run.sh", "echo ok\n");
     job(
         &repo,
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: |\n      cat \\<<'END'\n      << pipeline.parameters.suite >> << pipeline.parameters.count >>\n      END\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo '<< pipeline.parameters.suite >> << pipeline.parameters.count >>'\n",
     );
     repo.generate();
     let sha = repo.commit("initial");
@@ -189,11 +192,11 @@ fn a_job_that_needs_a_pipeline_value_job_reruns_when_only_that_value_changes() {
     )
     .write(
         ".cigen/workflows/ci/jobs/produce.yml",
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: mkdir -p \"${TMPDIR:-/tmp}/ws\" && echo '<< pipeline.parameters.target >>' > \"${TMPDIR:-/tmp}/ws/target\"\n  - persist_to_workspace:\n      root: /tmp/ws\n      paths: [target]\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: mkdir -p ~/ws && echo '<< pipeline.parameters.target >>' > ~/ws/target\n  - persist_to_workspace:\n      root: ~/ws\n      paths: [target]\n",
     )
     .write(
         ".cigen/workflows/ci/jobs/consume.yml",
-        "image: cimg/base:current\nneeds: produce\ninputs: [\"src/**/*\"]\nsteps:\n  - attach_workspace:\n      at: /tmp/ws\n  - run: test \"$(cat \"${TMPDIR:-/tmp}/ws/target\")\" = good\n",
+        "image: cimg/base:current\nneeds: produce\ninputs: [\"src/**/*\"]\nsteps:\n  - attach_workspace:\n      at: ~/ws\n  - run: test \"$(cat ~/ws/target)\" = good\n",
     )
     .write("src/app.sh", "echo app\n")
     .generate();
