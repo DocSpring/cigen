@@ -101,3 +101,21 @@ fn a_file_it_cant_write_warns_and_the_step_still_passes() {
     }
     std::fs::set_permissions(exclude(&repo), std::fs::Permissions::from_mode(0o644)).unwrap();
 }
+
+/// An exclude file written on Windows ends its lines with CRLF. An entry already there still
+/// counts, so a rerun adds nothing, and the user's own lines stay as they were.
+#[test]
+fn an_entry_on_a_crlf_line_isnt_added_again() {
+    let repo = FixtureRepo::new();
+    let crlf = "# mine\r\n.cigen/skip-cache/\r\n.cigen/cache/\r\n.cigen/bin/\r\n";
+    std::fs::write(exclude(&repo), crlf).unwrap();
+    run(repo.path());
+    run(repo.path());
+    assert_eq!(std::fs::read_to_string(exclude(&repo)).unwrap(), crlf);
+}
+
+/// Every job that runs cigen carries these lines, inline in some, so they stay short.
+#[test]
+fn the_lines_stay_short() {
+    assert!(STATE_EXCLUDE.len() <= 400, "{} bytes", STATE_EXCLUDE.len());
+}

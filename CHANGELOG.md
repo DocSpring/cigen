@@ -29,6 +29,8 @@ Each release's section is its GitHub release notes.
   Windows and `depot-macos-*` an Arm Mac (both used to count as Linux, so a Windows run could count as skippable), and
   `depot-ubuntu-*-arm` with a size (`-arm-16`) is Arm. A job's `image: depot-ubuntu-24.04` is now `runs-on`; it used
   to become a container image. A `depot-` label Depot doesn't document is a runner cigen can't resolve.
+- The lines that add cigen's state to `.git/info/exclude` are shorter (387 bytes, from 603), so a job that carries
+  them inline grows less, and an entry already on a line ending in CRLF counts, so a rerun no longer adds it again.
 
 ### Commands
 

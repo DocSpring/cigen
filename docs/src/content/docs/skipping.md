@@ -21,8 +21,8 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    runner, adds them to the repository's `.git/info/exclude`, so a step that fails on untracked files
    (`git status --porcelain`, `git ls-files --others --exclude-standard`) doesn't see them, in a job that hashes its
    inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
-   `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. A read-only `info/exclude` gets a warning,
-   not a failed step.
+   `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. An entry already there counts, even on a
+   line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step.
 2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
