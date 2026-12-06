@@ -205,13 +205,31 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   code again) and a manual run with `cigen_force` ticked. When the workflow's `on:` has `workflow_dispatch`, cigen
   declares that boolean input on it (off by default), next to any inputs of your own; a `cigen_force` input you declare
   yourself is kept as you wrote it. cigen never adds the trigger itself.
-- **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow. It fails when any
-  of them failed or was cancelled. When a run is cancelled, GitHub cancels every job that hadn't started yet (unless
-  its `if` has `always()` or `cancelled()`) rather than skipping it, so a cancelled run never shows a green gate. It's
-  never skipped itself. It also records the pass of each planned job that passed, under the hash that job computed, on
-  the same triggers that record in the per-job flow. A planned job passed when its last step, `Mark the job passed`
-  (`if: success()`), ran: a job with `continue-on-error: true` that fails reports `success` to the jobs that need it,
-  so the gate can't tell from its result, and its failure is never recorded as a pass.
+- **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow and the planner.
+  It fails when any job failed or was cancelled, and when one was skipped for no reason a skip may have. A job may skip
+  when the plan skipped it, when its own `if` may be false, or when a job it needs skipped for such an `if` in that run
+  (its own, or one further up): on a pull request, a deploy that runs only on main skips, and so do the jobs after it,
+  but on main, where the deploy runs, the jobs after it must run too. An `if` of status functions only that's true while
+  every job it needs passes (`always()`, `!cancelled()`, `success()`, `success() || failure()`) explains no skip. One
+  that's still true when a job it needs skipped (`always()`, `!cancelled()`, `!failure()`) runs whatever its needs did,
+  so no need's skip explains its own either. A job whose `if` GitHub reads as written (one that calls `failure()`,
+  `always()` or `cancelled()`, or any job with no planned job before it) and also needs `success()`, such as a test
+  report's `success() || failure()`, skips with any job up its chain that skipped, as GitHub's `success()` does, a job
+  the plan skipped included. The
+  gate reads a status function only on its own, joined by `!`, `&&` and `||`: one it can't see into, such as
+  `failure() == false`, is a config error. A job skipped because a job it needs failed fails the gate through that need.
+  Any other skip, of a job whose plan was `run` or of a job the planner leaves out, means a condition went wrong and the
+  job never ran, so the gate fails and names it. The planner failing or timing out never fails the gate: with no plan,
+  every job runs, and the gate judges them. GitHub's `failure()` and `success()` read the planner too, so a job after a
+  planned one whose `if` GitHub reads as written (`!failure()`, `!cancelled() && success()`) skips then, and the gate
+  takes the planner's failure as the reason. The check is `cigen gate-check`, so the gate puts cigen on its runner (from
+  the [install job](#installing-cigen-on-the-runner)'s artifact, or the release); if that fails, the gate fails and says
+  so, even when the runner already has another cigen on its `PATH`. When a run is cancelled, GitHub cancels every job
+  that hadn't started yet (unless its `if` has `always()` or `cancelled()`) rather than skipping it, so a cancelled run
+  never shows a green gate. It's never skipped itself. It also records the pass of each planned job that passed, under
+  the hash that job computed, on the same triggers that record in the per-job flow. A planned job passed when its last
+  step, `Mark the job passed` (`if: success()`), ran: a job with `continue-on-error: true` that fails reports `success`
+  to the jobs that need it, so the gate can't tell from its result, and its failure is never recorded as a pass.
 
 Each instance of a cigen [`matrix:` job](/docs/jobs/#matrix) is planned on its own, with its entry in its hash, as its
 own hash step has it.
