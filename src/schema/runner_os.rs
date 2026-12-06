@@ -47,7 +47,8 @@ pub fn runner_oses(
 /// label reads as the GitHub-hosted label it mirrors (`depot-windows-2025`,
 /// [`super::vendor_labels`]). `None` for a run whose labels, or whose group without labels,
 /// still hold an expression (`${{ inputs.runner }}`, `${{ vars.GROUP }}`, or `${{ matrix.os }}`
-/// with a matrix built from an expression).
+/// with a matrix built from an expression), a container job's included: it runs on Linux, but
+/// cigen can't tell the architecture.
 pub fn runner_platforms(
     runs_on: Option<&Value>,
     image: &str,
@@ -77,6 +78,11 @@ pub fn runner_platforms(
                     arch: Some(Arch::X64),
                 })
             } else if container {
+                // A container runs on Linux, but on a runner an expression still picks, on an
+                // architecture cigen can't tell: unresolved, like the runner itself.
+                if labels.iter().any(|label| label.contains("${{")) {
+                    return None;
+                }
                 let arch = runs_on.and_then(|_| labels_arch(&labels));
                 let arch = if runs_on.is_none() {
                     Some(Arch::X64)

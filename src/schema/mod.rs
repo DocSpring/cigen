@@ -2,6 +2,7 @@
 //! flattened `CigenConfig` the generator works from.
 mod command;
 mod config;
+mod default_runner;
 mod document;
 mod env;
 mod github_job;

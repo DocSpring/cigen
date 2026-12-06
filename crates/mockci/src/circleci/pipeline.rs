@@ -8,6 +8,7 @@ use super::order::order;
 use super::params::{self, Values};
 use super::paths::JobDirs;
 use super::report::PipelineReport;
+use super::trigger;
 use super::workspace;
 use crate::event::Event;
 use crate::report::{JobReport, Outcome, RunReport};
@@ -30,12 +31,7 @@ impl Simulator {
         event: &Event,
         parameters: serde_json::Map<String, serde_json::Value>,
     ) -> Result<PipelineReport> {
-        if let Event::OnBranch { .. } | Event::PullRequestTarget { .. } = event {
-            bail!(
-                "`{}` is a GitHub trigger; CircleCI pipelines start from a push or a pull request",
-                event.name()
-            );
-        }
+        trigger::check_event(event)?;
         let text = crate::git::run(
             &["show", &format!("{}:{CONFIG_PATH}", event.sha())],
             &self.repo,
@@ -43,7 +39,9 @@ impl Simulator {
         .with_context(|| format!("reading {CONFIG_PATH} at {}", event.sha()))?;
         let config = config::parse(&text).with_context(|| format!("in {CONFIG_PATH}"))?;
         let id = super::env::pipeline_id();
-        let (values, resolved) = pipeline_values(&config, &parameters, event, &id)?;
+        let (values, resolved) =
+            pipeline_values(&config, &parameters, event, self.circleci_trigger(), &id)?;
+        trigger::check_known(&text, &values).with_context(|| format!("in {CONFIG_PATH}"))?;
         let mut report = PipelineReport {
             setup: None,
             workflows: BTreeMap::new(),
@@ -66,7 +64,9 @@ impl Simulator {
                 parameters,
             }) => {
                 let config = config::parse(&text).context("in the continued config")?;
-                let (values, resolved) = pipeline_values(&config, &parameters, event, &id)?;
+                let (values, resolved) =
+                    pipeline_values(&config, &parameters, event, self.circleci_trigger(), &id)?;
+                trigger::check_known(&text, &values).context("in the continued config")?;
                 report.parameters = resolved;
                 report.workflows = self.run_workflows(&config, &values, event, None)?;
             }
