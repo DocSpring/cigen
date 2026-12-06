@@ -1,5 +1,5 @@
 //! Floating toolchains: a pin that names a moving target (Rust's `toolchain: stable`, `nightly`,
-//! `1.80`; Node's `22`, `lts/*`, an `engines.node` range). Hashing the name would keep a job's
+//! `1.80`; Node's `22`, `lts/*`, an `engines.node` range; an image tag; an action's tag or branch). Hashing the name would keep a job's
 //! hash when a new release ships, so a job that only fails with the new release would keep
 //! skipping. Instead the hash covers what the name resolves to: for Rust, the channel's current
 //! manifest from the Rust dist server; for Node, the newest release it takes in from Node's
@@ -11,8 +11,10 @@
 //! - Replay resolves a pin as of each commit's date instead (`Source::AsOf`), or not at all
 //!   with `--no-resolve` (`Source::Fixed`).
 
+mod action;
 mod channel;
 mod context;
+mod fetch;
 mod image;
 mod index;
 mod node;
@@ -20,8 +22,13 @@ mod planned;
 mod replay;
 mod rust;
 
+pub use action::{
+    is_commit as is_action_commit, key as action_key, moved_since_plan,
+    resolved_an_action_ref_itself, take_resolved_action_refs, with_planned_action_refs,
+};
 pub use channel::from_file as rust_channel_from_file;
 pub use context::{ImageContext, image_context, with_image_context};
+pub(super) use fetch::fetch;
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
@@ -31,7 +38,6 @@ pub use planned::{
 };
 pub use replay::ReplayChannels;
 
-use anyhow::{Context, Result};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -63,6 +69,8 @@ pub struct FloatingPin {
 const UNHASHABLE: &str = "unhashable";
 /// The `toolchain` of a container image's pin.
 pub const IMAGE: &str = "image";
+/// The `toolchain` of an action's pin: one from another repository, by tag or branch.
+pub const ACTION: &str = "action";
 
 impl FloatingPin {
     /// The floating Rust toolchain `spec` (`stable`, `1.80-aarch64-apple-darwin`), if it floats.
@@ -102,6 +110,17 @@ impl FloatingPin {
         Self {
             toolchain: IMAGE.to_string(),
             channel: reference,
+            output: None,
+            host: None,
+        }
+    }
+
+    /// An action from another repository by tag or branch, as `owner/repo@ref` (`action_key`),
+    /// resolved to the commit the ref points to.
+    pub fn action(key: String) -> Self {
+        Self {
+            toolchain: ACTION.to_string(),
+            channel: key,
             output: None,
             host: None,
         }
@@ -212,6 +231,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     if toolchain == IMAGE {
         return image::resolve(channel, &source);
     }
+    if toolchain == ACTION {
+        return action::resolve(channel, &source);
+    }
     match source {
         Source::Live => planned::live_rust(channel),
         Source::AsOf { date, channels } => match channels.index() {
@@ -255,32 +277,6 @@ pub(super) fn unresolved(name: &str, error: &str) -> Resolution {
         ),
         release: None,
     }
-}
-
-/// The text at `path` under the base URL in `base_var`, else `default`.
-pub(super) fn fetch(
-    base_var: &str,
-    default: &str,
-    path: &str,
-    timeout: Duration,
-) -> Result<String> {
-    let base = std::env::var(base_var).unwrap_or_else(|_| default.to_string());
-    let url = format!("{}/{path}", base.trim_end_matches('/'));
-    if let Some(local) = url.strip_prefix("file://") {
-        return std::fs::read_to_string(local).with_context(|| format!("reading {url}"));
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
-        .build()
-        .into();
-    let mut response = agent
-        .get(&url)
-        .call()
-        .with_context(|| format!("fetching {url}"))?;
-    response
-        .body_mut()
-        .read_to_string()
-        .with_context(|| format!("reading {url}"))
 }
 
 #[cfg(test)]

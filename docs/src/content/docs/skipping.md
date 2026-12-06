@@ -498,6 +498,59 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
 - `CIGEN_IMAGE_DIGESTS` points at a `file://` JSON object of reference to digest (`"*"` for any other reference) that
   stands in for every registry. Tests use it.
 
+## Actions by tag or branch
+
+An action from another repository named by a tag or branch (`uses: actions/setup-node@v4`, `@main`) can start running
+new code while the config stays the same: the tag moves to each release. So when cigen hashes a job, it asks the
+action's server which commit the ref points to now, and hashes the commit: moving the tag to new code reruns the job,
+and moving it back to code that passed skips again. That covers the job's steps, the steps of commands it uses, and the
+steps of local composite actions (`uses: ./tools/setup`), however deep.
+
+- An action pinned to a full 40-hex commit SHA is exact and isn't looked up. Any other ref is a tag or branch name to
+  the server: a short SHA matches neither, so its job runs every time.
+- The lookup is one git `ls-refs` request (protocol v2, the request `git ls-remote` sends) for each distinct
+  `owner/repo@ref`, cached for the run of `cigen hash` or `cigen plan`, so a plan of a big workflow costs one request
+  per action ref, not per job. It isn't an API call, so it doesn't use GitHub's API rate limit. An annotated tag counts
+  as the commit it points to.
+- The server is the run's own (`GITHUB_SERVER_URL`). On GitHub Enterprise Server, an action whose repository isn't on
+  the instance comes from github.com through GitHub Connect. cigen asks github.com only when the instance, asked
+  without a token, answers that it has no such repository (404). Any other answer (a refusal, an error or a timeout)
+  leaves the ref unresolved, since the runner would use the instance's own copy, and so does a 404 to a request that
+  carried the token: the instance may hold a private copy the token can't read. GitHub answers a request without
+  credentials for a missing repository with a refusal (401), not a 404, so in practice an action reached through
+  GitHub Connect never resolves: its jobs run every time, with a warning. Pin such actions by commit SHA to skip them.
+- Each request has 2 seconds, and all of them together 10 seconds of request time (hashing files doesn't count): a
+  slow or hung server makes the jobs that use its actions run, and never stalls the plan or fails the hash step. An
+  answer over 1 MB is refused.
+- If the ref can't be resolved (no network, a missing tag or branch, a name that's both a tag and a branch, or a
+  private repository), the hash step warns and the job runs every time, with a hash no other run has. A name that's
+  both a tag and a branch is never guessed: GitHub doesn't document which one it runs. Pin such an action by commit.
+- **Private and internal actions** need a token that can read the action's repository: set `CIGEN_ACTIONS_TOKEN` in the
+  `env:` of the workflow's `github:` block, from a secret (`${{ secrets.ACTIONS_READ_TOKEN }}`), so it reaches the plan
+  job and every other job. cigen sends it as basic auth to the run's own server only, and never sends `GITHUB_TOKEN`
+  on its own: that token often can't read other repositories anyway. Without a token, a job that uses a private action
+  runs every time, with a warning.
+- Under [the planner](#the-planner), the plan looks refs up and hands each job the commits it hashed
+  (`action_refs_<job>`, read as `CIGEN_ACTION_REFS`), so the job's own hash matches its plan's. The runner downloads
+  the action when the job starts, after the plan, so the job's hash step, which runs after that download, asks the
+  server again (the same request and limits). If a ref now points to another commit, or can't be checked, the job runs
+  as usual but records no pass, with a warning naming the action and both commits, and runs again next time. That
+  leaves a tag that moves away and back within the seconds between the job's start and its hash step, and, without the
+  planner, one that moves within those seconds. Pin the action by commit SHA to close it.
+- `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags).
+- Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
+  and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
+  job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. Nor are the actions
+  cigen's own steps and its modules' steps use (`actions/checkout@v4`, `actions/cache@v4`, `actions/setup-node@v4`):
+  they're named by tags that move, and only their names are in the hash.
+- `cigen explain` shows the commit each ref resolved to, under the inputs it hashed.
+- [`cigen replay`](/docs/replay/) can't know where a ref pointed in the past: by default a job with one runs on every
+  commit, and `--assume-fixed-images` treats refs as never changing.
+- `CIGEN_ACTION_REFS_FILE` points at a `file://` JSON object of `owner/repo@ref` to commit (`"*"` for any other ref)
+  that stands in for every server. Tests use it. It's honoured in real runs too, as is `CIGEN_ACTION_REFS` (the plan's
+  hand-off): a workflow `env:` that sets either freezes the commit of every action it names, and those jobs keep
+  skipping when their refs move. Don't set them outside tests.
+
 ## Scheduled runs
 
 A run started by `on: schedule` never skips: every job runs, and a pass records as usual. A nightly run is how a project
@@ -608,9 +661,9 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs.
 - **Floating channels need the network.** The hash step fetches a floating Rust channel's checksum from
-  `static.rust-lang.org`, and Node's release index from `nodejs.org`. Without access to them, every job that uses one
-  runs. Under the planner only the plan job needs that access; without the planner, point `CIGEN_RUST_DIST_URL` at a
-  mirror the jobs can reach.
+  `static.rust-lang.org`, Node's release index from `nodejs.org`, and the commits of actions by tag or branch from the
+  action's server. Without access to them, every job that uses one runs. Under the planner only the plan job needs that
+  access; without the planner, point `CIGEN_RUST_DIST_URL` at a mirror the jobs can reach.
 
 ## On CircleCI
 

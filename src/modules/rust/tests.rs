@@ -41,9 +41,32 @@ fn a_toolchain_file_is_installed_and_updated() {
     // release the job would build with the old one while its hash covers the new one.
     assert_eq!(
         run_command(&github.before[0]),
-        "rustup toolchain install\n\
-         rustup update --no-self-update \"$(rustup show active-toolchain | cut -d' ' -f1)\"\n\
-         rustup component add clippy\n"
+        r#"cigen_rust_install() {
+  rustup toolchain install &&
+  rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)" &&
+  rustup component add clippy
+}
+cigen_rust_works() {
+  rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" rustc --version &&
+  rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo --version &&
+  rustup run "$(rustup show active-toolchain | cut -d' ' -f1)" cargo-clippy --version
+}
+if ! { cigen_rust_install && cigen_rust_works; }; then
+  echo "warning: the toolchain file's Rust didn't install whole; uninstalling it and installing it again" >&2
+  cigen_rust_toolchain="$(rustup show active-toolchain | cut -d' ' -f1)"
+  if [ -n "$cigen_rust_toolchain" ]; then
+    rustup toolchain uninstall "$cigen_rust_toolchain" ||
+      case "$cigen_rust_toolchain" in
+        .*|*/*) ;;
+        *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+      esac
+  fi
+  if ! { cigen_rust_install && cigen_rust_works; }; then
+    echo "error: the toolchain file's Rust still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
+    exit 1
+  fi
+fi
+"#
     );
     match &github.before[1] {
         Step::Uses(uses) => {
@@ -65,8 +88,32 @@ fn without_a_file_it_installs_a_channel() {
     .unwrap();
     assert_eq!(
         run_command(&module.expand("github").unwrap().before[0]),
-        "rustup toolchain install stable --profile minimal --component clippy,rustfmt \
-         --target wasm32-wasip1\nrustup default stable\n"
+        r#"cigen_rust_install() {
+  rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-wasip1
+}
+cigen_rust_works() {
+  rustup run stable rustc --version &&
+  rustup run stable cargo --version &&
+  rustup run stable cargo-clippy --version &&
+  rustup run stable rustfmt --version
+}
+if ! { cigen_rust_install && cigen_rust_works; }; then
+  echo "warning: Rust stable didn't install whole; uninstalling it and installing it again" >&2
+  cigen_rust_toolchain=stable
+  if [ -n "$cigen_rust_toolchain" ]; then
+    rustup toolchain uninstall "$cigen_rust_toolchain" ||
+      case "$cigen_rust_toolchain" in
+        .*|*/*) ;;
+        *) rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain" "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$cigen_rust_toolchain-"* ;;
+      esac
+  fi
+  if ! { cigen_rust_install && cigen_rust_works; }; then
+    echo "error: Rust stable still isn't installed whole after a second attempt: rustc, cargo and the tools of the components the job asked for must run" >&2
+    exit 1
+  fi
+fi
+rustup default stable
+"#
     );
     let module = rust("toolchain: 1.85.0", &dir).unwrap();
     assert!(run_command(&module.expand("github").unwrap().before[0]).contains("default 1.85.0"));
@@ -203,6 +250,9 @@ fn mistakes_fail_with_a_fix() {
         ),
         ("path: missing", "isn't a directory"),
         ("cache: maybe", "invalid"),
+        ("toolchain: '..'", "isn't a toolchain"),
+        ("toolchain: '.'", "isn't a toolchain"),
+        ("toolchain: .stable", "isn't a toolchain"),
     ] {
         let error = format!("{:#}", rust(params, &dir).err().unwrap());
         assert!(error.contains(expected), "{params}: {error}");

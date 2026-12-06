@@ -7,6 +7,9 @@
 //! `$RUSTUP_HOME/update-hashes/<channel>-<host>`; the toolchain's own copy of the manifest is
 //! rewritten, so its checksum matches nothing on the server.
 //!
+//! It also fails when an action ref the plan handed the job moved after the plan, or couldn't
+//! be checked again, as the hash step found (`Toolchains::actions_moved`).
+//!
 //! It fails (exit 1) when a toolchain doesn't match or can't be checked, and the generated step
 //! then records nothing: the job keeps its result and runs again next time.
 
@@ -36,6 +39,11 @@ pub struct Toolchains {
     /// Each Rust toolchain the job's own modules hashed (`stable`, `stable-aarch64-apple-darwin`),
     /// with the sha256 of the manifest it hashed.
     pub toolchains: BTreeMap<String, String>,
+    /// Each action ref the plan handed the job that pointed elsewhere, or couldn't be checked,
+    /// when its hash step asked again after the runner downloaded the job's actions: the job
+    /// may have run code its hash doesn't cover, so it mustn't record.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions_moved: Vec<String>,
 }
 
 /// The shortest `update-hashes` entry taken as a checksum: rustup writes 20 hex digits.
@@ -44,8 +52,8 @@ const SHORTEST: usize = 16;
 pub fn check_toolchains_command(args: CheckToolchainsArgs) -> Result<bool> {
     // Something removed the file (a step that cleans up), or it isn't what the hash step
     // wrote: what the job hashed is unknown, so it mustn't record.
-    let channels = match read(&args.file, &args.hash) {
-        Ok(channels) => channels,
+    let written = match read(&args.file, &args.hash) {
+        Ok(written) => written,
         Err(error) => {
             println!(
                 "::warning title=cigen check-toolchains::can't tell which Rust toolchains the job's hash covered ({error:#}), so the job's pass isn't recorded, and it runs again next time."
@@ -53,6 +61,15 @@ pub fn check_toolchains_command(args: CheckToolchainsArgs) -> Result<bool> {
             return Ok(false);
         }
     };
+    for moved in &written.actions_moved {
+        println!(
+            "::warning title=cigen check-toolchains::{moved}, so the job's pass isn't recorded, and it runs again next time."
+        );
+    }
+    if !written.actions_moved.is_empty() {
+        return Ok(false);
+    }
+    let channels = written.toolchains;
     if channels.is_empty() {
         println!("cigen check-toolchains: the job hashed no Rust channel");
         return Ok(true);
@@ -87,8 +104,8 @@ pub fn check_toolchains_command(args: CheckToolchainsArgs) -> Result<bool> {
     Ok(all_match)
 }
 
-/// The toolchains in `file`, if it's the record of the hash `hash`.
-fn read(file: &Path, hash: &str) -> Result<BTreeMap<String, String>> {
+/// What `file` holds, if it's the record of the hash `hash`.
+fn read(file: &Path, hash: &str) -> Result<Toolchains> {
     let text =
         std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let written: Toolchains =
@@ -101,7 +118,7 @@ fn read(file: &Path, hash: &str) -> Result<BTreeMap<String, String>> {
             hash.trim()
         );
     }
-    Ok(written.toolchains)
+    Ok(written)
 }
 
 /// `$RUSTUP_HOME`, else `.rustup` in the home directory.

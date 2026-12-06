@@ -35,6 +35,9 @@ pub(crate) struct HashStep<'a> {
     /// What the workflow's jobs that state `runner_platform` resolve their `runs-on` to
     /// (`cigen hash --runs-on`)
     pub runs_on: &'a crate::runs_on::RunsOn,
+    /// One for the commits the planner resolved action refs to (`CIGEN_ACTION_REFS`), so the
+    /// job hashes those without asking a server
+    pub action_refs: Option<&'a str>,
 }
 
 impl HashStep<'_> {
@@ -54,7 +57,9 @@ impl HashStep<'_> {
         if self.node_releases.is_some() {
             args.push_str("  --node-releases \"$CIGEN_NODE_RELEASES\" \\\n");
         }
-        if !self.modules_digest.is_empty() {
+        // What `cigen check-toolchains` reads before the job records: its Rust channels, and
+        // any action ref its plan handed it that moved since.
+        if !self.modules_digest.is_empty() || self.action_refs.is_some() {
             args.push_str(&format!("  --toolchains {TOOLCHAINS_FILE} \\\n"));
         }
         let mut runs_on_args = Vec::new();
@@ -105,6 +110,9 @@ impl HashStep<'_> {
             env.insert("CIGEN_RUST_CHANNELS".into(), channels.into());
         }
         env.extend(runs_on_env);
+        if let Some(refs) = self.action_refs {
+            env.insert("CIGEN_ACTION_REFS".into(), refs.into());
+        }
         if !env.is_empty() {
             step.insert("env".into(), Value::Mapping(env));
         }

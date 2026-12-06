@@ -25,7 +25,8 @@ pub(super) struct State {
     pub left_out_jobs: BTreeMap<String, String>,
     /// GitHub `strategy.matrix` jobs whose entries come from an expression, counted as one run
     pub unlisted_matrix: BTreeSet<String>,
-    /// Jobs that run in or beside an image by tag (`rust:latest`), with the tags
+    /// Jobs that run in or beside an image by tag (`rust:latest`), or use an action by tag or
+    /// branch (`actions/setup-node@v4`), with the tags
     pub image_jobs: BTreeMap<String, BTreeSet<String>>,
     /// A job with an image tag runs on every commit: replay can't know a tag's past digests.
     /// `false` with `--assume-fixed-images` or `--no-resolve`.
@@ -55,8 +56,9 @@ pub(super) struct Pending {
 const UNRESOLVED: &str =
     "cigen can't resolve its runner (an expression), so replay can't tell whether it could skip";
 const NO_CIGEN: &str = "its runner can't run the cigen the `cigen_install` job builds";
-const IMAGE_TAGS: &str = "it runs in an image by tag, whose digest at a past commit replay \
-                          can't know (`--assume-fixed-images` for the upper bound)";
+const IMAGE_TAGS: &str = "it runs in an image by tag, or uses an action by tag or branch, whose \
+                          digest or commit at a past commit replay can't know \
+                          (`--assume-fixed-images` for the upper bound)";
 
 /// Replays `config` at one commit, checked out at `root`. `workflows` are the ones named with
 /// `--workflow` (all of them, triggers permitting, when empty). When `hashable` is false (the
@@ -139,13 +141,15 @@ pub(super) fn replay_commit(
                     &crate::hashing::PipelineValues::default(),
                 ) {
                     Ok(hash) => {
-                        if !hash.image_tags.is_empty() {
+                        let tags = hash.image_tags.iter().chain(&hash.action_tags);
+                        let tags: Vec<String> = tags.cloned().collect();
+                        if !tags.is_empty() {
                             image_tags = state.image_tags_run;
                             state
                                 .image_jobs
                                 .entry(name.clone())
                                 .or_default()
-                                .extend(hash.image_tags.iter().cloned());
+                                .extend(tags);
                         }
                         Ok(state.store.run(&name, &hash.hash, commit.time))
                     }
