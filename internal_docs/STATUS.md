@@ -98,13 +98,18 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen gate-check` (`src/commands/gate_check.rs`), which fails on any job that failed or was cancelled
   (a cancel turns jobs that hadn't started into `cancelled`, as observed on GitHub) or skipped against its skip rule
   (`src/gate.rs`, each job's own rule decided at generate time: `if` when its own `if` may be false with every need
-  passed, which `src/gate_condition.rs` decides by parsing it and evaluating its status functions, each other operand
-  either way, `plan` for a planned job, which may skip on a `skip` plan, `never` for a
-  left-out job; with it, the jobs it needs among the gate's, none for a job whose own `if` is still true when a need
-  skipped, such as `always()` or `!failure()`). At run time a skip is also explained by a need that
-  skipped for an `if` in that run (its own or inherited), or failed or was cancelled; a need that ran or that its
-  plan skipped explains nothing. A skip behind a failure is reported through the failure, every other unexplained
-  skip beside it, and the planner's own result is never judged. Each job's result and plan reach it through
+  passed, `plan` for a planned job, which may skip on a `skip` plan, `never` for a left-out job; with it, the jobs it
+  needs among the gate's, and which of their skips explain its own). `src/gate_condition.rs` parses the job's own `if`
+  and evaluates its status functions with every need passed and with one skipped, trying each other operand both ways
+  (every assignment of up to 12; past that, Kleene's logic, which can take a tautology such as `x || !x` for a
+  condition that may be false, and so excuse a skip). A status function inside an operand it can't see into
+  (`failure() == false`), or an `if` it can't parse, is a generate error. At run time a skip is also explained by a
+  need that failed or was cancelled, or that skipped for an `if` in that run (its own or inherited); a need that ran
+  explains nothing, and one its plan skipped explains a skip only of a job that keeps its own `if` (`*`: it calls
+  `failure()`, `always()` or `cancelled()`, so its `success()` is false after any skipped need). A job whose own `if`
+  is still true when a need skipped (`!`: `always()`, `!cancelled()`, `!failure()`) runs past skipped needs, so only a
+  failed or cancelled one explains its skip. A skip behind a failure is reported through the failure, every other
+  unexplained skip beside it, and the planner's own result is never judged. Each job's result and plan reach it through
   `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`. The gate installs cigen for it in both recording modes
   (`if: !cancelled()`, `continue-on-error`, an `id` each), and the check fails, saying so, unless every install step's
   `outcome` was `success`: a cigen already on the runner's `PATH` never stands in for one that failed to install
@@ -520,7 +525,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     gate checks nothing out) sets `persist-credentials: false` unless the job's `checkout:` sets it
     (`setup.rs`, `checkout_options`), so the token isn't left in `.git/config` for later steps
     (`tests/checkout_credentials.rs` checks every fixture workflow). The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. `cigen replay` asks the same function. Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips; a download in a script goes unseen. The planner's gate never records a planned job with such a download (`Planning::needs_passed`), since it may have passed on nothing. In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -931,6 +936,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   three; a failed producer leaves it running, green, and recording nothing, so the next push runs both; a cancelled
   run leaves it to its `if` (`!cancelled()` skips, `always()` runs) and records nothing; a `failure()` downloader from
   a planned job warns, and one without `inputs` warns and makes its needs run on every commit.
+- `tests/planner_in_job_producer.rs` (issue #273): a planned downloader whose producer checks its own pass in the job
+  (`skip: in_job`) never records, with the Actions cache and the pass store: when only its input changes, the producer
+  skips its steps and uploads nothing, the downloader's `continue-on-error` download lets it pass on nothing, and the
+  same commit runs it again (`Planning::needs_passed` puts `false` in its record condition). A planned job without a
+  download records as before. Unit tests in `planner/graph.rs`: a left-out need without a skip flow (the
+  `cigen_install` job) doesn't stop the record, and a `failure()` need doesn't either
+  (`tests/planner_artifact_consumer_edges.rs`), since it skips on every green run.
 - `tests/status_job_in_job_record.rs`: a job whose own `if` decides for itself and checks its own pass in the job
   (`skip: in_job`, or a `failure()` job under the planner) records only when every job it needs succeeded
   (`SkipFlow::record_only_when_needs_succeeded`: `!contains(needs.*.result, …)` for `failure`, `cancelled` and
@@ -1312,14 +1324,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
     fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
     each input group in a copy of the repository and checks the job's hash changes.
-46. A stated `runner_platform` job whose runner reads what the planner can't evaluate (GitHub's `matrix`, `needs`,
-    `env`) hashes the runner as unresolved, and the in-job skip key (`job-skip-<runner.os>-…`) names the OS but not
-    the architecture. A runner that moves from x64 to arm64 on the same OS then finds the old pass and skips. Its
-    platform check only catches a move off the stated platform, and one without an architecture (`linux`) allows
-    both. Adding `runner.arch` to the key would change every GitHub job's skip key. The same holds, without a stated
-    platform, for any runner cigen can't resolve: an expression runner with no `runner_platform` is hashed as
-    unresolved too, so moving it to another label on the same OS (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the
-    job.
+46. Partly resolved (issue #258): a runner cigen hashes as unresolved (an expression runner with no `runner_platform`,
+    or a stated one reading GitHub's `matrix`, `needs` or `env`) that moved from x64 to arm64 on the same OS found the
+    old pass and skipped, as the in-job skip key named only the OS. The key is now
+    `job-skip-<runner.os>-<runner.arch>-<job>-<hash>`, so it runs (`tests/runner_arch_key.rs`). A planned job's move
+    from one label to another (`ubuntu-24.04` to `ubuntu-24.04-arm`) already ran: the planner plans an expression
+    runner only when it states `runner_platform` and reads `github`, `vars` or `inputs`, and hashes the label it
+    resolved to. Its platform check only catches a move off the stated platform, and one without an architecture
+    (`linux`) allows both. What remains: moving such a runner to another label on the same OS and architecture
+    (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job, and a label that two architectures serve is 49.
 47. On CircleCI, the generated steps write their files to `${TMPDIR:-/tmp}` (mockci gives each job its own `/tmp`
     through `TMPDIR`), but a cache key's `checksum` reads the path it names literally. The pass keys read
     `{{ checksum "/tmp/cigen/hashes/<job>" }}` (`plugins/provider-circleci/src/passes.rs`) for a file the hash step
@@ -1330,7 +1343,14 @@ What the code does today, checked against the code in December 2026. Where cigen
 48. A planned downloader that reaches the job it downloads from only through `after:` can run while the plan skips that
     job: the planner's closure leaves `after` edges out, so the download finds nothing. cigen doesn't warn. Name the job
     in `needs` instead.
-49. **A job whose own `if` may be false is excused whatever skipped it.** The gate can't tell which part of a job's
+49. A planned job keeps its pass under `cigen/1/0/<job>/<hash>`, with no architecture, and its hash covers its runner's
+    labels, not the machine they land on. A label set that both x64 and arm64 machines serve reuses one architecture's
+    pass on the other: a self-hosted pool (`[self-hosted, linux]`), a `runner_platform` without an architecture
+    (`linux`), or a hosted label whose architecture changes (`macos-latest` moving from Intel to arm64). The plan
+    looks a pass up before the job has a runner, so the key can't name the architecture the job lands on. The fix is
+    to name the architecture in the labels or `runner_platform` (`linux-x64`). CircleCI hashes the `resource_class`,
+    so only a self-hosted resource class served by both architectures has the same problem there.
+50. **A job whose own `if` may be false is excused whatever skipped it.** The gate can't tell which part of a job's
     condition was false. A job with an `if` of its own that may be false (a main-only deploy) passes the gate when it
     skips, even when a generated part of its condition went wrong and skipped it on a run where its own `if` was true.
     So are the jobs that skip after it. A fix could evaluate the job's own `if` again in the gate, through an

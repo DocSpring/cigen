@@ -10,8 +10,9 @@ use clap::Args;
 
 #[derive(Debug, Args)]
 pub struct GateCheckArgs {
-    /// A job the gate covers: `<name>=<rule>[:<need>,…]`, where the rule is `if`, `plan` or
-    /// `never` and the needs are the jobs it needs among those the gate covers. The n-th (from 0)
+    /// A job the gate covers: `<name>=<rule>[*|!][:<need>,…]`, where the rule is `if`, `plan` or
+    /// `never`, `*` means any skipped need explains its skip and `!` only a failed one, and the
+    /// needs are the jobs it needs among those the gate covers. The n-th (from 0)
     /// reads its result from `CIGEN_GATE_RESULT_<n>` and its plan from `CIGEN_GATE_PLAN_<n>`.
     /// Repeat it for every job
     #[arg(long = "job", value_name = "NAME=RULE")]

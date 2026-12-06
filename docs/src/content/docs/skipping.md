@@ -23,7 +23,7 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
    `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. An entry already there counts, even on a
    line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step.
-2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<job>-<hash>`. Only an exact match
+2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>`. Only an exact match
    counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
@@ -55,7 +55,7 @@ The generated steps look like this (trimmed):
   uses: actions/cache/restore@v4
   with:
     path: .cigen/skip-cache/test
-    key: job-skip-${{ runner.os }}-test-${{ steps.compute_hash.outputs.job_hash }}
+    key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
 - name: Skip job (cached)
   if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
   run: echo 'Job cache hit; skipping remaining steps.' && exit 0
@@ -207,23 +207,26 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   yourself is kept as you wrote it. cigen never adds the trigger itself.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow and the planner.
   It fails when any job failed or was cancelled, and when one was skipped for no reason a skip may have. A job may skip
-  when the plan skipped it, when its own `if` may be false, or when a job it needs skipped for such an `if` in that
-  run (its own, or one further up): on a pull request, a deploy that runs only on main skips, and so do the jobs after
-  it, but on main, where the deploy runs, the jobs after it must run too. An `if` of status functions only that's
-  true while every job it needs passes (`always()`, `!cancelled()`, `success()`, `success() || failure()`) explains
-  no skip. One that's still true when a job it needs skipped (`always()`, `!cancelled()`, `!failure()`) runs whatever
-  its needs did, so no need's skip explains its own either. A job skipped because a job it needs failed fails the gate through that need. Any other skip, of a
-  job whose plan was `run` or of a job the planner leaves out, means a condition went wrong and the job never ran, so
-  the gate fails and names it. The planner failing or timing out never fails the gate: with no plan, every job runs,
-  and the gate judges them. The check is `cigen gate-check`, so the gate puts cigen on its runner (from the
-  [install job](#installing-cigen-on-the-runner)'s artifact, or the release); if that fails, the gate fails and says
-  so, even when the runner already has another cigen on its `PATH`. When a run is cancelled, GitHub cancels every
-  job that hadn't started yet (unless
-  its `if` has `always()` or `cancelled()`) rather than skipping it, so a cancelled run never shows a green gate. It's
-  never skipped itself. It also records the pass of each planned job that passed, under the hash that job computed, on
-  the same triggers that record in the per-job flow. A planned job passed when its last step, `Mark the job passed`
-  (`if: success()`), ran: a job with `continue-on-error: true` that fails reports `success` to the jobs that need it,
-  so the gate can't tell from its result, and its failure is never recorded as a pass.
+  when the plan skipped it, when its own `if` may be false, or when a job it needs skipped for such an `if` in that run
+  (its own, or one further up): on a pull request, a deploy that runs only on main skips, and so do the jobs after it,
+  but on main, where the deploy runs, the jobs after it must run too. An `if` of status functions only that's true while
+  every job it needs passes (`always()`, `!cancelled()`, `success()`, `success() || failure()`) explains no skip. One
+  that's still true when a job it needs skipped (`always()`, `!cancelled()`, `!failure()`) runs whatever its needs did,
+  so no need's skip explains its own either. A job that keeps its own `if` (one that calls `failure()`, `always()` or
+  `cancelled()`) and skips with its needs, such as a test report's `success() || failure()`, may skip after a job the
+  plan skipped. The gate reads a status function only on its own, joined by `!`, `&&` and `||`: one it can't see into,
+  such as `failure() == false`, is a config error. A job skipped because a job it needs failed fails the gate through
+  that need. Any other skip, of a job whose plan was `run` or of a job the planner leaves out, means a condition went
+  wrong and the job never ran, so the gate fails and names it. The planner failing or timing out never fails the gate:
+  with no plan, every job runs, and the gate judges them. The check is `cigen gate-check`, so the gate puts cigen on its
+  runner (from the [install job](#installing-cigen-on-the-runner)'s artifact, or the release); if that fails, the gate
+  fails and says so, even when the runner already has another cigen on its `PATH`. When a run is cancelled, GitHub
+  cancels every job that hadn't started yet (unless its `if` has `always()` or `cancelled()`) rather than skipping it,
+  so a cancelled run never shows a green gate. It's never skipped itself. It also records the pass of each planned job
+  that passed, under the hash that job computed, on the same triggers that record in the per-job flow. A planned job
+  passed when its last step, `Mark the job passed` (`if: success()`), ran: a job with `continue-on-error: true` that
+  fails reports `success` to the jobs that need it, so the gate can't tell from its result, and its failure is never
+  recorded as a pass.
 
 Each instance of a cigen [`matrix:` job](/docs/jobs/#matrix) is planned on its own, with its entry in its hash, as its
 own hash step has it.
@@ -738,7 +741,9 @@ job it needs, directly or through other jobs, that checks its own pass in the jo
 Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
 ```
 
-It's a warning, not an error: a job can download an artifact it doesn't depend on.
+It's a warning, not an error: a job can download an artifact it doesn't depend on. Under the planner, the gate never
+records the pass of a planned job that downloads from such a job: with a `continue-on-error` download it could have
+passed on nothing, so it does its work on every push until the planner plans the job it downloads from.
 
 ## Jobs that need a job without inputs
 

@@ -176,17 +176,28 @@ fn rules_round_trip_through_their_names() {
     }
     assert!("maybe".parse::<SkipRule>().is_err());
     assert!("any".parse::<SkipRule>().is_err());
-    for text in ["never", "if:build", "plan:a,b"] {
+    for text in [
+        "never",
+        "if:build",
+        "plan:a,b",
+        "never*:a",
+        "plan!:a,b",
+        "if!",
+    ] {
         assert_eq!(text.parse::<JobRule>().unwrap().to_string(), text);
     }
     assert!("sometimes:a".parse::<JobRule>().is_err());
+    assert!("never?:a".parse::<JobRule>().is_err());
 }
 
-/// A job whose own `if` is still true when a need skipped (`always()`, `!cancelled()`,
-/// `!failure()`) runs whatever its needs did: no need's skip explains its own, so its rule lists
-/// none. One that's false then (`success()`, `success() || failure()`) skips with its needs.
+/// How a job's own `if` treats its needs' skips decides its rule. One still true when a need
+/// skipped (`always()`, `!cancelled()`, `!failure()`) runs whatever its needs did: only a failed
+/// need explains its skip (`!`). One that's false then skips with its needs: a job the planner
+/// gives need clauses (`success()`, `true`) skips only for a need's `if` or failure; one that
+/// keeps its own `if` (it calls `failure()`, `always()` or `cancelled()`) skips for any skipped
+/// need, one its plan skipped too (`*`).
 #[test]
-fn a_job_that_runs_past_a_skipped_need_lists_no_needs() {
+fn a_jobs_rule_says_which_of_its_needs_skips_explain_its_own() {
     let rule = |condition: &str| {
         let jobs = [
             job("deploy", &[], Some("github.ref == ''refs/heads/main''")),
@@ -202,29 +213,78 @@ fn a_job_that_runs_past_a_skipped_need_lists_no_needs() {
         "!failure()",
         "${{ !cancelled() && !failure() }}",
         "always() || github.ref == ''refs/heads/main''",
-        "success() || !success()",
+        "always() || (a1 && a2 && a3 && a4 && a5 && a6 && a7 && a8 && a9 && a10 && a11 && a12 && a13)",
     ] {
-        assert_eq!(rule(condition), "never", "{condition}");
+        assert_eq!(rule(condition), "never!:deploy", "{condition}");
     }
+    // `failure()` in a string calls nothing: GitHub's implicit `success()` applies.
     for condition in [
         "success()",
-        "success() || failure()",
-        "always() && success()",
         "(success())",
         "true",
+        "true || github.ref == ''failure()''",
     ] {
         assert_eq!(rule(condition), "never:deploy", "{condition}");
+    }
+    for condition in [
+        "success() || failure()",
+        "always() && success()",
+        "!cancelled() && success()",
+    ] {
+        assert_eq!(rule(condition), "never*:deploy", "{condition}");
     }
     for condition in [
         "failure()",
         "cancelled()",
         "!cancelled() && github.ref == ''refs/heads/main''",
         "false",
-        "(always()",
-        "always() &&",
+        "a1 && a2 && a3 && a4 && a5 && a6 && a7 && a8 && a9 && a10 && a11 && a12 && a13",
+        "!(github.ref) == ''x''",
     ] {
         assert_eq!(rule(condition), "if:deploy", "{condition}");
     }
+}
+
+/// An `if` the gate can't judge is a config error, never a guess: a status function inside an
+/// operand it can't see into (`failure() == false`), or one it can't parse.
+#[test]
+fn an_if_the_gate_cant_judge_is_an_error() {
+    for condition in [
+        "failure() == false",
+        "contains(success(), ''x'')",
+        "(always()",
+        "always() &&",
+    ] {
+        let jobs = [job("cleanup", &[], Some(condition))];
+        let error = skip_rules(&jobs, &BTreeSet::new()).unwrap_err().to_string();
+        assert!(error.contains("cleanup"), "{condition}: {error}");
+    }
+}
+
+/// A job that keeps its own `if` skips with a need its plan skipped: `success()` is false then.
+/// Any other job runs after one (the planner's need clauses take a `skip` plan as a pass).
+#[test]
+fn a_need_the_plan_skipped_explains_only_a_job_that_keeps_its_own_if() {
+    let run = |rule: &str| {
+        judge(&[
+            outcome("lint", "plan", "skipped", "skip"),
+            outcome("report", rule, "skipped", ""),
+        ])
+    };
+    assert_eq!(run("never*:lint"), Vec::<String>::new());
+    assert_eq!(run("never:lint").len(), 1);
+    assert_eq!(run("never!:lint").len(), 1);
+}
+
+/// A job that runs past skipped needs skips behind a failed one (`!failure()`): explained, the
+/// gate fails through the failure alone.
+#[test]
+fn a_job_that_runs_past_skipped_needs_may_skip_behind_a_failure() {
+    let problems = judge(&[
+        outcome("lint", "plan", "failure", "run"),
+        outcome("report", "never!:lint", "skipped", ""),
+    ]);
+    assert_eq!(problems, ["`lint` failed"]);
 }
 
 /// The run the reviewer found: `deploy` skipped for its own `if`, and `cleanup` (`always()`)

@@ -102,7 +102,7 @@ fn an_in_job_job_checks_its_own_key_once_it_starts() {
     assert_eq!(plan["own"].verdict, Verdict::Runs);
     assert_eq!(
         plan["own"].key.as_deref(),
-        Some("job-skip-<runner.os>-own-hown")
+        Some("job-skip-<runner.os>-<runner.arch>-own-hown")
     );
     assert!(
         plan["own"].reason.starts_with("`skip: in_job`: it starts"),

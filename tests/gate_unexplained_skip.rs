@@ -339,3 +339,42 @@ fn a_job_that_runs_past_a_skipped_need_fails_the_gate_when_it_skips() {
     assert_eq!(report.job("report").result, Outcome::Skipped, "{report}");
     green(&report);
 }
+
+/// The test-report pattern: `report` needs `lint` and keeps its own `if`, which calls
+/// `failure()`, so GitHub's `success()` in it is false when the plan skipped `lint`, and `report`
+/// skips with it. That skip is explained: a README-only change keeps the gate green.
+#[test]
+fn a_job_that_keeps_its_own_if_may_skip_with_a_need_the_plan_skipped() {
+    for condition in [
+        "${{ success() || failure() }}",
+        "${{ !cancelled() && success() }}",
+    ] {
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+                 lint:\n        inputs: ['src/**']\n        steps:\n          \
+                 - run: {{ name: Lint, command: sh src/lint.sh }}\n      \
+                 report:\n        needs: [lint]\n        github:\n          if: \"{condition}\"\n        \
+                 steps:\n          - run: {{ name: Report, command: echo report }}\n"
+            ),
+        )
+        .write("src/lint.sh", "echo lint\n")
+        .generate();
+        let mut sim = simulator(&repo);
+        green(&run(&mut sim, &push(&repo.commit("initial"))));
+        let report = run(&mut sim, &push(&change(&repo, "README.md", "unrelated\n")));
+        assert_eq!(
+            report.job("lint").result,
+            Outcome::Skipped,
+            "{condition}\n{report}"
+        );
+        assert_eq!(
+            report.job("report").result,
+            Outcome::Skipped,
+            "{condition}\n{report}"
+        );
+        green(&report);
+    }
+}
