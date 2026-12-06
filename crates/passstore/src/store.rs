@@ -21,7 +21,7 @@
 use crate::http::{Request, Response};
 use crate::tokens::Tokens;
 use caller::Caller;
-pub use caller::Repository;
+pub use caller::{CircleciProject, Repository};
 
 mod caller;
 use serde_json::{Value, json};
@@ -84,6 +84,8 @@ pub struct State {
     default_branches: BTreeMap<Repository, String>,
     public: BTreeSet<u64>,
     trusted_refs: BTreeMap<Repository, BTreeSet<String>>,
+    /// CircleCI projects the store serves, by `project-id`: their organization and repository.
+    circleci_projects: BTreeMap<String, CircleciProject>,
     /// By repository, scope and key
     passes: BTreeMap<(Repository, Scope, String), Pass>,
     clock: u64,
@@ -93,6 +95,11 @@ impl State {
     pub fn set_default_branch(&mut self, repository_id: u64, branch: &str) {
         self.default_branches
             .insert(Repository::Github(repository_id), branch.to_string());
+    }
+
+    pub fn add_circleci_project(&mut self, project_id: &str, project: CircleciProject) {
+        self.circleci_projects
+            .insert(project_id.to_string(), project);
     }
 
     pub fn set_circleci_default_branch(&mut self, project_id: &str, branch: &str) {
@@ -140,8 +147,9 @@ impl State {
             Ok(claims) => claims,
             Err(refused) => return refused,
         };
-        let Some(caller) = self.caller(&claims) else {
-            return Response::error(403, "the token's `ref` isn't a ref");
+        let caller = match self.caller(&claims) {
+            Ok(caller) => caller,
+            Err(refused) => return refused,
         };
         let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
             return Response::error(400, "body isn't JSON");
@@ -204,8 +212,8 @@ impl State {
     }
 
     fn record(&mut self, caller: &Caller, body: &Value) -> Response {
-        if !caller.may_record {
-            return Response::error(403, "this event may not record passes");
+        if let Some(reason) = caller.refuse_record {
+            return Response::error(403, reason);
         }
         let (Some(key), Some(job)) = (body["key"].as_str(), body["job"].as_str()) else {
             return Response::error(400, "`key` and `job` are required");

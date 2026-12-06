@@ -299,16 +299,31 @@ a warning; a failed job has no marker and records nothing.
 
 **Only `main` writes trusted passes.**
 
-- **HTTP store (and `crates/passstore`):** the server verifies the token against CircleCI's issuer
-  (`https://oidc.circleci.com/org/<org-id>`) and scopes from its claims, never the body. `project-id` is the repository
-  identity. The scope is trusted only when `checkout-ref` and `config-ref` are both a trusted ref (`refs/heads/main` by
-  default) and the config came from the repository checked out; otherwise it's `ref:<checkout-ref>`. A lookup reads its
-  own scope, then trusted. The protocol is unchanged: the store learns a second issuer. Passes from CircleCI have no
-  `sha`.
+- **HTTP store (and `crates/passstore`):** the server serves a CircleCI project it was told about: its `project-id`,
+  its organization and its repository (`github.com/<org>/<repo>`). It verifies the token against that organization's
+  issuer (`https://oidc.circleci.com/org/<org-id>`; never the shared `--root-issuer`, and `org-id` must match) and
+  scopes from its claims, never the body. It refuses a token whose `checkout-source` or `config-source` isn't the
+  project's repository: CircleCI's docs say to check the repository claims, because a fork build gets a token when the
+  project passes secrets to forks, and a fork's `main` would otherwise pass for the project's, and its branches would
+  share the project's branches' scopes. The scope is trusted only when `checkout-ref` and `config-ref` are both a
+  trusted ref (`refs/heads/main` by default); otherwise it's `ref:<checkout-ref>`. A lookup reads its own scope, then
+  trusted. A job rerun with SSH (`ssh-rerun: true`) may look up but never record, since whoever reruns it can type
+  anything into it. The protocol is unchanged: the store learns a second issuer. Passes from CircleCI have no `sha`
+  (the token names no commit).
+- **Any pipeline on the trusted branch records trusted passes, whatever started it** (a push, a schedule, the API or a
+  manual run), unlike GitHub, where only a `push` does. On CircleCI the token can't tell them apart reliably (it names
+  no event), and what runs is the trusted branch's code under its own config either way. A trigger chooses only
+  pipeline parameters, and every `<< pipeline.* >>` value a job uses is in its hash, per value; a parameter a job
+  doesn't use can't change what it does. Triggering through the API takes a token with write access to the project.
+- **The client (step 2)** treats every refusal as a miss: a 401 or 403 (a fork build, a ref CircleCI reports as
+  `unknown`, an SSH rerun's record) costs a run, never a skip.
 - **S3 on AWS:** the gate trades the V3 token for write credentials with STS `AssumeRoleWithWebIdentity` for
   `pass_store: { s3: { circleci_write_role: <arn> } }`. The docs give the trust policy (`StringLike` on `sub` with
   `checkout-ref:refs/heads/main` and `config-ref:refs/heads/main`, the repository named in full) and the role's policy
-  (`s3:PutObject` under the prefix). On any other branch the exchange is refused and the gate records nothing.
+  (`s3:PutObject` under the prefix). On any other branch the exchange is refused and the gate records nothing. The
+  IAM OIDC provider is the organization's issuer, which pins the organization. AWS matches only `sub` and `aud`, so the
+  policy can't see `ssh-rerun`: with S3, someone who reruns a `main` job with SSH could write a trusted pass. The docs
+  will say so, and that the HTTP store refuses it.
 - **S3 elsewhere (R2, MinIO)** has no web-identity exchange, and a static write key would be readable by every branch,
   so on CircleCI cigen refuses `s3` without `circleci_write_role`, naming the AWS role or the HTTP store as the fix.
 - **S3 keys** are under `<prefix><project-id>/`. The setup job reads the project id from the token's claims when it has

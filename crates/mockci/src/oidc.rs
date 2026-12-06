@@ -7,7 +7,9 @@
 //! A CircleCI job gets its token from `circleci run oidc get --v3 --claims '{"aud":"<aud>"}'`
 //! (or `--aud <aud>`), which prints a V3 token whose claims (`CircleciOidcClaims`) say which
 //! project, refs and config the pipeline runs; only `aud` can be chosen. mockci models only
-//! `--v3`, not `$CIRCLE_OIDC_TOKEN*`, whose audience is the organization's id.
+//! `--v3`, not `$CIRCLE_OIDC_TOKEN*`, whose audience is the organization's id, nor
+//! `--root-issuer`. A real token stays valid for an hour; mockci's ends with its job, which is
+//! stricter.
 //!
 //! mockci doesn't issue tokens itself: a test plugs in a provider (`Simulator::oidc_provider`),
 //! such as the reference pass store's, which mints tokens it can verify later.
@@ -49,6 +51,9 @@ pub struct CircleciOidcClaims {
     pub config_ref: String,
     /// `oidc.circleci.com/job-id`
     pub job_id: String,
+    /// `oidc.circleci.com/ssh-rerun`: whether the job is a rerun with SSH, where whoever reruns it
+    /// can type anything. mockci has no SSH reruns, so its jobs' tokens say `false`.
+    pub ssh_rerun: bool,
 }
 
 impl CircleciOidcClaims {

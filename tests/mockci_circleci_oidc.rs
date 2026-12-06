@@ -38,7 +38,15 @@ workflows:
     jobs: [store]
 "#;
 
+/// What mockci's tokens name as the checkout and config source.
+fn source(repo: &FixtureRepo) -> String {
+    let name = repo.path().file_name().unwrap().to_string_lossy();
+    format!("github.com/mockci/{name}")
+}
+
+/// A simulator for `project`, which the store serves.
 fn simulator(repo: &FixtureRepo, store: &PassStore, project: &str) -> Simulator {
+    store.add_circleci_project(ORG, project, &source(repo));
     let mut sim = Simulator::new(repo.path()).unwrap();
     sim.circleci_ids(ORG, project)
         .oidc_provider(store.oidc())
@@ -46,6 +54,7 @@ fn simulator(repo: &FixtureRepo, store: &PassStore, project: &str) -> Simulator 
     sim
 }
 
+/// A store whose `PROJECT` trusts `main` (`simulator` adds the project).
 fn store() -> PassStore {
     let store = PassStore::start().unwrap();
     store.set_circleci_default_branch(PROJECT, "main");
@@ -224,4 +233,31 @@ workflows:
         "the default audience is the organization's id, not cigen: {log}"
     );
     assert!(log.contains(" aud=200"), "{log}");
+}
+
+#[test]
+fn a_jobs_environment_cant_change_its_tokens_claims() {
+    let store = store();
+    let config = CONFIG.replace(
+        "    docker: [{ image: cimg/base:current }]\n",
+        "    docker: [{ image: cimg/base:current }]\n    environment:\n      CIRCLE_PROJECT_REPONAME: elsewhere\n      CIRCLE_PROJECT_USERNAME: someone\n",
+    );
+    let (repo, sha) = repo_with(&config);
+    let mut sim = simulator(&repo, &store, PROJECT);
+    let log = store_log(&run(&mut sim, "main", &sha));
+    assert!(log.contains("record=201"), "{log}");
+    assert_eq!(store.passes()[0].scope, Scope::Trusted);
+}
+
+#[test]
+fn a_store_that_doesnt_serve_the_project_refuses_its_tokens() {
+    let store = store();
+    let (repo, sha) = repo_with(CONFIG);
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    sim.circleci_ids(ORG, PROJECT)
+        .oidc_provider(store.oidc())
+        .runner_env("STORE", store.url());
+    let log = store_log(&run(&mut sim, "main", &sha));
+    assert!(log.contains("record=403"), "{log}");
+    assert!(store.passes().is_empty());
 }

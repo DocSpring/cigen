@@ -97,11 +97,9 @@ impl<'a> JobRun<'a> {
         let sim: &'a Simulator = self.sim;
         let grant = match (&sim.oidc, sim.is_fork_run(self.event)) {
             (Some(provider), false) => {
-                let repo_name = self
-                    .env
-                    .get("CIRCLE_PROJECT_REPONAME")
-                    .map_or("repo", String::as_str);
-                let claims = super::cli::claims(sim, self.event, repo_name, self.job_row);
+                // From the simulator, never the job's environment, which its config can set.
+                let claims =
+                    super::cli::claims(sim, self.event, &sim.circleci_repo_name(), self.job_row);
                 provider
                     .grant_circleci(&claims)
                     .map(|grant| (provider.as_ref(), grant))

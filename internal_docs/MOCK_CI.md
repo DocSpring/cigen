@@ -178,10 +178,12 @@ what GitHub would do with it.
   `OverQuota` (records get 429), `NotRecorded` (records get `{"recorded": false}`) or `AcceptAll` (every record gets 201 unchecked, so only the client can refuse one); the token endpoint keeps working, except in `OidcDown` (it answers 500). `token_requests` and `record_requests` count what clients sent.
   A lookup without a token, as a fork's job sends, names its `repository_id` in the body: once `set_public` lists that
   repository, it gets the repository's trusted passes and nothing else; otherwise, and for any tokenless record, a 401.
-  It knows CircleCI's V3 tokens too (`grant_circleci`, below): their passes belong to the project (`Repository::Circleci`
-  with its `project-id`, never a GitHub repository's), are trusted only when the checkout and the config both come from
-  the default branch `set_circleci_default_branch` names, from the same repository, and have no `sha` (the token names
-  no commit). Any CircleCI job may record, into its own scope.
+  It knows CircleCI's V3 tokens too (`grant_circleci`, below), for the projects `add_circleci_project` names with their
+  organization and repository: it refuses a token of another project, another organization, or whose checkout or
+  config comes from another repository (a fork build). Their passes belong to the project (`Repository::Circleci` with
+  its `project-id`, never a GitHub repository's), are trusted only when the checkout and the config both come from the
+  default branch `set_circleci_default_branch` names, and have no `sha` (the token names no commit). Any CircleCI job
+  may record, into its own scope, except one rerun with SSH (`ssh_rerun`).
   A malformed `Authorization` header is refused, never read as no token.
 - **Repository variables:** `Simulator::var` sets a `vars.<name>`, read by expressions in `if:`, steps and a job's
   `runs-on`. A `runs-on` expression is evaluated with `github`, `vars` and an empty `inputs` before the job picks
@@ -270,8 +272,9 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   `circleci run oidc get --v3` with `--claims '{"aud": "…"}'` or `--aud` (a V3 token from the `Simulator::oidc_provider`
   for the job's `CircleciOidcClaims`: the organization and project from `Simulator::circleci_ids`, and
   `refs/heads/<branch>` as both the checkout and the config ref; without a chosen audience, the organization's id; it
-  refuses other claims, `--v1` and `--v2`, and both flags together; the token ends with the job; not
-  `$CIRCLE_OIDC_TOKEN*`), fork builds (`Simulator::fork_pull_requests`: a pull request's jobs get
+  refuses other claims, `--v1`, `--v2`, `--root-issuer`, and both flags together; the token ends with the job, where
+  CircleCI's lasts an hour; the claims come from the simulator, never the job's environment; `ssh-rerun` is always
+  false; not `$CIRCLE_OIDC_TOKEN*`), fork builds (`Simulator::fork_pull_requests`: a pull request's jobs get
   `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME`, no project variables from `secret`, and no token, as when a project
   doesn't pass secrets to forks),
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,

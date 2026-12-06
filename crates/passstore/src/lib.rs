@@ -19,7 +19,10 @@ mod store;
 mod tokens;
 
 pub use http::{MAX_HEAD, REQUEST_DEADLINE};
-pub use store::{AUDIENCE, MAX_LOOKUP_KEYS, Pass, RECORDING_EVENTS, Repository, Scope, valid_key};
+pub use store::{
+    AUDIENCE, CircleciProject, MAX_LOOKUP_KEYS, Pass, RECORDING_EVENTS, Repository, Scope,
+    valid_key,
+};
 
 use anyhow::Result;
 use cigen_mockci::{CircleciOidcClaims, OidcClaims, OidcGrant, OidcProvider};
@@ -144,6 +147,17 @@ impl PassStore {
     /// Trusts pushes to `git_ref` too, as an account's trusted refs (release branches).
     pub fn trust_ref(&self, repository_id: u64, git_ref: &str) {
         self.state().trust_ref(repository_id, git_ref);
+    }
+
+    /// Serves a CircleCI project: tokens of its `project-id` must come from `org_id`'s issuer and
+    /// build `repository` (`github.com/<org>/<repo>`, its `checkout-source` and
+    /// `config-source`). The store refuses every other CircleCI token, a fork build's included.
+    pub fn add_circleci_project(&self, org_id: &str, project_id: &str, repository: &str) {
+        let project = CircleciProject {
+            org_id: org_id.to_string(),
+            repository: repository.to_string(),
+        };
+        self.state().add_circleci_project(project_id, project);
     }
 
     /// The branch whose pipelines a CircleCI project trusts: a job whose checkout and config both

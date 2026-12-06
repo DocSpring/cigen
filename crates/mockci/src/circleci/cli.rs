@@ -36,6 +36,7 @@ if [ "$1 $2 $3" = "run oidc get" ]; then
           [ -n "$aud" ] || { echo "circleci run oidc get: only the aud claim is customizable" >&2; exit 1; }
         fi
         shift ;;
+      --root-issuer) echo "mockci models only the organization's issuer, not --root-issuer" >&2; exit 1 ;;
       *) echo "circleci run oidc get: unknown flag $1" >&2; exit 1 ;;
     esac
     shift
@@ -100,5 +101,6 @@ pub fn claims(sim: &Simulator, event: &Event, repo_name: &str, job_row: i64) -> 
         config_source: source,
         config_ref: git_ref,
         job_id: format!("mockci-job-{job_row}"),
+        ssh_rerun: false,
     }
 }
