@@ -231,7 +231,10 @@ GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and c
 from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
-never starts leaves its outputs empty, and every job runs, while the gate still checks them. (A planner that times out
+never starts leaves its outputs empty, and every job runs, while the gate still checks them. The gate then warns that
+skipping was off for the run, with a `::warning::` annotation and a note in the run's summary, so a broken planner
+doesn't go unnoticed; the warning never fails the check, which still judges the jobs alone. On CircleCI, a `cigen plan`
+that fails in the setup job continues with every job and prints a warning there. (A planner that times out
 ends `cancelled`, which makes GitHub mark the whole run failed, though the gate passes once every job has.) A run cancelled while the
 planner runs is cancelled whole, and the gate fails.
 
