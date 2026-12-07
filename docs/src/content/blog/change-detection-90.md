@@ -1,7 +1,7 @@
 ---
 title: We read the CI of 90 large open-source projects. 31 built their own change detection
 description:
-  Of 90 large open-source projects we looked at, 65 skip some CI by rules they keep by hand, and 31 built their own job
+  Of 90 large open-source projects we looked at, 66 skip some CI by rules they keep by hand, and 31 built their own job
   or step to work out what changed. What those rules look like, where they drift from the jobs they guard, and why a
   filter can't tell you what it misses.
 published: 2026-12-07
@@ -12,7 +12,7 @@ Most CI configs start simple: every job runs on every push. As a project grows, 
 for which jobs a change needs. We wanted to know how common that is in large projects, so we read the GitHub Actions
 workflows of 90 of them.
 
-**65 of the 90 skip some CI by rules they keep by hand, 53 of them on test, build or lint work. 31 built their own gate:
+**66 of the 90 skip some CI by rules they keep by hand, 54 of them on test, build or lint work. 31 built their own gate:
 a job or step that works out what changed, which later jobs or steps read in an `if:`. 21 run every CI workflow on every
 push, and 2 run their CI outside GitHub Actions.**
 
@@ -25,8 +25,8 @@ push, and 2 run their CI outside GitHub Actions.**
 | Nothing: every CI workflow runs on every push                                                                                                                                    |       21 |
 | CI outside GitHub Actions                                                                                                                                                        |        2 |
 
-medusa, counted under build tool, also keeps a hand-written `paths:` list on one pull-request workflow; count it and 66
-keep rules by hand.
+medusa counts as a build tool in the table, and its hand-written `paths:` lists on two pull-request workflows count it
+among the 66.
 
 13 of the 31 gates control ten or more jobs (a job counts when its `if:`, or one of its steps', reads the gate's
 output): surrealdb (46), twenty (42), immich (26), Ghost (24), strapi (20), uv (20), rspack (19), cal.com (17), biome
@@ -83,9 +83,9 @@ The unit project the job runs includes `tools/**/*.spec.ts`
 ([vitest.config.ts](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/vitest.config.ts#L72-L82)).
 
 So a change to the release tooling and its own spec files doesn't run those specs. Of the 408 non-merge commits from 8
-October (US Pacific time) to 6 December, 5 changed `tools/**` and nothing either filter lists, and 3 of those changed a
-spec file. On [3c1dad0](https://github.com/payloadcms/payload/commit/3c1dad0d66a3dc3711ea7abeb42014d04170e3ea) (30
-November, the release-notes generator and its spec) and
+October to 6 December, 5 changed `tools/**` and nothing either filter lists, and 3 of those changed a spec file. On
+[3c1dad0](https://github.com/payloadcms/payload/commit/3c1dad0d66a3dc3711ea7abeb42014d04170e3ea) (30 November, the
+release-notes generator and its spec) and
 [103939e](https://github.com/payloadcms/payload/commit/103939e09175baf761c3cdcf67935e361e9907fb) (20 October, the
 version-bump code and its spec), the check runs show `changes` passing and `tests-unit` skipped
 ([the skipped job on 3c1dad0](https://github.com/payloadcms/payload/actions/runs/46511556903/job/142176046686)).
