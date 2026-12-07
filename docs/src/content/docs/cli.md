@@ -313,7 +313,8 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--rust-channels <json>`             | The manifests a planner resolved the job's floating Rust channels to, as channel → sha256 (`{"stable": "3f…"}`); also read from `CIGEN_RUST_CHANNELS`. The job hashes those without fetching them. A channel it doesn't name, or a value that isn't 64 hex digits, the job resolves itself, with a warning.                                                                                                                                                                                                                                |
 | `--toolchains <file>`                | Write the sha256 each of the job's own floating Rust channels hashed to this JSON file, with the job's hash, for `cigen check-toolchains` to check before the job records its pass.                                                                                                                                                                                                                                                                                                                                                        |
 
-Patterns that match no files hash to the word `empty`.
+Patterns that match no files hash to the word `empty`, unless one matches files in another case that the other
+patterns don't match, which is an error naming git's spelling (see [inputs](/docs/inputs/)).
 
 A CircleCI pipeline value (`<< pipeline.parameters.suite >>`) is filled in when CircleCI compiles the config, so a job
 that uses one runs differently with each value while its files stay the same. `--pipeline-value` and
