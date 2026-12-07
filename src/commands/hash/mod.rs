@@ -245,7 +245,7 @@ pub fn job_hash(
 
 fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
-        .map(|path| HashCache::load(&resolve_path(base_dir, path)))
+        .map(|path| HashCache::load(&resolve_path(base_dir, path), base_dir))
         .transpose()?;
     Ok(FileHasher::new(cache))
 }

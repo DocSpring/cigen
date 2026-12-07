@@ -17,7 +17,9 @@ what GitHub would do with it.
   of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Its `actions/checkout` clones
   with `core.autocrlf=true`, as GitHub's Windows images set it, so text files have CRLF unless `.gitattributes` says
   otherwise. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with
-  `CARGO_HOME` and `RUSTUP_HOME` still pointing at the host's Rust toolchain.
+  `CARGO_HOME` and `RUSTUP_HOME` still pointing at the host's Rust toolchain. `Simulator::shared_home()` gives every
+  GitHub job of every run one home instead, as a self-hosted runner's persists, and returns it so a test can leave
+  something there first. `runner.temp` is the job's `RUNNER_TEMP`.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
@@ -134,7 +136,8 @@ what GitHub would do with it.
   or to the job's `HOME` when they start with `~/`. Symlinks are cached as symlinks, and a restore never writes through
   a symlink to outside the workspace or `HOME`. A save when none of its paths exists saves nothing and logs the
   action's warning ("Path Validation Error: … hence no cache is being saved"). `actions/cache/restore` and
-  `actions/cache/save` work too.
+  `actions/cache/save` work too. A restore that finds an entry it can't write (a home where `.cache` is a file) warns
+  "Failed to restore", reports a miss and succeeds, as GitHub's action does.
   `lookup-only: true` sets the same outputs (`cache-hit` and `cache-matched-key` on a match, nothing on a miss, as the
   action's source does) and downloads nothing; it's recorded as a `lookup` event and, like a restore, counts as a use
   for eviction (GitHub doesn't document whether it does).
@@ -142,7 +145,8 @@ what GitHub would do with it.
   left out unless `include-hidden-files: true`, symlinks followed and broken ones left out, as its search does) and
   `actions/download-artifact` by name, within a run. Each attempt of a run can upload a name once, and a download takes
   the latest attempt that uploaded it. An empty name downloads every artifact of the run, each into a folder of its own
-  under `path`, and passes when there are none, as GitHub's does.
+  under `path`, and passes when there are none, as GitHub's does. `path` may be in the job's workspace, its
+  `RUNNER_TEMP` or its home.
 - **Attempts and re-runs:** `Simulator::rerun_all(&run)` and `Simulator::rerun_failed(&run)` make the next attempt of a
   run, as the run page's buttons do: the same event, commit and ref, with `github.run_attempt` and `GITHUB_RUN_ATTEMPT`
   one higher. "Re-run failed jobs" runs the failed jobs and every job that depends on them; the others keep their
@@ -229,6 +233,37 @@ rules.`, and the environment's secrets never reach it. That's `deployment: false
   it. Every job that installs cigen unpacks a release there (about 190 MB for a debug build), so keeping them until the
   simulator dropped took a skip test past 8 GB of `/tmp`. `MOCKCI_KEEP=1` keeps them too.
 
+- **GitHub's own matrix** (`strategy.matrix`, `crates/mockci/src/matrix.rs` and `attempt/matrix_job.rs`): each entry
+  runs as a job of its own, named as GitHub names it (`tests (a)`, `tests (linux, 20)`; `JobReport::entries`,
+  `JobReport::entry`), with its values in the `matrix` context of its steps, `env`, `outputs` and `runs-on`. The
+  entries come from the axes, less what `exclude` matches, then each `include` added to every entry whose original
+  values it matches, or appended on its own, as GitHub documents; or from an expression, such as
+  `${{ fromJson(needs.gen.outputs.matrix) }}`. What follows was checked in the private probe repository
+  cigen-dev/matrix-skip-probe:
+  - The job's `if` is decided before its `strategy`, so a job that skips never has its matrix read, even when
+    `fromJson` of a skipped job's empty output would fail
+    ([run](https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47848620621)).
+  - A matrix that can't be evaluated, or has no entries, gets the job no entries: dependents see `failure`, and the
+    run fails ([run](https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47848620773),
+    [run](https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47849113038)). The report's `error` says
+    "strategy could not be evaluated", in mockci's own words: GitHub's message isn't in its API.
+  - Under `fail-fast` (the default), a failed entry cancels the others still running
+    ([run](https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47849113096)). mockci runs entries one at a time
+    in order, so those before the failure finish and those after it are cancelled without starting; `max-parallel`
+    changes nothing.
+  - The job's result is `failure` when an entry failed, `cancelled` when the run was, otherwise `success`. Its outputs
+    are the entries', merged. On GitHub, which entry's value wins depends on timing (in the run above, a cancelled
+    entry's value won over a later one), so mockci takes the later entry in run order and a test mustn't depend on it.
+    An empty value doesn't overwrite another entry's
+    ([run](https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47868417683)).
+  - In that run, the `strategy` context holds `job-index`, `job-total`, `fail-fast` and `max-parallel`.
+    `max-parallel` is the number written, or every entry when it isn't set. A job without a matrix sees
+    `0`/`1`/`true`/`1`. Entry names show a number whole (`20`) and an object by its values (`{ x: 1 }` as `1`; only a
+    one-key object was probed). mockci follows all of this.
+  - In that run, an entry that failed under `continue-on-error` cancelled nothing, and its dependents saw the job as
+    `success`. mockci gives the same result for `continue-on-error: true`: each failing entry succeeds, as a single job
+    with it does. The expression form is refused (Strictness).
+
 ## Strictness
 
 mockci fails instead of guessing, so a test can't pass because something was silently ignored:
@@ -249,8 +284,14 @@ mockci fails instead of guessing, so a test can't pass because something was sil
   commit) other than a composite one whose steps are `run` steps with `shell:` (and `name`, `env`) or other local
   actions: inputs, `if:` and expressions other than `${{ github.action_path }}` are refused
   (`crates/mockci/src/local_action.rs`);
-- running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, a negated
-  pattern in `branches-ignore` and glob cache paths, which it doesn't model yet.
+- a `strategy` key other than `matrix`, `fail-fast` and `max-parallel`, and "re-run failed jobs" when a matrix job
+  failed (GitHub re-runs only its failed entries);
+- in a matrix, an `exclude` key that isn't an axis, or more than 256 entries, both of which GitHub fails;
+- a job's `if` that reads a context other than `github`, `needs`, `vars` and `inputs` (`matrix`, `strategy`, `env`),
+  which GitHub's contexts table doesn't allow there;
+- an expression in a job's `continue-on-error`, such as the docs' `${{ matrix.experimental }}` that lets some entries
+  of a matrix fail: mockci takes only `true` or `false` there;
+- `paths` trigger filters, a negated pattern in `branches-ignore` and glob cache paths, which it doesn't model yet.
 
 ## CircleCI mode
 
@@ -387,7 +428,7 @@ put back, four of the scenarios fail.
 
 A step saving to the cache other than through `actions/cache` (so mockci can't show the cache poisoning STATUS known
 problem 37 describes); `refs/pull/*` refs and `actions/checkout`'s `repository` input; `head.repo.full_name` and
-`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, a `runs-on` list
+`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrix entries running at the same time, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, a `runs-on` list
 (`[self-hosted, windows]` is an error), cache size limits, concurrency groups (mockci runs one run at a time; a `cancel-in-progress` is `cancel_during` on
 the run it cancels), reusable workflows, and
 running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, a project that passes secrets to fork builds,
