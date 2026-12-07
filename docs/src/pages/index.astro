@@ -8,9 +8,9 @@ import { HOME, softwareApplication, webSite } from '../lib/seo';
 import {
   cigenVersion,
   errorExample,
-  hashParts,
   modulesAfter,
   modulesBefore,
+  ownCi,
   run,
   setupPrompt,
 } from '../lib/home';
@@ -33,14 +33,14 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       <a class="chip" href={href('/docs/roadmap/')}>
         <span class="chip__dot" aria-hidden="true"></span>v{cigenVersion} · being rebuilt in the open
       </a>
-      <h1>CI that skips what already passed.</h1>
+      <h1>Fast CI for complex projects, from a small config.</h1>
       <p class="hero__lede">
-        cigen compiles one strict config into GitHub Actions and CircleCI. It hashes everything each job depends on, and a
-        job whose hash already passed doesn't run again.
+        Write your jobs once, with modules for the toolchains, caches and services every job repeats. cigen generates
+        the GitHub Actions or CircleCI config, and a job whose inputs already passed doesn't run again.
       </p>
       <div class="hero__actions">
         <a class="btn btn--primary" href={href('/docs/quick-start/')}>Read the quick start</a>
-        <a class="btn btn--quiet" href={href('/docs/skipping/')}>How skipping works</a>
+        <a class="btn btn--quiet" href={href('/docs/modules/')}>See the modules</a>
       </div>
       <p class="label hero__prompt-label" id="setup-prompt-label">Paste this into your coding agent</p>
       <div class="cmd hero__cmd hero__prompt" aria-labelledby="setup-prompt-label">
@@ -49,6 +49,114 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       </div>
     </div>
 
+    <figure class="runlog" aria-labelledby="ownci-caption">
+      <div class="runlog__head">
+        <span class="label">cigen's own CI</span>
+        <span class="runlog__change"><code>.cigen/</code> in, native workflows out</span>
+      </div>
+      <ol class="runlog__jobs">
+        <li class="runlog__job is-written">
+          <span class="runlog__mark" aria-hidden="true" />
+          <code class="runlog__id">.cigen/</code>
+          <span class="runlog__status">written</span>
+          <span class="runlog__why">{ownCi.written.toLocaleString("en-US")} lines</span>
+        </li>
+        {
+          ownCi.generated.map((entry) => (
+            <li class="runlog__job is-generated">
+              <span class="runlog__mark" aria-hidden="true" />
+              <code class="runlog__id">{entry.file}</code>
+              <span class="runlog__status">generated</span>
+              <span class="runlog__why">{entry.lines.toLocaleString("en-US")} lines</span>
+            </li>
+          ))
+        }
+      </ol>
+      <figcaption id="ownci-caption" class="runlog__foot">
+        {ownCi.written.toLocaleString("en-US")} lines of config generate {ownCi.total.toLocaleString("en-US")} lines of workflows and scripts, counted from this
+        repository when the page was built, without blank lines or comments.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section class="band" aria-labelledby="how-title">
+    <div class="wrap">
+      <h2 id="how-title" class="band__title">What cigen does for every project</h2>
+      <ol class="stages">
+        <li class="stage">
+          <p class="stage__num">01</p>
+          <h3>Less config</h3>
+          <p>
+            A <code>cigen.yml</code>, or the same document split into files under <code>.cigen/</code>.
+            <code>cigen generate</code> writes plain GitHub Actions and CircleCI files that you commit, the same bytes
+            every time.
+          </p>
+          <div class="stage__art"><Code code={homeConfig.trim()} lang="yaml" theme={theme} /></div>
+        </li>
+        <li class="stage">
+          <p class="stage__num">02</p>
+          <h3>Fast by default</h3>
+          <p>
+            Modules install toolchains and cache dependencies under the right keys. Coming next: the smallest checkout
+            each job needs, and on self-hosted runners, a local clone that fetches only the missing commits.
+          </p>
+          <pre class="stage__term"><span class="t-dim">$</span> cigen generate
+<span class="t-ok">✓</span> .github/workflows/ci.yml</pre>
+        </li>
+        <li class="stage">
+          <p class="stage__num">03</p>
+          <h3>Skip what already passed</h3>
+          <p>
+            cigen hashes everything a job depends on, and a job whose hash already passed doesn't run. With the planner,
+            it never starts a runner.
+          </p>
+          <pre class="stage__term"><span class="t-dim">pass found</span> test@3f2a9e…
+<span class="t-skip">↷</span> test skipped</pre>
+        </li>
+        <li class="stage">
+          <p class="chip chip--soon stage__chip"><span class="chip__dot" aria-hidden="true"></span>Coming</p>
+          <h3>Find what your CI is missing</h3>
+          <p>
+            <code>cigen analyze</code> will read any repository's CI, with cigen or without, and list the optimisations
+            it has and the ones it lacks, each with instructions to paste to your coding agent. Its rules are files in
+            the repository, so anyone can add one.
+          </p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="modules wrap" aria-labelledby="modules-title">
+    <div class="modules__head">
+      <p class="chip chip--soon"><span class="chip__dot" aria-hidden="true"></span>Built · rust, node, Playwright, services, ruby and kache</p>
+      <h2 id="modules-title">Modules replace the setup you paste into every job</h2>
+      <p>
+        Toolchains, dependency caches and services, pinned and tested once. Each module also adds the
+        inputs it knows about, so a Rust module brings <code>rust-toolchain.toml</code> and <code>Cargo.lock</code> with it.
+      </p>
+    </div>
+    <div class="compare">
+      <figure>
+        <figcaption class="label">Pasted today</figcaption>
+        <Code code={modulesBefore} lang="yaml" theme={theme} />
+      </figure>
+      <figure>
+        <figcaption class="label">With modules</figcaption>
+        <Code code={modulesAfter} lang="yaml" theme={theme} />
+      </figure>
+    </div>
+  </section>
+
+  <section class="split wrap" aria-labelledby="skip-title">
+    <div class="split__copy">
+      <h2 id="skip-title">Skip work that already passed</h2>
+      <p>
+        Most pushes touch a few files. cigen hashes each job's inputs, plus the lockfiles, toolchain pins, scripts and
+        commands it finds for itself, and a job whose hash already passed reports success without running. A missed
+        input would turn a real failure into a green check, so every rule includes too much rather than too little.
+      </p>
+      <a class="more" href={href('/docs/inputs/#derived-inputs')}>Every derived input →</a>
+    </div>
     <figure class="runlog" aria-labelledby="runlog-caption">
       <div class="runlog__head">
         <span class="label">Second push</span>
@@ -72,84 +180,6 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
     </figure>
   </section>
 
-  <section class="band" aria-labelledby="how-title">
-    <div class="wrap">
-      <h2 id="how-title" class="band__title">From one config to skipped jobs</h2>
-      <ol class="stages">
-        <li class="stage">
-          <p class="stage__num">01</p>
-          <h3>Write one config</h3>
-          <p>
-            A <code>cigen.yml</code>, or the same document split into files under <code>.cigen/</code>. Each job lists the
-            files its result depends on.
-          </p>
-          <div class="stage__art"><Code code={homeConfig.trim()} lang="yaml" theme={theme} /></div>
-        </li>
-        <li class="stage">
-          <p class="stage__num">02</p>
-          <h3>Generate native config</h3>
-          <p>
-            <code>cigen generate</code> writes plain GitHub Actions and CircleCI files that you commit. The same config always
-            gives the same bytes.
-          </p>
-          <pre class="stage__term"><span class="t-dim">$</span> cigen generate
-<span class="t-ok">✓</span> .github/workflows/ci.yml</pre>
-        </li>
-        <li class="stage">
-          <p class="stage__num">03</p>
-          <h3>Hash what each job depends on</h3>
-          <p>
-            In CI, <code>cigen hash</code> covers the job's inputs, its own definition, and the lockfiles, toolchain pins and
-            scripts it finds for itself.
-          </p>
-          <pre class="stage__term"><span class="t-dim">$</span> cigen hash --job test
-3f2a9e07c41b…</pre>
-        </li>
-        <li class="stage">
-          <p class="stage__num">04</p>
-          <h3>Skip what already passed</h3>
-          <p>
-            A job whose hash has a pass on record skips its remaining steps. A failure records nothing, so the next push
-            tries again.
-          </p>
-          <pre class="stage__term"><span class="t-dim">cache hit</span> test@3f2a9e…
-<span class="t-skip">↷</span> test skipped</pre>
-        </li>
-      </ol>
-    </div>
-  </section>
-
-  <section class="split wrap" aria-labelledby="inputs-title">
-    <div class="split__copy">
-      <h2 id="inputs-title">Inputs you can't forget</h2>
-      <p>
-        A skip is only safe when nothing the job depends on has changed. A missed input turns a real failure into a green
-        check, so cigen adds what it can find on its own, and each rule includes too much rather than too little.
-      </p>
-      <a class="more" href={href('/docs/inputs/#derived-inputs')}>Every derived input →</a>
-    </div>
-    <div class="hashcard">
-      <p class="label">What <code>test</code>'s hash covers</p>
-      <table>
-        <tbody>
-          {
-            hashParts.map((part) => (
-              <tr>
-                <td>
-                  <span class={`tag tag--${part.kind}`}>{part.kind}</span>
-                </td>
-                <td>
-                  <code>{part.item}</code>
-                </td>
-                <td class="hashcard__note">{part.note}</td>
-              </tr>
-            ))
-          }
-        </tbody>
-      </table>
-    </div>
-  </section>
-
   <section class="split split--flip wrap" aria-labelledby="agents-title">
     <div class="split__copy">
       <h2 id="agents-title">Strict, so agents get it right first time</h2>
@@ -160,31 +190,11 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       <ul class="ticks">
         <li>Every docs page as plain Markdown, plus <a href={href('/llms.txt')}>llms.txt</a></li>
         <li><a href={href('/install.md')}>install.md</a>, written for an agent to follow</li>
+        <li><code>cigen plan</code>, <code>explain</code> and <code>expand</code> answer in a second, without a push</li>
         <li>Old and provider-only keys say where they moved</li>
       </ul>
     </div>
     <pre class="term"><code>{errorExample}</code></pre>
-  </section>
-
-  <section class="modules wrap" aria-labelledby="modules-title">
-    <div class="modules__head">
-      <p class="chip chip--soon"><span class="chip__dot" aria-hidden="true"></span>Started · rust, node, Playwright, services, ruby and kache are built</p>
-      <h2 id="modules-title">Modules replace the setup you paste into every job</h2>
-      <p>
-        Toolchains, dependency caches and services, pinned and tested once. Each module also adds the
-        inputs it knows about, so a Rust module brings <code>rust-toolchain.toml</code> and <code>Cargo.lock</code> with it.
-      </p>
-    </div>
-    <div class="compare">
-      <figure>
-        <figcaption class="label">Pasted today</figcaption>
-        <Code code={modulesBefore} lang="yaml" theme={theme} />
-      </figure>
-      <figure>
-        <figcaption class="label">With modules</figcaption>
-        <Code code={modulesAfter} lang="yaml" theme={theme} />
-      </figure>
-    </div>
   </section>
 
   <section class="status wrap" aria-labelledby="status-title">
@@ -193,26 +203,28 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       <div>
         <p class="label">Built</p>
         <ul class="ticks">
+          <li>GitHub Actions and CircleCI generation, the same bytes every time</li>
+          <li>Modules for Rust, Node, Playwright, Ruby, services and kache</li>
           <li>One schema in two layouts, with strict keys</li>
           <li><code>cigen validate</code>, with errors as JSON for agents</li>
-          <li>GitHub Actions and CircleCI generation</li>
-          <li><code>cigen hash</code> with derived inputs</li>
-          <li><code>cigen explain</code> and <code>expand</code> for agents</li>
-          <li><code>cigen replay</code>: an estimate of what cigen would have skipped</li>
-          <li>Skipping on GitHub Actions, with markers in its cache</li>
-          <li>Skipping on CircleCI, in a setup workflow</li>
+          <li><code>cigen explain</code>, <code>expand</code> and <code>plan</code>, on your machine</li>
+          <li>Skipping on GitHub Actions and CircleCI, with derived inputs</li>
           <li>A planner for GitHub Actions, so skipped jobs never start a runner</li>
-          <li><code>cigen plan</code>: what the planner would run, on your machine</li>
+          <li><code>cigen replay</code>: an estimate of what cigen would have skipped</li>
           <li>Prebuilt binaries for Linux, macOS and Windows, with a one-line installer</li>
           <li>Generated workflows install a checksum-checked cigen release</li>
-          <li>Deterministic output</li>
-          <li>Modules for Rust, Node, Playwright, Ruby, services and kache</li>
         </ul>
       </div>
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
-          <li>More modules: an S3-compatible pass store</li>
+          <li>
+            <code>cigen analyze</code>: the CI optimisations a repository is missing, with instructions for your agent,
+            from rules anyone can add
+          </li>
+          <li>Efficient checkouts by default: the smallest fetch each job needs</li>
+          <li>On self-hosted runners, a local clone that fetches only the missing commits</li>
+          <li>An S3-compatible pass store</li>
           <li>A preview that reads past passes, so it says which jobs will skip</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
         </ul>
