@@ -44,6 +44,12 @@ pub fn on_circleci() -> bool {
     env("CIRCLECI") == "true"
 }
 
+/// Whether this runs under `act`, which sets `ACT=true` in every step's environment. Matched
+/// without case, as the generated `env.ACT != 'true'` compares.
+pub fn under_act() -> bool {
+    env("ACT").eq_ignore_ascii_case("true")
+}
+
 /// The run, from `GITHUB_*` variables, or a CircleCI job's `CIRCLE_*` ones.
 pub fn run_identity() -> RunIdentity {
     if on_circleci() {

@@ -83,8 +83,7 @@ pub fn write(
         .replace("@ORG@", org_id)
         .replace("@URL@", url)
         .replace("@TOKEN@", token);
-    std::fs::write(path, script)?;
-    crate::make_executable(path)
+    crate::write_executable(path, &script)
 }
 
 /// The V3 claims of a job of the pipeline `event` started: the checkout and the config both come

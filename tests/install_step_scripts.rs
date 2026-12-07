@@ -44,6 +44,10 @@ fn run_step(script: &str, cwd: &Path, env: &[(&str, String)]) -> Option<Output> 
     command
         .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
         .current_dir(cwd);
+    let keep: Vec<&str> = env.iter().map(|(name, _)| *name).collect();
+    for name in support::inherited_to_drop(&keep) {
+        command.env_remove(name);
+    }
     for (name, value) in env {
         command.env(name, value);
     }
@@ -102,12 +106,7 @@ fn install(release: &Path, temp: &Path, version: &str, stubs: &[(&str, String)])
     let stub_dir = tempdir().unwrap();
     for (name, body) in stubs {
         let stub = stub_dir.path().join(name);
-        fs::write(&stub, format!("#!/bin/sh\n{body}\n")).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        cigen_mockci::write_executable(&stub, &format!("#!/bin/sh\n{body}\n")).unwrap();
     }
     let path = format!(
         "{}:{}",

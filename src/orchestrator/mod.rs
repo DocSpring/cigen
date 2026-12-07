@@ -12,7 +12,7 @@ mod workflow;
 
 pub use convert::{config_to_proto, step_to_proto};
 pub use dag::{ConcreteJob, JobDAG, job_instances};
-pub use needs::generated_needs;
+pub use needs::{generated_needs, hashed_needs};
 pub use workflow::{
     FileFragment, GenerationResult, MergeStrategy, WorkflowOrchestrator, expand_instances,
 };

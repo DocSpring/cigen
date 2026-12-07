@@ -12,11 +12,6 @@ case "$1 $2" in
 esac
 "#;
 
-fn make_executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 fn script() -> String {
     Rust {
         path: ".".to_string(),
@@ -35,8 +30,7 @@ fn home_survives(active: &str) -> bool {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("rustup"), BROKEN_RUSTUP).unwrap();
-    make_executable(&bin.join("rustup"));
+    cigen_mockci::write_executable(&bin.join("rustup"), BROKEN_RUSTUP).unwrap();
     let home = dir.path().join("rustup");
     let kept = [home.join("settings.toml"), home.join("toolchains/other/x")];
     for file in &kept {
@@ -74,8 +68,7 @@ fn a_failed_uninstall_removes_the_toolchains_own_directory() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("rustup"), BROKEN_RUSTUP).unwrap();
-    make_executable(&bin.join("rustup"));
+    cigen_mockci::write_executable(&bin.join("rustup"), BROKEN_RUSTUP).unwrap();
     let home = dir.path().join("rustup");
     let own = home.join("toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo");
     let other = home.join("toolchains/nightly-x86_64-unknown-linux-gnu/bin/cargo");

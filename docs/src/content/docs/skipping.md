@@ -531,6 +531,16 @@ Only `actions/checkout` steps are read: a fork or a wrapper of the action, or a 
 isn't seen, so a job that checks out another tree that way can skip on files it didn't build. Leave out such a
 job's `inputs`, so it always runs.
 
+On GitHub Actions, cigen also checks the checkout before it hashes. `HEAD` must be the commit the workflow runs for
+(`$GITHUB_SHA`), no tracked file may differ from it, and git mustn't be told to stop looking at one
+(`git update-index --assume-unchanged` or `--skip-worktree`, which hide an edit). When a check fails, the hash is a value used once and the
+job runs, with a warning that says why. That covers a checkout action that left another commit, or the wrong files,
+whatever its options. The planner checks its own checkout the same way: when the check fails, it plans no job and
+every job runs, each saying why. Untracked files
+don't count, since cigen's caches and the tools a job installs land in the workspace. Off GitHub Actions (`cigen hash`
+on your machine, or CircleCI), nothing is checked. A submodule whose `.gitmodules` entry sets `ignore = all` isn't
+checked either: the hash reads a submodule's pin, not its files.
+
 A job's hash covers the repository's own files, not what's inside its submodules (`cigen hash` reads the files the
 repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). That's
 why a job with `submodules` always runs: a commit that only moves a submodule to another commit would otherwise skip
@@ -865,7 +875,10 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
   that another workflow calls (`workflow_call`) from one of those triggers.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
-- **Under `act`**, the restore step is turned off, so every job runs.
+- **Under `act`**, the restore step is turned off, so every job runs. With a pass store, the planner doesn't read it
+  and the gate records nothing in it (`cigen plan --github-decide` and `cigen record` check `ACT`, in any case, and the
+  gate's record step has `env.ACT != 'true'`): a pass from a local run, with that machine's tools and secrets, would
+  skip the job in CI.
 - **Floating channels need the network.** The hash step fetches a floating Rust channel's checksum from
   `static.rust-lang.org`, Node's release index from `nodejs.org`, and the commits of actions by tag or branch from the
   action's server. Without access to them, every job that uses one runs. Under the planner only the plan job needs that

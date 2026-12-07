@@ -6,7 +6,6 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -31,8 +30,7 @@ exec "$@"
 
 fn fake(dir: &Path, name: &str, script: &str) {
     let path = dir.join(name);
-    fs::write(&path, script).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    cigen_mockci::write_executable(&path, script).unwrap();
 }
 
 /// Runs `scripts/on-dev true` from a fresh checkout whose copy's `target/` holds `kb` KB, with

@@ -183,7 +183,13 @@ fn with_a_pass_store_the_gate_records_through_cigen_and_never_fails_on_it() {
     assert_eq!(gate["permissions"]["id-token"], Value::from("write"));
     let record = named(&gate, "Record the jobs that passed");
     assert_eq!(record["continue-on-error"], Value::Bool(true));
-    assert!(record["if"].as_str().unwrap().contains("github.event_name"));
+    assert_eq!(
+        record["if"].as_str().unwrap(),
+        format!(
+            "env.ACT != 'true' && {}",
+            cigen::github_events::recording_event()
+        )
+    );
     for step in steps(&gate) {
         assert!(
             step.get("uses")
@@ -206,5 +212,32 @@ fn with_a_pass_store_the_gate_records_through_cigen_and_never_fails_on_it() {
     assert_eq!(
         steps(&gate).last().unwrap()["name"],
         Value::from("Check the jobs' results")
+    );
+}
+
+/// Under `act` a bucket's record step doesn't run either (#323): the guard leads the trusted-push
+/// condition.
+#[test]
+fn a_buckets_record_step_never_runs_under_act() {
+    let jobs = [job("build")];
+    let planning = Planning::new(&jobs, None, "cigen_gate".into())
+        .unwrap()
+        .unwrap();
+    let s3 = crate::context::S3Store {
+        region: "auto".into(),
+        endpoint: None,
+        trusted_branches: vec!["main".into()],
+        write_environment: "cigen-pass-write".into(),
+    };
+    let store = PassStore {
+        url: "s3://bucket/cigen".into(),
+        generation: 0,
+        s3: Some(s3.clone()),
+    };
+    let gate = planning.gate_job(&context(Some(store))).unwrap();
+    let record = named(&gate, "Record the jobs that passed");
+    assert_eq!(
+        record["if"].as_str().unwrap(),
+        format!("${{{{ env.ACT != 'true' && {} }}}}", s3.trusted_push())
     );
 }
