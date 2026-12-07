@@ -8,9 +8,9 @@ export const REPO_URL = "https://github.com/DocSpring/cigen";
 
 /** The homepage's title and description, shared by its page and its social card. */
 export const HOME = {
-  title: "cigen: skip GitHub Actions and CircleCI jobs that already passed",
+  title: "cigen: fast CI for complex projects, from a small config",
   description:
-    "cigen compiles one strict config into GitHub Actions and CircleCI, hashes everything each job depends on, and skips jobs whose inputs already passed.",
+    "cigen generates GitHub Actions and CircleCI config from a small, strict config, with modules for toolchains, caches and services, and skips jobs whose inputs already passed.",
 };
 
 /** A page that gets a generated social card at /og/<key>.png. */

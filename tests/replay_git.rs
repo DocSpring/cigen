@@ -86,12 +86,11 @@ fn the_repositorys_hooks_dont_run() {
     let repo = history(3);
     let marker = repo.path().join("hook-ran");
     let hook = repo.path().join(".git/hooks/post-checkout");
-    std::fs::write(
+    cigen_mockci::write_executable(
         &hook,
-        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
+        &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", marker.display()),
     )
     .unwrap();
-    make_executable(&hook);
     report(repo.path(), &["--last", "3"], &[]);
     assert!(!marker.exists(), "replay ran the post-checkout hook");
 }
@@ -155,12 +154,3 @@ fn sigterm_stops_the_replay_and_removes_its_worktree() {
     assert!(message.contains("interrupted"), "{message}");
     assert_eq!(worktrees(&repo).len(), 1, "{:?}", worktrees(&repo));
 }
-
-#[cfg(unix)]
-fn make_executable(path: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-#[cfg(not(unix))]
-fn make_executable(_: &std::path::Path) {}
