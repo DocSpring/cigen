@@ -106,12 +106,7 @@ fn install(release: &Path, temp: &Path, version: &str, stubs: &[(&str, String)])
     let stub_dir = tempdir().unwrap();
     for (name, body) in stubs {
         let stub = stub_dir.path().join(name);
-        fs::write(&stub, format!("#!/bin/sh\n{body}\n")).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        cigen_mockci::write_executable(&stub, &format!("#!/bin/sh\n{body}\n")).unwrap();
     }
     let path = format!(
         "{}:{}",
