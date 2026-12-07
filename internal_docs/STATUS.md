@@ -68,7 +68,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   config (`src/schema/pass_store.rs`; an HTTPS URL, or plain HTTP to `localhost`, and a GitHub workflow with
   `skip: planner`, or `cigen validate` fails), the planner's decide step looks up through it in place of its cache
   restores, and the gate installs cigen and runs one `cigen record` (`continue-on-error`, only under the five events)
-  in place of its cache saves, before the check step; both jobs get `id-token: write` (the planner also
+  in place of its cache saves, before the check step. Under `act` (`ACT=true`, #323) neither reaches the store:
+  `cigen plan --github-decide` reads no pass (every job runs), `cigen record` records nothing, and the record step
+  has `env.ACT != 'true'`, so a local run's pass never skips a job in CI; both jobs get `id-token: write` (the planner also
   `contents: read`, and `actions: read` with a `cigen_install` job). Without it, generation is unchanged (the goldens),
   and with it no job's hash or definition changes (`tests/github_pass_store.rs`).
   `pass_store: { s3: { bucket, region, endpoint?, prefix?, trusted_branches?, write_environment? } }` keeps the
