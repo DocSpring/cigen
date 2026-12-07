@@ -37,6 +37,16 @@ pub fn parse_spec(spec: &str) -> Result<Option<NodeSpec>> {
         "lts" | "lts/*" => NodeSpec::Lts,
         _ => {
             if let Some(line) = lower.strip_prefix("lts/") {
+                // setup-node and nvm read `lts/-N` as the LTS line N before the newest, so it
+                // moves to another line when a new one starts: name the line instead.
+                if let Some(back) = line.strip_prefix('-')
+                    && !back.is_empty()
+                    && back.chars().all(|c| c.is_ascii_digit())
+                {
+                    bail!(
+                        "Node `{spec}` isn't a version cigen can resolve: it means the LTS line {back} before the newest, which changes when a new LTS line starts; name the line by its codename (`lts/iron`) or its major version (`20`)"
+                    );
+                }
                 if line.is_empty() || !line.chars().all(|c| c.is_ascii_alphabetic()) {
                     bail!(
                         "Node `{spec}` isn't a version cigen can resolve; name an LTS line by its codename (`lts/jod`), or use `lts/*` or a version"

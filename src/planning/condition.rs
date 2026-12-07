@@ -29,7 +29,7 @@ pub fn configured_condition(
 /// The status functions a job's `if` can call, and where each call is: `(name, start, end)`,
 /// byte offsets into `expression`, the call including its `()`. Text inside string literals
 /// doesn't count, and names are case-insensitive, as in GitHub's expressions.
-fn status_calls(expression: &str) -> Vec<(&'static str, usize, usize)> {
+pub(crate) fn status_calls(expression: &str) -> Vec<(&'static str, usize, usize)> {
     // Same byte offsets as `expression`, all ASCII: string literals and non-ASCII bytes
     // blanked, letters lowercased.
     let mut in_string = false;

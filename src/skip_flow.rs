@@ -27,6 +27,9 @@ pub enum AlwaysRuns {
     InstallBuilder,
     /// A job with no `inputs` has nothing to hash.
     NoInputs,
+    /// A step uses a directory cigen can't place (a variable, an expression, a glob or a path
+    /// outside the project), so it can't tell which files the step uses.
+    UnplacedDirectory,
     /// A job it needs, directly or further up, always runs (it has no `inputs`, or calls a
     /// reusable workflow), and what that job makes can change on any commit.
     NeedAlwaysRuns,
@@ -36,6 +39,9 @@ pub enum AlwaysRuns {
     /// A GitHub job that calls a reusable workflow runs no steps of its own, and cigen doesn't
     /// hash the workflow it calls.
     ReusableCaller,
+    /// The job sets `always_run: true`. It still has a hash, so the jobs that need it keep
+    /// their skip flows.
+    Configured,
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -44,9 +50,13 @@ impl fmt::Display for AlwaysRuns {
             Self::UnsupportedProvider => "only GitHub and CircleCI skip jobs",
             Self::InstallBuilder => "it's the `cigen_install` job, which builds cigen",
             Self::NoInputs => "it has no `inputs`",
+            Self::UnplacedDirectory => {
+                "a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow)"
+            }
             Self::NeedAlwaysRuns => "a job it needs always runs",
             Self::CheckoutElsewhere(change) => return change.fmt(f),
             Self::ReusableCaller => "it calls a reusable workflow, which cigen doesn't hash",
+            Self::Configured => "it sets `always_run`",
         })
     }
 }
@@ -124,18 +134,30 @@ impl<'a> SkipFlows<'a> {
         if job.inputs.is_empty() {
             return Err(AlwaysRuns::NoInputs);
         }
+        // Skipping on what cigen could follow, when a step may run files it couldn't, risks a
+        // false skip.
+        let unplaced = crate::inputs::unplaced_directories(config, job_id);
+        if !unplaced.is_ok_and(|unplaced| unplaced.is_empty()) {
+            return Err(AlwaysRuns::UnplacedDirectory);
+        }
         if let Some(change) = crate::checkout_options::job_tree_change(job) {
             return Err(AlwaysRuns::CheckoutElsewhere(change));
         }
         if !seen.insert(job_id.to_string()) {
             return Ok(());
         }
-        self.needs_skip(job_id, provider, seen)
+        self.needs_skip(job_id, provider, seen)?;
+        if job.always_run {
+            return Err(AlwaysRuns::Configured);
+        }
+        Ok(())
     }
 
     /// Whether every job `job_id` needs can skip, as a job can only skip when each of them can:
     /// it uses what they made. The `cigen_install` job always runs, but every job in job mode
-    /// needs it for cigen itself, so it doesn't count (it answers `InstallBuilder`). A CircleCI
+    /// needs it for cigen itself, so it doesn't count (it answers `InstallBuilder`). Nor does a
+    /// job with `always_run` (`Configured`) whose own hash could skip: what it makes depends only
+    /// on that hash. A CircleCI
     /// approval job (`type: approval`) has no steps and hands nothing on, so the walk goes
     /// through it to its own needs.
     fn needs_skip(
@@ -156,7 +178,7 @@ impl<'a> SkipFlows<'a> {
                 _ => self.own(need, provider, seen),
             };
             match result {
-                Ok(()) | Err(AlwaysRuns::InstallBuilder) => {}
+                Ok(()) | Err(AlwaysRuns::InstallBuilder | AlwaysRuns::Configured) => {}
                 Err(_) => return Err(AlwaysRuns::NeedAlwaysRuns),
             }
         }

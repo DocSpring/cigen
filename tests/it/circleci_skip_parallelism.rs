@@ -214,7 +214,7 @@ fn a_job_that_needs_a_matrix_job_records_the_key_the_setup_job_looks_up() {
 fn a_job_that_uses_a_pipeline_value_records_with_it_and_skips() {
     let repo = fixture(&TEST.replace(
         "command: sh tests/test.sh",
-        "command: sh tests/test.sh << pipeline.git.branch >>",
+        "command: echo << pipeline.git.branch >> && sh tests/test.sh",
     ));
     let main = std::fs::read_to_string(repo.path().join(".circleci/main.yml")).unwrap();
     assert!(main.contains("cigen_record_test"), "{main}");

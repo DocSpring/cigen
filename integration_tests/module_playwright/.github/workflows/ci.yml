@@ -30,7 +30,7 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest f17dba7e56ae70bb \
+          --modules-digest e2ee3db58d427f80 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
@@ -39,7 +39,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/cross_browser
-        key: job-skip-${{ runner.os }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -70,8 +70,15 @@ jobs:
           echo "Playwright isn't installed in the project; install the project's dependencies first (the node module does)" >&2
           exit 1
         fi
+        if [ "$(uname -s)" = Darwin ]; then
+          library="$HOME/Library/Caches/ms-playwright"
+          mkdir -p "$HOME/.cache/ms-playwright" "$HOME/Library/Caches"
+          if [ ! -e "$library" ] && [ ! -L "$library" ]; then
+            ln -s "$HOME/.cache/ms-playwright" "$library"
+          fi
+        fi
         echo "version=$version" >> "$GITHUB_OUTPUT"
-        echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        echo "os=$({ if [ "$(uname -s)" = Darwin ]; then sw_vers -productVersion | cut -d . -f 1,2; else cat /etc/os-release 2>/dev/null; fi; } | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: playwright_version
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache Playwright's browsers
@@ -100,7 +107,7 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/cross_browser
-        key: job-skip-${{ runner.os }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-cross_browser-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   e2e:
     runs-on: ubuntu-latest
@@ -123,7 +130,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest 42560a7d5e992b2a \
+          --modules-digest 7f4f36b00a0cb015 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache .cigen/cache/file-hashes.json
@@ -132,7 +139,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: .cigen/skip-cache/e2e
-        key: job-skip-${{ runner.os }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -163,8 +170,15 @@ jobs:
           echo "Playwright isn't installed in the project; install the project's dependencies first (the node module does)" >&2
           exit 1
         fi
+        if [ "$(uname -s)" = Darwin ]; then
+          library="$HOME/Library/Caches/ms-playwright"
+          mkdir -p "$HOME/.cache/ms-playwright" "$HOME/Library/Caches"
+          if [ ! -e "$library" ] && [ ! -L "$library" ]; then
+            ln -s "$HOME/.cache/ms-playwright" "$library"
+          fi
+        fi
         echo "version=$version" >> "$GITHUB_OUTPUT"
-        echo "os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        echo "os=$({ if [ "$(uname -s)" = Darwin ]; then sw_vers -productVersion | cut -d . -f 1,2; else cat /etc/os-release 2>/dev/null; fi; } | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: playwright_version
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache Playwright's browsers
@@ -192,10 +206,10 @@ jobs:
     - name: Prune Playwright's system packages
       run: |
         SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
-        $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+        env $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
         debs="$HOME/.cache/playwright-debs"
         mkdir -p "$debs"
-        $SUDO chown -R "$(id -u):$(id -g)" "$debs"
+        env $SUDO chown -R "$(id -u):$(id -g)" "$debs"
         rm -rf "$debs/partial" "$debs/lock"
         count=0
         for deb in "$debs"/*.deb; do
@@ -239,5 +253,5 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: .cigen/skip-cache/e2e
-        key: job-skip-${{ runner.os }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-e2e-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'

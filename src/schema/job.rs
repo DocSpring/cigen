@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::module_use::ModuleUse;
 use super::step::{Artifact, Step};
@@ -79,6 +79,13 @@ pub struct Job {
     #[serde(default)]
     pub artifacts: Vec<Artifact>,
 
+    /// Run on every push, even when nothing the job hashes changed: it never skips on a pass,
+    /// and never records one. It isn't in the job's hash, so the jobs that need it still skip
+    /// on theirs. Under the planner it also runs the jobs it `needs` (not those only in its
+    /// `after`). It doesn't run after a failure: a job it needs that fails still stops it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always_run: bool,
+
     /// `in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its
     /// own pass after it starts, as without a planner
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +105,11 @@ pub struct Job {
     #[serde(skip)]
     pub workflow: Option<String>,
 
+    /// Whether the config wrote `image:` (set by the loader). Without it, `image` holds the
+    /// default `ubuntu-latest`, and the job runs on its workflow's `runs_on` if it has one.
+    #[serde(skip)]
+    pub image_written: bool,
+
     /// Stage this job belongs to (set by the loader from its id)
     #[serde(skip)]
     pub stage: Option<String>,
@@ -105,6 +117,12 @@ pub struct Job {
     /// Digest of the job's module expansions (set when modules are expanded for generation)
     #[serde(skip)]
     pub modules_digest: Option<String>,
+
+    /// The indices of the `steps` its modules added (set when modules are expanded for
+    /// generation). Their text is cigen's own, with parameters checked as
+    /// plain values, so the strict shell grammar doesn't read them (`crate::inputs::steps`).
+    #[serde(skip)]
+    pub module_steps: BTreeSet<usize>,
 
     /// The entry of a cigen `matrix:` instance (empty otherwise), which its generated hash step
     /// passes to `cigen hash --matrix`

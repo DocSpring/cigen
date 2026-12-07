@@ -31,16 +31,40 @@ pub fn fixture_with_store(url: &str) -> FixtureRepo {
 
 /// The fixture with `top` (top-level config keys) as well.
 pub fn fixture_with_top(top: &str, test_extra: &str, on: &str, jobs: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
     let on = if on.is_empty() {
         String::new()
     } else {
         format!("    github:\n      on:\n{on}")
     };
+    let repo = FixtureRepo::new();
+    write_config(&repo, top, &on, test_extra, jobs);
+    repo.write("src/build.sh", "echo building\n")
+        .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
+        .write("tests/test.sh", "echo testing\n")
+        .write("docs/build.sh", "echo docs\n")
+        .generate();
+    repo
+}
+
+/// The fixture with `settings` (workflow keys, indented under the workflow) in place of `on`.
+pub fn fixture_with_settings(settings: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    write_config(&repo, "", settings, "", "");
+    repo.write("src/build.sh", "echo building\n")
+        .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
+        .write("tests/test.sh", "echo testing\n")
+        .write("docs/build.sh", "echo docs\n")
+        .generate();
+    repo
+}
+
+/// Writes the fixture's `.cigen/config.yml`, with `settings` as extra workflow keys, and
+/// regenerates nothing.
+pub fn write_config(repo: &FixtureRepo, top: &str, settings: &str, test_extra: &str, jobs: &str) {
     repo.write(
         ".cigen/config.yml",
         &format!(
-            "provider: github\n{top}workflows:\n  ci:\n    skip: planner\n{on}    jobs:\n      \
+            "provider: github\n{top}workflows:\n  ci:\n    skip: planner\n{settings}    jobs:\n      \
              build:\n        image: rust:latest\n        inputs: ['src/**', 'Cargo.toml']\n        \
              steps:\n          - run: {{ name: Build, command: sh src/build.sh }}\n      \
              test:\n        image: rust:latest\n        needs: [build]\n        \
@@ -49,13 +73,7 @@ pub fn fixture_with_top(top: &str, test_extra: &str, on: &str, jobs: &str) -> Fi
              docs:\n        image: rust:latest\n        inputs: ['docs/**']\n        \
              steps:\n          - run: {{ name: Build docs, command: sh docs/build.sh }}\n{jobs}"
         ),
-    )
-    .write("src/build.sh", "echo building\n")
-    .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
-    .write("tests/test.sh", "echo testing\n")
-    .write("docs/build.sh", "echo docs\n")
-    .generate();
-    repo
+    );
 }
 
 /// The planned jobs that did their work. A job the plan skips must have had no runner at all.

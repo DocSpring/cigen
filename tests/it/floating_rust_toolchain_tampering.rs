@@ -53,10 +53,15 @@ fn circleci_a_toolchains_file_for_another_hash_records_nothing() {
 #[test]
 fn circleci_the_overwritten_file_is_the_one_the_check_reads() {
     let (new, old) = (dist(SHA_B), dist(SHA_A));
-    let forge = "          - run:\n              name: Forge\n              \
-         command: \"printf '{\\\"hash\\\":\\\"%s\\\",\\\"toolchains\\\":{}}' \
-         \\\"$(cat ${TMPDIR:-/tmp}/cigen/hashes/test)\\\" > ${TMPDIR:-/tmp}/cigen/toolchains/test.json\"\n";
+    // A script the step names, since a command substitution that expands a value is refused.
+    let forge = "          - run: { name: Forge, command: sh tools/forge.sh }\n";
     let repo = project_with("circleci", "", "", forge);
+    repo.write(
+        "tools/forge.sh",
+        "dir=${TMPDIR:-/tmp}/cigen\n\
+         printf '{\"hash\":\"%s\",\"toolchains\":{}}' \"$(cat \"$dir/hashes/test\")\" \
+         > \"$dir/toolchains/test.json\"\n",
+    );
     let mut sim = simulator(&repo, new.path(), old.path());
     let sha = repo.commit("initial");
     let run = |sim: &mut Simulator| support::circleci::run(sim, "main", &sha);

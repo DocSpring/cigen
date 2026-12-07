@@ -21,50 +21,13 @@ mod caller;
 mod cigen_steps;
 mod container;
 mod install;
+mod mapping;
 use caller::reusable_caller;
 use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
-
-/// The workflow's jobs, with the planner and gate jobs when the planner plans any (the gate
-/// named `gate`).
-pub(crate) fn build_jobs_mapping(
-    jobs: &[JobDefinition],
-    context: &Context,
-    gate: String,
-) -> anyhow::Result<Mapping> {
-    if let Some(error) = crate::runs_on::environment_error(jobs) {
-        anyhow::bail!(error);
-    }
-    jobs.iter()
-        .try_for_each(crate::steps::check_job_condition)?;
-    let install_job = install_job(jobs, context)?;
-    let planning = Planning::new(jobs, install_job, gate)?;
-    let runs_on = RunsOn::of(jobs);
-    let mut mapping = Mapping::new();
-    if let Some(planning) = &planning {
-        mapping.insert(PLAN_JOB.into(), Value::Mapping(planning.plan_job(context)?));
-    }
-    for job in jobs {
-        let rendered = render_job(
-            job,
-            context,
-            jobs,
-            cigen_from(job, jobs, install_job),
-            planning.as_ref(),
-            &runs_on,
-        )?;
-        mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
-    }
-    if let Some(planning) = &planning {
-        mapping.insert(
-            planning.gate_name().into(),
-            Value::Mapping(planning.gate_job(context)?),
-        );
-    }
-    Ok(mapping)
-}
+pub(crate) use mapping::build_jobs_mapping;
 
 /// Renders `job`, one of the workflow's `jobs`. `cigen_from` is the install job it takes cigen
 /// from and waits for (`cigen_from()`), if any.
@@ -90,7 +53,7 @@ pub(crate) fn render_job(
     // A `runs-on` of the job's own (a self-hosted runner) replaces only the runner: a container
     // `image:` still runs as the job's container, as its hash covers that image.
     let runs_on_key = Value::String("runs-on".into());
-    let (runs_on, container) = determine_runner(&job.image);
+    let (runs_on, container) = determine_runner(&job.image, &job.default_runs_on);
     if !job_map.contains_key(&runs_on_key)
         && let Some(runs_on_value) = runs_on
     {
@@ -184,6 +147,7 @@ pub(crate) fn render_job(
                 flow.record_only_when_needs_succeeded();
             }
         }
+        crate::producers::guard_record(&mut flow, job, jobs, planning);
         Some(flow)
     };
 
@@ -198,6 +162,11 @@ pub(crate) fn render_job(
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 
     let mut steps: Vec<Value> = Vec::new();
+    // Steps cigen generates start in the workspace root when a default working directory would
+    // move them (`working_directory.rs`); the user's steps, kept apart here, don't.
+    let pin =
+        context.workflow_working_directory || crate::working_directory::sets_default(&job_map);
+    let mut user_range = 0..0;
 
     // A job that states its platform fails first thing on any other, before it can pass and
     // record a pass under the stated platform's hash.
@@ -278,12 +247,14 @@ pub(crate) fn render_job(
     });
 
     // PHASE 4: User-defined steps (only if not skipped)
+    user_range.start = steps.len();
     for mut rendered in user_steps {
         if let Some(condition) = skip_condition {
             apply_step_condition(&mut rendered, condition);
         }
         steps.push(Value::Mapping(rendered));
     }
+    user_range.end = steps.len();
 
     if background && (skip_flow.is_some() || planned) {
         steps.push(Value::Mapping(wait_for_background_steps()));
@@ -291,6 +262,7 @@ pub(crate) fn render_job(
 
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {
+        crate::producers::add_ran_output(job, &flow, &mut job_map, jobs, planning)?;
         steps.push(Value::Mapping(with_shell(shell, flow.record_step)));
         steps.push(Value::Mapping(flow.save_step));
     }
@@ -304,6 +276,15 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, passed_step(checked))));
     }
 
+    if pin {
+        for (index, step) in steps.iter_mut().enumerate() {
+            if let Value::Mapping(step) = step
+                && !user_range.contains(&index)
+            {
+                crate::working_directory::pin_to_workspace(step);
+            }
+        }
+    }
     job_map.insert(Value::String("steps".into()), Value::Sequence(steps));
     if let Some(planning) = planning {
         if planned {

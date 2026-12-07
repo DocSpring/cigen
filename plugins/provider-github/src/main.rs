@@ -9,6 +9,7 @@ mod install;
 mod job;
 mod params;
 mod planner;
+mod producers;
 mod runner;
 mod runs_on;
 mod scripts;
@@ -18,6 +19,7 @@ mod skip;
 mod steps;
 mod user_steps;
 mod workflow;
+mod working_directory;
 mod yaml;
 
 use workflow::build_workflow_fragments;

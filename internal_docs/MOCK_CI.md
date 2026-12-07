@@ -10,8 +10,9 @@ what GitHub would do with it.
 - **Real work:** each run clones the repository at the event's commit, runs `run:` steps with the shell GitHub would
   use (`bash -e {0}` by default, `bash --noprofile --norc -eo pipefail {0}` for `shell: bash`, `sh -e {0}`), and
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
-  is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*`:
-  `macOS`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
+  is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*` and
+  `xcode-*`: `macOS`), and a `-arm` label, a macOS one from 14 on (not `-intel` or `-large`), or a self-hosted `ARM64` label makes `runner.arch` and
+  `RUNNER_ARCH` say `ARM64` (otherwise `X64`, `Job::runner_arch`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
   of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Its `actions/checkout` clones
   with `core.autocrlf=true`, as GitHub's Windows images set it, so text files have CRLF unless `.gitattributes` says
   otherwise. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with
@@ -101,7 +102,9 @@ what GitHub would do with it.
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
   in `5432:5432`, else the next free port from 32768, as Docker picks), so a step that finds a service by them sees
   what it would on a runner.
-- **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters. Events are a push,
+- **Triggers:** `on:` as a string, list or mapping, with `branches` and `branches-ignore` filters, matched as GitHub
+  documents them by `crates/filterpattern` (in order, a `!` pattern excluding what an earlier one matched; no `!` in
+  `branches-ignore`). Events are a push,
   a pull request, and a merge group (`Event::MergeGroup`), which runs on `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`
   and whose branch filters match its base branch, as a pull request's do. `Event::PullRequestTarget` runs as GitHub
   has run `pull_request_target` since 8 December 2025
@@ -137,7 +140,8 @@ what GitHub would do with it.
 - **Artifacts:** `actions/upload-artifact` (a file as itself, a directory's contents, hidden files under a directory
   left out unless `include-hidden-files: true`, symlinks followed and broken ones left out, as its search does) and
   `actions/download-artifact` by name, within a run. Each attempt of a run can upload a name once, and a download takes
-  the latest attempt that uploaded it.
+  the latest attempt that uploaded it. An empty name downloads every artifact of the run, each into a folder of its own
+  under `path`, and passes when there are none, as GitHub's does.
 - **Attempts and re-runs:** `Simulator::rerun_all(&run)` and `Simulator::rerun_failed(&run)` make the next attempt of a
   run, as the run page's buttons do: the same event, commit and ref, with `github.run_attempt` and `GITHUB_RUN_ATTEMPT`
   one higher. "Re-run failed jobs" runs the failed jobs and every job that depends on them; the others keep their
@@ -178,6 +182,12 @@ what GitHub would do with it.
   `OverQuota` (records get 429), `NotRecorded` (records get `{"recorded": false}`) or `AcceptAll` (every record gets 201 unchecked, so only the client can refuse one); the token endpoint keeps working, except in `OidcDown` (it answers 500). `token_requests` and `record_requests` count what clients sent.
   A lookup without a token, as a fork's job sends, names its `repository_id` in the body: once `set_public` lists that
   repository, it gets the repository's trusted passes and nothing else; otherwise, and for any tokenless record, a 401.
+  It knows CircleCI's V3 tokens too (`grant_circleci`, below), for the projects `add_circleci_project` names with their
+  organization and repository: it refuses a token of another project, another organization, or whose checkout or
+  config comes from another repository (a fork build). Their passes belong to the project (`Repository::Circleci` with
+  its `project-id`, never a GitHub repository's), are trusted only when the checkout and the config both come from the
+  default branch `set_circleci_default_branch` names, and have no `sha` (the token names no commit). Any CircleCI job
+  may record, into its own scope, except one rerun with SSH (`ssh_rerun`).
   A malformed `Authorization` header is refused, never read as no token.
 - **Repository variables:** `Simulator::var` sets a `vars.<name>`, read by expressions in `if:`, steps and a job's
   `runs-on`. A `runs-on` expression is evaluated with `github`, `vars` and an empty `inputs` before the job picks
@@ -238,8 +248,8 @@ mockci fails instead of guessing, so a test can't pass because something was sil
   commit) other than a composite one whose steps are `run` steps with `shell:` (and `name`, `env`) or other local
   actions: inputs, `if:` and expressions other than `${{ github.action_path }}` are refused
   (`crates/mockci/src/local_action.rs`);
-- running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, negated
-  branch patterns and glob cache paths, which it doesn't model yet.
+- running a matrix job (they parse, so `workflow::load` can check any workflow), `paths` trigger filters, a negated
+  pattern in `branches-ignore` and glob cache paths, which it doesn't model yet.
 
 ## CircleCI mode
 
@@ -248,12 +258,26 @@ mockci fails instead of guessing, so a test can't pass because something was sil
 and the parameters they saw. It shares the simulator's repository, clock, record and project environment (`secret` and
 `runner_env` become project environment variables). The code is in `src/circleci/`.
 
+A pipeline starts from a push, a pull request, a merge group or a schedule (`Event::OnBranch` named `schedule`; any
+other `OnBranch` is a GitHub trigger and refused). `Simulator::circleci_integration` sets how the project connects to
+its repository, which decides the trigger values it defines: the GitHub App (the default) defines
+`pipeline.trigger.type` and `pipeline.event.name`, GitHub OAuth those and `pipeline.schedule.name`, Server only
+`pipeline.schedule.name`, and GitLab none of them. A schedule gives `schedule`, `schedule` and `mockci schedule` (another name with
+`Simulator::circleci_schedule_name`); anything else gives
+`github_app` (`github_oauth` on OAuth), `push` (`pull_request` for a pull request on the GitHub App) and an empty
+name; cigen relies only on `schedule`. A config, setup or continued, that
+names a `<< pipeline.* >>` value its pipeline doesn't define anywhere is refused before any job runs ("Unknown
+variable(s): …"), as CircleCI's compile step is believed to do; CircleCI's docs also describe undefined values as
+empty, and the throwaway-project check (sc-8527) settles which.
+
 - **Setup workflows and dynamic config:** a `setup: true` config runs its one workflow with `CIRCLE_CONTINUATION_KEY`
   set. mockci runs `continuation/continue` and `continuation/finish` natively, since the orb's own script posts to
   CircleCI's API and writes to `/tmp` on the host. It models what the orb (version 1.0.0) checks: the continuation key,
   `parameters` as JSON or as a path to a JSON file. It also models what the continue API refuses: a second
   continuation, a setup config, and parameters the continued config doesn't declare or that have the wrong type. The
-  continued config then runs with those parameters, and a workflow whose `when` is false is left out.
+  continued config then runs with those parameters, and a workflow whose `when` is false is left out. A workflow's
+  `when` takes CircleCI's logic statements (`and`, `or`, `not`, `equal`, and `matches`, a whole-value regex), with
+  CircleCI's truthiness (`circleci/logic.rs`).
 - **Jobs and steps:** workflow `requires` order, with statuses (`build: failed`, `build: [success, failed]`,
   `build: terminal`; plain `build` means `success`). A job whose requirements aren't met is blocked, reported as
   skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
@@ -263,6 +287,14 @@ and the parameters they saw. It shares the simulator's repository, clock, record
   `persist_to_workspace` and `attach_workspace` (a job attaches the layers of every job upstream of it, in the order
   they ran), step
   `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
+  `circleci run oidc get --v3` with `--claims '{"aud": "…"}'` or `--aud` (a V3 token from the `Simulator::oidc_provider`
+  for the job's `CircleciOidcClaims`: the organization and project from `Simulator::circleci_ids`, and
+  `refs/heads/<branch>` as both the checkout and the config ref; without a chosen audience, the organization's id; it
+  refuses other claims, `--v1`, `--v2`, `--root-issuer`, and both flags together; the token ends with the job, where
+  CircleCI's lasts an hour; the claims come from the simulator, never the job's environment; `ssh-rerun` is always
+  false; not `$CIRCLE_OIDC_TOKEN*`), fork builds (`Simulator::fork_pull_requests`: a pull request's jobs get
+  `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME`, no project variables from `secret`, and no token, as when a project
+  doesn't pass secrets to forks),
   commands with parameters, and `when` and `unless` steps with a boolean condition. `<< pipeline.parameters.x >>`,
   `<< pipeline.git.branch >>`, `<< pipeline.git.revision >>` and a command's `<< parameters.x >>` are substituted, with
   or without spaces; a name with no value is an error. `\<<` is CircleCI's escape: it stays a literal `<<`, without
@@ -307,12 +339,13 @@ with `~`. A step that writes to a literal `/tmp` path reaches the host's: config
 the host since the job started (anything under it, allowing 2 seconds for filesystems that stamp files with a coarse
 clock) is an error that says so. It also fails on unknown keys, orbs other
 than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular expressions in branch
-filters, logic statements in `when`, a `circleci` subcommand other than `step halt`, and a cache key template it can't
+filters, logic statements in a step's `when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't
 render. The `docker` image is checked but not used.
 
 `tests/it/mockci_circleci.rs` and `tests/it/mockci_circleci_setup.rs` run hand-written configs through all of this, and
-`tests/it/circleci_skip_scenarios.rs` runs the config the CircleCI provider generates. mockci doesn't model fork builds,
-so the fork scenario sets `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME` as project variables.
+`tests/it/circleci_skip_scenarios.rs` runs the config the CircleCI provider generates; its fork scenario predates mockci's
+fork builds, and sets `CIRCLE_PR_USERNAME` and `CIRCLE_PR_REPONAME` as project variables. `tests/it/mockci_circleci_oidc.rs`
+runs the OIDC command and fork builds against the reference store.
 
 ## Writing a scenario
 
@@ -353,11 +386,11 @@ put back, four of the scenarios fail.
 
 A step saving to the cache other than through `actions/cache` (so mockci can't show the cache poisoning STATUS known
 problem 37 describes); `refs/pull/*` refs and `actions/checkout`'s `repository` input; `head.repo.full_name` and
-`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, `runner.arch` (always `X64`, even on `windows-11-arm`), a `runs-on` list
+`merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrices, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, a `runs-on` list
 (`[self-hosted, windows]` is an error), cache size limits, concurrency groups (mockci runs one run at a time; a `cancel-in-progress` is `cancel_during` on
 the run it cancels), reusable workflows, and
-running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, fork builds and their
-environment variables, the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
+running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, a project that passes secrets to fork builds,
+the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
 default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same
 time on CircleCI see each other's caches; a scenario must not rely on that. A conformance job that runs the same scenarios on GitHub Actions and Blacksmith, to keep

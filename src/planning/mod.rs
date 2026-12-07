@@ -4,13 +4,16 @@
 
 pub mod checkout;
 pub mod condition;
+mod downloads;
 mod install;
 pub mod local;
 mod os;
 pub mod warnings;
 
+pub use downloads::{downloads_artifacts, may_pass_on_nothing};
 pub use install::{
-    cigen_from, install_job, runner_platforms, runs_on_value, stated_runner_reads_vars,
+    cigen_from, install_job, runner_platforms, runs_in_container, runs_on_value,
+    stated_runner_reads_vars,
 };
 pub use os::WINDOWS_REASON;
 
@@ -40,12 +43,15 @@ pub const SELF_DECIDED: &str =
 pub const NEED_ALWAYS_RUNS: &str = "a job it needs always runs";
 
 /// Why a job without a skip flow (`JobDefinition.skip_flow`) always runs: it has no inputs, its
-/// checkout keeps its hash from reading this commit's files, or a job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
+/// checkout keeps its hash from reading this commit's files, it sets `always_run`, or a job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
 pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
     if job.source_files.is_empty() {
         "it has no inputs to check"
     } else if let Some(reason) = checkout::tree_reason(job) {
         reason
+    } else if job.always_run {
+        // Its own setting first, even when a job it needs always runs as well.
+        "it sets `always_run`"
     } else {
         NEED_ALWAYS_RUNS
     }
@@ -155,21 +161,6 @@ pub fn unplanned_reason(
 /// Planned, the plan runs those jobs whenever it runs, and it keeps its own `if`.
 pub fn planned_despite_status(own: &str, job: &JobDefinition) -> bool {
     condition::runs_when_needs_pass(own) && downloads_artifacts(job)
-}
-
-/// Whether the job has an `actions/download-artifact` step. A download in a script
-/// (`gh run download`) goes unseen.
-pub fn downloads_artifacts(job: &JobDefinition) -> bool {
-    use crate::plugin::protocol::step::StepType;
-    job.steps.iter().any(|step| match &step.step_type {
-        // GitHub reads an action's owner and name in any case.
-        Some(StepType::Uses(uses)) => uses
-            .module
-            .trim()
-            .to_ascii_lowercase()
-            .starts_with("actions/download-artifact@"),
-        _ => false,
-    })
 }
 
 /// What the planner does with a workflow's jobs.

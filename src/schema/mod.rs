@@ -2,6 +2,7 @@
 //! flattened `CigenConfig` the generator works from.
 mod command;
 mod config;
+mod default_runner;
 mod document;
 mod env;
 mod github_job;
@@ -19,6 +20,7 @@ mod runner_os;
 mod runs_on_value;
 mod step;
 mod step_parse;
+mod triggers;
 mod vendor_labels;
 mod workflow;
 
@@ -42,6 +44,7 @@ pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
 };
+pub use triggers::{PullRequests, Schedule, Triggers};
 pub use workflow::{
     SkipMode, StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig,
 };

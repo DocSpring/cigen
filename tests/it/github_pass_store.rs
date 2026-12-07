@@ -140,7 +140,11 @@ fn with_a_pass_store_the_planner_and_gate_use_it() {
     assert_eq!(record["continue-on-error"], Value::Bool(true));
     // The check that fails the gate is last, and doesn't depend on recording.
     let check = gate_steps.last().unwrap();
-    assert!(check["run"].as_str().unwrap().ends_with("exit 1\n"));
+    assert_eq!(check["name"], Value::from("Check the jobs' results"));
+    assert!(
+        check["run"].as_str().unwrap().contains("cigen gate-check"),
+        "{check:?}"
+    );
     assert!(check.get("continue-on-error").is_none());
 }
 

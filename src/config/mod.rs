@@ -1,6 +1,7 @@
 //! Finding and loading a config. One schema, two layouts: a `cigen.yml` file, or the same
 //! document split into files under `.cigen/` (see `layout`).
 
+mod always_run;
 mod code;
 mod error;
 mod input_matches;
@@ -13,6 +14,8 @@ mod planner_runner;
 mod services;
 mod skip_mode;
 pub(crate) mod suggest;
+pub mod triggers;
+mod workflow_runner;
 
 pub use code::ErrorCode;
 pub use error::{ConfigError, ConfigErrors};

@@ -47,6 +47,15 @@ impl SkipFlow {
         }
     }
 
+    /// Records only when `condition` holds too.
+    pub(crate) fn record_only_when(&mut self, condition: &str) {
+        for step in [&mut self.record_step, &mut self.save_step] {
+            if let Some(Value::String(existing)) = step.get_mut("if") {
+                existing.push_str(&format!(" && {condition}"));
+            }
+        }
+    }
+
     /// For such a job when another job whose `if` decides for itself is among the jobs it waits
     /// for: that one can succeed after a failure behind it, which the job can't see (`needs`
     /// names only its direct needs), so it never records.
@@ -91,7 +100,7 @@ pub(crate) fn build_skip_flow(
         Value::String("key".into()),
         // `{{` and `}}` are escapes in format!, so a GitHub expression needs four braces.
         Value::String(format!(
-            "job-skip-${{{{ runner.os }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
+            "job-skip-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-{job_id}-${{{{ steps.compute_hash.outputs.job_hash }}}}"
         )),
     );
 
@@ -242,7 +251,7 @@ mod tests {
             .expect("restore step has a cache key");
         assert_eq!(
             key,
-            "job-skip-${{ runner.os }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
+            "job-skip-${{ runner.os }}-${{ runner.arch }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
         );
 
         // A prefix match would restore another hash's marker; only an exact hit may skip.

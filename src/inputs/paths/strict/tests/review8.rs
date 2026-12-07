@@ -1,0 +1,131 @@
+//! What the eighth review let the grammar read, measured against the module fixtures: literal
+//! text in single quotes, POSIX escapes in double quotes, defaults that only read, plain matrix
+//! values, and writes to `$GITHUB_ENV` and `$BASH_ENV` of harmless variables. Each comes with
+//! the near miss that stays refused.
+
+use super::{moves, refused};
+use crate::inputs::paths::Rules;
+use crate::inputs::paths::strict::{Move, strict_moves};
+
+/// Reads `text` with no refusal: it moves only as `cd a` does.
+fn read(text: &str) {
+    assert_eq!(refused(text), None, "{text}: {:?}", moves(text));
+}
+
+fn refused_because(text: &str, why: &str) {
+    let got = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
+    assert!(got.contains(why), "{text}: {got}");
+}
+
+#[test]
+fn single_quotes_are_literal_under_bash_and_sh() {
+    read("cd a; echo 'export PATH=\"$HOME/bin:$PATH\"' > out");
+    // Text another program reads may expand a `$` the shell leaves alone (`sh -c 'sh $0'`),
+    // so outside a command that runs nothing it's refused (#126's eleventh review).
+    refused_because(
+        "cd a; dpkg-query -W -f='${Version}\\n' curl",
+        "a value cigen can't see",
+    );
+    read("cd a; echo 'a`b`'");
+    // Under PowerShell and cmd they're still refused.
+    let windows = strict_moves("echo 'a$b'", true, &Rules::default());
+    assert!(
+        matches!(windows.as_slice(), [Move::Unreadable(why)] if why.contains("in single quotes")),
+        "{windows:?}"
+    );
+}
+
+#[test]
+fn only_posix_escapes_are_read_in_double_quotes() {
+    read("cd a; echo \"Dir::Cache \\\"$D/\\\"; x \\\\ \\$ \\`\"");
+    for text in [
+        "cd a; echo \"x\\ny\"",
+        "cd a; echo \"x\\'\"",
+        "cd a; echo \"\\c\"",
+    ] {
+        refused_because(text, "a backslash in double quotes");
+    }
+}
+
+#[test]
+fn a_default_that_only_reads_is_an_argument() {
+    read("cd a; if [ \"${CIRCLE_BRANCH:-}\" = main ]; then echo x; fi");
+    read("cd a; echo ${X-default} ${Y:-a/b.c}");
+    for text in [
+        "cd a; echo ${X:=y}",
+        "cd a; echo ${X:?y}",
+        "cd a; echo ${X:+y}",
+        "cd a; echo ${X:-$Y}",
+        "cd a; echo ${X:-a b}",
+        "cd a; echo ${X:-a=b}",
+        "cd a; echo ${X#y}",
+    ] {
+        refused_because(text, "a parameter expansion with an operator");
+    }
+    // Never a command word, nor a directory cigen places.
+    refused_because("cd a; ${X:-cd} b", "a command word");
+    assert!(
+        moves("cd ${X:-a}")
+            .iter()
+            .any(|step| *step == Move::Cd("${X:-a}".into()))
+    );
+}
+
+/// A matrix value cigen knows is put in before the grammar reads the step (`steps::matrix`), so
+/// any `${{ matrix.<key> }}` left is a value it doesn't: refused (#126's eleventh review).
+#[test]
+fn a_matrix_expression_left_in_a_step_is_refused() {
+    for text in [
+        "echo ${{ matrix.other }}",
+        "${{ matrix.target }} x",
+        "echo ${{ matrix.target && 'x' }}",
+    ] {
+        refused_because(text, "an expression other than");
+    }
+}
+
+#[test]
+fn harmless_env_file_writes_are_read() {
+    read("cd a; echo \"BUNDLE_PATH=$PWD/vendor/bundle\" >> \"$GITHUB_ENV\"");
+    read("cd a; echo 'export KACHE_CACHE_DIR=\"$HOME/.cache/kache\"' >> \"$BASH_ENV\"");
+    read("cd a; echo \"export BUNDLE_PATH=\\\"$PWD/vendor/bundle\\\"\" >> $BASH_ENV");
+    read("cd a; echo X=1 >> ${GITHUB_ENV}");
+    read("cd a; echo 'export PATH=\"$HOME/.cargo/bin:$PATH\"' >> \"$BASH_ENV\"");
+}
+
+#[test]
+fn any_other_env_file_write_is_refused() {
+    for text in [
+        // A value that expands to anything but a runner directory.
+        "echo \"X=$OTHER\" >> \"$GITHUB_ENV\"",
+        "echo \"X=$(cat f)\" >> \"$GITHUB_ENV\"",
+        "echo 'export PATH=\"$GITHUB_WORKSPACE/bin:$PATH\"' >> \"$BASH_ENV\"",
+        // A variable that changes how later scripts run or where they go.
+        "echo 'export PROMPT_COMMAND=x' >> \"$BASH_ENV\"",
+        "echo 'export SHELLOPTS=x' >> \"$BASH_ENV\"",
+        "echo 'export ENV=x' >> \"$BASH_ENV\"",
+        // Quotes and `export` mean something only where the file is sourced.
+        "echo 'export X=1' >> \"$GITHUB_ENV\"",
+        // Not `echo LINE`.
+        "printf 'X=1\\n' >> \"$GITHUB_ENV\"",
+        "echo -e 'X=1\\nY=2' >> \"$GITHUB_ENV\"",
+        "echo >> \"$GITHUB_ENV\"",
+        "cat vars >> \"$GITHUB_ENV\"",
+        "echo X=1 | tee -a \"$GITHUB_ENV\"",
+        "bash -c 'echo X=1 >> $GITHUB_ENV'",
+        "cat \"$BASH_ENV\"",
+        // A group or loop whose output goes to the file.
+        "{ echo X=1; } >> \"$GITHUB_ENV\"",
+        "for x in a; do echo X=$x; done >> \"$GITHUB_ENV\"",
+        // The file named another way.
+        "F=$GITHUB_ENV; echo X=1 >> \"$F\"",
+        "echo X=1 >> \"$GITHUB_ENV.bak\"",
+    ] {
+        refused_because(text, "`$GITHUB_PATH` or `$BASH_ENV`");
+    }
+    // A word that sets one is refused wherever it is.
+    refused_because(
+        "echo PROMPT_COMMAND=x >> \"$GITHUB_ENV\"",
+        "a startup file variable",
+    );
+}

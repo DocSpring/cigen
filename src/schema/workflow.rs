@@ -43,6 +43,16 @@ pub struct WorkflowConfig {
     /// `planner:`: `{ runs_on: <label or labels> }`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planner: Option<super::PlannerConfig>,
+    /// The runner of each job in the workflow that names none of its own, as GitHub's `runs-on`
+    /// takes it: one label or a list of labels. A job with a runner label in `image:` or a
+    /// `runs-on` in its `github:` block keeps its own; a job with a container `image:` runs that
+    /// container on it. GitHub Actions only; without it, such a job runs on `ubuntu-latest`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_on: Option<super::RunnerLabels>,
+    /// What starts the workflow, on every provider: `pushes`, `tags`, `pull_requests`,
+    /// `schedules` and `manual`. Can't be set with an `on` in the workflow's `github:` block
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggers: Option<super::Triggers>,
     /// Keys passed untouched to the GitHub Actions workflow (`on`, `permissions`, ...)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
@@ -67,6 +77,8 @@ impl Default for WorkflowConfig {
             stage_prefix_separator: default_stage_prefix_separator(),
             skip: None,
             planner: None,
+            runs_on: None,
+            triggers: None,
             github: None,
             circleci: None,
         }

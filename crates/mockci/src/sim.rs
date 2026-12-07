@@ -49,12 +49,20 @@ pub struct Simulator {
     pub(crate) oidc: Option<Box<dyn OidcProvider>>,
     /// `repository_id` and `repository_owner_id` in OIDC claims.
     pub(crate) repository_ids: (u64, u64),
+    /// The CircleCI organization's and project's ids, as CircleCI's OIDC claims carry them.
+    pub(crate) circleci_ids: (String, String),
     /// Whether pull requests come from a fork: their jobs get no secrets and no OIDC token.
     pub(crate) fork_pull_requests: bool,
     /// Where the next run is cancelled or times out.
     pub(crate) interrupt: Option<Interrupt>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
+    /// How CircleCI pipelines connect to the repository, which decides their trigger values.
+    pub(crate) circleci_integration: crate::circleci::CircleciIntegration,
+    pub(crate) circleci_schedule_name: String,
+    /// The `oidc.circleci.com/ssh-rerun` claim of the named CircleCI jobs' tokens (`None`: left
+    /// out). Every other job's says `false`.
+    pub(crate) circleci_ssh_rerun: BTreeMap<String, Option<serde_json::Value>>,
     _state: TempDir,
 }
 
@@ -89,9 +97,16 @@ impl Simulator {
             runner_env: BTreeMap::new(),
             oidc: None,
             repository_ids: (1001, 2002),
+            circleci_ids: (
+                "00000000-0000-4000-8000-00000000000a".into(),
+                "00000000-0000-4000-8000-0000000000b1".into(),
+            ),
             fork_pull_requests: false,
             interrupt: None,
             keep,
+            circleci_integration: Default::default(),
+            circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
+            circleci_ssh_rerun: BTreeMap::new(),
             _state: state,
         })
     }
@@ -223,7 +238,10 @@ impl Simulator {
 
     /// Makes pull requests come from a fork, as GitHub runs them for a contributor without write
     /// access: their jobs see no secrets (`secrets.*` is empty) and get no OIDC token request,
-    /// even with `id-token: write`. Pushes and other events are unchanged.
+    /// even with `id-token: write`. Pushes and other events are unchanged. On CircleCI, as a
+    /// project that doesn't pass secrets to fork builds runs them: `CIRCLE_PR_USERNAME` and
+    /// `CIRCLE_PR_REPONAME` are set, and the job gets no project environment variables
+    /// (`secret`) and no OIDC token.
     pub fn fork_pull_requests(&mut self, fork: bool) -> &mut Self {
         self.fork_pull_requests = fork;
         self
@@ -232,6 +250,29 @@ impl Simulator {
     /// Whether a run of `event` is a fork pull request's.
     pub(crate) fn is_fork_run(&self, event: &crate::Event) -> bool {
         self.fork_pull_requests && matches!(event, crate::Event::PullRequest { .. })
+    }
+
+    /// The CircleCI organization's and project's ids (UUIDs), as CircleCI's OIDC claims carry
+    /// them.
+    pub fn circleci_ids(&mut self, org_id: &str, project_id: &str) -> &mut Self {
+        self.circleci_ids = (org_id.to_string(), project_id.to_string());
+        self
+    }
+
+    /// The `oidc.circleci.com/ssh-rerun` claim the CircleCI job `job`'s token carries: `None`
+    /// leaves it out, and anything but `false` is what a rerun with SSH would have. Every job
+    /// not named here gets `false`.
+    pub fn circleci_ssh_rerun(&mut self, job: &str, claim: Option<serde_json::Value>) -> &mut Self {
+        self.circleci_ssh_rerun.insert(job.to_string(), claim);
+        self
+    }
+
+    /// The claim `job`'s token carries.
+    pub(crate) fn ssh_rerun_claim(&self, job: &str) -> Option<serde_json::Value> {
+        self.circleci_ssh_rerun
+            .get(job)
+            .cloned()
+            .unwrap_or(Some(serde_json::Value::Bool(false)))
     }
 
     /// The repository's `repository_id` and `repository_owner_id`, as OIDC claims carry them.

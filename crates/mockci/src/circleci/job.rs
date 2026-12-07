@@ -1,10 +1,11 @@
 //! Runs one CircleCI job: its environment, its steps in order with `when:`, `BASH_ENV`, and
-//! `circleci step halt`.
+//! the `circleci` command (`cli.rs`).
 
 use super::params::Expanded;
 use super::paths::JobDirs;
 use super::steps;
 use crate::event::Event;
+use crate::job_env::GrantGuard;
 use crate::report::{JobReport, Outcome, StepReport};
 use crate::sim::Simulator;
 use crate::yaml::{check_keys, optional_scalar, string_map};
@@ -38,7 +39,7 @@ pub struct JobRun<'a> {
     pub workspace: PathBuf,
     /// The layers of the jobs upstream of it, oldest first, for `attach_workspace`.
     pub upstream: Vec<super::workspace::Layer>,
-    /// Commands on `PATH` that stand in for CircleCI's own (`circleci step halt`).
+    /// Commands on `PATH` that stand in for CircleCI's own (`circleci`, `cli.rs`).
     pub bin: PathBuf,
     pub env: BTreeMap<String, String>,
     /// What `{{ .Environment.X }}` sees: CircleCI's own variables and the project's, not the
@@ -71,7 +72,7 @@ impl StepResult {
     }
 }
 
-impl JobRun<'_> {
+impl<'a> JobRun<'a> {
     pub fn bash_env(&self) -> PathBuf {
         self.temp.join("bash_env")
     }
@@ -80,8 +81,9 @@ impl JobRun<'_> {
         self.temp.join("halted")
     }
 
-    /// Creates the job's directories, its `BASH_ENV` file and the fake `circleci` command.
-    pub fn prepare(&self) -> Result<()> {
+    /// Creates the job's directories, its `BASH_ENV` file and the fake `circleci` command, and
+    /// returns the guard of the job's OIDC grant, if it has one (not in a fork build).
+    pub fn prepare(&self) -> Result<GrantGuard<'a>> {
         for dir in [
             &self.home,
             &self.working_directory,
@@ -92,15 +94,35 @@ impl JobRun<'_> {
             std::fs::create_dir_all(dir)?;
         }
         std::fs::write(self.bash_env(), "")?;
-        let halt = self.halt_marker();
-        let script = format!(
-            "#!/bin/sh\nif [ \"$1 $2\" = \"step halt\" ] && [ $# -eq 2 ]; then\n  : > '{}'\n  exit 0\nfi\necho \"mockci models only 'circleci step halt', not 'circleci $*'\" >&2\nexit 1\n",
-            halt.display()
-        );
-        let path = self.bin.join("circleci");
-        std::fs::write(&path, script)?;
-        crate::make_executable(&path)?;
-        Ok(())
+        let sim: &'a Simulator = self.sim;
+        let grant = match (&sim.oidc, sim.is_fork_run(self.event)) {
+            (Some(provider), false) => {
+                // From the simulator, never the job's environment, which its config can set.
+                let claims = super::cli::claims(
+                    sim,
+                    self.event,
+                    &sim.circleci_repo_name(),
+                    (
+                        self.env.get("CIRCLE_JOB").map_or("", String::as_str),
+                        self.job_row,
+                    ),
+                );
+                provider
+                    .grant_circleci(&claims)
+                    .map(|grant| (provider.as_ref(), grant))
+            }
+            _ => None,
+        };
+        super::cli::write(
+            &self.bin.join("circleci"),
+            &self.halt_marker(),
+            &sim.circleci_ids.0,
+            grant.as_ref().map(|(_, grant)| grant),
+        )?;
+        Ok(match grant {
+            Some((provider, grant)) => GrantGuard::new(provider, grant),
+            None => GrantGuard::none(),
+        })
     }
 
     /// Runs the steps and reports the job. A failed step fails the job; later steps run only
@@ -108,7 +130,7 @@ impl JobRun<'_> {
     pub fn run(&mut self, name: &str, steps: &[Expanded]) -> Result<JobReport> {
         let _temp =
             crate::state::JobTemp::new([self.temp.clone(), self.tmp.clone()], self.sim.keep);
-        self.prepare()?;
+        let _grant = self.prepare()?;
         let mut failed = false;
         let mut reports = Vec::new();
         for (index, step) in steps.iter().enumerate() {

@@ -51,6 +51,9 @@ passes.
 - **Changelog entries go in `changelog.d/`, never in CHANGELOG.md.** A PR that changes behaviour adds one fragment file
   named after its branch ([changelog.d/README.md](changelog.d/README.md)); CI fails an `## Unreleased` section. A
   release assembles the fragments, so PRs no longer conflict over the same lines.
+- **Known problems in STATUS.md are numbered by position.** They're a Markdown ordered list, and the commit hook's
+  prettier renumbers it, so a new item can only take main's highest number + 1. When two open PRs each add one, the one
+  that merges second gets renumbered by its next main merge: put the other's item above yours there.
 - **No tests may depend on `docspring/`.** It's a gitignored symlink to a private repository that only exists on one
   machine.
 

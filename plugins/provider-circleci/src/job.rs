@@ -39,7 +39,7 @@ pub(crate) fn convert_job(
         } else {
             ToolchainCheck::Own
         };
-        steps.extend(record_steps(job, check));
+        steps.extend(record_steps(job, check, context.store.as_ref()));
     } else if crate::recorder::has_recorder(job, context)? && !job.modules_digest.is_empty() {
         // Its recorder checks each container's toolchains.
         steps.extend(crate::toolchains::persist_steps(job));
@@ -73,6 +73,12 @@ pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Re
                     service_map.insert(
                         Value::String("environment".into()),
                         Value::Mapping(env.clone()),
+                    );
+                }
+                if let Some(credentials) = &definition.credentials {
+                    service_map.insert(
+                        Value::String("auth".into()),
+                        Value::Mapping(credentials.clone()),
                     );
                 }
                 docker_entries.push(Value::Mapping(service_map));

@@ -58,9 +58,11 @@ pub(crate) fn pipeline_value_args(
 }
 
 /// Whether a planned job records its own pass, after its steps. A job with `parallelism` can't:
-/// one container could pass while another fails. Its recorder job does (`recorder.rs`).
+/// one container could pass while another fails. Its recorder job does (`recorder.rs`). With a
+/// pass store, every planned job hands its hash to the gate, which records it once every
+/// container passed (`store.rs`).
 pub(crate) fn records_itself(job: &JobDefinition, context: &CircleciContext) -> Result<bool> {
-    Ok(is_planned(job, context) && parallelism(job)? <= 1)
+    Ok(is_planned(job, context) && (context.store.is_some() || parallelism(job)? <= 1))
 }
 
 /// How many containers run `job`: its `parallelism`, which must be a whole number from 1. cigen
@@ -174,7 +176,11 @@ pub(crate) enum ToolchainCheck {
 /// After every step succeeded: the pass record, unless this is a fork build. A job with
 /// modules records only when the Rust toolchains it installed are the ones its hash covered;
 /// otherwise it halts with its result kept, records nothing, and runs again next time.
-pub(crate) fn record_steps(job: &JobDefinition, check: ToolchainCheck) -> Vec<Value> {
+pub(crate) fn record_steps(
+    job: &JobDefinition,
+    check: ToolchainCheck,
+    store: Option<&crate::context::Store>,
+) -> Vec<Value> {
     let file = toolchains_file(job);
     let hash = format!(
         "--hash \"$(cat \"${{TMPDIR:-/tmp}}/cigen/hashes/{}\")\"",
@@ -195,8 +201,17 @@ pub(crate) fn record_steps(job: &JobDefinition, check: ToolchainCheck) -> Vec<Va
             )
         }
     };
+    let checks = format!(
+        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\n{check}"
+    );
+    if store.is_some() {
+        let (write, persist) = crate::store::pass_steps(job);
+        let mut steps = vec![run_step("Mark pass", &format!("{checks}{write}"), None)];
+        steps.extend(persist);
+        return steps;
+    }
     let command = format!(
-        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\n{check}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
+        "{checks}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
         job.id
     );
     let mut save = Mapping::new();

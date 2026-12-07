@@ -24,8 +24,10 @@ mod recorder;
 mod setup_config;
 mod setup_job;
 mod steps;
+mod store;
 mod tags;
 mod toolchains;
+mod triggers;
 mod yaml;
 
 use context::build_circleci_fragments;

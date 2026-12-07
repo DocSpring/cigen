@@ -50,6 +50,7 @@ workflows:
 | `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
 | `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.             |
 | `artifacts`       | Accepted, but neither provider generates anything from it yet.                                      |
+| `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                  |
 | `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.    |
 | `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                |
 | `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`. |
@@ -97,7 +98,8 @@ other jobs, always runs too, and the planner never plans it.
 
 - **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15`, `windows-latest` or one of Depot's
   (`depot-ubuntu-24.04`) becomes `runs-on`. Anything else is a container image, and the job runs in it on
-  `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`.
+  `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`. A workflow's [`runs_on`](#a-workflows-runner)
+  replaces that `ubuntu-latest`.
 - **CircleCI:** a Docker image for the job's executor. A job with no `image` runs in `cimg/base`, CircleCI's base image,
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
   the tag reruns those jobs once, as every new release does, since a job's hash includes the cigen version. Set `image`
@@ -144,13 +146,16 @@ evaluate such a runner with other values than the runner was picked with, or tha
 refuses a stated runner that reads `vars` when any job whose hash covers it (the job itself, or one that needs it,
 directly or through others) has an `environment`, in either skip mode: give it a literal `runs-on`, have it read only
 `github` or `inputs`, or move the `environment` off. A runner the planner can't evaluate is hashed as unresolved, so a
-new value doesn't rerun its job, and a runner on the same OS but another architecture can find a pass from the old one:
-keep such a runner to one architecture.
+new value on the same OS and architecture doesn't rerun its job. Its pass is kept per OS and architecture
+(`runner.os` and `runner.arch` in its skip key), so a move to another architecture runs it. Under the planner a pass is
+kept per label, not per machine: a label that both x64 and arm64 machines serve (a self-hosted pool, or
+`runner_platform: linux`) shares one pass between them, so name the architecture (in its labels, or `runner_platform: linux-x64`).
 
 The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
 record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an
-architecture). A `runner_platform` on a job whose runner cigen can already tell, or in a config without GitHub, is an
-error.
+architecture). On an expression runner, cigen can't tell its architecture: without `runner_platform`, the planner
+leaves the job out and it checks its own pass. A `runner_platform` on a job whose runner cigen can already tell, or in
+a config without GitHub, is an error.
 
 For a container job's other options (`options`, `env`, `ports`, `volumes`, `credentials`), add a `container:` mapping to
 its `github:` block: cigen runs the job in `image` with those options. If the mapping names an `image` too, it must be
@@ -172,6 +177,45 @@ workflows:
         steps:
           - run: go test ./...
 ```
+
+### A workflow's runner
+
+On GitHub Actions, a workflow's `runs_on` (one runner label, or a list a self-hosted runner must all have) is the runner
+of each of its jobs that names none of its own, in place of `ubuntu-latest`. A job names its own runner with a runner
+label or an expression as its `image`, or a `runs-on` in its `github:` block, and keeps it. A job with no `image` runs
+on the workflow's runner, and a job with a container `image` runs that container on it. cigen's own jobs don't: the
+planner and the gate run on [`planner: { runs_on }`](/docs/skipping/#the-planners-runner).
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    # The heavy jobs' runner: change it here to move them all.
+    runs_on: ubuntu-24.04-arm
+    jobs:
+      build:
+        steps:
+          - run: cargo build --release
+      test:
+        image: rust:latest # runs in rust:latest on ubuntu-24.04-arm
+        steps:
+          - run: cargo test
+      lint:
+        image: ubuntu-latest # names its own runner, so it keeps it
+        steps:
+          - run: cargo clippy
+```
+
+The runner goes into the hash of each job that takes it, and only those: changing `runs_on` reruns `build` and `test`
+here, never `lint`. Setting it at all reruns them once, even to `ubuntu-latest`. GitHub runs containers only on Linux,
+so a macOS or Windows `runs_on` that a container job takes is a config error (`invalid_workflow_runner`), as is one that
+looks like a container image, or one in a config without the GitHub provider. With CircleCI as well, its jobs run as if
+`runs_on` weren't there, with a `circleci_runs_on` warning.
+
+A `runs_on` can be an expression, like a job's own `runs-on` above: each job that takes it, a container job included,
+states its platform with
+`runner_platform`, and cigen treats it as it would that job's own expression.
 
 ## `needs`
 
@@ -253,6 +297,60 @@ runs and leave nothing new, so `build` fails, or reads what the job's earlier pa
 stays in `build`'s hash, a change to it always runs `build` again: a missed dependency shows up as a failure, never as a
 pass reused without it.
 
+## `always_run`
+
+`always_run: true` runs a job on every push, even one whose inputs haven't changed since it last passed: a deploy, a
+smoke test against a live service, a job that reads something cigen can't hash. The job never skips on a pass and
+never records one.
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      build:
+        inputs: ['src/**']
+        steps:
+          - run: ./build.sh
+      smoke:
+        always_run: true
+        needs: [build]
+        inputs: ['smoke/**']
+        steps:
+          - run: ./smoke.sh
+      report:
+        needs: [smoke]
+        inputs: ['report/**']
+        steps:
+          - run: ./report.sh
+```
+
+`always_run` isn't in the job's hash, so turning it on or off changes nothing else: `report`, which needs `smoke`,
+still skips when its own hash and `smoke`'s are unchanged. A job with no `inputs` already runs on every push, and makes
+every job that needs it run too; `always_run` with `inputs` runs only the job itself. So `cigen validate` refuses
+`always_run` on a job without `inputs` (`misplaced_always_run`), and on a step: a job skips its steps together, so a
+step that must run every time goes in a job of its own with `always_run: true`.
+
+It means "never skip on an unchanged hash", not "run after a failure", as GitHub's `always()` does. If a job it needs
+fails, the job doesn't run, as without `always_run`.
+
+Under `skip: in_job`, a job it needs that passed before skips its own steps and uploads nothing, so an `always_run`
+job that downloads that job's artifacts (`actions/download-artifact`) finds none on every push after the first, and
+fails. A job that takes a need's artifacts needs [`skip: planner`](/docs/skipping/#the-planner), which runs the job it
+needs with it, as below.
+
+Turning `always_run` off again lets the job skip on a pass recorded at the same hash before it was turned on: its
+hash hasn't changed. If it failed at that hash while `always_run` was on (on something cigen doesn't hash), that older
+pass still counts, as any pass does until its hash changes.
+
+**Under the planner, every job it `needs` runs too, on every push.** A job that runs makes the jobs it needs run, as a
+skipped job leaves nothing behind (see [`after`](#after)), so above, with `skip: planner`, `build` runs on every push
+because `smoke` does. If the job takes nothing from a job it waits for, put that job in its `after` instead of its
+`needs`: it then skips when it passed before. The planner leaves an `always_run` job out of the plan (`cigen plan`
+gives the reason "it sets `always_run`"), and on CircleCI the setup job never looks it up, so the continued config
+always keeps it.
+
 ## Services
 
 Define each service once at the top level with an `image` (and optionally `environment`), then name it in the jobs that
@@ -281,7 +379,12 @@ workflows:
 - **GitHub Actions:** each service becomes a service container. `environment` becomes `env`, and `ports`, `volumes`,
   `options` and `credentials` pass through. A container job (like `test` above) reaches the service by its name
   (`postgres`); a job that runs on the runner itself needs `ports`, and reaches it on `localhost`.
-- **CircleCI:** each service becomes an extra Docker image in the job's executor.
+- **CircleCI:** each service becomes an extra Docker image in the job's executor, with its `credentials` as the
+  image's `auth`.
+
+`credentials` (`{ username, password }`, for an image in a private registry) are checked as the
+[`services` module](/docs/modules/#the-services-module) checks them: only those two keys, and a password that names a
+secret, `${{ secrets.NAME }}` on GitHub Actions or `$NAME` on CircleCI, never the password itself.
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
 

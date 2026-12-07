@@ -37,8 +37,9 @@ pub fn install_job<'a>(
 }
 
 /// The platform of each run of `job` (`cigen::schema::runner_platforms`): one, or one per entry
-/// of its GitHub matrix, from its `runs-on` or else its `image`. Where an expression hides it,
-/// the job's `runner_platform`, else `None`.
+/// of its GitHub matrix, from its `runs-on`, else its workflow's `runs_on` (where a container
+/// `image` stays its container), else its `image`. Where an expression hides it, the job's
+/// `runner_platform`, else `None`.
 pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     let key = |key: &str| {
         job.extra.get(key).map(|value| {
@@ -46,12 +47,19 @@ pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
         })
     };
     let runs = schema::runner_platforms(
-        key("runs-on").as_ref(),
+        runs_on(job).as_ref(),
         &job.image,
-        job.extra.contains_key("container"),
+        runs_in_container(job),
         key("strategy").as_ref(),
     );
     schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
+}
+
+/// Whether `job` runs in a container on its runner: its own `github: { container }`, or a
+/// container `image` under its workflow's `runs_on`.
+pub fn runs_in_container(job: &JobDefinition) -> bool {
+    let default = !job.extra.contains_key("runs-on") && !job.default_runs_on.is_empty();
+    job.extra.contains_key("container") || (default && schema::is_container_image(&job.image))
 }
 
 /// For a job that states `runner_platform`, the expression its hash steps pass as
@@ -61,10 +69,7 @@ pub fn runs_on_value(job: &JobDefinition) -> Option<Result<String, String>> {
     if job.runner_platform.is_empty() {
         return None;
     }
-    let runs_on = job
-        .extra
-        .get("runs-on")
-        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    let runs_on = runs_on(job);
     Some(schema::runs_on_value(runs_on.as_ref(), &job.image))
 }
 
@@ -74,11 +79,27 @@ pub fn stated_runner_reads_vars(job: &JobDefinition) -> bool {
     if job.runner_platform.is_empty() {
         return false;
     }
-    let runs_on = job
-        .extra
-        .get("runs-on")
-        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    let runs_on = runs_on(job);
     schema::runner_reads_vars(runs_on.as_ref(), &job.image)
+}
+
+/// The job's `runs-on`: its own, else the one it takes from its workflow's `runs_on`.
+fn runs_on(job: &JobDefinition) -> Option<Value> {
+    job.extra
+        .get("runs-on")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())))
+        .or_else(|| default_runs_on(job))
+}
+
+/// The `runs-on` `job` takes from its workflow's `runs_on`, as GitHub takes it.
+fn default_runs_on(job: &JobDefinition) -> Option<Value> {
+    match job.default_runs_on.as_slice() {
+        [] => None,
+        [one] => Some(Value::String(one.clone())),
+        many => Some(Value::Sequence(
+            many.iter().cloned().map(Value::String).collect(),
+        )),
+    }
 }
 
 /// The one platform every run of `builder` builds on, if cigen can tell.
@@ -135,11 +156,16 @@ fn cant_run_build(job: &JobDefinition, builder: &JobDefinition, id: &str) -> Str
 /// The install job `job` takes cigen from and waits for: the workflow's install job, unless
 /// `job` is that job, or a run of it is on another platform (`can_run_build`), since it couldn't run
 /// that build. Such a job gets no cigen; one that checks its inputs is an error (`install_job`).
+/// A job that calls a reusable workflow (`uses:`) runs no steps, so it takes none either: its
+/// generated `needs` is its own, and the planner's conditions must read only those.
 pub fn cigen_from<'a>(
     job: &JobDefinition,
     jobs: &[JobDefinition],
     install_job: Option<&'a str>,
 ) -> Option<&'a str> {
+    if job.extra.contains_key("uses") {
+        return None;
+    }
     let install = install_job?;
     let builder = jobs.iter().find(|builder| builder.id == install)?;
     (job.id != install && can_run_build(job, builder)).then_some(install)

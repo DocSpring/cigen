@@ -1,22 +1,32 @@
-//! GitHub's side of OIDC, as far as the store needs it. mockci hands each job with
-//! `id-token: write` a token request (a URL and a request token); the job trades it at
+//! GitHub's and CircleCI's side of OIDC, as far as the store needs it. mockci hands each job
+//! with `id-token: write` (on CircleCI, every job but a fork build's) a token request (a URL and
+//! a request token); the job (on CircleCI, its `circleci run oidc get`) trades it at
 //! `GET /_oidc/<grant>?audience=…` for an ID token, which it sends to the store. Grants, request
 //! tokens and ID tokens are unguessable, and all of them stop working when the job ends, standing
 //! in for GitHub's per-job request token and the ID token's short expiry.
 
 use crate::http::{Request, Response};
-use cigen_mockci::OidcClaims;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use cigen_mockci::{CircleciOidcClaims, OidcClaims};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, RandomState};
 
+/// Whose token it is: a GitHub run's or a CircleCI job's, each with its issuer's claims.
+#[derive(Debug, Clone)]
+pub enum Claims {
+    Github(OidcClaims),
+    Circleci(CircleciOidcClaims),
+}
+
 struct Grant {
     request_token: String,
-    claims: OidcClaims,
+    claims: Claims,
 }
 
 struct Minted {
-    claims: OidcClaims,
+    claims: Claims,
     audience: String,
     /// The grant it was minted under, so revoking the grant revokes it too
     grant: String,
@@ -43,12 +53,12 @@ impl Tokens {
     }
 
     /// Registers a job's token request, returning its grant id and request token.
-    pub fn grant(&mut self, claims: &OidcClaims) -> (String, String) {
+    pub fn grant(&mut self, claims: Claims) -> (String, String) {
         let id = self.secret();
         let request_token = self.secret();
         let grant = Grant {
             request_token: request_token.clone(),
-            claims: claims.clone(),
+            claims,
         };
         self.grants.insert(id.clone(), grant);
         (id, request_token)
@@ -84,13 +94,27 @@ impl Tokens {
             audience: audience.to_string(),
             grant: grant_id.to_string(),
         };
-        let token = self.secret();
+        // A CircleCI V3 token is a JWT, whose payload the job can read (its `ssh-rerun` claim):
+        // `<header>.<payload>.<secret>`. The store still knows a token only by its whole text,
+        // so the readable part proves nothing on its own.
+        let token = match &minted.claims {
+            Claims::Github(_) => self.secret(),
+            Claims::Circleci(claims) => {
+                let encode = |value: serde_json::Value| URL_SAFE_NO_PAD.encode(value.to_string());
+                format!(
+                    "{}.{}.{}",
+                    encode(json!({ "alg": "none", "typ": "JWT" })),
+                    encode(claims.payload(audience)),
+                    self.secret()
+                )
+            }
+        };
         self.minted.insert(token.clone(), minted);
         Response::json(200, &json!({ "value": token }))
     }
 
     /// The claims of the request's bearer token, if it's live and minted for `audience`.
-    pub fn claims(&self, request: &Request, audience: &str) -> Result<OidcClaims, Response> {
+    pub fn claims(&self, request: &Request, audience: &str) -> Result<Claims, Response> {
         let Some(minted) = request.bearer().and_then(|token| self.minted.get(token)) else {
             return Err(Response::error(401, "no valid token"));
         };

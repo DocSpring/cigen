@@ -3,7 +3,7 @@
 //! a run step with no `shell:` runs `sh` in the container, and one with `shell: bash` fails where
 //! the image has no bash (alpine, busybox).
 use super::platform::{Platform, STATED_PLATFORMS, parse_stated, with_stated};
-use super::{Job, runner_platforms};
+use super::{Job, RunnerLabels, runner_platforms};
 use crate::config::{ConfigError, ErrorCode};
 use serde_yaml::Value;
 
@@ -37,22 +37,25 @@ impl Job {
     }
 
     /// The platform of each run of the job on GitHub (`runner_platforms`), from its `github:`
-    /// keys and `image`, before its `runner_platform` fills in a run cigen can't resolve.
-    pub fn github_runs(&self) -> Vec<Option<Platform>> {
+    /// keys and `image`, before its `runner_platform` fills in a run cigen can't resolve. With
+    /// `default`, the workflow's `runs_on` the job takes (`CigenConfig::default_runs_on`), it
+    /// runs there, and a container `image` stays its container.
+    pub fn github_runs(&self, default: Option<&RunnerLabels>) -> Vec<Option<Platform>> {
         let block = self.github.as_ref();
         let get = |key: &str| block.and_then(|keys| keys.get(Value::from(key)));
+        let default = default.map(RunnerLabels::to_yaml);
         runner_platforms(
-            get("runs-on"),
+            get("runs-on").or(default.as_ref()),
             &self.image,
-            get("container").is_some(),
+            get("container").is_some() || (default.is_some() && is_container_image(&self.image)),
             get("strategy"),
         )
     }
 
     /// `github_runs`, with the job's `runner_platform` standing in for a run cigen can't resolve.
-    pub fn github_platforms(&self) -> Vec<Option<Platform>> {
+    pub fn github_platforms(&self, default: Option<&RunnerLabels>) -> Vec<Option<Platform>> {
         let stated = self.runner_platform.as_deref().and_then(parse_stated);
-        with_stated(self.github_runs(), stated)
+        with_stated(self.github_runs(default), stated)
     }
 }
 
@@ -62,6 +65,7 @@ impl Job {
 pub(super) fn runner_platform_error(
     job_id: &str,
     job: &Job,
+    default: Option<&RunnerLabels>,
     providers: &[&str],
 ) -> Option<ConfigError> {
     let stated = job.runner_platform.as_deref()?;
@@ -97,7 +101,7 @@ pub(super) fn runner_platform_error(
             "Remove it: a CircleCI job's executor names its platform.".to_string(),
         ));
     }
-    let runs = job.github_runs();
+    let runs = job.github_runs(default);
     if runs.iter().all(Option::is_some) {
         let names: Vec<String> = runs.iter().flatten().map(|run| run.name()).collect();
         return Some(error(
@@ -165,7 +169,7 @@ mod tests {
     #[test]
     fn runner_platform_errors() {
         let error = |yaml: &str, providers: &[&str]| {
-            super::runner_platform_error("test", &job(yaml), providers).map(|e| e.message)
+            super::runner_platform_error("test", &job(yaml), None, providers).map(|e| e.message)
         };
         let expression = "github: { runs-on: '${{ vars.RUNNER }}' }\nsteps: []\n";
         let github = &["github"][..];

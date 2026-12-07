@@ -90,6 +90,11 @@ error_codes! {
     InvalidPlannerRunner,
     /// A `planner:` no workflow uses
     UnusedPlanner,
+    /// A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run
+    InvalidWorkflowRunner,
+    /// A workflow `triggers:` that isn't valid: a bad filter pattern or cron, an empty list, or
+    /// one set with a GitHub `on:` or on a provider that doesn't render it
+    InvalidTriggers,
     /// A module that isn't in the registry
     UnknownModule,
     /// A module parameter the module doesn't take
@@ -103,6 +108,8 @@ error_codes! {
     ReusableCaller,
     /// A generated GitHub workflow file over the 512,000 bytes GitHub runs
     WorkflowTooLarge,
+    /// `always_run` on a step, or on a job with no `inputs`, where it can't change anything
+    MisplacedAlwaysRun,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -160,12 +167,15 @@ mod tests {
         "no_planner",
         "invalid_planner_runner",
         "unused_planner",
+        "invalid_workflow_runner",
+        "invalid_triggers",
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",
         "module_placement",
         "reusable_caller",
         "workflow_too_large",
+        "misplaced_always_run",
         "provider_error",
         "error",
     ];
