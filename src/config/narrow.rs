@@ -38,16 +38,6 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 )),
             );
         }
-        if job.narrow_inputs == Some(false) && !job.toolchains.is_empty() {
-            errors.push(
-                ConfigError::new(
-                    ErrorCode::InvalidValue,
-                    format!("job `{id}` sets `narrow_inputs: false` and lists `toolchains`, which only a narrowed job uses"),
-                )
-                .at(&["workflows", workflow, "jobs", id, "toolchains"])
-                .suggest("Remove `narrow_inputs: false` to hash only those toolchains' files, or remove `toolchains` to keep every toolchain's."),
-            );
-        }
     }
     errors
 }

@@ -62,11 +62,6 @@
       },
       "default": {}
     },
-    "narrow_inputs": {
-      "description": "Hash, in each job whose every command cigen knows, only the lockfiles and toolchain pins\nof the toolchains that job uses (its modules' and those its steps name). A job that runs\nanything else (a project script, `make`) keeps every toolchain's until it says\n`narrow_inputs: true` or lists `toolchains` itself. Off by default.",
-      "type": "boolean",
-      "default": false
-    },
     "pass_store": {
       "description": "An HTTP pass-record store for `skip: planner` workflows, in place of the GitHub Actions\ncache: `{ url: https://…, generation: 0 }`",
       "anyOf": [
@@ -381,13 +376,6 @@
             "$ref": "#/$defs/ModuleUse"
           }
         },
-        "narrow_inputs": {
-          "description": "Hash only the lockfiles and toolchain pins of the toolchains this job uses: those of its\nmodules, those in `toolchains`, and those whose commands its steps name. Overrides the\ntop-level `narrow_inputs`. It's a statement about the job: if one of its tools starts\nanother toolchain's tool without a step naming it (`bin/rails assets:precompile` runs\n`yarn`), the job skips when that toolchain's lockfile changes, unless `toolchains` lists it.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "needs": {
           "description": "Jobs that must finish first",
           "$ref": "#/$defs/OneOrMany",
@@ -428,7 +416,7 @@
           }
         },
         "toolchains": {
-          "description": "Toolchains the job uses that no module or step of it names (a Rake task that runs\n`yarn`): the job hashes their lockfiles and pins, and only those of its toolchains, as\nwith `narrow_inputs: true`. Each one of go, java, node, php, python, ruby, rust, terraform.",
+          "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
           "type": "array",
           "items": {
             "type": "string"

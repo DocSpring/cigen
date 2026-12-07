@@ -424,19 +424,29 @@ file an inline `python -c` or `awk` program opens), list it.
   `rustup toolchain install nightly` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as the
   words in the step, so a new release doesn't rerun the job. Use the module, in a cigen
   [`matrix:`](/docs/jobs/#matrix) for one toolchain per entry.
-- Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too, unless the job
-  [narrows them](#narrow_inputs-and-toolchains) (unreleased, on main).
+- Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too, unless the job lists
+  its [`toolchains`](#toolchains) (unreleased, on main).
 
-## `narrow_inputs` and `toolchains`
+## `toolchains`
 
 This section is new (unreleased, on main). By default every job hashes every toolchain's lockfiles and pins, so a
-`yarn.lock` change reruns a job that only runs `cargo`. A job that states its toolchains hashes only theirs, and skips
-when another toolchain's lockfile changes. **The statement is yours to get right:** cigen adds a toolchain whose
-command it finds in the job's steps, but it can't see what a program starts. A Rails job with `toolchains: [ruby]` whose step is
-`bin/rails assets:precompile` skips when `yarn.lock` changes, although the task runs `yarn`: write
-`toolchains: [ruby, node]` there. The same goes for a toolchain's own build and test commands, which run the project's
-code: a `cargo build` whose `build.rs` runs `yarn`, a `bundle exec rspec` whose specs compile assets with `yarn`, or a
-`pip install .` whose build backend runs `cargo` skips when that other lockfile changes, unless `toolchains` lists it.
+`yarn.lock` change reruns a job that only runs `cargo`. A job that lists its toolchains hashes only theirs, and skips
+when another toolchain's lockfile changes.
+
+**You vouch for the list.** cigen doesn't check it: it can't see what a program starts. If a script, hook, alias or
+tool the job runs uses a toolchain the list leaves out, the job skips when that toolchain's lockfile changes, and its
+pass no longer says the build works. Two ways that happens:
+
+- A package script that runs another toolchain. `toolchains: [node]` on a job whose step is `yarn build`, where
+  `package.json` has `"build": "napi build"` and the `napi` CLI runs `cargo`, skips when `Cargo.lock` changes. List
+  `rust` too.
+- A cargo alias. `toolchains: [rust]` on a job whose step is `cargo assets`, where `.cargo/config.toml` has
+  `[alias] assets = "run -p xtask -- assets"` and the `xtask` runs `yarn`, skips when `yarn.lock` changes. List `node`
+  too.
+
+The same goes for a toolchain's own build and test commands, which run the project's code: a `build.rs` that runs
+`yarn`, specs that compile assets with `yarn`, or a `pip install .` whose build backend runs `cargo`. When in doubt,
+leave the key out: the job then hashes every toolchain's files, as before.
 
 ```yaml
 # cigen.yml
@@ -448,7 +458,7 @@ workflows:
       lint_js:
         image: ubuntu-latest
         inputs: ['app/javascript/**']
-        narrow_inputs: true # yarn is in its step: node only
+        toolchains: [node]
         steps:
           - run: yarn install --immutable
           - run: yarn lint
@@ -461,19 +471,19 @@ workflows:
           - run: bin/rails assets:precompile
 ```
 
-A job narrows when it has `narrow_inputs: true` or a `toolchains` list. It then hashes the root lockfiles and pins of:
+A job with a `toolchains` list hashes the root lockfiles and pins of:
 
+- the toolchains in the list: `go`, `java`, `node`, `php`, `python`, `ruby`, `rust` or `terraform`;
 - the toolchains of its [modules](/docs/modules/) (`rust`, `node`, `ruby`);
-- the toolchains in `toolchains`: `go`, `java`, `node`, `php`, `python`, `ruby`, `rust` or `terraform`;
 - every toolchain whose command (`yarn`, `bundle`, `cargo`, `python`, …) or setup action (`actions/setup-node`) stands
   as a word anywhere in its steps, in the commands it uses, in the scripts and local actions those name, and in the
   root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
-  toolchain, never drop one.
+  toolchain, never drop one, and it doesn't make up for a short list.
 
-`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them, narrowed or not. Every
-`package.json` and `package.json`'s `packageManager` belong to `node`: a job narrowed away from `node` doesn't hash
-them. Narrowing changes only the root files listed under [derived inputs](#derived-inputs): a module
-still hashes its own lockfile at its `path`, and what a job `needs` is hashed as before.
+`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them. Every `package.json` and
+`package.json`'s `packageManager` belong to `node`: a job whose list leaves `node` out doesn't hash them. The list
+changes only the root files listed under [derived inputs](#derived-inputs): a module still hashes its own lockfile at
+its `path`, and what a job `needs` is hashed as before.
 
 The commands and actions that count for each toolchain:
 
@@ -488,48 +498,12 @@ The commands and actions that count for each toolchain:
 | `rust`      | `cargo`, `cargo-*`, `rustc`, `rustfmt`, `rustup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `actions-rust-lang/setup-rust-toolchain`          |
 | `terraform` | `terraform`, `tofu`, `hashicorp/setup-terraform`                                                                                                     |
 
-A tool run by its own name (`eslint .`, `tsc`, `jest`) matches none of these: list its toolchain. A script is
-followed one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package
-script's `pre` and `post` hooks are read with it.
+A tool run by its own name (`eslint .`, `tsc`, `napi`) matches none of these: list its toolchain. A script is followed
+one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package script's
+`pre` and `post` hooks are read with it.
 
-### The top-level default
-
-The top-level `narrow_inputs: true` is a default for every job, and it is more careful, because nobody stated anything
-about any one job: **it narrows few jobs, by design**. Stating `toolchains` on a job is how to get the savings. It
-narrows a job only when every command the job runs is one that runs none of the project's code, with only options
-cigen knows for that program (an option it doesn't know may start another program, as `tar --to-command` or `zip -TT`
-do, so it leaves the job alone):
-
-- a command that starts nothing else (`echo`, `cp`, `curl`, `tar`, `git fetch`), unless it reads the whole checkout
-  (`tar czf src.tgz .`, `grep -r`, `cp -r .`, `cat *.lock`);
-- a toolchain's command that runs no project code (`cargo fmt`, `bundle install`, `pip install ruff`, `go mod download`,
-  `corepack enable`, `terraform fmt`);
-- a package install (`yarn install`, `npm ci`, `pnpm install`, the `node` module's own), when every script npm or pnpm
-  runs on install (`preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`, `prepare`, `postprepare`,
-  `dependencies`, `pnpm:devPreinstall`) in the project's `package.json` files holds only such commands;
-- a script of the root `package.json` run with no arguments of its own (`yarn build`, `npm run build`), when it and its
-  `pre` and `post` hooks hold only such commands. A lint or test script usually runs `eslint` or `vitest`, which
-  leave the job alone.
-- a runner (`bundle exec`, `npx`, `uv run`, `poetry run`) written right before the command it runs, which is then
-  judged on its own: an option before the runner's subcommand (`poetry -n run`) or one that takes a value
-  (`uv run --group test pytest`) leaves the job alone.
-
-A job that runs anything else keeps every toolchain: a toolchain's build, lint or test command (`cargo build`, `check`,
-`clippy`, `test`, `nextest`; `rspec`, `rubocop`; `pytest`, `ruff`, `mypy`, `pip install .` or `-r`, `uv sync`, `poetry
-install`; `go build`, `test`, `vet`; `eslint`, `prettier`, `tsc`, `jest`, `vitest`, `bun test`), a project script,
-`make`, `bin/rails`, `bundle exec rake`, an interpreter on a file or module (`ruby x.rb`, `python -m tox`, `node x.js`),
-`cargo run`, `cargo xtask`, `go run`, `go generate`, `sed`, a package script after a `cd`, under a `working-directory`,
-with `--prefix` or `--filter`, or in a workspace, `npx` or `yarn` of a program that isn't listed above, `rustup run`,
-`brew bundle`, `bun build` (bun's own bundler), a package manager when the project has a `.pnpmfile.cjs` or sets
-`node-options`, `script-shell` or Yarn plugins, `cargo` when `.cargo/config.toml` defines an alias, a local action,
-an action or CircleCI step cigen doesn't know, or a script the [strict grammar](#known-gaps) doesn't read. `cigen
-validate` and `cigen generate` warn once, naming those jobs and why (`narrow_inputs_left_a_job_alone`). State
-`toolchains` or `narrow_inputs: true` on such a job to narrow it, or `narrow_inputs: false` to keep every toolchain and
-take it out of the warning.
-
-`narrow_inputs: false` with a `toolchains` list is an error, as is an empty list, a toolchain listed twice or one
-cigen doesn't know. Turning either key
-on or off changes the job's hash only through the files it adds or drops, so the job runs once.
+An empty list, a toolchain listed twice and one cigen doesn't know are errors. Adding or removing the key changes the
+job's hash only through the files it adds or drops, so the job runs once.
 [`cigen explain <job>`](/docs/cli/#cigen-explain) lists each toolchain, whether the job hashes it, and why:
 
 ```text

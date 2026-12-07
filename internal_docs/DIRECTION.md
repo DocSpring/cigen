@@ -706,25 +706,37 @@ The rules, each erring towards including:
 1. **By default every job gets every family's files** in the project root, with or without modules. Adding
    `modules: [rust]` to get a toolchain and a cache never changes when a job skips.
 2. **A module adds its family's files and its own** (listed per module below), at its `path` and at the project root.
-3. **Narrowing is a separate opt-in, built** (`src/inputs/narrow.rs`, `src/inputs/families.rs`; the user docs are
-   `docs/src/content/docs/inputs.md`, "`narrow_inputs` and `toolchains`"). A job narrows by its own statement:
-   `narrow_inputs: true` or a `toolchains: [..]` list. It then gets the families of its modules, those it lists, and
-   those from rule 4. The statement is a contract, as `inputs` is: a tool that starts another toolchain's tool unseen
-   (`bin/rails assets:precompile` runs `yarn`) is the user's to state with `toolchains`.
+3. **Narrowing is a per-job statement, built** (`src/inputs/narrow.rs`, `src/inputs/families.rs`; the user docs are
+   `docs/src/content/docs/inputs.md`, "`toolchains`"). A job narrows only when it lists `toolchains: [..]`. It then
+   gets the families it lists, its modules', and those from rule 4. The list is a contract the user vouches for, as
+   `inputs` is: cigen doesn't check it, and a script, hook, alias or tool that starts another toolchain's tool unseen
+   (`bin/rails assets:precompile` runs `yarn`, a package script runs `napi`, which runs `cargo`) is the user's to list.
 4. **A narrowed job gets every family whose command stands as a word in its steps' text**, in the commands it uses,
    the scripts and local actions they name, and the root `package.json` scripts it runs. A plain word match, not a
    parse: it only adds. There is no second shell reader.
-5. **The top-level `narrow_inputs: true` narrows only a job whose every command cigen knows**, by an allow-list of
-   programs and subcommands (`src/inputs/narrow/`): one that starts nothing else, a family's command that runs no
-   project code (not a build or test command, which runs the project's), and a package install or root
-   `package.json` script whose own commands are all such. It narrows few jobs by design; per-job `toolchains` is
-   where the savings are. A job that runs anything else
-   keeps every family, and validate and generate warn once, naming those jobs.
 
-Still to do: a `cigen analyze` rule (`lockfile-of-another-toolchain`) that suggests the key per job, and never the
-bare key for a job that runs a program outside the known list (it suggests `toolchains:` and says the user must check
-what the script runs); `cigen convert` setting the key from a `paths` filter, printing which jobs it narrowed and why.
-Whether narrowing becomes the default is decided only after a release with the analyze rule.
+**Tried and dropped: a top-level default that infers each job's families** (#348, December 2026). The top-level
+`narrow_inputs: true` narrowed a job only when it judged every command the job runs to start no other toolchain: an
+allow-list of programs, subcommands and every option of each (about 2,000 lines), package scripts and npm's install
+lifecycle read recursively, cargo aliases and package-manager hooks checked. Don't rebuild it:
+
+- **The benefit was small.** Over the corpus (1,150 jobs from the converted projects) it narrowed 5 jobs, none of them a
+  toolchain's build or test job. Ordinary jobs (`cargo test`, `npm test`, `rspec`, `pytest`, `go test`) run project
+  code, so they never narrowed. It narrowed only `fmt`, `install` and setup commands.
+- **Those commands are exactly where the holes are.** Three review rounds each found false skips. The third ran 171
+  cases aimed at the allow-lists and found 51, four proven end to end in mockci: `tar xfI vendor/a.tgz tools/unz` (the
+  option cluster read only up to its first letter that takes a value), `CARGO_ALIAS_FMT=test cargo fmt --check`, `uv
+run python --version` (which syncs and builds a maturin project), and `npm ci` with a root `binding.gyp` (an
+  implicit `node-gyp rebuild`). Also: cargo aliases from the environment or a subdirectory's config, `rustup toolchain
+link` with `cargo +ci`, unreadable, dotted or deep workspaces, `file:` tarball dependencies, a pnpmfile named in
+  `pnpm-workspace.yaml`, `npm_config_*` and `TAR_OPTIONS` in the environment, `git clone --template`, and `python -m`
+  with a module in the root.
+- A false skip is the worst bug cigen can ship. Every package manager and toolchain can be configured to start another
+  through files and environment cigen would have to read in full, so the list can't be finished.
+
+Still to do: a `cigen analyze` rule (`lockfile-of-another-toolchain`) that suggests `toolchains:` per job and says the
+user must check what the job's scripts and tools run; `cigen convert` setting it from a `paths` filter, printing which
+jobs it narrowed and why.
 
 ### Floating toolchains (#46)
 
@@ -1018,7 +1030,7 @@ the registry and checked like a golden file (`CIGEN_UPDATE_GOLDEN=1`). The cigen
 the CLI come from the module directories; `cigen modules list` and `cigen modules show <name>` print the registry.
 
 Every module has scenarios in `tests/module_scenarios.rs`: changing an input the module contributes reruns a job that
-uses it. Narrowing is tested in `tests/narrow_inputs.rs` and `tests/narrow_inputs_default.rs`. mockci runs `run` steps on the host, so the scenarios stub the setup
+uses it. Narrowing is tested in `tests/narrow_inputs.rs`. mockci runs `run` steps on the host, so the scenarios stub the setup
 actions (`Simulator::stub_action`) and put fake `rustup`, `pnpm` and `bundle` commands first on the `PATH`, which needs a
 small mockci addition.
 
@@ -1153,7 +1165,7 @@ Small pull requests, each with its tests and STATUS.md:
 1. The `modules:` key, the registry, parameter validation and errors, expansion before conversion, the hash entry, and
    the `rust` module with its fixtures and scenarios. `packages:` becomes a renamed-key error, and the
    protocol's `packages` and `package_specs` fields and the GitHub provider's package cache steps are removed.
-2. Families and the `narrow_inputs` opt-in (`src/inputs/`), with scenarios for each rule above.
+2. Families and the per-job `toolchains` opt-in (`src/inputs/`), with scenarios for each rule above.
 3. The `node` module.
 4. The `ruby` module.
 5. cigen's own `.cigen/` moves to `modules: [rust]` and `modules: [node]`.

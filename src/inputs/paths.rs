@@ -13,7 +13,7 @@ use std::path::{Component, Path};
 pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_restored};
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
-pub(super) use strict::{strict_moves, strict_programs, wrapper_safe};
+pub(super) use strict::{strict_moves, wrapper_safe};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
 /// or a variable becomes this, so the path resolves from the root wherever the step is.

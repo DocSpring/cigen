@@ -248,13 +248,6 @@
             "$ref": "#/$defs/ModuleUse"
           }
         },
-        "narrow_inputs": {
-          "description": "Hash only the lockfiles and toolchain pins of the toolchains this job uses: those of its\nmodules, those in `toolchains`, and those whose commands its steps name. Overrides the\ntop-level `narrow_inputs`. It's a statement about the job: if one of its tools starts\nanother toolchain's tool without a step naming it (`bin/rails assets:precompile` runs\n`yarn`), the job skips when that toolchain's lockfile changes, unless `toolchains` lists it.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "needs": {
           "description": "Jobs that must finish first",
           "$ref": "#/$defs/OneOrMany",
@@ -295,7 +288,7 @@
           }
         },
         "toolchains": {
-          "description": "Toolchains the job uses that no module or step of it names (a Rake task that runs\n`yarn`): the job hashes their lockfiles and pins, and only those of its toolchains, as\nwith `narrow_inputs: true`. Each one of go, java, node, php, python, ruby, rust, terraform.",
+          "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
           "type": "array",
           "items": {
             "type": "string"

@@ -23,9 +23,6 @@ pub struct CigenConfig {
     /// Globs of files no job needs as an input, on purpose (`cigen unclaimed`)
     pub unclaimed: Vec<String>,
 
-    /// The default for jobs that don't set `narrow_inputs` (see `crate::inputs::narrow`)
-    pub narrow_inputs: bool,
-
     /// Service containers jobs can name
     pub services: Mapping,
 

@@ -38,7 +38,6 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         }),
         input_groups: top.input_groups,
         unclaimed: top.unclaimed,
-        narrow_inputs: top.narrow_inputs,
         services: top.services,
         cigen_install: top.cigen_install,
         pass_store: top.pass_store,

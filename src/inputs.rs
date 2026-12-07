@@ -175,15 +175,8 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
             .iter()
             .flat_map(|name| &config.commands[name].steps),
     );
-    let seen = narrow::Seen {
-        texts: narrow::texts::gather(&steps, &files, project_root)?,
-        moves: narrow::moves(&steps, &walk.programs),
-        steps,
-        programs: &walk.programs,
-        unread: walk.unread,
-        root: project_root,
-    };
-    derived.narrowing = narrow::choose(config, job, &seen);
+    let texts = narrow::texts::gather(&steps, &files, project_root)?;
+    derived.narrowing = narrow::choose(job, &texts);
     // Every `package.json` and the package manager's pin are node's: a job narrowed away from
     // node runs no package script.
     if derived.narrowing.includes("node") {

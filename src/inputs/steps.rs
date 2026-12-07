@@ -54,10 +54,6 @@ pub(super) struct Walk<'a> {
     /// What the steps name that cigen can't place: each word quoted in backticks as written,
     /// or a description.
     pub unplaced: BTreeSet<String>,
-    /// The program each command of the scripts runs (`strict_programs`).
-    pub programs: BTreeSet<Vec<String>>,
-    /// A script the strict grammar doesn't read: its programs aren't all in `programs`.
-    pub unread: bool,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -80,8 +76,6 @@ impl<'a> Walk<'a> {
             parameters: BTreeMap::new(),
             files: BTreeSet::new(),
             unplaced: BTreeSet::new(),
-            programs: BTreeSet::new(),
-            unread: false,
         }
     }
 

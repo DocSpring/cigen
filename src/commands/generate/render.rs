@@ -36,8 +36,6 @@ pub(super) struct Rendered {
     trigger_warnings: Vec<String>,
     /// Pull request base branches CircleCI can't filter on.
     bases_warnings: Vec<String>,
-    /// Jobs the top-level `narrow_inputs` leaves with every toolchain's files.
-    narrow_warnings: Vec<String>,
 }
 
 impl Rendered {
@@ -53,13 +51,6 @@ impl Rendered {
         for warning in &self.trigger_warnings {
             cigen::report::warn(
                 cigen::config::triggers::WARNING_CODE,
-                warning.clone(),
-                format!("warning: {warning}"),
-            );
-        }
-        for warning in &self.narrow_warnings {
-            cigen::report::warn(
-                cigen::inputs::narrow::WARNING_CODE,
                 warning.clone(),
                 format!("warning: {warning}"),
             );
@@ -199,7 +190,6 @@ pub(super) fn render(
         planned_warnings,
         trigger_warnings: cigen::config::triggers::gate_warnings(&config),
         bases_warnings: cigen::config::triggers::circleci_warnings(&config),
-        narrow_warnings: cigen::inputs::narrow::not_narrowed(&config, &root),
     })
 }
 

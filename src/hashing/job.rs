@@ -121,8 +121,7 @@ pub struct DerivedInputs {
     pub files: Vec<DerivedFile>,
     /// Patterns of tracked files: those the job's modules contribute, and every `package.json`
     pub patterns: Vec<DerivedPattern>,
-    /// For a job that narrows its inputs, or that the top-level `narrow_inputs` left alone:
-    /// each toolchain, whether the job hashes its lockfiles and pins, and why
+    /// For a job that lists `toolchains`: each toolchain, whether the job hashes its lockfiles and pins, and why
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub toolchains: Vec<crate::inputs::narrow::Choice>,
 }

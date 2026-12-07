@@ -13,7 +13,6 @@ mod expansions;
 mod exports;
 mod git;
 mod lex;
-mod lines;
 mod path_var;
 mod programs;
 mod targets;
@@ -27,8 +26,6 @@ use super::moves::{
     CHANGES_DIRECTORY, Move, changes_directory_otherwise, directory_move, sets_errexit,
 };
 use lex::{Kind, Token};
-use lines::numbered;
-use std::collections::BTreeSet;
 
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
@@ -36,7 +33,7 @@ pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
 pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) -> Vec<Move> {
     match read(text, windows, rules) {
-        Ok((mut moves, _)) => {
+        Ok(mut moves) => {
             if moves.last().is_some_and(|step| *step != Move::End) {
                 moves.push(Move::End);
             }
@@ -49,19 +46,40 @@ pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) 
     }
 }
 
-/// The program each command of `text` runs, its path and wrappers taken off (`sudo -E
-/// /usr/bin/yarn` is `yarn`), one run from a path in the project kept as written
-/// (`bin/rails`), and for a tool that runs another by name (`bundle exec rubocop`, `npx
-/// eslint`) that one too; None when the grammar doesn't read the text. A function the step
-/// defines isn't one: its body's commands are.
-pub(in crate::inputs) fn strict_programs(
-    text: &str,
-    windows: bool,
-    rules: &Rules,
-) -> Option<BTreeSet<Vec<String>>> {
-    read(text, windows, rules)
-        .ok()
-        .map(|(_, programs)| programs)
+/// The line of `text` holding byte `at`, with each template `guard::normalize` read as a
+/// variable numbered in the order the step holds them (`<<#2>>`), for
+/// [`crate::inputs::paths::templates_restored`] to put the original back.
+fn numbered(text: &str, at: usize) -> String {
+    let at = at.min(text.len());
+    let start = text[..at].rfind('\n').map_or(0, |index| index + 1);
+    let mut index = text[..start].matches(TEMPLATE).count();
+    let mut line = line_at(text, at);
+    while let Some(found) = line.find(TEMPLATE) {
+        line.replace_range(found..found + TEMPLATE.len(), &format!("<<#{index}>>"));
+        index += 1;
+    }
+    line
+}
+
+/// What `guard::normalize` puts in for a template.
+const TEMPLATE: &str = "${CIGEN_TEMPLATE}";
+
+/// The line of `text` holding byte `at`, its blanks collapsed, cut short past 60 characters.
+fn line_at(text: &str, at: usize) -> String {
+    const LONGEST: usize = 60;
+    let at = at.min(text.len());
+    let start = text[..at].rfind('\n').map_or(0, |index| index + 1);
+    let end = text[at..].find('\n').map_or(text.len(), |index| at + index);
+    let line = text[start..end]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if line.chars().count() > LONGEST {
+        let cut: String = line.chars().take(LONGEST).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        line
+    }
 }
 
 /// What an `if` is reading.
@@ -79,11 +97,7 @@ enum Frame {
 
 type Refusal = (&'static str, usize);
 
-fn read(
-    text: &str,
-    windows: bool,
-    rules: &Rules,
-) -> Result<(Vec<Move>, BTreeSet<Vec<String>>), Refusal> {
+fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> {
     let tokens = lex::tokens(text, windows)?;
     if windows {
         single_plain_command(&tokens)?;
@@ -101,13 +115,12 @@ fn read(
         path_values: Vec::new(),
         background: false,
         exported: Vec::new(),
-        programs: BTreeSet::new(),
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
         return Err(("a keyword or `)` out of place", parser.at()));
     }
-    Ok((parser.moves, parser.programs))
+    Ok(parser.moves)
 }
 
 /// PowerShell and cmd have call and dot-source operators (`& (…)`, `. ./x.ps1`), script blocks
@@ -162,8 +175,6 @@ struct Parser<'a> {
     /// Variables `export NAME` handed on before the step set them: a later `NAME=…` reaches
     /// every program after it.
     exported: Vec<String>,
-    /// The program each command runs (`writers::record_writes`), for [`strict_programs`].
-    programs: BTreeSet<Vec<String>>,
 }
 
 impl Parser<'_> {

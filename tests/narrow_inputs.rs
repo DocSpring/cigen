@@ -1,6 +1,6 @@
-//! `narrow_inputs` and `toolchains` (#338): by default a job hashes every toolchain's lockfiles
-//! and pins. A job that states its toolchains hashes only theirs, plus those of every toolchain
-//! whose command its steps name. Each scenario runs the generated workflow in mockci, changes
+//! `toolchains` (#338): by default a job hashes every toolchain's lockfiles and pins. A job that
+//! lists its toolchains hashes only theirs, its modules', and those of every toolchain whose
+//! command its steps name. Each scenario runs the generated workflow in mockci, changes
 //! one toolchain's file, and checks whether the job runs again: one test per way a narrowed job
 //! could skip wrongly, the accepted one included.
 
@@ -12,10 +12,10 @@ use support::fixture_repo::FixtureRepo;
 use support::skip::{WORKFLOW, push, simulator, tests_ran};
 
 /// A repository with every toolchain's files, whose `test` job has `job` (config text) and runs
-/// `command`. `top` goes at the top of the config.
-fn fixture(top: &str, job: &str, command: &str) -> FixtureRepo {
+/// `command`.
+fn fixture(job: &str, command: &str) -> FixtureRepo {
     let repo = files();
-    repo.write(".cigen/config.yml", &format!("provider: github\n{top}"))
+    repo.write(".cigen/config.yml", "provider: github\n")
         .write(
             ".cigen/workflows/ci/jobs/test.yml",
             &format!(
@@ -74,14 +74,14 @@ const RUBY: &str = "toolchains: [ruby]\n";
 #[test]
 fn without_the_key_a_job_hashes_every_toolchain() {
     assert!(reruns_after_changing(
-        &fixture("", "", "bundle exec rubocop"),
+        &fixture("", "bundle exec rubocop"),
         "yarn.lock"
     ));
 }
 
 #[test]
 fn a_job_that_states_its_toolchains_hashes_only_theirs() {
-    let job = || fixture("", RUBY, "bundle exec rubocop");
+    let job = || fixture(RUBY, "bundle exec rubocop");
     assert!(!reruns_after_changing(&job(), "yarn.lock"));
     assert!(!reruns_after_changing(&job(), "Cargo.lock"));
     assert!(reruns_after_changing(&job(), "Gemfile.lock"));
@@ -92,7 +92,7 @@ fn a_job_that_states_its_toolchains_hashes_only_theirs() {
 #[test]
 fn a_shared_pin_reruns_a_narrowed_job() {
     assert!(reruns_after_changing(
-        &fixture("", RUBY, "bundle exec rubocop"),
+        &fixture(RUBY, "bundle exec rubocop"),
         ".tool-versions"
     ));
 }
@@ -102,22 +102,16 @@ fn a_shared_pin_reruns_a_narrowed_job() {
 #[test]
 fn a_tool_started_unseen_skips_until_toolchains_lists_it() {
     let command = "bin/rails assets:precompile";
-    assert!(!reruns_after_changing(
-        &fixture("", RUBY, command),
-        "yarn.lock"
-    ));
+    assert!(!reruns_after_changing(&fixture(RUBY, command), "yarn.lock"));
     let both = "toolchains: [ruby, node]\n";
-    assert!(reruns_after_changing(
-        &fixture("", both, command),
-        "yarn.lock"
-    ));
+    assert!(reruns_after_changing(&fixture(both, command), "yarn.lock"));
 }
 
 #[test]
 fn another_toolchains_command_in_a_step_adds_it() {
-    let job = fixture("", RUBY, "bundle exec rubocop\nyarn build");
+    let job = fixture(RUBY, "bundle exec rubocop\nyarn build");
     assert!(reruns_after_changing(&job, "yarn.lock"));
-    let job = fixture("", "narrow_inputs: true\n", "cargo test");
+    let job = fixture(RUBY, "cargo test");
     assert!(reruns_after_changing(&job, "Cargo.lock"));
 }
 
@@ -131,25 +125,25 @@ fn a_command_behind_a_wrapper_or_a_path_adds_its_toolchain() {
         "sh -c 'yarn build'",
         "out=$(yarn build)",
     ] {
-        let job = fixture("", RUBY, command);
+        let job = fixture(RUBY, command);
         assert!(reruns_after_changing(&job, "yarn.lock"), "{command}");
     }
 }
 
 #[test]
 fn a_command_in_a_script_the_step_names_adds_its_toolchain() {
-    let job = fixture("", RUBY, "sh tools/build.sh");
+    let job = fixture(RUBY, "sh tools/build.sh");
     assert!(reruns_after_changing(&job, "yarn.lock"));
 }
 
 /// `yarn assets` runs the `assets` script, which runs `bundle`.
 #[test]
 fn a_package_script_the_job_runs_adds_its_toolchain() {
-    let job = || fixture("", "toolchains: [node]\n", "yarn assets");
+    let job = || fixture("toolchains: [node]\n", "yarn assets");
     assert!(reruns_after_changing(&job(), "Gemfile.lock"));
     assert!(!reruns_after_changing(&job(), "Cargo.lock"));
     // A script the job doesn't run adds nothing.
-    let other = fixture("", "toolchains: [node]\n", "yarn lint");
+    let other = fixture("toolchains: [node]\n", "yarn lint");
     assert!(!reruns_after_changing(&other, "Gemfile.lock"));
 }
 
@@ -173,67 +167,11 @@ fn a_local_actions_command_adds_its_toolchain() {
 /// A command word built from parts is one the strict reader refuses: the job always runs.
 #[test]
 fn a_command_built_from_parts_always_runs() {
-    let repo = fixture("", RUBY, "y=yarn\n$y build");
+    let repo = fixture(RUBY, "y=yarn\n$y build");
     let mut sim = fake_tools(&repo);
     let commit = repo.commit("initial");
     for _ in 0..2 {
         let run = sim.run(WORKFLOW, &push(&commit)).unwrap();
         assert!(run.job("test").ran(support::skip::TEST_STEP), "{run}");
     }
-}
-
-/// The top-level key narrows a job only when cigen knows every program it runs.
-#[test]
-fn the_top_level_default_narrows_a_job_whose_every_command_is_known() {
-    let top = "narrow_inputs: true\n";
-    let job = || fixture(top, "", "yarn install\nyarn test");
-    assert!(!reruns_after_changing(&job(), "Gemfile.lock"));
-    assert!(reruns_after_changing(&job(), "yarn.lock"));
-}
-
-#[test]
-fn the_top_level_default_leaves_a_job_that_runs_anything_else_alone() {
-    let top = "narrow_inputs: true\n";
-    for command in [
-        "bin/rails test",
-        "make test",
-        "bundle exec rake test",
-        "sh tools/build.sh",
-    ] {
-        let job = fixture(top, "", command);
-        assert!(reruns_after_changing(&job, "Cargo.lock"), "{command}");
-    }
-    // Until the job says so itself.
-    let stated = fixture(top, "narrow_inputs: true\n", "bin/rails test");
-    assert!(!reruns_after_changing(&stated, "Cargo.lock"));
-    let stated = fixture(top, RUBY, "bin/rails test");
-    assert!(!reruns_after_changing(&stated, "Cargo.lock"));
-}
-
-/// A local action's steps aren't checked command by command, so the default leaves its job alone.
-#[test]
-fn the_top_level_default_leaves_a_job_with_a_local_action_alone() {
-    let repo = files();
-    repo.write(
-        ".github/actions/build/action.yml",
-        "name: build\nruns:\n  using: composite\n  steps:\n    - run: bin/rails assets\n      shell: bash\n",
-    )
-    .write(".cigen/config.yml", "provider: github\nnarrow_inputs: true\n")
-    .write(
-        ".cigen/workflows/ci/jobs/test.yml",
-        "image: ubuntu-latest\ninputs: \"src/**\"\nsteps:\n  \
-         - uses: ./.github/actions/build\n  - run:\n      name: Run tests\n      command: bundle install\n",
-    )
-    .generate();
-    assert!(reruns_after_changing(&repo, "yarn.lock"));
-}
-
-#[test]
-fn a_job_opts_out_of_the_top_level_default() {
-    let job = fixture(
-        "narrow_inputs: true\n",
-        "narrow_inputs: false\n",
-        "yarn test",
-    );
-    assert!(reruns_after_changing(&job, "Gemfile.lock"));
 }

@@ -58,15 +58,6 @@ fn assigns(text: &str) -> bool {
 /// The program `name` with `args` runs and that program's arguments, or None when a wrapper's
 /// option may hide it.
 pub(super) fn unwrapped<'a>(name: &'a str, args: &'a [Word]) -> Option<(&'a str, &'a [Word])> {
-    written(name, args).map(|(_, name, args)| (name, args))
-}
-
-/// [`unwrapped`], with the program's word as written (`bin/rails`, `/usr/bin/yarn`).
-pub(super) fn written<'a>(
-    name: &'a str,
-    args: &'a [Word],
-) -> Option<(&'a str, &'a str, &'a [Word])> {
-    let mut written = name;
     let mut name = base(name);
     let mut args = args;
     while let Some((_, values)) = WRAPPERS.iter().find(|(wrapper, _)| *wrapper == name) {
@@ -76,7 +67,7 @@ pub(super) fn written<'a>(
         let mut index = 0;
         loop {
             let Some(word) = args.get(index) else {
-                return Some((written, name, &[]));
+                return Some((name, &[]));
             };
             let text = word.text.as_str();
             index += 1;
@@ -100,70 +91,13 @@ pub(super) fn written<'a>(
             } else if duration {
                 duration = false;
             } else {
-                written = text;
                 name = base(text);
                 args = &args[index..];
                 break;
             }
         }
     }
-    Some((written, name, args))
-}
-
-/// Tools that run the program named after them: `bundle exec rubocop`, `npx eslint`, `uv run
-/// pytest`. The second word, where there is one, must follow the first.
-const RUNNERS: &[(&str, Option<&str>)] = &[
-    ("bundle", Some("exec")),
-    ("npx", None),
-    ("pnpx", None),
-    ("bunx", None),
-    ("uvx", None),
-    ("pnpm", Some("exec")),
-    ("pnpm", Some("dlx")),
-    ("yarn", Some("exec")),
-    ("yarn", Some("dlx")),
-    ("npm", Some("exec")),
-    ("uv", Some("run")),
-    ("poetry", Some("run")),
-    ("pipenv", Some("run")),
-    ("mise", Some("exec")),
-    ("mise", Some("x")),
-];
-
-/// Each command a command line runs, as its program and arguments, for the question "which
-/// tools does this step run": the program [`written`] gives (kept as written unless it's in a
-/// system directory, so `bin/rails` is a project script and not the `rails` on `PATH`), and
-/// after one of [`RUNNERS`] the command it runs, found the same way.
-pub(super) fn commands(name: &str, args: &[Word]) -> Vec<Vec<String>> {
-    let Some((word, name, args)) = written(name, args) else {
-        return vec![vec![name.to_string()]];
-    };
-    let system = ["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/"]
-        .iter()
-        .any(|prefix| word.strip_prefix(prefix) == Some(name));
-    let program = if word.contains('/') && !system {
-        word
-    } else {
-        name
-    };
-    let mut command = vec![program.to_string()];
-    command.extend(args.iter().map(|word| word.text.clone()));
-    let mut found = vec![command];
-    let second = args.first().map(|word| word.text.as_str());
-    let runner = RUNNERS
-        .iter()
-        .find(|(tool, then)| *tool == name && then.is_none_or(|then| Some(then) == second));
-    if let Some((_, then)) = runner {
-        let rest = &args[usize::from(then.is_some()).min(args.len())..];
-        // Past the runner's own options (`npx --yes eslint`, `uv run --frozen pytest`, `--`).
-        let at = rest.iter().position(|word| !word.text.starts_with('-'));
-        match at {
-            Some(at) => found.extend(commands(&rest[at].text, &rest[at + 1..])),
-            // A runner with nothing cigen can name after it runs something all the same.
-            None => found.push(vec![format!("{name} …")]),
-        }
-    }
-    found
+    Some((name, args))
 }
 
 #[cfg(test)]

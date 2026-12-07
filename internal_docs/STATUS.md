@@ -378,25 +378,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
-  A job that states `narrow_inputs: true` or `toolchains: [..]` hashes only the root pins and lockfiles of its
-  toolchain families (`src/inputs/families.rs`, `src/inputs/narrow.rs`): its modules', the listed ones, and every
-  family whose command stands as a word in its steps, the scripts and local actions they name and the root
-  `package.json` scripts it runs (a word match that only adds); `.tool-versions` and mise files stay in every job. A
-  tool that starts another toolchain's tool unseen is the statement's risk, which the docs say first. The top-level
-  `narrow_inputs: true` narrows only a job whose every command (the strict reader's command words with their
-  arguments) is on an allow-list (`src/inputs/narrow/`: `lists.rs`, `trust.rs`, `commands.rs`): a program that starts
-  nothing else and doesn't read the whole checkout, a family's command that runs no project code (a build, lint or
-  test command runs it, so it leaves the job alone), a package install whose every `package.json` install script
-  holds only such commands, or a root `package.json` script that does, hooks included
-  (`scripts.rs`). It fails safe on options: every option of a command must be on that program's own list
-  (`options.rs`; a program whose options start nothing is listed as such), a subcommand counts only as the first
-  word, and a runner (`bundle exec`, `uv run`) only with no option before its subcommand and none after it but those
-  that take no value, so the command cigen reads is the one that runs. npm's whole install lifecycle and
-  `pnpm:devPreinstall` are read; a `.pnpmfile.cjs`, npm's `node-options`/`script-shell`/`onload-script` or Yarn plugins
-  leave a package manager's job alone, as does a cargo alias in `.cargo/config.toml` for cargo. Other jobs keep every
-  family and get one warning (`narrow_inputs_left_a_job_alone`). Every `package.json` and `packageManager` follow the
-  node family. `cigen explain` lists each family with its reason (`tests/narrow_inputs.rs`,
-  `tests/narrow_inputs_default.rs`, `tests/narrow_inputs_options.rs`, `tests/narrow_inputs_reports.rs`).
+  A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
+  (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
+  stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
+  (a word match that only adds); `.tool-versions` and mise files stay in every job, and every `package.json` and
+  `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script,
+  hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which
+  the docs say first. Without the key a job hashes every family's files and its hash is unchanged. There is no
+  top-level default: one that inferred the families from the job's commands was tried in #348 and dropped (see
+  DIRECTION.md). `cigen explain` lists each family with its reason (`tests/narrow_inputs.rs`,
+  `tests/narrow_inputs_reports.rs`).
   A module's floating pins (`Module::floating`) are resolved at hash time (`src/hashing/floating/`), so a new release
   reruns the job. The `rust` module's `stable`, `beta`, `nightly` or `X.Y` (from `toolchain:` or the toolchain file):
   `cigen hash` and `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from

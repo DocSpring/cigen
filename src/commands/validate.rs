@@ -78,14 +78,6 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
-                    cigen::inputs::narrow::not_narrowed(config, &project_root(path))
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::inputs::narrow::WARNING_CODE.to_string(),
-                            message,
-                        }),
-                )
-                .chain(
                     cigen::config::triggers::circleci_warnings(config)
                         .into_iter()
                         .map(|message| cigen::report::Warning {
