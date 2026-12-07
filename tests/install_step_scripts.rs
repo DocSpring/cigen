@@ -266,6 +266,9 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
             &[
                 ("GITHUB_OUTPUT", output_file.display().to_string()),
                 ("PATH", path),
+                // The job's own `RUNNER_TEMP`, as the install step had: the hash step keeps its
+                // file-hash cache there, never in a `/tmp/cigen` every test run shares.
+                ("RUNNER_TEMP", temp.path().display().to_string()),
             ],
         )
         .expect("bash was found above");
