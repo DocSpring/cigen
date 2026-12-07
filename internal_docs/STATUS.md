@@ -646,8 +646,17 @@ What the code does today, checked against the code in December 2026. Where cigen
       `/github/home`, new each job); the file-hash cache (`--cache`) and an install job's `cigen-bin` (downloaded to
       `${{ runner.temp }}/cigen/bin`, which the runner translates for a container job) under `$RUNNER_TEMP/cigen`,
       emptied every job. The file-hash cache keys each file by its absolute path under the checkout
-      (`HashCache::key`, `src/hashing/files.rs`), so a cache two checkouts share (the `/tmp` fallback) never gives one
-      checkout's digest to the other's file of the same path, size and mtime (`tests/hash_cache_shared.rs`). On a self-hosted runner whose home persists, two repositories or two runs of one job share a
+      (`HashCache::key`, `src/hashing/files/cache.rs`), so a cache two checkouts share (the `/tmp` fallback) never gives one
+      checkout's digest to the other's file of the same path, size and mtime (`tests/hash_cache_shared.rs`). An entry
+      holds the file's size, nanosecond mtime and, on Unix, ctime and inode, and is trusted only when the file's mtime
+      and ctime are older than the cache file's own mtime (git's racy-clean rule, #394: a same-size change checked out
+      in the same second kept the old digest, 19 of 20 times). A file changed in place within one timestamp tick of
+      being hashed, with its mtime put back, before the cache is written in a later tick, can still keep its digest, as
+      in git; on Windows, with no ctime, so can any same-size change with its mtime put back. The cache is written to a
+      temporary file and renamed into place. The file carries a format version (`VERSION`), and one that can't be read
+      (garbage, cut short, an older cigen's or another version) is an empty one, with a debug note, never an error
+      (`tests/hash_cache_racy.rs`, `tests/hash_cache_unreadable.rs`). The tests that run the generated hash step in bash
+      give it its own `RUNNER_TEMP`, so no test shares the `/tmp` fallback. On a self-hosted runner whose home persists, two repositories or two runs of one job share a
       marker directory: a skip depends only on the cache key hitting, never on the directory's contents, and the record
       step empties the directory before it writes, so a marker left behind can't skip a job; two runs of one job at once
       can lose a record (a rerun, never a false skip). The record step fails soft: a home it can't write warns, records

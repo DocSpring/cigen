@@ -92,12 +92,16 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     let first_hash = String::from_utf8(cmd.assert().success().get_output().stdout.clone())?;
 
     let cache_contents = fs::read_to_string(&cache_path)?;
-    let cache: Value = serde_json::from_str(&cache_contents)?;
+    let file: Value = serde_json::from_str(&cache_contents)?;
+    assert_eq!(file.get("version").and_then(Value::as_u64), Some(2));
+    let cache = &file["entries"];
     let entry = cache
         .get(cache_key(dir.path(), "example.txt"))
         .ok_or("missing cache entry for example.txt")?;
     assert!(entry.get("hash").and_then(Value::as_str).is_some());
-    assert!(entry.get("modified").is_some());
+    assert!(entry.get("modified_ns").and_then(Value::as_str).is_some());
+    assert!(entry.get("changed_ns").is_some());
+    assert!(entry.get("inode").is_some());
     assert!(entry.get("size").is_some());
 
     // Subsequent run with the same metadata should hit the cache and keep the same hash.
@@ -205,7 +209,9 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     let digest_one = String::from_utf8(cmd.assert().success().get_output().stdout.clone())?;
 
     let cache_contents = fs::read_to_string(repo.join(".cigen/cache/file-hashes.json"))?;
-    let cache: Value = serde_json::from_str(&cache_contents)?;
+    let file: Value = serde_json::from_str(&cache_contents)?;
+    assert_eq!(file.get("version").and_then(Value::as_u64), Some(2));
+    let cache = &file["entries"];
     assert!(cache.get(cache_key(repo, "Cargo.toml")).is_some());
     assert!(cache.get(cache_key(repo, "src/lib.rs")).is_some());
 
