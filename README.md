@@ -47,9 +47,9 @@ scripts from it.
   skips. With the planner on GitHub Actions, it never starts a runner.
 - **Built for agents.** A strict schema, errors that say what to write instead, and local answers in a second:
   `cigen plan`, `explain` and `expand`.
-- **Planned: an analyzer.** `cigen analyze` will read any repository's CI, with cigen or without, list the
-  optimisations it has and the ones it's missing, and give instructions to paste to a coding agent. Its rules will be
-  files in this repository, so anyone can add one.
+- **Planned: a best-practices linter for CI.** `cigen analyze` will read any repository's CI, with cigen or without, and
+  list the optimisations it's missing as JSON a coding agent applies itself. A scheduled job can rerun it and report new
+  suggestions as the rules grow. Its rules will be files in this repository, so anyone can add one.
 
 ## Modules
 
@@ -130,7 +130,7 @@ has `cigen validate`, `explain`, `expand`, `plan`, `replay` and `hash`, and the 
 Skipping on GitHub Actions is tested end to end in a simulator of GitHub's runner. The generated workflows download the
 cigen release that generated them; v0.2.0 is the first with those archives. Skipping on CircleCI works from 0.2.1.
 
-Planned, and not built yet: `cigen analyze`, efficient checkouts by default, and a local clone for self-hosted runners
+Planned, and not built yet: `cigen analyze`, a best-practices linter for CI, efficient checkouts by default, and a local clone for self-hosted runners
 that fetches only the missing commits.
 
 [internal_docs/STATUS.md](internal_docs/STATUS.md) lists what works and every known problem.

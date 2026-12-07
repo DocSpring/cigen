@@ -115,11 +115,11 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
         </li>
         <li class="stage">
           <p class="chip chip--soon stage__chip"><span class="chip__dot" aria-hidden="true"></span>Coming</p>
-          <h3>Find what your CI is missing</h3>
+          <h3>A linter for CI best practices</h3>
           <p>
             <code>cigen analyze</code> will read any repository's CI, with cigen or without, and list the optimisations
-            it has and the ones it lacks, each with instructions to paste to your coding agent. Its rules are files in
-            the repository, so anyone can add one.
+            it's missing as JSON a coding agent applies itself. A scheduled job can rerun it and report new suggestions
+            as the rules grow. Its rules will be files in the repository, so anyone can add one.
           </p>
         </li>
       </ol>
@@ -219,8 +219,8 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
           <li>
-            <code>cigen analyze</code>: the CI optimisations a repository is missing, with instructions for your agent,
-            from rules anyone can add
+            <code>cigen analyze</code>: a best-practices linter for CI, with suggestions as JSON your agent applies, and a
+            scheduled job that reports new ones
           </li>
           <li>Efficient checkouts by default: the smallest fetch each job needs</li>
           <li>On self-hosted runners, a local clone that fetches only the missing commits</li>
