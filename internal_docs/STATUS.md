@@ -1253,6 +1253,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
   (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
+- `tests/windows_runners.rs`: a `windows-latest` job skips when its inputs are unchanged, every step cigen generates
+  says `shell: bash`, and a commit that only pins LF in `.gitattributes` reruns the job, since its CRLF checkout's
+  bytes change while no input's blob does (#302; `hashing::files` checks that LF and CRLF text hash differently).
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
   writes. Formatting isn't a CI check: the commit hook formats staged files (rustfmt, prettier, biome) and fixes their
