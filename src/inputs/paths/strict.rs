@@ -10,9 +10,15 @@ mod checks;
 mod compound;
 mod env_files;
 mod expansions;
+mod exports;
+mod git;
 mod lex;
 mod path_var;
 mod programs;
+mod targets;
+mod unwrap;
+mod wrappers;
+mod writers;
 mod written;
 
 use super::Rules;
@@ -20,6 +26,8 @@ use super::moves::{
     CHANGES_DIRECTORY, Move, changes_directory_otherwise, directory_move, sets_errexit,
 };
 use lex::{Kind, Token};
+
+pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
@@ -102,6 +110,11 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         windows,
         rules,
         written: Vec::new(),
+        unseen_write: None,
+        functions: Vec::new(),
+        path_values: Vec::new(),
+        background: false,
+        exported: Vec::new(),
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -147,6 +160,21 @@ struct Parser<'a> {
     rules: &'a Rules,
     /// Files the step wrote, by name (`written`)
     written: Vec<String>,
+    /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
+    /// reads without being told. After one, only a command that runs nothing may follow.
+    unseen_write: Option<&'static str>,
+    /// Functions the step defines, with how much it had written by then (`written`'s length,
+    /// `unseen_write`): one called after a later write may run what it wrote.
+    functions: Vec<(String, usize, Option<&'static str>)>,
+    /// Variables the step set, unexported, to a file that may be in the checkout (`exports`):
+    /// exporting one later is refused.
+    path_values: Vec<String>,
+    /// A command was sent to the background (`&`) and no `wait` came after: it may still be
+    /// running, so a write now may come before what it runs.
+    background: bool,
+    /// Variables `export NAME` handed on before the step set them: a later `NAME=…` reaches
+    /// every program after it.
+    exported: Vec<String>,
 }
 
 impl Parser<'_> {
@@ -201,6 +229,7 @@ impl Parser<'_> {
                     }
                     self.index += 1;
                     self.moves.push(Move::End);
+                    self.background = true;
                 }
                 _ if self.at_close() => return Ok(()),
                 _ => return Err(("a command cigen can't read", self.at())),

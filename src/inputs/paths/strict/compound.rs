@@ -20,13 +20,38 @@ impl Parser<'_> {
         let at = self.at();
         let start = self.moves.len();
         match self.keyword() {
-            Some("while" | "until") => self.while_loop()?,
-            Some("for") => self.for_loop()?,
+            Some("while" | "until" | "for") => self.repeated(Self::a_loop)?,
             Some("case") => self.case()?,
             _ => self.group()?,
         }
         self.collapse(start, at)?;
         self.redirections()
+    }
+
+    /// A `while`, `until` or `for` loop.
+    fn a_loop(&mut self) -> Result<(), Refusal> {
+        match self.keyword() {
+            Some("for") => self.for_loop(),
+            _ => self.while_loop(),
+        }
+    }
+
+    /// Reads what `read` reads, then, when it wrote a file, reads it again with that write
+    /// known: a loop's second pass runs its commands after its first pass's writes
+    /// (`for i in 1 2; do make; printf … > Makefile; done`).
+    fn repeated(&mut self, read: fn(&mut Self) -> Result<(), Refusal>) -> Result<(), Refusal> {
+        let (index, moves) = (self.index, self.moves.len());
+        let (written, unseen) = (self.written.len(), self.unseen_write);
+        read(self)?;
+        if self.written.len() == written && self.unseen_write == unseen {
+            return Ok(());
+        }
+        let end = self.index;
+        self.index = index;
+        self.moves.truncate(moves);
+        read(self)?;
+        debug_assert_eq!(self.index, end);
+        Ok(())
     }
 
     /// `NAME() { LIST; }`, already past `NAME`.
@@ -51,7 +76,11 @@ impl Parser<'_> {
             return Err(("a function whose body isn't a `{ }` group", at));
         }
         let start = self.moves.len();
-        self.group()?;
+        // A function may run more than once, and after any write the step makes later: it's
+        // read twice like a loop, and a call after a later write is refused (`after_write`).
+        self.repeated(Self::group)?;
+        self.functions
+            .push((name.text.clone(), self.written.len(), self.unseen_write));
         self.collapse(start, at)?;
         self.redirections()
     }
