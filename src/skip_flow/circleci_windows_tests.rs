@@ -4,7 +4,7 @@ use crate::schema::{CigenConfig, Job};
 
 fn job(circleci: &str, needs: &[&str]) -> Job {
     let mut job: Job = serde_yaml::from_str("image: ubuntu-latest").expect("a job");
-    job.inputs = vec!["src/**".into()];
+    job.inputs = vec!["src/**".into()].into();
     job.needs = needs.iter().map(|need| need.to_string()).collect();
     if !circleci.is_empty() {
         job.circleci = Some(serde_yaml::from_str(circleci).expect("a circleci block"));

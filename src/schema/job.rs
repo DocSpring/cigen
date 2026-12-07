@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::InputList;
 use super::module_use::ModuleUse;
 use super::step::{Artifact, Step};
 
@@ -55,14 +56,10 @@ pub struct Job {
     #[serde(default)]
     pub steps: Vec<Step>,
 
-    /// What the job's result depends on: globs, or `@group` references to `input_groups`
-    #[serde(
-        default,
-        deserialize_with = "one_or_many",
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    #[schemars(with = "OneOrMany")]
-    pub inputs: Vec<String>,
+    /// What the job's result depends on: globs, or `@group` references to `input_groups`, or
+    /// `{ include: [...], exclude: [...] }`
+    #[serde(default, skip_serializing_if = "InputList::is_empty")]
+    pub inputs: InputList,
 
     /// Docker image or runner label (e.g. "rust:latest", "ubuntu-latest")
     #[serde(default = "default_image")]
