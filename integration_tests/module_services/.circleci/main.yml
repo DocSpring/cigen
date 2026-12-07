@@ -194,6 +194,260 @@ commands:
           echo "export GIT_COMMIT_SHA=\"$(git rev-parse HEAD)\"" >> $BASH_ENV
           echo "export GIT_BRANCH=\"$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'HEAD')\"" >> $BASH_ENV
 jobs:
+  migrate-16:
+    docker:
+    - image: cimg/base:current
+    - image: postgres:16
+      environment:
+        POSTGRES_PASSWORD: postgres
+    steps:
+    - checkout
+    - run:
+        name: Install cigen 0.2.1
+        command: |
+          set -eu
+          version=0.2.1
+          base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+          system=$(uname -s)
+          case "$system" in
+            Linux) os=unknown-linux-musl ;;
+            Darwin) os=apple-darwin ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
+          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
+          asset="cigen-$arch-$os.tar.gz"
+          dir="${TMPDIR:-/tmp}/cigen-install"
+          mkdir -p "$dir/bin"
+          fetch() {
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 3 "$1" -o "$2"
+            else
+              wget -q "$1" -O "$2"
+            fi
+          }
+          fetch "$base/v$version/$asset" "$dir/$asset"
+          fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+          expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
+          else
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
+          fi
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
+            exit 1
+          fi
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
+          echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
+    - run:
+        name: Hash inputs
+        command: |
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
+          hash=$(cigen hash --job migrate --modules-digest f73447fc2d3baf10 --matrix '{"postgres":"16"}' --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/migrate-16.json")
+          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/migrate-16"
+          echo "Hash: $hash"
+    - run:
+        name: Wait for the job's services
+        command: |
+          command -v bash >/dev/null || { echo "Waiting for the job's services needs bash in the job's image" >&2; exit 1; }
+          for port in 5432; do
+            tries=0
+            until bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; do
+              tries=$((tries + 1))
+              if [ "$tries" -ge 60 ]; then
+                echo "Nothing accepted connections on port $port within 60 seconds; the service's output is in the job's 'Spin up environment' step" >&2
+                exit 1
+              fi
+              sleep 1
+            done
+          done
+          echo 'export PGHOST=127.0.0.1' >> "$BASH_ENV"
+          echo 'export PGPORT=5432' >> "$BASH_ENV"
+          echo 'export PGUSER=postgres' >> "$BASH_ENV"
+          echo 'export PGPASSWORD=postgres' >> "$BASH_ENV"
+          echo 'export PGDATABASE=postgres' >> "$BASH_ENV"
+          echo 'export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres' >> "$BASH_ENV"
+    - run:
+        command: psql -f src/schema.sql
+    - run:
+        name: Mark job passed for cigen_gate
+        command: |
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/migrate-16"
+          touch "${TMPDIR:-/tmp}/cigen/gate/migrate-16/${CIRCLE_NODE_INDEX:-0}"
+    - persist_to_workspace:
+        root: /tmp/cigen/gate
+        paths:
+        - migrate-16
+    - run:
+        name: Mark pass
+        command: |
+          set -eu
+          if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
+            echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/migrate-16.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/migrate-16")"; then
+            circleci step halt
+            exit 0
+          fi
+          mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
+          cp "${TMPDIR:-/tmp}/cigen/hashes/migrate-16" "${TMPDIR:-/tmp}/cigen/passed/migrate-16"
+    - save_cache:
+        name: Record pass
+        key: 'cigen-pass-v2-migrate-16-{{ checksum "/tmp/cigen/hashes/migrate-16" }}-branch:{{ .Branch }}:'
+        paths:
+        - /tmp/cigen/passed/migrate-16
+  migrate-17:
+    docker:
+    - image: cimg/base:current
+    - image: postgres:17
+      environment:
+        POSTGRES_PASSWORD: postgres
+    steps:
+    - checkout
+    - run:
+        name: Install cigen 0.2.1
+        command: |
+          set -eu
+          version=0.2.1
+          base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+          system=$(uname -s)
+          case "$system" in
+            Linux) os=unknown-linux-musl ;;
+            Darwin) os=apple-darwin ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
+          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
+          asset="cigen-$arch-$os.tar.gz"
+          dir="${TMPDIR:-/tmp}/cigen-install"
+          mkdir -p "$dir/bin"
+          fetch() {
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 3 "$1" -o "$2"
+            else
+              wget -q "$1" -O "$2"
+            fi
+          }
+          fetch "$base/v$version/$asset" "$dir/$asset"
+          fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+          expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
+          else
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
+          fi
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
+            exit 1
+          fi
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
+          echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
+    - run:
+        name: Hash inputs
+        command: |
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
+          hash=$(cigen hash --job migrate --modules-digest ff5e7d90ada14350 --matrix '{"postgres":"17"}' --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/migrate-17.json")
+          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/migrate-17"
+          echo "Hash: $hash"
+    - run:
+        name: Wait for the job's services
+        command: |
+          command -v bash >/dev/null || { echo "Waiting for the job's services needs bash in the job's image" >&2; exit 1; }
+          for port in 5432; do
+            tries=0
+            until bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; do
+              tries=$((tries + 1))
+              if [ "$tries" -ge 60 ]; then
+                echo "Nothing accepted connections on port $port within 60 seconds; the service's output is in the job's 'Spin up environment' step" >&2
+                exit 1
+              fi
+              sleep 1
+            done
+          done
+          echo 'export PGHOST=127.0.0.1' >> "$BASH_ENV"
+          echo 'export PGPORT=5432' >> "$BASH_ENV"
+          echo 'export PGUSER=postgres' >> "$BASH_ENV"
+          echo 'export PGPASSWORD=postgres' >> "$BASH_ENV"
+          echo 'export PGDATABASE=postgres' >> "$BASH_ENV"
+          echo 'export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres' >> "$BASH_ENV"
+    - run:
+        command: psql -f src/schema.sql
+    - run:
+        name: Mark job passed for cigen_gate
+        command: |
+          set -eu
+          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/migrate-17"
+          touch "${TMPDIR:-/tmp}/cigen/gate/migrate-17/${CIRCLE_NODE_INDEX:-0}"
+    - persist_to_workspace:
+        root: /tmp/cigen/gate
+        paths:
+        - migrate-17
+    - run:
+        name: Mark pass
+        command: |
+          set -eu
+          if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
+            echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/migrate-17.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/migrate-17")"; then
+            circleci step halt
+            exit 0
+          fi
+          mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
+          cp "${TMPDIR:-/tmp}/cigen/hashes/migrate-17" "${TMPDIR:-/tmp}/cigen/passed/migrate-17"
+    - save_cache:
+        name: Record pass
+        key: 'cigen-pass-v2-migrate-17-{{ checksum "/tmp/cigen/hashes/migrate-17" }}-branch:{{ .Branch }}:'
+        paths:
+        - /tmp/cigen/passed/migrate-17
   mysql:
     docker:
     - image: cimg/base:current
@@ -455,7 +709,7 @@ jobs:
     docker:
     - image: cimg/base:2026.11
     environment:
-      CIGEN_GATE_JOBS: mysql test
+      CIGEN_GATE_JOBS: migrate-16 migrate-17 mysql test
     steps:
     - attach_workspace:
         at: /tmp/cigen/gate
@@ -482,9 +736,13 @@ jobs:
 workflows:
   ci:
     jobs:
+    - migrate-16
+    - migrate-17
     - mysql
     - test
     - cigen_gate:
         requires:
+        - migrate-16: terminal
+        - migrate-17: terminal
         - mysql: terminal
         - test: terminal
