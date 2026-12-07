@@ -50,6 +50,8 @@ input_groups:
     - "docs/src/content/compare/**/*.md"
     - "docs/src/content/blog/**/*.md"
     - "docs/src/examples/*.yml"
+    # whether changelog.d/ has entries decides whether a page may mark a change unreleased
+    - "changelog.d/*.md"
 
   # What the lint job reads: typos reads every file, actionlint the workflows, and scripts/tool pins both.
   lint:
