@@ -1,8 +1,8 @@
 ---
 title: Convert existing workflows
 description:
-  Map hand-written GitHub Actions workflows onto cigen: jobs, which module replaces which setup, paths filters as
-  inputs, the gate as the one required check, and the pitfalls real conversions hit.
+  Map hand-written GitHub Actions workflows onto cigen, with which module replaces which setup, paths filters as inputs,
+  the gate as the one required check, and the pitfalls real conversions hit.
 ---
 
 This page is the reference for converting a repository's existing GitHub Actions workflows to cigen: what each part of a
