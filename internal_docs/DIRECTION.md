@@ -24,13 +24,16 @@ optimisation at a time.
    - dependency and toolchain caches keyed correctly, from the modules;
    - and job skipping: a job whose inputs already passed doesn't run, decided once by a planner, never falsely
      (a missed input must never turn a failure into a green check).
-3. **An analyzer for any repository.** `cigen analyze` inspects a repository and its existing CI (whether or not it
+3. **A best-practices linter for CI.** `cigen analyze` inspects a repository and its existing CI (whether or not it
    uses cigen) and reports which optimisations it has and which it's missing: the ones cigen does out of the box, and
-   others it can only recommend. For each it gives instructions a person can paste to their coding agent. The detection
-   heuristics and the suggestions are data in this repository, one rule per file, so the community can add and fix
-   them with pull requests.
+   others it can only recommend. It's written for a coding agent first: an agent runs it, reads every suggestion with
+   the exact change to make, and applies them itself (text for people, `--format json` for agents). A generated CI
+   job runs it on a schedule with the latest cigen and reports new suggestions (an issue, a comment or a failing
+   check, as configured), like a linter whose findings are missing best practices, not missing keys or formatting.
+   The detection heuristics and the suggestions are data in this repository, one rule per file, so the community can
+   add and fix them with pull requests.
 4. **Built for agents.** Locally, agents get answers in a second without pushing: `cigen plan`, `cigen explain <job>`,
-   `cigen expand <job>`, `cigen analyze`.
+   `cigen expand <job>`, and `cigen analyze`, whose suggestions an agent applies itself.
 
 Case studies and the homepage lead with these benefits together, never with job skipping alone (CLAUDE.md, "Docs and
 website").
@@ -1483,8 +1486,9 @@ Next, in this order of weight (the pillars in "What cigen is"):
    the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
 3. **Fast defaults.** Efficient checkouts for every generated job; the self-hosted runner local clone (module plus
    guide); module caches reviewed against current best practice.
-4. **`cigen analyze`** and its community rule set: detection heuristics and agent-ready suggestions as data, with a
-   contribution guide.
+4. **`cigen analyze`**, the best-practices linter: the community rule set (detections and the changes an agent
+   applies, as data, with a contribution guide), JSON output an agent acts on, and a scheduled CI job that updates
+   cigen and reports new suggestions.
 5. **Skipping correctness** stays a standing rule, not a roadmap item: every hash or skip change needs a test that
    changes an input and asserts the job runs.
 
