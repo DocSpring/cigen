@@ -35,6 +35,14 @@ fn a_list_gives_its_commands_and_operators() {
     );
 }
 
+/// `.` or `source` with no file fails and stays put: a step value of `.` (CircleCI's
+/// `root: .`) is a path, not a move (#352).
+#[test]
+fn sourcing_no_file_is_not_a_move() {
+    assert_eq!(moves("."), [Command, End]);
+    assert_eq!(moves("source"), [Command, End]);
+}
+
 #[test]
 fn if_and_errexit_are_events() {
     assert_eq!(

@@ -23,6 +23,11 @@ pub(in crate::inputs) fn normalize(text: &str, circleci: bool) -> String {
     } else {
         text.into_owned()
     };
+    lines_joined(&text)
+}
+
+/// `text` with continued lines joined, outside single quotes.
+pub(in crate::inputs) fn lines_joined(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     let mut single = false;

@@ -4,7 +4,11 @@ use std::collections::BTreeMap;
 
 fn job(inputs: &[&str]) -> Job {
     let mut job: Job = serde_yaml::from_str("image: ubuntu-latest").expect("a job");
-    job.inputs = inputs.iter().map(|input| input.to_string()).collect();
+    job.inputs = inputs
+        .iter()
+        .map(|input| input.to_string())
+        .collect::<Vec<_>>()
+        .into();
     job
 }
 
