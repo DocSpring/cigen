@@ -6,7 +6,7 @@ Guidance for coding agents working in this repository. `AGENTS.md` is a symlink 
 
 - [internal_docs/STATUS.md](internal_docs/STATUS.md): what the code does today, and its known problems.
 - [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md): where cigen is going (an agent-first CI compiler whose job is
-  skipping work that already passed) and the order of work.
+  doing CI best practices for you: less config, fast defaults, an analyzer, and skipping) and the order of work.
 - [internal_docs/MOCK_CI.md](internal_docs/MOCK_CI.md): mockci, the GitHub Actions simulator the end-to-end skip tests
   run in.
 
