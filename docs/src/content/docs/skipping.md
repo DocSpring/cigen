@@ -721,9 +721,12 @@ workflows:
 ```
 
 With the wrong choice, either CircleCI refuses to compile the config, so every pipeline fails, or it fills the value in
-as empty, so scheduled pipelines skip as they did before; neither runs fewer jobs than before. Which one happens hasn't
-been checked against a real CircleCI project yet, nor has either choice, only CircleCI's docs, so a release will confirm
-the default first.
+as empty, so scheduled pipelines skip as they did before. A workflow with
+[`triggers: { schedules }`](/docs/configuration/#triggers) is worse off in the second case: no pipeline reads as
+scheduled, so the workflow is never selected and silently never runs. Which one happens hasn't been checked against a
+real CircleCI project yet, nor has either choice, only CircleCI's docs
+([#277](https://github.com/DocSpring/cigen/issues/277)), so a release will confirm the default first. Until then, after
+adding a schedule, check in CircleCI that its first pipeline ran the workflow.
 
 A project connected through GitLab has no value that works: CircleCI's docs list neither `pipeline.trigger.type` nor
 `pipeline.schedule.name` for GitLab, and only the deprecated `pipeline.trigger_source` would tell a schedule apart. Set
