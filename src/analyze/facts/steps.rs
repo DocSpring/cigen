@@ -1,102 +1,19 @@
-//! The facts rules read: each GitHub workflow, job and step as plain JSON, every scalar a
-//! string, so a rule's CEL needs no type juggling (`job.timeout_minutes == ""`). Built from
-//! `serde_yaml` for the values and [`super::positions`] for where each node is.
+//! The facts of a job and its steps, as plain JSON, every scalar a string.
 
-use super::positions::{self, Node, Seg};
-use anyhow::{Context, Result};
+use crate::analyze::positions::{Node, Seg};
 use serde_json::{Map, Value as Json, json};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// A workflow file: its text, where each node is, and its facts.
-pub struct Workflow {
-    pub file: String,
-    pub text: String,
-    pub nodes: BTreeMap<Vec<Seg>, Node>,
-    pub facts: Json,
-    pub jobs: Vec<Job>,
-}
+use super::Job;
 
-pub struct Job {
-    pub id: String,
-    pub facts: Json,
-    pub steps: Vec<Json>,
-}
-
-/// A workflow file cigen couldn't read, and why: GitHub can't either, or cigen's position
-/// parser is stricter than GitHub's.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Unreadable {
-    pub file: String,
-    pub error: String,
-}
-
-/// The repository's facts (`repo`), its workflows sorted by file, and those it couldn't read.
-pub fn read(root: &Path) -> Result<(Json, Vec<Workflow>, Vec<Unreadable>)> {
-    let files: Vec<String> = crate::pathspec::files_under(root, Path::new(""))?
-        .iter()
-        .map(|path| crate::pathspec::slash(path))
-        .collect();
-    let mut workflows = Vec::new();
-    let mut unreadable = Vec::new();
-    for file in &files {
-        let in_dir = file.starts_with(".github/workflows/") && !file[18..].contains('/');
-        if in_dir && (file.ends_with(".yml") || file.ends_with(".yaml")) {
-            let text = std::fs::read_to_string(root.join(file))
-                .with_context(|| format!("reading {file}"))?;
-            match workflow(file, text) {
-                Ok(workflow) => workflows.push(workflow),
-                Err(error) => unreadable.push(Unreadable {
-                    file: file.clone(),
-                    error: format!("{error:#}"),
-                }),
-            }
-        }
-    }
-    let repo = json!({ "files": files, "node_package_manager": node_package_manager(root) });
-    Ok((repo, workflows, unreadable))
-}
-
-fn workflow(file: &str, text: String) -> Result<Workflow> {
-    let value: Value = serde_yaml::from_str(&text).with_context(|| format!("parsing {file}"))?;
-    // saphyr is stricter than GitHub's parser in a few layouts (a flow sequence's `]` at its
-    // key's indent): then the facts stand, but findings have no line and cigen places no edit.
-    let nodes = positions::index(&text).unwrap_or_default();
-    let events: Vec<String> = match value.get("on") {
-        Some(Value::String(event)) => vec![event.clone()],
-        Some(Value::Sequence(events)) => events.iter().map(scalar).collect(),
-        Some(Value::Mapping(events)) => events.keys().map(scalar).collect(),
-        _ => Vec::new(),
-    };
-    let concurrency = value.get("concurrency");
-    let mut jobs = Vec::new();
-    if let Some(Value::Mapping(mapping)) = value.get("jobs") {
-        for (id, job) in mapping {
-            jobs.push(job_facts(&scalar(id), job, &text, &nodes));
-        }
-    }
-    let facts = json!({
-        "file": file,
-        "name": value.get("name").map(scalar).unwrap_or_default(),
-        "events": events,
-        "concurrency": concurrency.map(scalar).unwrap_or_default(),
-        "cancel_in_progress": concurrency
-            .and_then(|c| c.get("cancel-in-progress"))
-            .map(scalar)
-            .unwrap_or_default(),
-        "jobs_with_concurrency": jobs.iter().filter(|job| job.facts["concurrency"] != "").count(),
-    });
-    Ok(Workflow {
-        file: file.to_string(),
-        text,
-        nodes,
-        facts,
-        jobs,
-    })
-}
-
-fn job_facts(id: &str, job: &Value, text: &str, nodes: &BTreeMap<Vec<Seg>, Node>) -> Job {
+pub(super) fn job_facts(
+    id: &str,
+    job: &Value,
+    text: &str,
+    nodes: &BTreeMap<Vec<Seg>, Node>,
+) -> Job {
     let get = |key: &str| job.get(key).map(scalar).unwrap_or_default();
     let strategy = job.get("strategy");
     let steps: Vec<Json> = match job.get("steps") {
@@ -122,6 +39,22 @@ fn job_facts(id: &str, job: &Value, text: &str, nodes: &BTreeMap<Vec<Seg>, Node>
             .collect(),
         _ => Vec::new(),
     };
+    // What the steps before each one did: the actions they used and the commands they ran, so
+    // a rule can tell whether a checkout or a package manager's setup came first.
+    let mut steps = steps;
+    let mut before_actions: Vec<Json> = Vec::new();
+    let mut before_run = String::new();
+    for step in &mut steps {
+        step["before_actions"] = Json::Array(before_actions.clone());
+        step["before_run"] = Json::String(before_run.clone());
+        if let Some(action) = step["action"].as_str().filter(|a| !a.is_empty()) {
+            before_actions.push(Json::String(action.to_string()));
+        }
+        if let Some(run) = step["run"].as_str().filter(|r| !r.is_empty()) {
+            before_run.push_str(run);
+            before_run.push('\n');
+        }
+    }
     let run_text = steps
         .iter()
         .filter_map(|step| step["run"].as_str())
@@ -136,6 +69,7 @@ fn job_facts(id: &str, job: &Value, text: &str, nodes: &BTreeMap<Vec<Seg>, Node>
         "timeout_minutes": get("timeout-minutes"),
         "matrix": strategy.and_then(|s| s.get("matrix")).is_some(),
         "fail_fast": strategy.and_then(|s| s.get("fail-fast")).map(scalar).unwrap_or_default(),
+        "may_read_history": super::history::may_read_history(&run_text),
         "run_text": run_text,
         "actions": steps.iter().filter_map(|step| step["action"].as_str()).filter(|a| !a.is_empty()).collect::<Vec<_>>(),
         // Every step's `uses:`, local actions (`./…`) included.
@@ -182,7 +116,7 @@ fn step_facts(index: usize, step: &Value) -> Json {
 
 /// The package manager the root `package.json` names (`packageManager`, or
 /// `devEngines.packageManager.name`), such as `npm@11.0.0`; empty when it names none.
-fn node_package_manager(root: &Path) -> String {
+pub(super) fn node_package_manager(root: &Path) -> String {
     let Ok(text) = std::fs::read_to_string(root.join("package.json")) else {
         return String::new();
     };
@@ -243,7 +177,7 @@ fn comments(text: &str, node: Option<&Node>) -> String {
 }
 
 /// A value as one string: a scalar's text, anything else as compact YAML.
-fn scalar(value: &Value) -> String {
+pub(super) fn scalar(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Bool(flag) => flag.to_string(),

@@ -235,4 +235,25 @@ Options:
   -h, --help
           Print help
 
+$ cigen analyze --help
+? success
+Report the CI best practices the repository's CI has and misses, with fixes for agents
+
+Usage: cigen analyze [OPTIONS]
+
+Options:
+      --base-dir <BASE_DIR>  The repository root [default: .]
+      --format <FORMAT>      Output format: JSON is the contract for coding agents (findings, edits, prompts, checks) [default: text] [possible values: text, json]
+      --rule <RULES>         Run only this rule (repeatable)
+      --path <PATH>          Report only findings in this workflow file (relative to the root); an error when it names no workflow file
+      --finding <ID>         Report only this finding, by id (repeatable): each finding's `verify` runs it
+      --baseline <BASELINE>  The baseline of accepted findings [default: .cigen/analyze-baseline.yml, when it exists]
+      --write-baseline       Write every current finding into the baseline (keeping accepted ones' reasons)
+      --prune                With --write-baseline, drop the entries of the rules that ran that no finding matches any more. It checks every workflow, so it can't be combined with --path or --finding
+      --fail-on-new          Exit 1 when there's a finding the baseline doesn't accept, or a workflow file cigen couldn't read
+      --fix <ID>             Apply these findings' edits (by id); `pin` edits resolve the action's ref over the network
+      --fix-safe             Apply every new finding's edits whose rule is high confidence and keeps assurance
+  -v, --verbose...           Enable verbose output (use -vv for debug output)
+  -h, --help                 Print help
+
 ```

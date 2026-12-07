@@ -1,6 +1,8 @@
 //! Every rule's fixtures (`analyze/rules/<id>/fires/<case>/` and `quiet/<case>/`): a `fires`
-//! case reports exactly the findings its `expected.txt` lists, `cigen analyze --fix` applies
-//! each finding's edits, and the rule no longer fires there; a `quiet` case reports nothing. A
+//! case reports exactly the findings its `expected.txt` lists (each as `<file>:<line>` and
+//! whether it has `edits` or only a `prompt`, sorted), `cigen analyze --fix` applies each
+//! finding's edits, and the finding's own `verify` then reports nothing; a `quiet` case reports
+//! nothing. A
 //! rule whose `fires` is negated must miss its fires cases, so fixtures that can't tell the rule
 //! from its opposite fail here.
 
@@ -54,11 +56,26 @@ fn analyze(root: &Path, rule: &str) -> Vec<Value> {
     report["findings"].as_array().unwrap().clone()
 }
 
-fn ids(findings: &[Value]) -> Vec<String> {
-    findings
+/// Each finding as `expected.txt` lists it, sorted.
+fn listed(findings: &[Value]) -> Vec<String> {
+    let mut found: Vec<String> = findings
         .iter()
-        .map(|finding| finding["id"].as_str().unwrap().to_string())
-        .collect()
+        .map(|finding| {
+            let evidence = &finding["evidence"][0];
+            let has = if finding["edits"].as_array().unwrap().is_empty() {
+                "prompt"
+            } else {
+                "edits"
+            };
+            format!(
+                "{}:{} {has}",
+                evidence["file"].as_str().unwrap(),
+                evidence["line"]
+            )
+        })
+        .collect();
+    found.sort();
+    found
 }
 
 #[test]
@@ -82,7 +99,7 @@ fn every_rule_fires_where_it_should_and_its_edits_fix_it() {
                 .collect();
             let dir = copy(&case);
             let findings = analyze(dir.path(), &rule.id);
-            assert_eq!(ids(&findings), expected, "{}", case.display());
+            assert_eq!(listed(&findings), expected, "{}", case.display());
             let fixable: Vec<String> = findings
                 .iter()
                 .filter(|finding| !finding["edits"].as_array().unwrap().is_empty())
@@ -101,11 +118,31 @@ fn every_rule_fires_where_it_should_and_its_edits_fix_it() {
                     String::from_utf8_lossy(&output.stderr)
                 );
             }
-            let left = ids(&analyze(dir.path(), &rule.id));
-            for id in &fixable {
-                assert!(
-                    !left.contains(id),
-                    "{id} still fires after --fix in {}",
+            // Each fixed finding's own check, run as an agent would: its argv, no shell.
+            for finding in findings
+                .iter()
+                .filter(|f| !f["edits"].as_array().unwrap().is_empty())
+            {
+                let verify = &finding["verify"][0];
+                let args: Vec<&str> = verify["args"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|a| a.as_str().unwrap())
+                    .collect();
+                assert_eq!(args[0], "cigen");
+                let output = support::cigen()
+                    .args(&args[1..])
+                    .args(["--format", "json", "--base-dir"])
+                    .arg(dir.path())
+                    .output()
+                    .unwrap();
+                let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(
+                    report["findings"],
+                    Value::Array(Vec::new()),
+                    "{} after --fix in {}",
+                    finding["id"],
                     case.display()
                 );
             }
@@ -128,7 +165,7 @@ fn every_rule_fires_where_it_should_and_its_edits_fix_it() {
         for case in cases(&rule.id, "quiet") {
             let dir = copy(&case);
             assert_eq!(
-                ids(&analyze(dir.path(), &rule.id)),
+                listed(&analyze(dir.path(), &rule.id)),
                 Vec::<String>::new(),
                 "{}",
                 case.display()
@@ -151,13 +188,15 @@ fn a_negated_rule_misses_its_fires_cases() {
                     root: dir.path().to_path_buf(),
                     rules: Vec::new(),
                     path: None,
+                    findings: Vec::new(),
                     baseline: None,
                 },
             )
             .unwrap();
             for finding in &report.findings {
+                let at = format!("{}:{} ", finding.evidence[0].file, finding.evidence[0].line);
                 assert!(
-                    !expected.lines().any(|id| id == finding.id),
+                    !expected.lines().any(|line| line.starts_with(&at)),
                     "{}: negated rule still finds {}",
                     case.display(),
                     finding.id
@@ -165,4 +204,35 @@ fn a_negated_rule_misses_its_fires_cases() {
             }
         }
     }
+}
+
+/// A rule that says cigen `generates` its fix must be quiet on what cigen generates: every
+/// fixture's golden workflows, written from configs that leave the defaults alone.
+#[test]
+fn rules_cigen_generates_are_quiet_on_its_own_output() {
+    let generates: Vec<String> = rule::all()
+        .unwrap()
+        .into_iter()
+        .filter(|rule| serde_json::to_value(rule.cigen).unwrap() == "generates")
+        .map(|rule| rule.id)
+        .collect();
+    assert!(!generates.is_empty());
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("integration_tests");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let root = entry.unwrap().path();
+        if !root.join(".github/workflows").is_dir() {
+            continue;
+        }
+        checked += 1;
+        for rule in &generates {
+            assert_eq!(
+                listed(&analyze(&root, rule)),
+                Vec::<String>::new(),
+                "{rule} in {}",
+                root.display()
+            );
+        }
+    }
+    assert!(checked > 5, "only {checked} fixtures have GitHub workflows");
 }

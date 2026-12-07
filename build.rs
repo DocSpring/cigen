@@ -17,6 +17,13 @@ fn embed_analyze_rules() -> Result<(), Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(&dir)? {
         let path = entry?.path();
+        // A `.yaml` rule would be silently left out: refuse it.
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "yaml")
+        {
+            return Err(format!("{}: rules are `.yml` files", path.display()).into());
+        }
         if path.extension().is_some_and(|extension| extension == "yml") {
             println!("cargo:rerun-if-changed={}", path.display());
             files.push(path);

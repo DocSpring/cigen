@@ -24,9 +24,14 @@ pub struct AnalyzeArgs {
     #[arg(long = "rule")]
     pub rules: Vec<String>,
 
-    /// Report only findings in this file (relative to the root)
+    /// Report only findings in this workflow file (relative to the root); an error when it
+    /// names no workflow file
     #[arg(long)]
     pub path: Option<String>,
+
+    /// Report only this finding, by id (repeatable): each finding's `verify` runs it
+    #[arg(long = "finding", value_name = "ID")]
+    pub findings: Vec<String>,
 
     /// The baseline of accepted findings [default: .cigen/analyze-baseline.yml, when it exists]
     #[arg(long)]
@@ -36,11 +41,13 @@ pub struct AnalyzeArgs {
     #[arg(long, conflicts_with_all = ["fix", "fix_safe"])]
     pub write_baseline: bool,
 
-    /// With --write-baseline, drop entries no finding matches any more
-    #[arg(long, requires = "write_baseline")]
+    /// With --write-baseline, drop the entries of the rules that ran that no finding matches any
+    /// more. It checks every workflow, so it can't be combined with --path or --finding
+    #[arg(long, requires = "write_baseline", conflicts_with_all = ["path", "findings"])]
     pub prune: bool,
 
-    /// Exit 1 when there's a finding the baseline doesn't accept
+    /// Exit 1 when there's a finding the baseline doesn't accept, or a workflow file cigen
+    /// couldn't read
     #[arg(long)]
     pub fail_on_new: bool,
 
@@ -53,7 +60,8 @@ pub struct AnalyzeArgs {
     pub fix_safe: bool,
 }
 
-/// Runs the analysis. `Ok(false)` means `--fail-on-new` found a new finding.
+/// Runs the analysis. `Ok(false)` (exit 1) means `--fail-on-new` found a new finding or an
+/// unreadable file, or a fix couldn't be applied.
 pub fn analyze_command(args: AnalyzeArgs) -> Result<bool> {
     let root = canonicalize_path(&args.base_dir)?;
     let default = root.join(DEFAULT_BASELINE);
@@ -66,11 +74,12 @@ pub fn analyze_command(args: AnalyzeArgs) -> Result<bool> {
         root: root.clone(),
         rules: args.rules.clone(),
         path: args.path.clone(),
+        findings: args.findings.clone(),
         baseline: baseline_path.clone().filter(|_| !args.write_baseline),
     })?;
     if args.write_baseline {
         let path = baseline_path.unwrap_or(default);
-        baseline::write(&path, &report.findings, args.prune)?;
+        baseline::write(&path, &report.findings, args.prune, &report.rules)?;
         println!(
             "Wrote {} findings to {}",
             report.findings.len(),
@@ -101,15 +110,34 @@ pub fn analyze_command(args: AnalyzeArgs) -> Result<bool> {
             cigen::hashing::floating::action_commit_now(&key)
                 .map_err(|error| anyhow::anyhow!("resolving `{uses}`: {error}"))
         };
+        // Every fix is placed before any file is written; one that can't be placed is skipped
+        // and reported, and the others still apply.
+        let mut fixes = analyze::Fixes::default();
+        let mut fixed = Vec::new();
+        let mut failed = Vec::new();
         for finding in chosen {
-            let files = analyze::fix(&root, finding, &resolve)?;
-            println!("Fixed {} ({})", finding.id, files.join(", "));
+            match fixes.add(&root, finding, &resolve) {
+                Ok(()) => fixed.push(finding.id.as_str()),
+                Err(error) => failed.push(format!("{error:#}")),
+            }
         }
-        return Ok(true);
+        let files = fixes.write(&root)?;
+        for id in &fixed {
+            println!("Fixed {id}");
+        }
+        if !files.is_empty() {
+            println!("Changed {}", files.join(", "));
+        }
+        for error in &failed {
+            eprintln!("Not fixed: {error}");
+        }
+        return Ok(failed.is_empty());
     }
     match args.format {
         OutputFormat::Json => print_json(&report)?,
         OutputFormat::Text => print!("{}", analyze::render_text(&report)),
     }
-    Ok(!(args.fail_on_new && report.findings.iter().any(|finding| finding.new)))
+    let failing =
+        report.findings.iter().any(|finding| finding.new) || !report.unreadable.is_empty();
+    Ok(!(args.fail_on_new && failing))
 }

@@ -122,14 +122,17 @@ fn a_baseline_hides_accepted_findings_and_fail_on_new_says_so() {
     );
     std::fs::write(dir.path().join(".github/workflows/ci.yml"), more).unwrap();
     let after = report(dir.path(), &[]);
-    let new: Vec<&str> = after["findings"]
+    let new: Vec<(&str, &str)> = after["findings"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|finding| finding["new"] == true)
-        .map(|finding| finding["id"].as_str().unwrap())
+        .map(|finding| {
+            let job = finding["evidence"][0]["job"].as_str().unwrap();
+            (finding["rule"].as_str().unwrap(), job)
+        })
         .collect();
-    assert_eq!(new, ["job-timeout:.github/workflows/ci.yml:lint"]);
+    assert_eq!(new, [("job-timeout", "lint")]);
     assert!(!cigen(dir.path(), &["--fail-on-new"]).status.success());
 }
 
@@ -152,11 +155,8 @@ fn fix_safe_applies_only_high_confidence_edits_that_keep_assurance() {
     }
     let text = std::fs::read_to_string(dir.path().join(".github/workflows/ci.yml")).unwrap();
     assert!(text.contains("concurrency:\n  group:"), "{text}");
-    assert!(
-        text.contains("        with:\n          cache: npm\n"),
-        "{text}"
-    );
     // Low confidence: a person or an agent judges these.
+    assert!(!text.contains("cache: npm"), "{text}");
     assert!(!text.contains("timeout-minutes"), "{text}");
     assert!(text.contains("fetch-depth: 0"), "{text}");
 }

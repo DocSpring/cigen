@@ -1,6 +1,10 @@
-//! Rule expressions are CEL (the Common Expression Language): data, not code, with no loops,
-//! I/O or way to run forever, so rules from anyone are safe to evaluate. Facts go in as the
-//! variables `repo`, `workflow`, `job` and `step`. Templates put `%{expr}` values into text.
+//! Rule expressions are CEL (the Common Expression Language): data, not code, with no I/O and
+//! no unbounded loops, so every expression ends. There's no cost limit, though: nested
+//! comprehensions over long lists can take a long time, so a rule's review checks its cost.
+//! Facts go in as the variables `repo`, `workflow`, `job` and `step`, every scalar a string:
+//! `==` between a string and a number is false, not an error (`job.timeout_minutes == "30"`).
+//! Templates put `%{expr}` values into edit paths and values; an expression ends at the first
+//! `}`, so it can't hold one.
 
 use anyhow::{Result, anyhow, bail};
 use cel::{Context, Program, Value};

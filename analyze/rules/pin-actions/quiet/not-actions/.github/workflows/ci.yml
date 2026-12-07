@@ -1,0 +1,9 @@
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/build
+      - uses: docker://alpine:3
+      - run: make

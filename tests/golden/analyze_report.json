@@ -11,13 +11,17 @@
     "pr-concurrency-cancel",
     "setup-cache"
   ],
+  "workflows": [
+    ".github/workflows/ci.yml"
+  ],
   "skipped_rules": [],
   "unreadable": [],
+  "unplaced": [],
   "findings": [
     {
-      "id": "checkout-depth:.github/workflows/ci.yml:test:0:actions/checkout",
+      "id": "checkout-depth:d9201851099468b9",
       "rule": "checkout-depth",
-      "version": 1,
+      "version": 2,
       "title": "<text>",
       "category": "speed",
       "cigen": "generates",
@@ -29,6 +33,9 @@
         {
           "file": ".github/workflows/ci.yml",
           "line": 9,
+          "job": "test",
+          "step": 0,
+          "uses": "actions/checkout@v4",
           "text": "<text>"
         }
       ],
@@ -51,7 +58,13 @@
       "why": "<text>",
       "verify": [
         {
-          "run": "cigen analyze --rule checkout-depth --path .github/workflows/ci.yml",
+          "args": [
+            "cigen",
+            "analyze",
+            "--finding",
+            "checkout-depth:d9201851099468b9"
+          ],
+          "command": "cigen analyze --finding checkout-depth:d9201851099468b9",
           "expect": "no_findings"
         }
       ],
@@ -59,7 +72,7 @@
       "new": true
     },
     {
-      "id": "job-timeout:.github/workflows/ci.yml:test",
+      "id": "job-timeout:0d9d1a10fc7f2528",
       "rule": "job-timeout",
       "version": 1,
       "title": "<text>",
@@ -73,6 +86,7 @@
         {
           "file": ".github/workflows/ci.yml",
           "line": 4,
+          "job": "test",
           "text": "<text>"
         }
       ],
@@ -94,7 +108,13 @@
       "why": "<text>",
       "verify": [
         {
-          "run": "cigen analyze --rule job-timeout --path .github/workflows/ci.yml",
+          "args": [
+            "cigen",
+            "analyze",
+            "--finding",
+            "job-timeout:0d9d1a10fc7f2528"
+          ],
+          "command": "cigen analyze --finding job-timeout:0d9d1a10fc7f2528",
           "expect": "no_findings"
         }
       ],
@@ -102,54 +122,12 @@
       "new": true
     },
     {
-      "id": "pin-actions:.github/workflows/ci.yml:test:0:actions/checkout",
+      "id": "pin-actions:6312e8ad72c67734",
       "rule": "pin-actions",
-      "version": 1,
+      "version": 2,
       "title": "<text>",
       "category": "hygiene",
-      "cigen": "generates",
-      "impact": "low",
-      "detection": "static",
-      "confidence": "high",
-      "assurance": "same",
-      "evidence": [
-        {
-          "file": ".github/workflows/ci.yml",
-          "line": 7,
-          "text": "<text>"
-        }
-      ],
-      "edits": [
-        {
-          "op": "pin",
-          "file": ".github/workflows/ci.yml",
-          "path": [
-            "jobs",
-            "test",
-            "steps",
-            0,
-            "uses"
-          ]
-        }
-      ],
-      "prompt": "<text>",
-      "why": "<text>",
-      "verify": [
-        {
-          "run": "cigen analyze --rule pin-actions --path .github/workflows/ci.yml",
-          "expect": "no_findings"
-        }
-      ],
-      "references": "<text>",
-      "new": true
-    },
-    {
-      "id": "pin-actions:.github/workflows/ci.yml:test:1:actions/setup-node",
-      "rule": "pin-actions",
-      "version": 1,
-      "title": "<text>",
-      "category": "hygiene",
-      "cigen": "generates",
+      "cigen": "recommends",
       "impact": "low",
       "detection": "static",
       "confidence": "high",
@@ -158,6 +136,9 @@
         {
           "file": ".github/workflows/ci.yml",
           "line": 10,
+          "job": "test",
+          "step": 1,
+          "uses": "actions/setup-node@v4",
           "text": "<text>"
         }
       ],
@@ -178,7 +159,13 @@
       "why": "<text>",
       "verify": [
         {
-          "run": "cigen analyze --rule pin-actions --path .github/workflows/ci.yml",
+          "args": [
+            "cigen",
+            "analyze",
+            "--finding",
+            "pin-actions:6312e8ad72c67734"
+          ],
+          "command": "cigen analyze --finding pin-actions:6312e8ad72c67734",
           "expect": "no_findings"
         }
       ],
@@ -186,9 +173,60 @@
       "new": true
     },
     {
-      "id": "pr-concurrency-cancel:.github/workflows/ci.yml",
+      "id": "pin-actions:d9201851099468b9",
+      "rule": "pin-actions",
+      "version": 2,
+      "title": "<text>",
+      "category": "hygiene",
+      "cigen": "recommends",
+      "impact": "low",
+      "detection": "static",
+      "confidence": "high",
+      "assurance": "same",
+      "evidence": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 7,
+          "job": "test",
+          "step": 0,
+          "uses": "actions/checkout@v4",
+          "text": "<text>"
+        }
+      ],
+      "edits": [
+        {
+          "op": "pin",
+          "file": ".github/workflows/ci.yml",
+          "path": [
+            "jobs",
+            "test",
+            "steps",
+            0,
+            "uses"
+          ]
+        }
+      ],
+      "prompt": "<text>",
+      "why": "<text>",
+      "verify": [
+        {
+          "args": [
+            "cigen",
+            "analyze",
+            "--finding",
+            "pin-actions:d9201851099468b9"
+          ],
+          "command": "cigen analyze --finding pin-actions:d9201851099468b9",
+          "expect": "no_findings"
+        }
+      ],
+      "references": "<text>",
+      "new": true
+    },
+    {
+      "id": "pr-concurrency-cancel:5531a974af127e7b",
       "rule": "pr-concurrency-cancel",
-      "version": 1,
+      "version": 2,
       "title": "<text>",
       "category": "speed",
       "cigen": "recommends",
@@ -211,18 +249,24 @@
             "concurrency"
           ],
           "value": {
-            "group": "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
-            "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"
+            "group": "${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}",
+            "cancel-in-progress": true
           },
           "before": "jobs"
         }
       ],
-      "diff": "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -1,5 +1,8 @@\n name: CI\n on: [push, pull_request]\n+concurrency:\n+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n jobs:\n   test:\n     runs-on: ubuntu-latest\n",
+      "diff": "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -1,5 +1,8 @@\n name: CI\n on: [push, pull_request]\n+concurrency:\n+  group: ${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}\n+  cancel-in-progress: true\n jobs:\n   test:\n     runs-on: ubuntu-latest\n",
       "prompt": "<text>",
       "why": "<text>",
       "verify": [
         {
-          "run": "cigen analyze --rule pr-concurrency-cancel --path .github/workflows/ci.yml",
+          "args": [
+            "cigen",
+            "analyze",
+            "--finding",
+            "pr-concurrency-cancel:5531a974af127e7b"
+          ],
+          "command": "cigen analyze --finding pr-concurrency-cancel:5531a974af127e7b",
           "expect": "no_findings"
         }
       ],
@@ -230,20 +274,23 @@
       "new": true
     },
     {
-      "id": "setup-cache:.github/workflows/ci.yml:test:1:actions/setup-node",
+      "id": "setup-cache:6312e8ad72c67734",
       "rule": "setup-cache",
-      "version": 1,
+      "version": 3,
       "title": "<text>",
       "category": "cache",
       "cigen": "generates",
       "impact": "high",
       "detection": "static",
-      "confidence": "high",
+      "confidence": "low",
       "assurance": "same",
       "evidence": [
         {
           "file": ".github/workflows/ci.yml",
           "line": 10,
+          "job": "test",
+          "step": 1,
+          "uses": "actions/setup-node@v4",
           "text": "<text>"
         }
       ],
@@ -267,7 +314,13 @@
       "why": "<text>",
       "verify": [
         {
-          "run": "cigen analyze --rule setup-cache --path .github/workflows/ci.yml",
+          "args": [
+            "cigen",
+            "analyze",
+            "--finding",
+            "setup-cache:6312e8ad72c67734"
+          ],
+          "command": "cigen analyze --finding setup-cache:6312e8ad72c67734",
           "expect": "no_findings"
         }
       ],

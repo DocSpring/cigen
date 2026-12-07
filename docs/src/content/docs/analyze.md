@@ -10,7 +10,7 @@ the repository uses cigen, and reports each finding with:
 - the evidence: the file, the line and what was found;
 - the edits that fix it, as structured operations and a unified diff;
 - a prompt for a coding agent, for fixes that need judgment;
-- the commands to run afterwards to check the fix.
+- the command to run afterwards to check the fix.
 
 Coding agents are its first readers. An agent runs `cigen analyze --format json`, applies the findings it may apply
 on its own, and reports the rest.
@@ -22,7 +22,8 @@ cigen analyze --rule setup-cache   # one rule
 cigen analyze --fix-safe           # apply every high-confidence edit that keeps assurance
 ```
 
-It reads files only: no network, no API calls, nothing changed unless `--fix` or `--fix-safe` asks.
+It reads files only: no network, no API calls, nothing changed unless `--fix` or `--fix-safe` asks (and only a `pin`
+edit, applied by them, uses the network).
 
 ## Rules
 
@@ -32,7 +33,7 @@ that must stay quiet. The rules today:
 | Rule                    | Finds                                                                            | Confidence |
 | ----------------------- | -------------------------------------------------------------------------------- | ---------- |
 | `pr-concurrency-cancel` | a pull request workflow with no concurrency group, so superseded runs keep going | high       |
-| `setup-cache`           | `actions/setup-node` or `actions/setup-python` without its `cache` option        | high       |
+| `setup-cache`           | `actions/setup-node` or `actions/setup-python` without its `cache` option        | low        |
 | `pin-actions`           | an action named by a tag or branch, which its owner can move                     | high       |
 | `job-timeout`           | a job without `timeout-minutes` (the default is six hours)                       | low        |
 | `checkout-depth`        | `fetch-depth: 0` in a job where nothing seems to read history                    | low        |
@@ -41,18 +42,22 @@ Every finding says whether cigen does the practice out of the box (`"cigen": "ge
 can only recommend it (`"recommends"`).
 
 **Confidence** says whether an agent may apply a finding's edits without judgment. `high` edits fix exactly what was
-found. `low` edits are a starting point: `job-timeout` proposes 30 minutes, which may be too short for a slow job, and
-`checkout-depth` can't see a script that reads history. **Assurance** says whether the fix runs fewer checks (`lower`);
+found: a rule is `high` only when at least 20 of its findings on real repositories, read by hand, were at least 90%
+right. `low` edits are a starting point: `job-timeout` proposes 30 minutes, which may be too short for a slow job,
+`checkout-depth` can't see a script that reads history, and `setup-cache` can't tell how much a job installs.
+**Assurance** says whether the fix runs fewer checks (`lower`);
 a person decides those. `--fix-safe` applies only `high` confidence edits that keep assurance (`same`).
 
-The JSON's `skipped_rules` lists rules that need data cigen doesn't read yet (git or run history), and `unreadable`
-lists workflow files it couldn't parse.
+A finding with no edits is always `low`: an agent has only its prompt to go on. The JSON's `workflows` lists the
+files read, `skipped_rules` the rules that need data cigen doesn't read yet (git or run history), `unreadable` the
+workflow files it couldn't read or parse (with `--fail-on-new` they fail the run), and `unplaced` the files whose
+lines it couldn't place, whose findings carry no edits.
 
 ## The JSON report
 
 ```json
 {
-  "cigen": "0.3.0",
+  "cigen": "<version>",
   "schema": 1,
   "providers": ["github"],
   "rules": [
@@ -62,25 +67,30 @@ lists workflow files it couldn't parse.
     "pr-concurrency-cancel",
     "setup-cache"
   ],
+  "workflows": [".github/workflows/ci.yml"],
   "skipped_rules": [],
   "unreadable": [],
+  "unplaced": [],
   "findings": [
     {
-      "id": "setup-cache:.github/workflows/ci.yml:test:1:actions/setup-node",
+      "id": "setup-cache:6312e8ad72c67734",
       "rule": "setup-cache",
-      "version": 1,
+      "version": 3,
       "title": "Cache dependencies in the setup action",
       "category": "cache",
       "cigen": "generates",
       "impact": "high",
       "detection": "static",
-      "confidence": "high",
+      "confidence": "low",
       "assurance": "same",
       "evidence": [
         {
           "file": ".github/workflows/ci.yml",
-          "line": 9,
-          "text": "actions/setup-node@v4 in job `test` ..."
+          "line": 10,
+          "job": "test",
+          "step": 1,
+          "uses": "actions/setup-node@v4",
+          "text": "The setup action restores no dependency cache, so every run downloads them again."
         }
       ],
       "edits": [
@@ -92,11 +102,17 @@ lists workflow files it couldn't parse.
         }
       ],
       "diff": "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n...",
-      "prompt": "Add `cache:` to the `actions/setup-node@v4` step ...",
+      "prompt": "Turn on the setup action's dependency cache ...",
       "why": "...",
       "verify": [
         {
-          "run": "cigen analyze --rule setup-cache --path .github/workflows/ci.yml",
+          "args": [
+            "cigen",
+            "analyze",
+            "--finding",
+            "setup-cache:6312e8ad72c67734"
+          ],
+          "command": "cigen analyze --finding setup-cache:6312e8ad72c67734",
           "expect": "no_findings"
         }
       ],
@@ -109,20 +125,29 @@ lists workflow files it couldn't parse.
 }
 ```
 
-- `id` is a fingerprint: the rule and where it fired (the file, then the job, then the step's index and action). It
-  never contains a line number, so it survives unrelated edits, and the baseline names findings by it.
-- `edits` are `set` (a key, adding it and any missing parent mappings), `remove` (a key whose value is a scalar) and
-  `pin` (a `uses:` pinned to the commit its ref names now, resolved over the network by `--fix`). cigen edits whole
-  lines and keeps comments. When it can't place an edit exactly (in a flow mapping like `with: { a: 1 }`, for
-  example), the finding's `edits` is empty and its `prompt` says what to do.
-- `diff` shows the edits cigen can apply without the network.
+- `id` is the rule and a fingerprint of where it fired: the file, the job, the step's kind (its action without the
+  ref, or its `run` text) and which of the job's steps of that kind it is. It holds no line number or step index, so it
+  survives moved lines and inserted steps, and no text from the repository, so it's safe in a shell. The baseline
+  names findings by it.
+- `evidence` names the file, the line, and the job, step index and action where there is one. Its `text` and the
+  finding's `title`, `why` and `prompt` are the rule's own words: no text from the repository is put into them.
+- `edits` are `set` (a key, adding it and any missing parent mappings), `remove` (a key, and its parent mapping if it
+  empties) and `pin` (a `uses:` pinned to the commit its ref names now, resolved over the network by `--fix`). cigen
+  edits whole lines and keeps comments, then checks each edit: the edited file must parse to exactly the original with
+  that one change, so an edit can't touch a block scalar, a neighbouring step or an anchor's other uses. A finding
+  whose edits can't all be placed and checked (a flow mapping like `with: { a: 1 }`, a file with CRLF line endings, a
+  workflow cigen generated) has empty `edits`, and its `prompt` says what to do.
+- `diff` shows the edits cigen can apply without the network (every edit but a pin).
+- `verify` is the command that checks the fix, as an argument list to run without a shell (`args`) and as one
+  quoted line (`command`). `cigen analyze --finding <id>` reports nothing once the finding is fixed.
 - `schema` changes whenever a field an agent reads changes.
 
 ## Fixing
 
 `cigen analyze --fix <id>` applies one finding's edits (repeat `--fix` for more), and `--fix-safe` applies every new
-finding whose rule is high confidence and keeps assurance. Each finding's `verify` commands then check the fix:
-`cigen analyze --rule <rule> --path <file>` reports nothing once it's fixed.
+finding whose rule is high confidence and keeps assurance. Every fix is placed before any file is written; a finding
+that can't be fixed (its pin can't resolve, its edits no longer place) is reported on stderr, the others still apply,
+and the command exits 1. Each finding's `verify` then checks its fix.
 
 A pin resolves the action's ref with the same requests `cigen hash` uses, and keeps the ref as a comment:
 
@@ -133,15 +158,20 @@ A pin resolves the action's ref with the same requests `cigen hash` uses, and ke
 
 ## The baseline
 
-A project can accept findings it doesn't want to fix: `cigen analyze --write-baseline` writes every current finding
-to `.cigen/analyze-baseline.yml`, and later runs mark only the others as `new`. `--fail-on-new` exits 1 when there's
-a new finding, for a CI job. `--write-baseline --prune` drops entries no finding matches any more. Each entry keeps
-its rule's `version`, so a rule whose logic changes reports its findings as new once. Add a `reason:` to an entry to
-say why it's accepted; rewriting the baseline keeps it.
+A project can accept findings it doesn't want to fix: `cigen analyze --write-baseline` writes every current finding to
+`.cigen/analyze-baseline.yml`, and later runs mark only the others as `new`. `--fail-on-new` exits 1 when there's a new
+finding, for a CI job. `--write-baseline --prune` drops entries no finding matches any more, of the rules that ran (so
+`--rule` prunes only that rule's); it reads every workflow, so it can't be combined with `--path` or `--finding`. Each
+entry keeps its rule's `version`, so a rule whose logic changes reports its findings as new once. Add a `reason:` to an
+entry to say why it's accepted; rewriting the baseline keeps it.
 
 ## Limits
 
-- Only GitHub Actions workflows are read. CircleCI comes later.
+- Only GitHub Actions workflows are read, from the files on disk (not git's index). A file is unreadable when it's a
+  symlink or not a regular file, over 1 MiB, not UTF-8, more than one YAML document, or has a job id GitHub would
+  refuse; its rules don't run, and `unreadable` says why. CircleCI comes later.
+- A workflow cigen generated (its `DO NOT EDIT` header) gets findings but no edits: an edit there is overwritten, so
+  the prompt says to change the config in `.cigen` and regenerate.
 - Rules that need git history (job skipping, path filters) or run history (sharding, merge queues) aren't built yet.
 - A few workflow layouts GitHub accepts are stricter for cigen's position parser (a flow sequence whose `]` sits at
   its key's indent). Rules still run on them, but their findings point at line 1 and carry no edits.

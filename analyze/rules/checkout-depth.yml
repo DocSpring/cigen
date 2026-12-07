@@ -1,5 +1,5 @@
 id: checkout-depth
-version: 1
+version: 2
 title: Fetch only the history a job reads
 category: speed
 providers: [github]
@@ -10,31 +10,30 @@ confidence: low
 assurance: same
 scope: step
 when: step.action == "actions/checkout" && "fetch-depth" in step.with
+# Quiet when the job may read history: a git command other than a few local ones, a ref in a command, a script cigen
+# can't see into (job.may_read_history), an action that reads history, or a comment saying why.
 fires: >-
   step.with["fetch-depth"] == "0"
-  && !job.run_text.matches("(?i)git +(log|describe|diff +[^-\\s]|rev-list|rev-parse|merge-base|blame|tag|shortlog|cliff|cherry-pick|rebase|merge|checkout|switch|fetch|push|worktree|show|bisect)|\\.\\.\\.?(HEAD|origin)|changelog|semantic-release|goreleaser|scm|versioneer|hatch-vcs|dunamai|commitlint|danger|sonar|codecov|chromatic|affected|--filter|lerna|changeset|release|version|backport")
-  && !job.step_uses.exists(a, a.matches("(?i)release|changelog|semantic|goreleaser|sonar|chromatic|changeset|codecov|nx-set-shas|gitleaks|trufflehog|commitlint|version|paths-filter|changed-files|danger|scm|python-package|backport|pull-request|commit|push|merge|git|chromaui|super-linter|reviewdog|diff|affected|change"))
-  && !step.comments.matches("(?i)histor|tag|changelog|diff|changed|version|need|require")
+  && !job.may_read_history
+  && !job.step_uses.exists(a, a.matches("(?i)release|changelog|semantic|goreleaser|sonar|chromatic|changeset|codecov|nx-set-shas|gitleaks|trufflehog|commitlint|version|paths-filter|changed-files|danger|scm|python-package|backport|pull-request|commit|push|merge|git|chromaui|super-linter|reviewdog|diff|affected|change|^\\./"))
+  && !step.comments.matches("(?i)histor|tag|changelog|diff|changed|version|need|require|clone|full|depth|all commits")
 evidence:
   at: [with, fetch-depth]
-  text: "job `%{job.id}` in %{workflow.file} clones the whole history (fetch-depth: 0), and nothing in it seems to read history"
+  text: this checkout clones the whole history (fetch-depth 0), and nothing in the job seems to read history
 why: >
   `fetch-depth: 0` downloads every commit of the repository. On a large or old repository that's often the slowest
   thing a short job does, and it grows every week. The default, one commit, is all most jobs read. Jobs that do read
-  history (versioning from tags, changelogs, diffs against the base branch) need it, so this rule only fires when
-  nothing in the job's commands or actions looks like one of them, and an agent should check the job's scripts before
-  removing it.
+  history (versioning from tags, changelogs, diffs against the base branch) need it, so this rule fires only when no
+  command in the job is a git command beyond a few local ones, names a ref, or runs a script cigen can't read, and no
+  action or comment suggests history. Check the job's scripts before removing it.
 fix:
   edits:
     - op: remove
       path: [with, fetch-depth]
   prompt: >
-    Check whether job `%{job.id}` in %{workflow.file} reads git history (its scripts, Make targets or tools may call
-    `git log`, `git describe` or compute a version from tags). If it doesn't, remove `fetch-depth: 0` from its checkout.
-    If it needs only recent history, use a small depth; if it diffs against the base branch, fetch that ref instead of
+    Check whether the job named in `evidence` reads git history (its scripts, Make targets or tools may call `git log`,
+    `git describe` or compute a version from tags). If it doesn't, remove `fetch-depth: 0` from its checkout. If it
+    needs only recent history, use a small depth; if it diffs against the base branch, fetch that ref instead of
     everything.
-verify:
-  - run: cigen analyze --rule checkout-depth --path %{workflow.file}
-    expect: no_findings
 references:
   - https://github.com/actions/checkout#usage

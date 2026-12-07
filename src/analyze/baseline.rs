@@ -1,4 +1,4 @@
-//! The baseline: findings a project has accepted (`cigen analyze baseline` writes it), so a
+//! The baseline: findings a project has accepted (`cigen analyze --write-baseline` writes it), so a
 //! later run reports only what's new. Each entry is a finding's fingerprint and its rule's
 //! version: a rule whose logic changes reports its findings as new once.
 
@@ -24,12 +24,45 @@ pub struct Entry {
     pub reason: String,
 }
 
-/// The accepted (fingerprint, rule version) pairs in the baseline at `path`.
-pub fn read(path: &Path) -> Result<BTreeSet<(String, u32)>> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading the baseline {}", path.display()))?;
-    let baseline: Baseline = serde_yaml::from_str(&text)
-        .with_context(|| format!("parsing the baseline {}", path.display()))?;
+/// The baseline at `path`: none when there's no file; any other error is an error, so a
+/// baseline cigen can't read is never overwritten as if it were empty.
+fn load(path: &Path) -> Result<Baseline> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_yaml::from_str(&text)
+            .with_context(|| format!("parsing the baseline {}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Baseline::default()),
+        Err(error) => {
+            Err(error).with_context(|| format!("reading the baseline {}", path.display()))
+        }
+    }
+}
+
+/// The rule an entry's id names: what comes before its `:`.
+fn rule_of(id: &str) -> &str {
+    id.split_once(':').map_or(id, |(rule, _)| rule)
+}
+
+/// The accepted (fingerprint, rule version) pairs in the baseline at `path`, warning about
+/// entries for rules cigen doesn't have (a typo, or a rule retired since).
+pub fn read(path: &Path, rules: &[String]) -> Result<BTreeSet<(String, u32)>> {
+    let baseline = load(path)?;
+    let unknown: BTreeSet<&str> = baseline
+        .accepted
+        .iter()
+        .map(|entry| rule_of(&entry.id))
+        .filter(|rule| !rules.iter().any(|r| r == rule))
+        .collect();
+    for rule in unknown {
+        let message = format!(
+            "the baseline {} has entries for `{rule}`, which isn't a rule",
+            path.display()
+        );
+        crate::report::warn(
+            "analyze_baseline_unknown_rule",
+            message.clone(),
+            format!("warning: {message}"),
+        );
+    }
     Ok(baseline
         .accepted
         .into_iter()
@@ -37,14 +70,11 @@ pub fn read(path: &Path) -> Result<BTreeSet<(String, u32)>> {
         .collect())
 }
 
-/// The baseline accepting every finding in `findings`, keeping the reasons of entries that
-/// `previous` already had; with `prune`, entries no finding matches any more are dropped.
-pub fn write(path: &Path, findings: &[Finding], prune: bool) -> Result<()> {
-    let previous: Baseline = match std::fs::read_to_string(path) {
-        Ok(text) => serde_yaml::from_str(&text)
-            .with_context(|| format!("parsing the baseline {}", path.display()))?,
-        Err(_) => Baseline::default(),
-    };
+/// The baseline accepting every finding in `findings`, keeping the reasons of entries the file
+/// already had; with `prune`, entries of the rules that `ran` that no finding matches any more
+/// are dropped, and other rules' entries stay.
+pub fn write(path: &Path, findings: &[Finding], prune: bool, ran: &[String]) -> Result<()> {
+    let previous = load(path)?;
     let mut entries: BTreeSet<Entry> = BTreeSet::new();
     for finding in findings {
         let reason = previous
@@ -59,15 +89,19 @@ pub fn write(path: &Path, findings: &[Finding], prune: bool) -> Result<()> {
             reason,
         });
     }
-    if !prune {
-        entries.extend(previous.accepted);
+    let found: BTreeSet<&str> = findings.iter().map(|finding| finding.id.as_str()).collect();
+    for entry in previous.accepted {
+        let checked = prune && ran.iter().any(|rule| rule == rule_of(&entry.id));
+        if !checked && !found.contains(entry.id.as_str()) {
+            entries.insert(entry);
+        }
     }
     let baseline = Baseline {
         accepted: entries.into_iter().collect(),
     };
     let text = format!(
         "# cigen analyze baseline: findings this project accepts. `cigen analyze` reports only the\n\
-         # rest. Rewrite it with `cigen analyze baseline`.\n{}",
+         # rest. Rewrite it with `cigen analyze --write-baseline`.\n{}",
         serde_yaml::to_string(&baseline)?
     );
     if let Some(parent) = path

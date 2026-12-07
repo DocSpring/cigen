@@ -38,7 +38,6 @@ pub struct Rule {
     pub evidence: Evidence,
     pub why: String,
     pub fix: Fix,
-    pub verify: Vec<Verify>,
     pub references: Vec<String>,
 }
 
@@ -104,14 +103,16 @@ pub struct Evidence {
     /// The node to point at, relative to the scope's node; the scope's node when empty.
     #[serde(default)]
     pub at: Vec<String>,
-    /// A template (`%{cel}`) saying what was found.
+    /// What was found, in fixed words: the repository's own text (file, job, `uses:`) goes in
+    /// the finding's data fields, never into text an agent reads as instructions.
     pub text: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fix {
-    /// A template: what to do, for an agent that can't apply the edits as they are.
+    /// What to do, for an agent that can't apply the edits as they are, in fixed words that
+    /// refer to the finding's fields (`evidence`, `edits`), never the repository's text.
     pub prompt: String,
     #[serde(default)]
     pub edits: Vec<EditSpec>,
@@ -145,19 +146,10 @@ pub enum EditOp {
     Pin,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Verify {
-    /// A template: the command to run after the edit.
-    pub run: String,
-    pub expect: Expect,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Expect {
     NoFindings,
-    Exit0,
 }
 
 /// Every rule cigen carries, sorted by id, each checked: the id matches its file, the
@@ -176,6 +168,20 @@ pub fn all() -> Result<Vec<Rule>> {
             .flatten()
         {
             super::eval::compile(expression).with_context(|| format!("rule {file}"))?;
+        }
+        // A template there would copy the repository's text (a job id, a file name) into words
+        // an agent follows.
+        for (field, text) in [
+            ("title", &rule.title),
+            ("why", &rule.why),
+            ("evidence.text", &rule.evidence.text),
+            ("fix.prompt", &rule.fix.prompt),
+        ] {
+            if text.contains("%{") {
+                bail!(
+                    "rule {file}: `{field}` can't hold a template; refer to the finding's fields"
+                );
+            }
         }
         for edit in &rule.fix.edits {
             if (edit.op == EditOp::Set) != edit.value.is_some() {

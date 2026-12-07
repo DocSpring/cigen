@@ -12,7 +12,7 @@ scope: job
 when: job.uses == ""
 fires: job.timeout_minutes == ""
 evidence:
-  text: "job `%{job.id}` in %{workflow.file} has no timeout-minutes, so a hung step can run for six hours"
+  text: this job has no timeout-minutes, so a hung step can run for six hours
 why: >
   A GitHub Actions job without `timeout-minutes` may run for 360 minutes. A step that hangs (a test waiting on a
   network call, a prompt for input, a deadlock) holds the runner and bills those minutes, and the pull request waits
@@ -24,10 +24,7 @@ fix:
       before: steps
       value: 30
   prompt: >
-    Add `timeout-minutes` to job `%{job.id}` in %{workflow.file}. Pick about three times the job's usual duration
-    (look at its recent runs); the edit proposes 30 minutes, which may be too short for a slow job.
-verify:
-  - run: cigen analyze --rule job-timeout --path %{workflow.file}
-    expect: no_findings
+    Add `timeout-minutes` to the job named in `evidence`. Pick about three times the job's usual duration (look at its
+    recent runs); the edit proposes 30 minutes, which may be too short for a slow job.
 references:
   - https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#jobsjob_idtimeout-minutes

@@ -1,2 +1,2 @@
-pin-actions:.github/workflows/ci.yml:test:0:actions/checkout
-pin-actions:.github/workflows/ci.yml:test:1:owner/lint-action
+.github/workflows/ci.yml:6 edits
+.github/workflows/ci.yml:8 edits

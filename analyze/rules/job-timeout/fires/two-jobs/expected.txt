@@ -1,2 +1,2 @@
-job-timeout:.github/workflows/ci.yml:build
-job-timeout:.github/workflows/ci.yml:test
+.github/workflows/ci.yml:12 edits
+.github/workflows/ci.yml:8 edits
