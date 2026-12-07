@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
 
 use crate::plugin::protocol::{
-    self, CigenSchema, CommandDefinition as ProtoCommandDefinition,
-    CommandParameter as ProtoCommandParameter, JobDefinition, MatrixRow, MatrixValue,
-    S3PassStore as ProtoS3PassStore, StringList,
-    WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
+    self, CigenSchema, JobDefinition, MatrixRow, MatrixValue, S3PassStore as ProtoS3PassStore,
+    StringList, WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
 };
 use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
 
+mod commands;
 mod steps;
+use commands::command_to_proto;
 pub use steps::step_to_proto;
 use steps::{mapping_to_string_map, serialize_value};
 
@@ -98,36 +98,6 @@ pub fn config_to_proto(
             .pass_store
             .as_ref()
             .map_or(0, |store| store.generation),
-    }
-}
-
-fn command_to_proto(command: &schema::CommandDefinition) -> ProtoCommandDefinition {
-    ProtoCommandDefinition {
-        description: command.description.clone().unwrap_or_default(),
-        parameters: command
-            .parameters
-            .iter()
-            .map(|(name, parameter)| (name.clone(), command_parameter_to_proto(parameter)))
-            .collect(),
-        steps: command.steps.iter().map(step_to_proto).collect(),
-        extra: command
-            .extra
-            .iter()
-            .map(|(k, v)| (k.clone(), serialize_value(v)))
-            .collect(),
-    }
-}
-
-fn command_parameter_to_proto(parameter: &schema::CommandParameter) -> ProtoCommandParameter {
-    ProtoCommandParameter {
-        r#type: parameter.parameter_type.clone().unwrap_or_default(),
-        description: parameter.description.clone().unwrap_or_default(),
-        default_yaml: parameter
-            .default
-            .as_ref()
-            .map(serialize_value)
-            .unwrap_or_default(),
-        extra: mapping_to_string_map(&parameter.extra),
     }
 }
 

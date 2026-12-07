@@ -32,6 +32,10 @@ fn no_flag_leaves_out_every_gated_job() {
     assert!(decision.set.is_empty() && !decision.rerun);
     let off: Vec<&str> = decision.off.iter().map(String::as_str).collect();
     assert_eq!(off, ["docs", "extra_tests-amd64", "extra_tests-arm64"]);
+    // Every gated job, set or not.
+    let all = decide(&config(CONFIG), "[extra] [docs]", false);
+    assert!(all.off.is_empty());
+    assert_eq!(all.gated, decision.off);
 }
 
 #[test]
@@ -81,9 +85,7 @@ fn a_fork_sets_only_flags_that_allow_forks() {
 fn the_subject_is_the_first_line_of_the_head_commit() {
     let dir = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| {
-        let status = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir.path())
+        let status = crate::git::command(dir.path())
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args(args)
             .status()

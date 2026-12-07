@@ -229,8 +229,12 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
 - **If it can't tell:** a flag-gated job runs only when `cigen flags` read the subject and found its flag. When
   `cigen flags` fails, or the plan fails after a flag switched jobs on, the setup job continues with
   `.circleci/ungated.yml` (the continued config without the flag-gated jobs, which generation writes beside
-  `main.yml`), so every other job runs, and then fails with a message saying so: the pipeline isn't green as if the
-  flagged jobs had run. Push again or rerun the pipeline to run them.
+  `main.yml`), so every other job runs. Then the setup job and `cigen_gate` both fail with a message saying so: the
+  pipeline isn't green as if the flagged jobs had run. Push again or rerun the pipeline to run them. If `ungated.yml`
+  isn't committed, the flags still decide which jobs run, but a failed plan has nothing safe to continue with, so the
+  setup job fails before continuing: commit it with the rest of `.circleci/`.
+- **A message that starts with a blank line** (git removes one unless it's committed with `--cleanup=verbatim`) has
+  an empty first line, so no flag is found in it.
 
 GitHub Actions doesn't read commit flags yet: `flags` or `run_if_flag` in a GitHub config is an error.
 

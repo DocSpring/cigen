@@ -1,12 +1,12 @@
 //! `cigen flags`: reads the commit flags the built commit's subject sets, in a CircleCI setup
 //! job, and writes what they decide for `cigen plan --circleci-continue --flags-dir`: `off`
-//! (the jobs waiting for a flag that isn't set, one name a line), `rerun` (present when a
-//! set flag has `effect: rerun`) and `none/off` (the jobs left out when no flag is set, for a
-//! scheduled pipeline). The subject comes from `git`, never the command line or an
+//! (the jobs waiting for a flag that isn't set) and `gated` (every job waiting for a flag), as
+//! `cigen::commit_flags::lists` writes them; `rerun` (present when a set flag has
+//! `effect: rerun`); and `none/`, the same as if no flag were set, for a scheduled pipeline. The subject comes from `git`, never the command line or an
 //! expression, so nothing in it is evaluated.
 
 use anyhow::{Context, Result};
-use cigen::commit_flags::{decide, head_subject};
+use cigen::commit_flags::{decide, head_subject, lists};
 use clap::Args;
 use std::path::PathBuf;
 
@@ -28,12 +28,10 @@ pub struct FlagsArgs {
 /// CircleCI sets these only for a pull request from a fork.
 const FORK_VARS: &[&str] = &["CIRCLE_PR_REPONAME", "CIRCLE_PR_USERNAME"];
 
-/// Writes `<dir>/off`, one job name a line.
-fn write_off(dir: &std::path::Path, off: &std::collections::BTreeSet<String>) -> Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let text: String = off.iter().map(|name| format!("{name}\n")).collect();
-    let path = dir.join("off");
-    std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
+/// Writes `off` and `gated` into `dir`.
+fn write_lists(dir: &std::path::Path, decision: &cigen::commit_flags::Decision) -> Result<()> {
+    lists::write(dir, "off", &decision.off)?;
+    lists::write(dir, "gated", &decision.gated)
 }
 
 pub fn flags_command(args: FlagsArgs) -> Result<()> {
@@ -49,9 +47,9 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
         .any(|var| std::env::var(var).is_ok_and(|value| !value.is_empty()));
     let decision = decide(&config, &subject, fork);
 
-    write_off(&args.out, &decision.off)?;
+    write_lists(&args.out, &decision)?;
     // As if no flag were set, for a scheduled pipeline, which ignores the commit's flags.
-    write_off(&args.out.join("none"), &decide(&config, "", false).off)?;
+    write_lists(&args.out.join("none"), &decide(&config, "", false))?;
     let rerun_path = args.out.join("rerun");
     if decision.rerun {
         std::fs::write(&rerun_path, "")

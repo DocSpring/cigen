@@ -5,10 +5,12 @@
   or a `<< >>` value): a set flag runs the jobs waiting for it, and `effect: rerun` runs every job again (except those
   waiting for another flag) and still records its pass. A flag can't make a job skip. A pull request from a fork
   ignores flags unless one says `forks: true`. A job waiting for a flag runs only when the flag was read and set: if
-  `cigen flags` or the plan fails, the other jobs run from `.circleci/ungated.yml` and the setup job fails, saying so.
+  `cigen flags` or the plan fails, the other jobs run from `.circleci/ungated.yml`, and the setup job and `cigen_gate`
+  fail, saying so.
 
 ### Commands
 
 - `cigen flags --out <dir>` reads the checked-out commit's flags for a CircleCI setup job.
-- `cigen plan --circleci-continue --flags-dir <dir>` leaves out the jobs waiting for a flag that isn't set, and refuses an
-  `off` list naming a job that doesn't wait for one.
+- `cigen flags` writes `off` and `gated` lists, each ending with a `# end` line.
+- `cigen plan --circleci-continue --flags-dir <dir>` leaves out the jobs waiting for a flag that isn't set. It refuses
+  a flags directory it can't read whole, and an `off` list naming a job that doesn't wait for a flag.

@@ -724,14 +724,19 @@ What the code does today, checked against the code in December 2026. Where cigen
     flag, by generated name), `none/off` (the same with no flag set) and `rerun` (a set flag with `effect: rerun`, which
     reruns every job but the gated ones whose flags aren't set). With any gated job, generation also writes
     `.circleci/ungated.yml`, the continued config without the gated jobs (`plugins/provider-circleci/src/flag_gates.rs`).
-    `cigen plan --circleci-continue --flags-dir` leaves the `off` jobs out like passed ones, trimming the gate
-    (`plan_with_off`), and refuses an `off` naming a job that isn't gated (one `main.yml` has and `ungated.yml`
-    hasn't, `plan_circleci/continuation.rs`); with an `ungated.yml`, a plan that fails exits with an error and writes
-    nothing. The plan step (`flag_steps.rs`) plans with no passes for `skip_cache`, a scheduled pipeline (with
-    `none/off`: flags ignored) and `rerun`, and looks passes up otherwise. A gated job runs only when its flag was
-    read and set: a failed `cigen flags` leaves an `unread` marker and the plan plans from `ungated.yml`; a failed plan
-    copies `ungated.yml` and, when the flags had switched gated jobs on (`off` differs from `none/off`), leaves a
-    `lost` marker. After the continuation, a check step fails the setup job on either marker, so the ungated jobs run
+    `cigen flags` also writes `gated` (every gated job), and both lists end with a `# end` line
+    (`src/commit_flags/lists.rs`). `cigen plan --circleci-continue --flags-dir` refuses a directory whose `off` or
+    `gated` it can't read whole (missing, not a file, not UTF-8, no end line) and an `off` naming a job `gated`
+    doesn't, then leaves the `off` jobs out like passed ones, trimming the gate (`plan_with_off`,
+    `plan_circleci/continuation.rs`); with any gated job, a plan that fails exits with an error and writes nothing, and
+    without `--flags-dir` a `main.yml` with `ungated.yml` beside it is refused. The plan step (`flag_steps.rs`) plans
+    with no passes for `skip_cache`, a scheduled pipeline (with `none/`: flags ignored) and `rerun`, and looks passes
+    up otherwise. A gated job runs only when its flag was read and set: a failed `cigen flags` leaves an `unread`
+    marker and empty lists, and the plan plans from `ungated.yml`; a failed plan copies `ungated.yml` (or, if it's
+    missing, fails the setup job before continuing) and, when the flags it planned with switched gated jobs on (`off`
+    differs from `none/off`; never on a schedule), leaves a `lost` marker. The setup job sets the boolean pipeline
+    parameter `cigen_flags_unhonoured` on its continuation when either marker exists or a list is missing; a check step
+    after the continuation fails the setup job, and the gate's first step fails `cigen_gate`, so the ungated jobs run
     but the pipeline isn't green. No flag can make a job skip: there is no such key. A job that needs a flag-gated job
     must wait for a subset of its flags (`after` may name one freely). Two flags with one `subject` and
     `run_if_flag: []` are `invalid_flag` errors (every problem in a flag's settings is, at its path), and a subject
@@ -936,8 +941,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   nothing and still matches, and a flag in the body doesn't count; `effect: rerun` runs every job and records, so the
   next plain commit skips, and a changed input runs it again; a fork's pull request ignores flags without
   `forks: true`. `tests/circleci_flag_failures.rs`: when `cigen flags` fails (on a plain and a flagged commit) or the
-  plan fails after a flag, no gated job runs, the others do, and the setup job fails; a failed plan without a flag
-  passes. `tests/circleci_flag_shapes.rs`: a gated matrix job, parallel job, pair joined by `needs`, a workflow whose
+  plan fails after a flag, or the `off` list goes missing, no gated job runs, the others do, and the setup job and
+  the gate fail; a failed plan without a flag, or on a schedule, passes; without `ungated.yml` the lists still leave
+  the gated job out, and a failed plan stops the pipeline. `tests/circleci_flag_shapes.rs`: a gated matrix job, parallel job, pair joined by `needs`, a workflow whose
   only job is gated and a `forks: true` flag on a fork's pull request, and adding `run_if_flag` reruns a job once.
   mockci doesn't model CircleCI tag or API pipelines, so those are untested. `tests/flags_config.rs`: the
   `invalid_flag` errors and the overlap warning. `src/commit_flags/tests.rs` and

@@ -238,10 +238,14 @@ pub(crate) fn build_continuation_steps(raw_config: &Value) -> Result<Vec<Value>>
                 );
             }
             let variable = format!("v{index}");
-            command.push_str(&read_value(
-                &variable,
-                &format!("pipeline.parameters.{name}"),
-            ));
+            if name == crate::flag_gates::UNHONOURED {
+                command.push_str(&crate::flag_gates::continuation_value(&variable));
+            } else {
+                command.push_str(&read_value(
+                    &variable,
+                    &format!("pipeline.parameters.{name}"),
+                ));
+            }
             // Booleans and integers are JSON as CircleCI writes them; anything else is a string.
             let flag = if type_ == "boolean" || type_ == "integer" {
                 "--argjson"

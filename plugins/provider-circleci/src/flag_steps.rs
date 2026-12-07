@@ -13,17 +13,20 @@ use serde_yaml::Value;
 pub(crate) const FLAGS_DIR: &str = "${TMPDIR:-/tmp}/cigen/flags";
 
 /// Reads the commit flags the commit's subject sets (`cigen flags`). The subject never passes
-/// through a `<< >>` value or the shell: `cigen` reads it with git. If it fails, it leaves only
-/// an `unread` marker: the plan then plans from the config without the flag-gated jobs, and the
-/// check step fails the setup job.
+/// through a `<< >>` value or the shell: `cigen` reads it with git. If it fails, it leaves an
+/// `unread` marker and empty job lists: the plan then plans from the config without the
+/// flag-gated jobs (which has none, so the empty lists are true of it), and the setup job and
+/// the gate fail.
 pub(crate) fn flags_step(config_flag: &str) -> Value {
+    let end = cigen::commit_flags::lists::END;
     let command = format!(
         "set -eu
 rm -rf \"{FLAGS_DIR}\"
 if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag}; then
   echo \"WARNING: cigen flags failed, so no job waiting for a commit flag runs, and this setup job fails after continuing\"
   rm -rf \"{FLAGS_DIR}\"
-  mkdir -p \"{FLAGS_DIR}\"
+  mkdir -p \"{FLAGS_DIR}/none\"
+  for list in off gated none/off none/gated; do echo '{end}' > \"{FLAGS_DIR}/$list\"; done
   touch \"{FLAGS_DIR}/unread\"
 fi
 "
@@ -47,7 +50,8 @@ pub(crate) fn flagged_plan_step(
     let read = read.unwrap_or_default();
     let every = |flags: &str| {
         format!(
-            r#"cigen plan --circleci-continue "$main" --passed "${{TMPDIR:-/tmp}}/cigen/none" --flags-dir "{flags}"{after} --output .circleci/planned.yml || cannot_plan"#
+            r#"used="{flags}"
+  cigen plan --circleci-continue "$main" --passed "${{TMPDIR:-/tmp}}/cigen/none" --flags-dir "$used"{after} --output .circleci/planned.yml || cannot_plan"#
         )
     };
     let scheduled = scheduled
@@ -66,10 +70,17 @@ pub(crate) fn flagged_plan_step(
         r#"set -eu
 {read}main=.circleci/main.yml
 if [ -e "{FLAGS_DIR}/unread" ]; then main={fallback}; fi
+# The flags the plan used: the commit's, or none for a scheduled pipeline, which ignores them.
+used="{FLAGS_DIR}"
 cannot_plan() {{
   echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job without a flag runs"
+  if [ ! -f {fallback} ]; then
+    echo "{fallback} is missing, so this pipeline can't continue without running jobs that wait for a commit flag: run cigen generate and commit it"
+    exit 1
+  fi
   cp {fallback} .circleci/planned.yml
-  if [ ! -e "{FLAGS_DIR}/unread" ] && ! cmp -s "{FLAGS_DIR}/off" "{FLAGS_DIR}/none/off"; then
+  # Lost only if the flags it planned with switched gated jobs on (a missing list counts).
+  if [ ! -e "{FLAGS_DIR}/unread" ] && ! cmp -s "$used/off" "{FLAGS_DIR}/none/off"; then
     touch "{FLAGS_DIR}/lost"
   fi
 }}
@@ -80,7 +91,7 @@ if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "A commit flag says to run every job, whatever passed before"
   {every_job}
 else
-  cigen plan --circleci-continue "$main" --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes" --flags-dir "{FLAGS_DIR}"{after}{store} --output .circleci/planned.yml || cannot_plan
+  cigen plan --circleci-continue "$main" --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes" --flags-dir "$used"{after}{store} --output .circleci/planned.yml || cannot_plan
 fi
 "#
     );
@@ -95,6 +106,10 @@ pub(crate) fn check_step() -> Value {
         r#"set -eu
 if [ -e "{FLAGS_DIR}/unread" ]; then
   echo "The commit's flags couldn't be read, so no job waiting for a flag ran, and no flag's effect applied. The jobs without a flag ran. Push again, or rerun this pipeline, to run the flagged jobs."
+  exit 1
+fi
+if [ ! -f "{FLAGS_DIR}/off" ] || [ ! -f "{FLAGS_DIR}/gated" ]; then
+  echo "The commit flags' job lists are missing, so the flags weren't honoured. Rerun this pipeline."
   exit 1
 fi
 if [ -e "{FLAGS_DIR}/lost" ]; then
