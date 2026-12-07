@@ -55,21 +55,23 @@ impl From<Vec<String>> for InputList {
     }
 }
 
-/// How it's written in YAML.
-#[derive(Deserialize, JsonSchema)]
+// The forms `inputs` takes, for the JSON schema (deserializing is by hand, below).
+/// A glob, a list of globs and `@group` references, or a mapping of `include` and `exclude`.
+#[derive(JsonSchema)]
 #[serde(untagged)]
-enum Written {
-    One(String),
-    Many(Vec<String>),
-    Split(Split),
+#[allow(dead_code)]
+enum InputListForms {
+    Glob(String),
+    Globs(Vec<String>),
+    IncludeExclude(IncludeExclude),
 }
 
 /// `{ include: [...], exclude: [...] }`.
-#[derive(Deserialize, JsonSchema)]
+#[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Split {
+#[allow(dead_code)]
+struct IncludeExclude {
     /// Globs and `@group` references, as in the list form.
-    #[serde(default)]
     include: Vec<String>,
     /// Globs whose files are left out of what `include` matches. They never remove a file the
     /// job's steps name or a module adds. An exclude is your promise that the job doesn't read
@@ -84,37 +86,100 @@ impl JsonSchema for InputList {
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        Written::json_schema(generator)
+        InputListForms::json_schema(generator)
     }
 }
 
+/// What the YAML holds, before the mapping's keys are checked by hand, so an error can name the
+/// key or the type that's wrong.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Written {
+    One(String),
+    Many(Vec<String>),
+    Mapping(serde_yaml::Mapping),
+}
+
+const FORMS: &str = "inputs are a glob, a list of globs and `@group` references, or \
+                     `{ include: [...], exclude: [...] }`";
+
 impl<'de> Deserialize<'de> for InputList {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let written = Option::<Written>::deserialize(deserializer).map_err(|_| {
-            D::Error::custom(
-                "inputs are a glob, a list of globs and `@group` references, or \
-                 `{ include: [...], exclude: [...] }`",
-            )
-        })?;
+        let written =
+            Option::<Written>::deserialize(deserializer).map_err(|_| D::Error::custom(FORMS))?;
         match written {
             None => Ok(Self::default()),
             Some(Written::One(value)) => Ok(vec![value].into()),
             Some(Written::Many(values)) => Ok(values.into()),
-            Some(Written::Split(split)) => {
-                if split.exclude.as_ref().is_some_and(Vec::is_empty) {
-                    return Err(D::Error::custom(
-                        "`exclude` is empty: give the globs to leave out, or remove it",
-                    ));
-                }
-                let list = Self {
-                    include: split.include,
-                    exclude: split.exclude.unwrap_or_default(),
-                };
+            Some(Written::Mapping(mapping)) => {
+                let list = Self::from_mapping(&mapping).map_err(D::Error::custom)?;
                 list.check().map_err(D::Error::custom)?;
                 Ok(list)
             }
         }
     }
+}
+
+impl InputList {
+    /// Reads `{ include, exclude }`, naming an unknown key or a value of the wrong type.
+    fn from_mapping(mapping: &serde_yaml::Mapping) -> Result<Self, String> {
+        let mut list = Self::default();
+        let mut exclude = None;
+        for (key, value) in mapping {
+            match key.as_str() {
+                Some("include") => list.include = globs("include", value)?,
+                // `exclude:` with no value has always meant no excludes.
+                Some("exclude") if value.is_null() => {}
+                Some("exclude") => exclude = Some(globs("exclude", value)?),
+                _ => {
+                    let key = show(key);
+                    return Err(format!(
+                        "`{key}` isn't a key here: the mapping takes `include` and `exclude`"
+                    ));
+                }
+            }
+        }
+        if exclude.as_ref().is_some_and(Vec::is_empty) {
+            return Err(
+                "`exclude` is empty: give the globs to leave out, or remove it".to_string(),
+            );
+        }
+        list.exclude = exclude.unwrap_or_default();
+        Ok(list)
+    }
+}
+
+/// `include` or `exclude`'s value: a list of strings. A lone string says to write it as a list.
+fn globs(key: &str, value: &serde_yaml::Value) -> Result<Vec<String>, String> {
+    use serde_yaml::Value;
+    match value {
+        Value::Null => Ok(Vec::new()),
+        Value::String(one) => Err(format!(
+            "`{key}` takes a list of globs, not one string: write `{key}: ['{one}']`"
+        )),
+        Value::Sequence(items) => items
+            .iter()
+            .map(|item| match item {
+                Value::String(glob) => Ok(glob.clone()),
+                other => Err(format!(
+                    "`{key}` takes a list of globs, and `{}` isn't one: quote it",
+                    show(other)
+                )),
+            })
+            .collect(),
+        other => Err(format!(
+            "`{key}` takes a list of globs, not `{}`",
+            show(other)
+        )),
+    }
+}
+
+/// A YAML value as one line of text, for an error message.
+fn show(value: &serde_yaml::Value) -> String {
+    serde_yaml::to_string(value)
+        .unwrap_or_default()
+        .trim()
+        .replace('\n', " ")
 }
 
 impl InputList {
