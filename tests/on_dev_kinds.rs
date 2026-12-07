@@ -4,7 +4,6 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -38,9 +37,9 @@ fn kinds_listed(config: &str, seed: usize, listing: &str, json: &str, class: &st
     let args = dir.path().join("args");
     let listed = dir.path().join("listed.json");
     fs::write(&listed, json).unwrap();
-    fs::write(
+    cigen_mockci::write_executable(
         &fake,
-        format!(
+        &format!(
             "#!/bin/sh\nif [ \"$1 $2 ${{3:-}}\" = 'lease list --json' ]; then cat '{}'; exit; fi\n\
              if [ \"$1 $2\" = 'lease list' ]; then printf '%s' '{listing}'; exit; fi\n\
              printf '%s\\n' \"$@\" > '{}'\n",
@@ -49,7 +48,6 @@ fn kinds_listed(config: &str, seed: usize, listing: &str, json: &str, class: &st
         ),
     )
     .unwrap();
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!(
         "{}:{}",
         dir.path().display(),

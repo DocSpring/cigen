@@ -27,8 +27,7 @@ fn run_as(script: &str, os: &str, macos: &str, home: &Path, cwd: &Path) -> Strin
         ("pnpm", "echo 'Version 1.49.0'".to_string()),
     ] {
         let path = bin.path().join(name);
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        Command::new("chmod").arg("+x").arg(&path).status().unwrap();
+        cigen_mockci::write_executable(&path, &format!("#!/bin/sh\n{body}\n")).unwrap();
     }
     let output = cwd.join("github_output");
     fs::write(&output, "").unwrap();

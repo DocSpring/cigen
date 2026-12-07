@@ -1438,12 +1438,12 @@ its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that
 
 Built (#32 part 1; STATUS.md has the details): one table, `src/actions/action.yml`, pins every action cigen writes,
 Dependabot keeps it current with a 7-day cooldown, a fixture test refuses an unpinned one, and each job's hash covers
-the pins its steps use. Planned (#32 part 2): a config that pins or replaces an entry
+the pins its steps use. Also built (#305): on GitHub Actions `cigen hash` and `cigen plan` check that the checkout left
+`$GITHUB_SHA` with no tracked file changed or hidden from git, and run the job (or plan none) when it didn't
+(`src/checkout_guard.rs`). Planned (#32 part 2): a config that pins or replaces an entry
 (`github: { actions: { <role>: owner/repo@ref } }`), with the ref in the hash of each job that uses it (a tag or branch
-resolved like a user's `uses:`), and two guards against a replacement that could make a false skip: with a replaced
-checkout, the hash step checks that `HEAD` is `$GITHUB_SHA` and the tree is clean before hashing, and with a replaced
-cache restore, the skip step checks that the restored marker holds the job's hash
-([design](https://github.com/DocSpring/cigen/issues/32#issuecomment-7465345289)).
+resolved like a user's `uses:`), and, with a replaced cache restore, a skip step that checks the restored marker holds
+the job's hash ([design](https://github.com/DocSpring/cigen/issues/32#issuecomment-7465345289)).
 
 ### Checkouts that don't keep the token
 

@@ -239,12 +239,15 @@ These come from converting real projects' CI.
   and in Rails it overrides the database name in `database.yml`: `rails db:drop` fails with "cannot drop the currently
   open database", and parallel test workers (each with its own numbered database) all share one. Set
   `database_url: false` on the module for those jobs; the `PG*` variables stay.
-- **`REDIS_URL` does the same to parallel workers' Redis databases.** The module has no way to leave `REDIS_URL` out
-  yet, so a job whose workers each pick their own Redis database can use a top-level [service](/docs/jobs/#services) on
-  the default port instead.
-- **A service version from a matrix needs its own name.** A `services` module version that comes from a cigen `matrix`
-  value needs `name:` with the matrix value in it (`name: 'postgres_${{ matrix.postgres }}'`); without it the error says
-  another service already has the name.
+- **`REDIS_URL` does the same to parallel workers' Redis databases.** In 0.2.1 the module has no way to leave
+  `REDIS_URL` out, so a job whose workers each pick their own Redis database uses a top-level
+  [service](/docs/jobs/#services) on the default port instead. On `main`, unreleased, give the service as a mapping
+  with `variables: false` (and `port: default` for a suite that connects to `localhost:6379` itself):
+  `redis: { version: '7', variables: false, port: default }`.
+- **A service version from a matrix needs its own name in 0.2.1.** A `services` module version that comes from a cigen
+  `matrix` value needs `name:` with the matrix value in it (`name: 'postgres_${{ matrix.postgres }}'`); without it the
+  error says another service already has the name. On `main`, unreleased, a module's service belongs to its job, so
+  each entry runs its own version as `postgres` with no `name:`.
 
 ```yaml
 # fragment
