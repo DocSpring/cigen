@@ -15,6 +15,7 @@
 //! Outside one, the same rules are applied to the files on disk. Matching too little is a false
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
+mod bang;
 mod case;
 mod disk;
 mod gitlinks;
@@ -139,14 +140,22 @@ pub fn check_exclude(pattern: &str) -> Result<()> {
 /// Windows' separator), and so is `\\`, a literal `\`, which no file on Windows can have. An
 /// escape that matches nothing is refused by `check_matched`.
 pub fn check_separators(pattern: &str) -> Result<()> {
-    let mut chars = pattern.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut chars = pattern.char_indices().peekable();
+    // Inside `[...]`, where a leading `!` negates the class.
+    let mut in_class = false;
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '[' => in_class = true,
+            ']' => in_class = false,
+            _ => {}
+        }
         if c != '\\' {
             continue;
         }
-        let escapes = match chars.next() {
-            Some('*') => chars.peek() != Some(&'*'),
+        let escapes = match chars.next().map(|(_, next)| next) {
+            Some('*') => chars.peek().map(|(_, next)| *next) != Some('*'),
             Some('?' | '[' | ']' | '{' | '}') => true,
+            Some('!') => return Err(bang::escaped_bang(pattern, at, in_class)),
             _ => false,
         };
         if !escapes {

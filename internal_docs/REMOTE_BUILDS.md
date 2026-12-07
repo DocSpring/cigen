@@ -22,10 +22,10 @@ so they share one slot and one copy.
 
 ## What it does
 
-1. Takes a build slot with `fleetlayer lease run`: this machine's kind first, then any named box outside the pool,
-   then the pool `.dev-host` names, or whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light
-   slot (`<kind>-light`), since they don't link.
-   The slot is released when the command ends, however it ends.
+1. Takes a build slot with `fleetlayer lease run`: this machine's kind first, then any named box outside the pool, then
+   the pool `.dev-host` names, or whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and
+   `cargo clippy` take a light slot (`<kind>-light`), since they don't link. The slot is released when the command ends,
+   however it ends.
    A run of the whole workspace's tests (`task ci`, `task test`, or `cargo test` with no `-p`, `--test`, `--lib`,
    `--bin`, `--doc`, `--example` or `--bench`) first takes the `cigen-workspace-test` lease, which allows two at once
    across the fleet, and only then asks for the build slot, so it holds none while it waits. Without that kind (outside
@@ -34,11 +34,13 @@ so they share one slot and one copy.
    `/opt/code/cigen/checkouts/<machine>-<checkout>` on the box the slot is on, by content and without `.git`, leaving
    out what `.gitignore` lists. The copy's `target/` stays there, so later runs build incrementally.
 3. Runs the command in the copy under `nice`, inside a `systemd-run --scope` with a memory limit and no swap, with
-   `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own. If the box has no `protoc`,
-   `scripts/on-dev-protoc` installs a pinned, checksummed release under `/opt/code/cigen/tools` first.
+   `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own (`TMPDIR`, with `RUNNER_TEMP`
+   inside it, so the file-hash cache the generated hash step keeps under `$RUNNER_TEMP/cigen` isn't shared between
+   checkouts). If the box has no `protoc`, `scripts/on-dev-protoc` installs a pinned, checksummed release under
+   `/opt/code/cigen/tools` first.
 
-`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their cargo
-commands, and `task ci` runs `lint` on this machine before taking the slot.
+`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their
+cargo commands, and `task ci` runs `lint` on this machine before taking the slot.
 
 ## `.dev-host`
 

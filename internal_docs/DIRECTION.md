@@ -706,47 +706,37 @@ The rules, each erring towards including:
 1. **By default every job gets every family's files** in the project root, with or without modules. Adding
    `modules: [rust]` to get a toolchain and a cache never changes when a job skips.
 2. **A module adds its family's files and its own** (listed per module below), at its `path` and at the project root.
-3. **Narrowing is a separate opt-in**: `narrow_inputs: true` at the top level sets the default for every job, and a
-   job's own `narrow_inputs` overrides it. A narrowed job gets only the families of its modules (rule 2) and those
-   from rules 4 and 5. The docs and the key's error text state the trade-off plainly: a narrowed job reruns less often,
-   and it skips wrongly if one of its tools starts another toolchain's tools without cigen seeing it (a Rust test that
-   shells out to `pnpm`).
-4. **A narrowed job gets every family whose commands it visibly runs.** cigen reads the command words of its run
-   steps, of the commands it uses, of the shell scripts those run, and of its local actions. A narrowed job with
-   `modules: [rust]` and a step `node scripts/report.js` still gets `.nvmrc` and `pnpm-lock.yaml`. When a job runs a
-   Node package manager, the scripts in its `package.json` files are read the same way, because `pnpm build` runs
-   whatever the `build` script says.
-5. **Anything cigen can't see into gives a narrowed job every family**: a command word that is neither a family's
-   command nor on a short list of neutral commands (shell builtins and keywords, coreutils, `git`, `curl`, `tar`,
-   `jq`); a script that isn't `sh` or `bash` (`bin/rails`, a Python file); `make`, `task`, `just`, `docker`, `eval`
-   and `bash -c`; a GitHub action that isn't on a known list (`actions/checkout`, `actions/cache` and the artifact
-   actions are neutral, `actions/setup-node` is node, `ruby/setup-ruby` is ruby); a CircleCI step other than
-   `checkout` and the cache, workspace and artifact steps.
+3. **Narrowing is a per-job statement, built** (`src/inputs/narrow.rs`, `src/inputs/families.rs`; the user docs are
+   `docs/src/content/docs/inputs.md`, "`toolchains`"). A job narrows only when it lists `toolchains: [..]`. It then
+   gets the families it lists, its modules', and those from rule 4. The list is a contract the user vouches for, as
+   `inputs` is: cigen doesn't check it, and a script, hook, alias or tool that starts another toolchain's tool unseen
+   (`bin/rails assets:precompile` runs `yarn`, a package script runs `napi`, which runs `cargo`) is the user's to list.
+4. **A narrowed job gets every family whose command stands as a word in its steps' text**, in the commands it uses,
+   the scripts and local actions they name, and the root `package.json` scripts it runs. A plain word match, not a
+   parse: it only adds. There is no second shell reader.
 
-```yaml
-narrow_inputs: true # every job: only the toolchains it declares or visibly runs
-workflows:
-  ci:
-    jobs:
-      fmt:
-        modules: [rust]
-        steps: [{ run: cargo fmt --check }] # gets the rust family only
-      e2e:
-        narrow_inputs: false # its tests start other toolchains' tools: every family
-        modules: [rust]
-        steps: [{ run: cargo test --test e2e }]
-```
+**Tried and dropped: a top-level default that infers each job's families** (#348, December 2026). The top-level
+`narrow_inputs: true` narrowed a job only when it judged every command the job runs to start no other toolchain: an
+allow-list of programs, subcommands and every option of each (about 2,000 lines), package scripts and npm's install
+lifecycle read recursively, cargo aliases and package-manager hooks checked. Don't rebuild it:
 
-Command words are the first word of each line and the first after `&&`, `||`, `;`, `|`, `(`, `$(`, a backtick, `then`,
-`do`, `else` and `!`, after prefixes such as `sudo`, `env`, `exec`, `time`, `timeout <n>`, `xargs` and `nohup`, skipping
-`VAR=value` assignments, with continued lines joined. A misreading errs safe: a word wrongly taken for a command is
-unknown, so the job gets every family, and a family's command anywhere in a step's text counts for that family even
-outside a command position.
+- **The benefit was small.** Over the corpus (1,150 jobs from the converted projects) it narrowed 5 jobs, none of them a
+  toolchain's build or test job. Ordinary jobs (`cargo test`, `npm test`, `rspec`, `pytest`, `go test`) run project
+  code, so they never narrowed. It narrowed only `fmt`, `install` and setup commands.
+- **Those commands are exactly where the holes are.** Three review rounds each found false skips. The third ran 171
+  cases aimed at the allow-lists and found 51, four proven end to end in mockci: `tar xfI vendor/a.tgz tools/unz` (the
+  option cluster read only up to its first letter that takes a value), `CARGO_ALIAS_FMT=test cargo fmt --check`, `uv
+run python --version` (which syncs and builds a maturin project), and `npm ci` with a root `binding.gyp` (an
+  implicit `node-gyp rebuild`). Also: cargo aliases from the environment or a subdirectory's config, `rustup toolchain
+link` with `cargo +ci`, unreadable, dotted or deep workspaces, `file:` tarball dependencies, a pnpmfile named in
+  `pnpm-workspace.yaml`, `npm_config_*` and `TAR_OPTIONS` in the environment, `git clone --template`, and `python -m`
+  with a module in the root.
+- A false skip is the worst bug cigen can ship. Every package manager and toolchain can be configured to start another
+  through files and environment cigen would have to read in full, so the list can't be finished.
 
-What narrowing still can't see: a tool that starts another toolchain's tools. Turning it on says a job's tools are its
-modules' toolchains plus what it visibly runs; where that isn't true, set `narrow_inputs: false` on the job, list the
-other module, or add the files to `inputs`. `cigen explain <job>` shows, for each family, whether the job got its files
-and why (the default, a module, a command word and where it is, something opaque, or narrowed away).
+Still to do: a `cigen analyze` rule (`lockfile-of-another-toolchain`) that suggests `toolchains:` per job and says the
+user must check what the job's scripts and tools run; `cigen convert` setting it from a `paths` filter, printing which
+jobs it narrowed and why.
 
 ### Floating toolchains (#46)
 
@@ -1040,8 +1030,7 @@ the registry and checked like a golden file (`CIGEN_UPDATE_GOLDEN=1`). The cigen
 the CLI come from the module directories; `cigen modules list` and `cigen modules show <name>` print the registry.
 
 Every module has scenarios in `tests/module_scenarios.rs`: changing an input the module contributes reruns a job that
-uses it; without `narrow_inputs`, changing another family's lockfile reruns it; with `narrow_inputs: true`, the same
-change leaves it skipped, and reruns it once a step visibly runs that family's command or anything opaque. mockci runs `run` steps on the host, so the scenarios stub the setup
+uses it. Narrowing is tested in `tests/narrow_inputs.rs`. mockci runs `run` steps on the host, so the scenarios stub the setup
 actions (`Simulator::stub_action`) and put fake `rustup`, `pnpm` and `bundle` commands first on the `PATH`, which needs a
 small mockci addition.
 
@@ -1176,7 +1165,7 @@ Small pull requests, each with its tests and STATUS.md:
 1. The `modules:` key, the registry, parameter validation and errors, expansion before conversion, the hash entry, and
    the `rust` module with its fixtures and scenarios. `packages:` becomes a renamed-key error, and the
    protocol's `packages` and `package_specs` fields and the GitHub provider's package cache steps are removed.
-2. Families and the `narrow_inputs` opt-in (`src/inputs/`), with scenarios for each rule above.
+2. Families and the per-job `toolchains` opt-in (`src/inputs/`), with scenarios for each rule above.
 3. The `node` module.
 4. The `ruby` module.
 5. cigen's own `.cigen/` moves to `modules: [rust]` and `modules: [node]`.
