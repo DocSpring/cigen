@@ -248,6 +248,11 @@ fn version_tag(value: Value) -> Result<String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if !valid {
+        if tag.contains("${{") {
+            bail!(
+                "`version: {tag}` isn't a value cigen knows: a version may come from the job's own `matrix:` (`${{{{ matrix.postgres }}}}`), which cigen expands, not from GitHub's `strategy.matrix` or another expression (with `cigen hash --job`, pass `--matrix`)"
+            );
+        }
         bail!("`version: {tag}` isn't an image tag; to pin a digest, set `image:` instead");
     }
     Ok(tag)

@@ -288,7 +288,8 @@ name in a container job, `127.0.0.1` and the published port on the runner. On Ci
 image beside the job's container `image` (which it needs), and a step waits for its port. Every job that uses a service
 lists the module: a job that names another job's module service in its `services:` fails validation, since its hash
 wouldn't cover that service. A module's service belongs to its job, so two jobs, or the entries of a `matrix:` with
-`postgres: '${{ matrix.postgres }}'`, each run their own version under the same name.
+`postgres: '${{ matrix.postgres }}'`, each run their own version under the same name. A top-level service's name
+may not hold an `@`, which cigen keeps for those.
 
 A service given as a mapping also takes `port: default`, which puts it at its own port on a GitHub runner
 (`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's variables.

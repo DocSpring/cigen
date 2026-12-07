@@ -131,6 +131,32 @@ fn a_matrix_value_as_a_service_version_gives_each_entry_its_service() {
     assert!(!workflow.contains("postgres@migrate"), "{workflow}");
 }
 
+/// A top-level name written like the key cigen keeps a job's module service under would run in
+/// its place, unhashed: it's refused.
+#[test]
+fn a_top_level_service_name_with_an_at_is_refused() {
+    let dir = project(&[
+        (
+            ".cigen/config.yml",
+            "provider: github\nservices:\n  postgres@b:\n    image: postgres:9\n",
+        ),
+        (
+            ".cigen/workflows/ci/jobs/b.yml",
+            "modules:\n  - services: { postgres: '17' }\nsteps:\n  - run: make b\n",
+        ),
+    ]);
+    let error = only_error(dir.path());
+    assert_eq!(
+        error["path"],
+        path(&["services", "postgres@b"]),
+        "{error:#}"
+    );
+    assert!(
+        error["message"].as_str().unwrap().contains("holds an `@`"),
+        "{error:#}"
+    );
+}
+
 /// The top-level `redis` stays what the config says for the jobs that name it; a job whose
 /// module adds one runs the module's.
 #[test]

@@ -28,12 +28,26 @@ pub fn check(config: &CigenConfig, document: &Document, checked: &Checked) -> Ve
     errors
 }
 
-/// A top-level service's `credentials`, checked as the `services` module's are: each provider
+/// A top-level service's name, and its `credentials`, checked as the `services` module's are: each provider
 /// gets them as written (CircleCI as the image's `auth`), so a typo or a password in the clear
 /// would reach the generated config.
 fn top_level_credentials(config: &CigenConfig, document: &Document) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     for (name, definition) in &config.services {
+        // cigen keeps a module's service that two jobs define differently under `<id>@<job>`: a
+        // name written that way would stand in for that job's module service, unhashed.
+        if let Some(name) = name.as_str().filter(|name| name.contains('@')) {
+            let path = ["services".to_string(), name.to_string()];
+            errors.push(
+                document
+                    .error_at(
+                        ErrorCode::InvalidValue,
+                        &path,
+                        format!("the service name `{name}` holds an `@`, which cigen keeps for a module's service that belongs to one job"),
+                    )
+                    .suggest("Name it without an `@` (`postgres-b`).".to_string()),
+            );
+        }
         let Some(credentials) = definition.get("credentials") else {
             continue;
         };

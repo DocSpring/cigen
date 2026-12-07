@@ -158,8 +158,8 @@ migrate:
 ```
 
 Each entry runs its own image under the same name, `postgres`. A top-level service of the same name stays what the
-config says, for the jobs that name it in `services:`. GitHub compares service ids without case, so `db` and `DB`
-count as the same name within a job.
+config says, for the jobs that name it in `services:`, and a top-level service's name may not hold an `@`. GitHub
+compares service ids without case, so `db` and `DB` count as the same name within a job.
 
 A job gets only the services its own modules add. A job that names one of them in its `services:` without using the
 module fails validation: it would run the other job's container while its hash covered no definition, so a change to

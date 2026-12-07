@@ -88,10 +88,17 @@ pub fn add_to_job(
             Some(existing) if *existing != definition => format!("{name}{SCOPE}{job_id}"),
             _ => name.clone(),
         };
-        config
-            .services
-            .entry(key.clone().into())
-            .or_insert(definition);
+        // A name the config's own `services` took (the config check refuses an `@` there) would
+        // run in place of the module's service, which is what the job's hash covers.
+        match config.services.get(key.as_str()) {
+            Some(existing) if *existing != definition => bail!(
+                "the top-level `services` defines `{key}`, the name cigen keeps for this job's `{name}`; rename the top-level service without an `@`"
+            ),
+            Some(_) => {}
+            None => {
+                config.services.insert(key.clone().into(), definition);
+            }
+        }
         let job = config.jobs.get_mut(job_id).expect("the job being expanded");
         // GitHub compares a job's service ids without case.
         if let Some(named) = job
@@ -147,6 +154,15 @@ mod tests {
         );
         assert_eq!(config.jobs["a"].services, ["postgres"]);
         assert_eq!(config.jobs["b"].services, ["postgres"]);
+    }
+
+    /// A top-level name written like a job's own key doesn't stand in for the module's service.
+    #[test]
+    fn a_top_level_service_under_a_jobs_own_key_is_refused() {
+        let mut config = with_services("{ 'postgres@b': { image: 'postgres:9' } }", &[]);
+        add_to_job(&mut config, "a", postgres("postgres:17")).unwrap();
+        let error = add_to_job(&mut config, "b", postgres("postgres:16")).unwrap_err();
+        assert!(error.to_string().contains("`postgres@b`"), "{error}");
     }
 
     /// Two jobs (two entries of a `matrix:`, say) each get the service their module asks for,

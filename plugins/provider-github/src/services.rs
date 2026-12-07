@@ -30,7 +30,8 @@ pub(crate) fn add_services(
             );
         };
         // A module's service that another job defines differently has a key of its own
-        // (`postgres@<job>`): the job runs it under the id before the `@`.
+        // (`postgres@<job>`, `cigen::modules::service_id`): the job runs it under the id before
+        // the `@`, which no name in the config's own `services` may hold.
         let id = name.split('@').next().unwrap_or(name);
         if services.contains_key(id) {
             bail!(
