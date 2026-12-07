@@ -39,33 +39,75 @@ const UNGATED: &str = "version: 2.1\njobs:\n  build: { docker: [{ image: cimg/ba
     cigen_gate: { docker: [{ image: cimg/base:current }], environment: { CIGEN_GATE_JOBS: build }, steps: [{ run: check }] }\n\
     workflows:\n  ci:\n    jobs: [build, { cigen_gate: { requires: [build] } }]\n";
 
-/// Plans `MAIN` (with `ungated.yml` beside it when `ungated`) with `off`, returning the result
-/// and what it wrote, if anything.
-fn continue_with(off: &str, ungated: bool) -> (anyhow::Result<()>, Option<String>) {
+/// A list as `cigen flags` writes it.
+fn list(names: &[&str]) -> String {
+    let mut text: String = names.iter().map(|name| format!("{name}\n")).collect();
+    text.push_str("# end\n");
+    text
+}
+
+/// What's in the flags directory, if there is one.
+enum Flags<'a> {
+    /// `off` and `gated`, written as given (`None` leaves the file out).
+    Lists(Option<&'a [u8]>, Option<&'a [u8]>),
+    /// `--flags-dir` names a directory that doesn't exist.
+    Missing,
+    /// No `--flags-dir`.
+    NotGiven,
+}
+
+/// Plans `MAIN`, with `ungated.yml` beside it when `ungated`, returning the result and what it
+/// wrote, if anything.
+fn continue_with(flags: Flags, ungated: bool) -> (anyhow::Result<()>, Option<String>) {
     let dir = tempfile::tempdir().unwrap();
     let main = dir.path().join("main.yml");
     std::fs::write(&main, MAIN).unwrap();
     if ungated {
         std::fs::write(dir.path().join("ungated.yml"), UNGATED).unwrap();
     }
-    let flags = dir.path().join("flags");
-    std::fs::create_dir_all(&flags).unwrap();
-    std::fs::write(flags.join("off"), off).unwrap();
+    let flags_dir = dir.path().join("flags");
+    let given = match flags {
+        Flags::Lists(off, gated) => {
+            std::fs::create_dir_all(&flags_dir).unwrap();
+            for (name, text) in [("off", off), ("gated", gated)] {
+                if let Some(text) = text {
+                    std::fs::write(flags_dir.join(name), text).unwrap();
+                }
+            }
+            Some(flags_dir.as_path())
+        }
+        Flags::Missing => Some(flags_dir.as_path()),
+        Flags::NotGiven => None,
+    };
     let output = dir.path().join("planned.yml");
-    let result = continue_config(
-        &main,
-        &dir.path().join("passed"),
-        None,
-        Some(&flags),
-        &[],
-        &output,
-    );
+    let result = continue_config(&main, &dir.path().join("passed"), None, given, &[], &output);
     (result, std::fs::read_to_string(&output).ok())
 }
 
+const GATED: &[&str] = &["extra", "report"];
+
 #[test]
 fn the_gated_jobs_leave_when_their_flags_arent_set() {
-    let (result, written) = continue_with("extra\nreport\n", true);
+    let (off, gated) = (list(GATED), list(GATED));
+    let (result, written) = continue_with(
+        Flags::Lists(Some(off.as_bytes()), Some(gated.as_bytes())),
+        true,
+    );
+    result.unwrap();
+    let written = written.unwrap();
+    let root: serde_yaml::Value = serde_yaml::from_str(&written).unwrap();
+    let jobs = root["workflows"]["ci"]["jobs"].as_sequence().unwrap();
+    assert_eq!(jobs.len(), 2, "build and the gate stay\n{written}");
+}
+
+/// The lists say which jobs are gated, so a missing `ungated.yml` changes nothing.
+#[test]
+fn without_ungated_yml_the_lists_still_leave_the_gated_jobs_out() {
+    let (off, gated) = (list(GATED), list(GATED));
+    let (result, written) = continue_with(
+        Flags::Lists(Some(off.as_bytes()), Some(gated.as_bytes())),
+        false,
+    );
     result.unwrap();
     let written = written.unwrap();
     let root: serde_yaml::Value = serde_yaml::from_str(&written).unwrap();
@@ -92,28 +134,80 @@ fn a_plan_that_cant_leave_an_off_job_out_fails() {
             .contains("`extra` waits for a commit flag"),
         "{error}"
     );
-    let (result, written) = continue_with("extra\n", true);
-    let error = result.unwrap_err();
+    let (off, gated) = (list(&["extra"]), list(GATED));
+    let (result, written) = continue_with(
+        Flags::Lists(Some(off.as_bytes()), Some(gated.as_bytes())),
+        false,
+    );
+    let error = format!("{:#}", result.unwrap_err());
     assert!(
-        format!("{error:#}").contains("no job waiting for a commit flag may run"),
-        "{error:#}"
+        error.contains("no job waiting for a commit flag may run"),
+        "{error}"
     );
     assert_eq!(written, None);
 }
 
-/// `off` may name only the gated jobs, those `main.yml` has and `ungated.yml` hasn't: anything
-/// else means it was written for another config.
+/// `off` may name only jobs `gated` lists: anything else means it was written for another
+/// config. The error lists the gated jobs.
 #[test]
 fn off_may_name_only_gated_jobs() {
-    let (result, written) = continue_with("build\n", true);
+    let (off, gated) = (list(&["build"]), list(GATED));
+    let (result, written) = continue_with(
+        Flags::Lists(Some(off.as_bytes()), Some(gated.as_bytes())),
+        true,
+    );
     let error = format!("{:#}", result.unwrap_err());
     assert!(
-        error.contains("names build, which doesn't wait for a commit flag"),
+        error.contains(
+            "names build, which doesn't wait for a commit flag (the jobs that do: extra, report)"
+        ),
         "{error}"
     );
     assert_eq!(written, None);
-    // Without `ungated.yml` no job is gated, so any `off` is refused, and every job runs.
-    let (result, written) = continue_with("extra\nreport\n", false);
+}
+
+/// A flags directory the plan can't read whole is refused, and nothing is written: a missing or
+/// empty directory, a missing, empty, cut-short, non-UTF-8 or directory `off` or `gated`.
+#[test]
+fn a_flags_directory_it_cant_read_whole_is_refused() {
+    let whole = list(GATED);
+    let cases: Vec<(&str, Flags)> = vec![
+        ("missing directory", Flags::Missing),
+        ("empty directory", Flags::Lists(None, None)),
+        ("no off", Flags::Lists(None, Some(whole.as_bytes()))),
+        ("no gated", Flags::Lists(Some(whole.as_bytes()), None)),
+        ("empty off", Flags::Lists(Some(b""), Some(whole.as_bytes()))),
+        (
+            "cut-short off",
+            Flags::Lists(Some(b"extra\n"), Some(whole.as_bytes())),
+        ),
+        (
+            "non-UTF-8 off",
+            Flags::Lists(Some(b"\xff\xfe\n# end\n"), Some(whole.as_bytes())),
+        ),
+    ];
+    for (case, flags) in cases {
+        let (result, written) = continue_with(flags, true);
+        assert!(result.is_err(), "{case}: planned anyway");
+        assert_eq!(written, None, "{case}");
+    }
+    // `off` a directory.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("off")).unwrap();
+    std::fs::write(dir.path().join("gated"), &whole).unwrap();
+    let error = super::continuation::read_flags(dir.path()).unwrap_err();
+    assert!(error.to_string().contains("isn't a file"), "{error}");
+}
+
+/// Without `--flags-dir`, a `main.yml` with `ungated.yml` beside it has gated jobs: refused.
+#[test]
+fn gated_jobs_need_flags_dir() {
+    let (result, written) = continue_with(Flags::NotGiven, true);
+    let error = format!("{:#}", result.unwrap_err());
+    assert!(error.contains("planning it needs `--flags-dir`"), "{error}");
+    assert_eq!(written, None);
+    // Without gated jobs, no flags are needed.
+    let (result, written) = continue_with(Flags::NotGiven, false);
     result.unwrap();
     assert_eq!(written.as_deref(), Some(MAIN));
 }

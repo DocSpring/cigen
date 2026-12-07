@@ -7,7 +7,9 @@
 //! so the jobs without a flag still run and a commit that set one isn't mistaken for one that ran
 //! its jobs.
 
+use anyhow::{Result, bail};
 use cigen::plugin::protocol::CigenSchema;
+use serde_yaml::{Mapping, Value};
 use std::collections::BTreeSet;
 
 /// The continued config without the flag-gated jobs.
@@ -45,4 +47,61 @@ pub(crate) fn fallback(schema: &CigenSchema) -> &'static str {
     } else {
         ".circleci/main.yml"
     }
+}
+
+/// The pipeline parameter the setup job sets to `true` when the commit's flags weren't honoured
+/// (unread, or lost to a failed plan), so `cigen_gate`, the one required check, fails too.
+pub(crate) const UNHONOURED: &str = "cigen_flags_unhonoured";
+
+/// Declares [`UNHONOURED`] among the config's pipeline parameters, for a config with flags.
+pub(crate) fn add_parameter(raw_config: &mut Value, schema: &CigenSchema) -> Result<()> {
+    if !schema.commit_flags {
+        return Ok(());
+    }
+    let Value::Mapping(root) = raw_config else {
+        bail!("the CircleCI config isn't a mapping");
+    };
+    let parameters = root
+        .entry("parameters".into())
+        .or_insert_with(|| Value::Mapping(Mapping::new()));
+    let Value::Mapping(parameters) = parameters else {
+        bail!("the CircleCI `parameters:` isn't a mapping");
+    };
+    if parameters.contains_key(UNHONOURED) {
+        bail!(
+            "`parameters:` declares `{UNHONOURED}`, which cigen sets for commit flags: rename it"
+        );
+    }
+    let mut definition = Mapping::new();
+    definition.insert("type".into(), "boolean".into());
+    definition.insert("default".into(), false.into());
+    definition.insert(
+        "description".into(),
+        "Set by the setup job when the commit's flags weren't honoured, so the gate fails".into(),
+    );
+    parameters.insert(UNHONOURED.into(), Value::Mapping(definition));
+    Ok(())
+}
+
+/// The continuation's line setting `variable` to [`UNHONOURED`]'s value: `true` when the setup
+/// job left an `unread` or `lost` marker, or the flags' job lists are missing.
+pub(crate) fn continuation_value(variable: &str) -> String {
+    let dir = crate::flag_steps::FLAGS_DIR;
+    format!(
+        "{variable}=false\nif [ -e \"{dir}/unread\" ] || [ -e \"{dir}/lost\" ] || [ ! -f \"{dir}/off\" ] || [ ! -f \"{dir}/gated\" ]; then {variable}=true; fi\n"
+    )
+}
+
+/// The gate's first check, for a config with flags: fails when the setup job couldn't honour
+/// the commit's flags, though every job the gate waits for passed.
+pub(crate) fn gate_step() -> Value {
+    let command = format!(
+        "set -eu
+if [ \"<< pipeline.parameters.{UNHONOURED} >>\" = \"true\" ]; then
+  echo \"The setup job couldn't honour this commit's flags, so jobs waiting for one didn't run (its log says why). Rerun the pipeline.\"
+  exit 1
+fi
+"
+    );
+    crate::yaml::run_step("Check commit flags were honoured", &command, None)
 }

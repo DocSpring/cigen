@@ -159,7 +159,10 @@ cigen's skipping: describe its ideas, never copy its code or config.
    pin the version, so fixture workflows with skip jobs change.
 3. Run `sh scripts/changelog preview` to read the release notes, then `sh scripts/changelog assemble X.Y.Z`: it writes
    the fragments in `changelog.d/` into CHANGELOG.md as `## X.Y.Z` and deletes them, leaving earlier releases
-   unchanged. Commit the version bump and release notes.
+   unchanged. Remove every `(unreleased, on main)` marker from `docs/` (`grep -rn "(unreleased, on main)" docs/src`),
+   rewording the sentence around it, and drop any note on what the previous release does instead.
+   `tests/docs_examples.rs` fails while a marker remains and `changelog.d/` is empty. Commit the version bump and
+   release notes.
 4. Tag with `git tag vX.Y.Z` and push the tag, or run `.github/workflows/release.yml` manually. The workflow builds
    macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`.
 5. If `docker/ci-runner/Dockerfile` depends on the version, rebuild and push it with `scripts/build-ci-runner.sh`.

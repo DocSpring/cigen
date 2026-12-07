@@ -44,10 +44,17 @@ pub(crate) fn build_continuation_steps(
             }
             let variable = format!("v{index}");
             let value = format!("pipeline.parameters.{name}");
-            // A variant's value is the one the setup job picked, not this pipeline's default.
-            match crate::flag_variants::for_value(schema, &value) {
-                Some(variant) => command.push_str(&crate::flag_variants::read(&variable, variant)),
-                None => command.push_str(&read_value(&variable, &value)),
+            // A variant's value is the one the setup job picked, not this pipeline's default, and
+            // the gate's parameter says whether the setup job honoured the commit's flags.
+            if name == crate::flag_gates::UNHONOURED {
+                command.push_str(&crate::flag_gates::continuation_value(&variable));
+            } else {
+                match crate::flag_variants::for_value(schema, &value) {
+                    Some(variant) => {
+                        command.push_str(&crate::flag_variants::read(&variable, variant))
+                    }
+                    None => command.push_str(&read_value(&variable, &value)),
+                }
             }
             // Booleans and integers are JSON as CircleCI writes them; anything else is a string.
             let flag = if type_ == "boolean" || type_ == "integer" {

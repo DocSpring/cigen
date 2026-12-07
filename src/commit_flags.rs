@@ -18,6 +18,8 @@ pub struct Decision {
     pub rerun: bool,
     /// The jobs, by the names they're generated as, that wait for a flag that isn't set.
     pub off: BTreeSet<String>,
+    /// Every job that waits for a flag, by the name it's generated as.
+    pub gated: BTreeSet<String>,
     /// Each variant flag's value, by name: its `default`, or the other value when it's set.
     pub values: BTreeMap<String, String>,
 }
@@ -40,18 +42,20 @@ pub fn decide(config: &CigenConfig, subject: &str, fork: bool) -> Decision {
             decision.rerun = true;
         }
     }
-    decision.off = config
+    for (name, job) in config
         .jobs
         .iter()
-        .filter(|(_, job)| {
-            !job.run_if_flag.is_empty()
-                && !job
-                    .run_if_flag
-                    .iter()
-                    .any(|flag| decision.set.contains(flag))
-        })
-        .map(|(name, _)| name.clone())
-        .collect();
+        .filter(|(_, job)| !job.run_if_flag.is_empty())
+    {
+        decision.gated.insert(name.clone());
+        if !job
+            .run_if_flag
+            .iter()
+            .any(|flag| decision.set.contains(flag))
+        {
+            decision.off.insert(name.clone());
+        }
+    }
     decision.values = config
         .flags
         .iter()
@@ -67,9 +71,7 @@ pub fn decide(config: &CigenConfig, subject: &str, fork: bool) -> Decision {
 /// `git` (no shell). Git's own `%s` joins the lines of a first paragraph, so a flag on the
 /// second line of a message without a blank line would count; the first line alone doesn't.
 pub fn head_subject(dir: &Path) -> Result<String> {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    let output = crate::git::command(dir)
         .args(["log", "-1", "--format=%B", "HEAD"])
         .output()
         .context("running git to read the commit's subject")?;
@@ -87,6 +89,8 @@ pub fn head_subject(dir: &Path) -> Result<String> {
         .trim_end_matches('\r')
         .to_string())
 }
+
+pub mod lists;
 
 #[cfg(test)]
 mod tests;
