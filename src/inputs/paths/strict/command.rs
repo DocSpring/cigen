@@ -9,6 +9,7 @@ use super::{
     CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, Stage, changes_directory_otherwise,
     directory_move, sets_errexit,
 };
+use crate::inputs::paths::ROOT;
 
 /// Where a command is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,7 +171,11 @@ impl Parser<'_> {
                 return Err(("a quoted command that changes directory", at));
             }
             // Only assignments or redirections
+            self.check_exports(&words, at)?;
+            self.check_substitutions(&words, &redirects, at)?;
+            self.check_background_write(None, &[], &redirects, at)?;
             self.record_written(None, &[], &redirects);
+            self.record_substituted(words.iter().chain(redirects.iter().map(|r| &r.target)), at)?;
             self.moves.push(Move::Command);
             return Ok(());
         };
@@ -236,7 +241,18 @@ impl Parser<'_> {
         if context == Context::Piped && !programs::reads_piped(&name, rest) {
             return Err(("a command after a pipe that may run what it reads", at));
         }
-        if self.runs_written(&name, rest, &redirects) {
+        self.check_exports(&words, at)?;
+        self.check_substitutions(&words, &redirects, at)?;
+        // A substitution's commands run before this one does.
+        self.record_substituted(words.iter().chain(redirects.iter().map(|r| &r.target)), at)?;
+        if let Some(why) = self.after_unseen_write(&name) {
+            return Err((why, at));
+        }
+        if self.calls_after_write(&name) {
+            return Err(("a function called after a write it may run", at));
+        }
+        // Its assignments too: `MAKEFILES=out.mk make` reads a file it doesn't run by name.
+        if self.runs_written(&name, &words, &redirects) {
             return Err((
                 "a file the step wrote, run or read by a command that may run it",
                 at,
@@ -253,7 +269,10 @@ impl Parser<'_> {
             .iter()
             .map(|word| self.rules.rooted(&word.text))
             .collect();
-        let expanding_arg = words[first + 1..].iter().any(|word| word.expands);
+        // The workspace root before a path (`"$GITHUB_WORKSPACE"`) is no option.
+        let expanding_arg = words[first + 1..]
+            .iter()
+            .any(|word| word.expands && !self.rules.rooted(&word.text).starts_with(ROOT));
         let is_move =
             matches!(name.as_str(), "cd" | "pushd" | "popd") || (self.windows && name == "chdir");
         let step = if matches!(name.as_str(), "exit" | "return") {
@@ -284,7 +303,10 @@ impl Parser<'_> {
         if restricted && step != Move::Command {
             return Err(("a move, `set` or `exit` in a pipeline or after `!`", at));
         }
-        self.record_written(Some(&name), rest, &redirects);
+        if name == "wait" {
+            self.background = false;
+        }
+        self.record_writes(&name, rest, &redirects, at)?;
         self.moves.push(step);
         Ok(())
     }

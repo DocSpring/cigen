@@ -132,9 +132,8 @@ fn the_planner_checks_the_checkout_too() {
     let workflow: Value = serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let repo = repository(&fixture_root);
     let head = String::from_utf8(
-        std::process::Command::new("git")
+        cigen::git::command(repo.path())
             .args(["rev-parse", "HEAD"])
-            .current_dir(repo.path())
             .output()
             .unwrap()
             .stdout,
