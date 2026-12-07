@@ -61,9 +61,22 @@ impl Service {
     }
 }
 
-/// Defines `services` in the config and names them in `job_id`'s `services:`. A service of the
-/// same name defined differently (at the top level or by another job's module) is an error, which
-/// the caller puts in context.
+/// Separates a service's id from the job it belongs to, in the key of a service that another
+/// job (or the top-level `services`) defines differently under the same id.
+const SCOPE: char = '@';
+
+/// The id a job's service runs under (its host name in a GitHub container job): the key in the
+/// config's `services`, without the job a module's service is scoped to.
+pub fn service_id(key: &str) -> &str {
+    key.split(SCOPE).next().unwrap_or(key)
+}
+
+/// Defines `services` in the config and names them in `job_id`'s `services:`. A module's service
+/// belongs to its job: when another job's module (another entry of the same `matrix:`, say, with
+/// another version) or the top-level `services` defines the id differently, this one is kept
+/// under a key of its own (`postgres@<job>`), and each job still runs it as `postgres`
+/// ([`service_id`]). A job that names the id itself in `services:` is an error, which the caller
+/// puts in context.
 pub fn add_to_job(
     config: &mut CigenConfig,
     job_id: &str,
@@ -71,27 +84,26 @@ pub fn add_to_job(
 ) -> Result<()> {
     for (name, service) in services {
         let definition = service.definition();
-        match config.services.get(name.as_str()) {
-            Some(existing) if *existing != definition => bail!(
-                "there's already a different service named `{name}` (in the top-level `services`, or added by another job's module); give this one its own `name:`"
-            ),
-            Some(_) => {}
-            None => {
-                config.services.insert(name.clone().into(), definition);
-            }
-        }
+        let key = match config.services.get(name.as_str()) {
+            Some(existing) if *existing != definition => format!("{name}{SCOPE}{job_id}"),
+            _ => name.clone(),
+        };
+        config
+            .services
+            .entry(key.clone().into())
+            .or_insert(definition);
         let job = config.jobs.get_mut(job_id).expect("the job being expanded");
         // GitHub compares a job's service ids without case.
         if let Some(named) = job
             .services
             .iter()
-            .find(|named| named.eq_ignore_ascii_case(&name))
+            .find(|named| service_id(named).eq_ignore_ascii_case(&name))
         {
             bail!(
                 "the job names service `{named}` in its `services:` and the module adds `{name}`, which GitHub reads as the same id; remove it from `services:`, or give the module's service another `name:`"
             );
         }
-        job.services.push(name);
+        job.services.push(key);
     }
     Ok(())
 }
@@ -137,21 +149,32 @@ mod tests {
         assert_eq!(config.jobs["b"].services, ["postgres"]);
     }
 
+    /// Two jobs (two entries of a `matrix:`, say) each get the service their module asks for,
+    /// under the same id.
     #[test]
-    fn a_different_service_of_the_same_name_is_an_error() {
+    fn a_different_service_of_the_same_name_belongs_to_its_job() {
         let mut config = with_services("{}", &[]);
         add_to_job(&mut config, "a", postgres("postgres:17")).unwrap();
-        let error = add_to_job(&mut config, "b", postgres("postgres:16")).unwrap_err();
-        assert!(
-            error.to_string().contains("give this one its own `name:`"),
-            "{error}"
+        add_to_job(&mut config, "b", postgres("postgres:16")).unwrap();
+        assert_eq!(config.jobs["a"].services, ["postgres"]);
+        assert_eq!(config.jobs["b"].services, ["postgres@b"]);
+        assert_eq!(service_id(&config.jobs["b"].services[0]), "postgres");
+        assert_eq!(
+            config.services["postgres@b"]["image"].as_str(),
+            Some("postgres:16")
+        );
+        assert_eq!(
+            config.services["postgres"]["image"].as_str(),
+            Some("postgres:17")
         );
 
+        // The top-level `postgres` stays what the config says, for the jobs that name it.
         let mut config = with_services("postgres: { image: postgres:15 }", &[]);
-        let error = add_to_job(&mut config, "a", postgres("postgres:17")).unwrap_err();
-        assert!(
-            error.to_string().contains("already a different service"),
-            "{error}"
+        add_to_job(&mut config, "a", postgres("postgres:17")).unwrap();
+        assert_eq!(config.jobs["a"].services, ["postgres@a"]);
+        assert_eq!(
+            config.services["postgres"]["image"].as_str(),
+            Some("postgres:15")
         );
     }
 

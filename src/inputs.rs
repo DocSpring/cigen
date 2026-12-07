@@ -119,9 +119,12 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         if let serde_yaml::Value::Mapping(map) = &mut definition {
             map.remove("credentials");
         }
+        // A module's service is hashed under the id the job runs it as, whichever job's
+        // definition took the plain key.
+        let id = crate::modules::service_id(name);
         derived
             .config
-            .push((format!("service:{name}"), canonical_json(&definition)?));
+            .push((format!("service:{id}"), canonical_json(&definition)?));
     }
     for (provider, block) in [("github", &config.github), ("circleci", &config.circleci)] {
         if let Some(block) = block {

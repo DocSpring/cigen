@@ -15,8 +15,7 @@ use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const SERVICE: &str =
-    "a version (the official image's tag), or `{ version | image, name, env, credentials }`";
+const SERVICE: &str = "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }`";
 
 pub const SPEC: ModuleSpec = ModuleSpec {
     name: "services",
@@ -61,6 +60,11 @@ struct Configured {
     env: BTreeMap<String, String>,
     /// The registry login that pulls `image`, if it's private.
     credentials: Option<super::Credentials>,
+    /// `port: default`: on the runner the service is at its own port (`6379`), not at a free
+    /// one Docker picks, for a suite that connects to `localhost:6379` whatever is set.
+    default_port: bool,
+    /// `variables: false`: the job gets none of the service's connection variables.
+    variables: bool,
 }
 
 struct Services {
@@ -123,9 +127,19 @@ fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {
     };
     for key in settings.keys() {
         let key = key.as_str().unwrap_or_default();
-        if !["version", "image", "name", "env", "credentials"].contains(&key) {
+        if ![
+            "version",
+            "image",
+            "name",
+            "env",
+            "credentials",
+            "port",
+            "variables",
+        ]
+        .contains(&key)
+        {
             bail!(
-                "unknown setting `{key}`; a service takes `version`, `image`, `name`, `env` and `credentials`"
+                "unknown setting `{key}`; a service takes `version`, `image`, `name`, `env`, `credentials`, `port` and `variables`"
             );
         }
     }
@@ -189,12 +203,31 @@ fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {
         .remove("credentials")
         .map(|value| credentials::parse(&value))
         .transpose()?;
+    let default_port = match settings.remove("port") {
+        None => false,
+        Some(Value::String(port)) if port == "default" => true,
+        Some(port) => bail!(
+            "`port: {}` must be `default` (the service's own port, {}, on the runner too); without it Docker picks a free port",
+            scalar_text(&port),
+            kind.port
+        ),
+    };
+    let variables = match settings.remove("variables") {
+        None => true,
+        Some(Value::Bool(variables)) => variables,
+        Some(other) => bail!(
+            "`variables: {}` must be `false` (the job gets none of the service's connection variables) or `true`",
+            scalar_text(&other)
+        ),
+    };
     Ok(Configured {
         kind,
         name,
         image,
         env,
         credentials,
+        default_port,
+        variables,
     })
 }
 
@@ -261,6 +294,8 @@ impl Module for Services {
                     "name": service.name,
                     "image": service.image,
                     "env": service.env,
+                    "port": if service.default_port { "default" } else { "free" },
+                    "variables": service.variables,
                 });
                 (service.kind.name.to_string(), resolved)
             })

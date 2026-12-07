@@ -16,12 +16,12 @@ jobs:
 
 ## Parameters
 
-| Parameter      | Default        | Meaning                                                                                 |
-| -------------- | -------------- | --------------------------------------------------------------------------------------- |
-| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                            |
+| Parameter      | Default        | Meaning                                                                                                  |
+| -------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
+| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                                             |
 
 List at least one. Each takes a version, such as `'17'`, or a mapping:
 
@@ -31,6 +31,13 @@ List at least one. Each takes a version, such as `'17'`, or a mapping:
   Set `version` or `image`, not both.
 - `name`: the service's id, and its host name in a GitHub container job. Defaults to `postgres`, `redis` or `mysql`.
 - `env`: environment for the container, over the module's defaults (below).
+- `port: default`: on a GitHub runner the service is at its own port (`6379:6379`), not at a free port Docker picks.
+  For a suite that connects to `localhost:6379` whatever is set. Two jobs on one self-hosted machine would clash on
+  the port; GitHub-hosted runners run one job each. CircleCI services are always at their own port.
+- `variables: false`: the job gets none of this service's connection variables (below), and no `~/.my.cnf` for MySQL.
+  For an app that reads `REDIS_URL` as it is and so gives every parallel test worker the same Redis database, or a
+  spec that checks the app's configuration with none of them set. A database with `variables: false` doesn't count
+  as the one `DATABASE_URL` names.
 - `credentials`: `{ username, password }`, the registry login that pulls a private `image`. On GitHub Actions it's the
   service's `credentials`, and the password must be one `${{ }}` expression, such as `${{ secrets.GITHUB_TOKEN }}`; on
   CircleCI it's the image's `auth`, and the password must be an environment variable, such as `$REGISTRY_PASSWORD`. A
@@ -51,6 +58,18 @@ modules:
             username: '${{ github.actor }}',
             password: '${{ secrets.GITHUB_TOKEN }}',
           }
+```
+
+A suite with parallel workers that name their own databases (Rails with `parallelize` or flatware), with Redis where
+the app expects it:
+
+```yaml
+# fragment
+modules:
+  - services:
+      postgres: '17'
+      redis: { version: '7.4', port: default, variables: false }
+      database_url: false
 ```
 
 The digest lookup below is anonymous, so pin a private image by digest: a tag in a private registry can't be looked
@@ -80,6 +99,12 @@ them, else as root. The `mysql` client takes no user from the environment (witho
 as `runner`), so the module writes `~/.my.cnf`: the user, password, host and port under `[client]`, which every MySQL
 client reads, and the database under `[mysql]`. A plain `mysql -e 'select 1'` connects. The user, password and database go into `DATABASE_URL` and a shell line, so they're limited to
 letters, digits, `.`, `_` and `-`. With both `postgres` and `mysql`, neither sets `DATABASE_URL`.
+
+Without `POSTGRES_DB`, the database is the one named after the user: `postgres`, the server's own maintenance database,
+which is what `DATABASE_URL` and `PGDATABASE` name. A task that drops and recreates the database it connects to (Rails'
+`db:drop`, `db:reset`) fails on it; set `env: { POSTGRES_DB: app_test }` so the URL names a database of your own.
+`PGPASSWORD` is only a default: an app config that passes a password itself (a `password:` in `config/database.yml`,
+a password in its own URL) overrides it, so make that one match (`postgres`, or your `POSTGRES_PASSWORD`).
 
 `database_url` names the variable the one database's URL goes in, such as `TEST_DATABASE_URL`, and `false` sets none.
 Rails' parallel tests need `false`: Rails gives each test worker its own database (`app_test-0`, `app_test-1`), and a
@@ -120,11 +145,21 @@ generation fails and says to set one. CircleCI has no health checks, so a step, 
 to 60 seconds for each port to accept connections (with bash's `/dev/tcp`, so the job's image needs bash), then writes
 the variables to `$BASH_ENV`. The official images open their TCP port only once init is done.
 
-Services are defined by name, so jobs that use the same service share one definition. A service of the same name that
-differs (in the top-level `services:` or from another job) is an error: give one its own `name:`. The module's
-definition differs per provider (GitHub's has `ports` and a health check, CircleCI's doesn't), so a top-level definition
-of the same name can match it for at most one provider; give the module's service its own `name:` instead. GitHub
-compares service ids without case, so `db` and `DB` count as the same name.
+A module's service belongs to its job. Two jobs may each ask for a `postgres` at a different version, and so may the
+entries of a `matrix:`, with the matrix value as the version:
+
+```yaml
+# fragment
+migrate:
+  matrix:
+    postgres: ['16', '17']
+  modules:
+    - services: { postgres: '${{ matrix.postgres }}' }
+```
+
+Each entry runs its own image under the same name, `postgres`. A top-level service of the same name stays what the
+config says, for the jobs that name it in `services:`. GitHub compares service ids without case, so `db` and `DB`
+count as the same name within a job.
 
 A job gets only the services its own modules add. A job that names one of them in its `services:` without using the
 module fails validation: it would run the other job's container while its hash covered no definition, so a change to

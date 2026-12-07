@@ -419,7 +419,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   in `path`), a module listed twice or before a module it `requires` is a config error with the job's file, the key
   path and the fix, which `cigen validate` reports with the rest. The check expands each module for every configured
   provider and defines its services the way `generate` does (`src/config/modules.rs`, `src/config/services.rs`), so an
-  expansion error (CircleCI services with no job image) or two different services of one name is a config error at
+  expansion error (CircleCI services with no job image) or a service the job also names itself is a config error at
   the module, and `validate` passes only what `generate` accepts. The registry in `src/modules/mod.rs` is the catalogue; each module's directory holds its
   `README.md` and `SKILL.md`, and `src/modules/README.md` is the generated index. The generated hash step passes
   `--modules-digest`, the digest of the job's module expansions at generation (the steps only, not the modules'
@@ -477,8 +477,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     service's name in a container job, `127.0.0.1` and the published port on the runner). CircleCI gets secondary
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
     each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A
-    service of the same name defined differently, or also named in the job's `services:` (GitHub ignores case), is an
-    error. A service's `credentials: { username, password }` (#241) become GitHub's service `credentials` (the password
+    module's service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the
+    version) or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services`
+    and rendered and hashed under its name (`modules::service_id`; #319). One also named in the job's `services:`
+    (GitHub ignores case) is an error. A service's `port: default` publishes its own port on a GitHub runner
+    (`6379:6379`) and `variables: false` sets none of its variables (#322); both are in the module's parameters, so
+    in the hash. A service's `credentials: { username, password }` (#241) become GitHub's service `credentials` (the password
     one `${{ }}` expression) or CircleCI's image `auth` (the password `$VAR`), checked per provider. They stay out of
     the hash: `Service::credentials` isn't serialized into the expansions, `services::hashed_job` drops them from the
     job's `modules:`, and the `service:<name>` digest drops a definition's `credentials` (a top-level service's

@@ -88,8 +88,7 @@ Loading the config checks every module a job lists, so `cigen validate` reports 
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
 the job's file and the fix. From 0.2.1, it expands each module for every provider the config
 names, as `generate` does, so a module
-that fails for one provider (`services` on CircleCI with no job `image`) or two jobs whose modules add different services
-of the same name fail `validate` too. An unknown name suggests the closest one:
+that fails for one provider (`services` on CircleCI with no job `image`) fails `validate` too. An unknown name suggests the closest one:
 
 ```yaml
 # cigen.yml
@@ -273,12 +272,12 @@ workflows:
           - run: psql -c 'select 1' && sh tools/ping-redis.sh # psql reads PG*, the script REDIS_URL
 ```
 
-| Parameter      | Default        | Meaning                                                                                 |
-| -------------- | -------------- | --------------------------------------------------------------------------------------- |
-| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                            |
+| Parameter      | Default        | Meaning                                                                                                  |
+| -------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
+| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                                             |
 
 The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests,
 and `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
@@ -288,7 +287,17 @@ each service gets a health check that GitHub waits for, and the host and port ar
 name in a container job, `127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary
 image beside the job's container `image` (which it needs), and a step waits for its port. Every job that uses a service
 lists the module: a job that names another job's module service in its `services:` fails validation, since its hash
-wouldn't cover that service.
+wouldn't cover that service. A module's service belongs to its job, so two jobs, or the entries of a `matrix:` with
+`postgres: '${{ matrix.postgres }}'`, each run their own version under the same name.
+
+A service given as a mapping also takes `port: default`, which puts it at its own port on a GitHub runner
+(`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's variables.
+Together they suit a suite that connects to `localhost:6379` itself, or that gives each parallel test worker its own
+Redis database unless `REDIS_URL` is set: `redis: { version: '7.4', port: default, variables: false }`.
+
+Without `POSTGRES_DB`, `DATABASE_URL` and `PGDATABASE` name the `postgres` database, the server's own, which a task
+that drops the database it connects to (Rails' `db:drop`) can't drop: set `env: { POSTGRES_DB: app_test }`. An app
+config that passes a password itself (a `password:` in `config/database.yml`) overrides `PGPASSWORD`.
 
 There's no default version. The hash holds the digest a tag such as `postgres:17` points to when the job is hashed
 (see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
