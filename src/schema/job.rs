@@ -38,6 +38,20 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<ModuleUse>,
 
+    /// The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,
+    /// terraform. The job then hashes the lockfiles and pins of only these, its modules' and
+    /// those whose commands its steps name. You vouch for the list: if a script, hook, alias or
+    /// tool the job runs uses another toolchain (a package script that runs `cargo`), the job
+    /// skips when that toolchain's lockfile changes. Without the key a job hashes every
+    /// toolchain's.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "listed_toolchains"
+    )]
+    #[schemars(length(min = 1))]
+    pub toolchains: Vec<String>,
+
     /// Service containers, by name from the top-level `services`
     #[serde(default)]
     pub services: Vec<String>,
@@ -233,6 +247,20 @@ impl MatrixScalar {
 impl From<&str> for MatrixScalar {
     fn from(value: &str) -> Self {
         Self::Text(value.to_string())
+    }
+}
+
+/// A `toolchains` list, which must name at least one: an empty one (`[]`, or the key alone)
+/// would read as a statement and narrow nothing.
+fn listed_toolchains<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    let listed: Option<Vec<String>> = serde::Deserialize::deserialize(deserializer)?;
+    match listed {
+        Some(names) if !names.is_empty() => Ok(names),
+        _ => Err(serde::de::Error::custom(
+            "`toolchains` is empty: list the toolchains the job uses (`toolchains: [ruby, node]`), or remove the key",
+        )),
     }
 }
 

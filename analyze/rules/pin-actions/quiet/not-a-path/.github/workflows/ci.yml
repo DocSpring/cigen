@@ -1,0 +1,10 @@
+# An action path no repository has: quotes, a bidi override, a line separator. The fix would write it out as it is.
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: 'evil/act/''q"@v1'
+      - uses: "evil/act/\u202elmy@v1"
+      - uses: "evil/act/\u2028+++ b/x@v1"
+      - run: make

@@ -1,0 +1,69 @@
+id: setup-cache
+version: 3
+title: Cache dependencies in the setup action
+category: cache
+providers: [github]
+cigen: generates
+impact: high
+detection: static
+confidence: low
+assurance: same
+scope: step
+# Quiet when another step in the job already caches (actions/cache, setup-uv, an action that caches on its own), and
+# when the job installs no dependencies a cache would hold (a lockfile or requirements install, or an install script).
+# yarn counts only as an install (bare `yarn`, `yarn install`, `yarn --frozen-lockfile`, `yarn --immutable`), never as
+# a script runner (`yarn lint`).
+when: >-
+  step.action in ["actions/setup-node", "actions/setup-python"]
+  && !job.actions.exists(a, a in ["actions/cache", "astral-sh/setup-uv", "bahmutov/npm-install", "cypress-io/github-action", "pnpm/action-setup", "pre-commit/action"])
+  && !job.run_text.matches("(?m)^\\s*uv |\\buv (sync|pip|run)\\b|install-uv\\b")
+  && job.run_text.matches("(?m)\\bnpm (ci|install|i)\\b|(^|[;&|(])\\s*yarn(\\s+install\\b|\\s+--(frozen-lockfile|immutable)\\b|[ \\t]*($|[;&|)]))|\\bpnpm (install|i)\\b|\\bpip3? install (-r|--requirement|-e|--editable|\\.)|\\b(poetry|pipenv) install\\b|scripts?/[\\w./-]*(install|bootstrap|setup|deps)")
+fires: >-
+  !("cache" in step.with)
+  && !("package-manager-cache" in step.with)
+  && !(step.action == "actions/setup-node" && step.ref_major >= 5 && repo.node_package_manager.startsWith("npm"))
+evidence:
+  at: [uses]
+  text: this setup step installs a toolchain without its `cache` option, and nothing else in the job caches dependencies
+why: >
+  `actions/setup-node` and `actions/setup-python` can cache the package manager's download cache, keyed by the
+  lockfile, with one option. Without it every run downloads every dependency again, which is often the slowest part of
+  a short job. cigen's node and python modules set this up for each job that uses them. setup-node v5 and later cache
+  npm on their own when `package.json` names npm as its package manager, and `package-manager-cache: false` turns
+  caching off on purpose (for a workflow with secrets, where a poisoned cache is a risk): the rule leaves both alone.
+  The setup action fails the job when its cache finds no lockfile, so cigen offers an edit only when the job checks
+  the repository out before the setup step, exactly one lockfile the action looks for is at the root, and the package
+  manager is installed by then.
+fix:
+  edits:
+    - op: set
+      path: [with, cache]
+      when: >-
+        step.action == "actions/setup-node" && "actions/checkout" in step.before_actions
+        && ("package-lock.json" in repo.root_files || "npm-shrinkwrap.json" in repo.root_files)
+        && !("yarn.lock" in repo.root_files) && !("pnpm-lock.yaml" in repo.root_files)
+      value: npm
+    - op: set
+      path: [with, cache]
+      when: >-
+        step.action == "actions/setup-node" && "actions/checkout" in step.before_actions
+        && "yarn.lock" in repo.root_files && !("package-lock.json" in repo.root_files)
+        && !("pnpm-lock.yaml" in repo.root_files)
+        && (!repo.node_package_manager.startsWith("yarn@") || repo.node_package_manager.startsWith("yarn@1."))
+      value: yarn
+    - op: set
+      path: [with, cache]
+      when: >-
+        step.action == "actions/setup-python" && "actions/checkout" in step.before_actions
+        && repo.has_requirements_txt
+        && !("poetry.lock" in repo.root_files) && !("Pipfile.lock" in repo.root_files) && !("uv.lock" in repo.root_files)
+      value: pip
+  prompt: >
+    Add `cache:` to the setup step named in `evidence`, naming the package manager the project uses (npm, pnpm or yarn
+    for setup-node; pip, pipenv or poetry for setup-python), after checking that the job checks the repository out
+    before that step and that the lockfile exists; the setup action fails the job when it finds none. If the lockfile
+    isn't at the repository root, add `cache-dependency-path:` with its path. pnpm, Yarn 2+ and Poetry must be
+    installed before the setup step. For uv, use astral-sh/setup-uv, which caches on its own.
+references:
+  - https://github.com/actions/setup-node#caching-global-packages-data
+  - https://github.com/actions/setup-python#caching-packages-dependencies

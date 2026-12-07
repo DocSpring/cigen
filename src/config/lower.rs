@@ -171,6 +171,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(check_unclaimed(&config));
     errors.extend(super::skip_mode::check(&config));
     errors.extend(super::always_run::check(&config));
+    errors.extend(super::narrow::check(&config));
     errors.extend(super::planner_runner::check(&config));
     errors.extend(super::workflow_runner::check(&config));
     errors.extend(super::triggers::check(&config));
