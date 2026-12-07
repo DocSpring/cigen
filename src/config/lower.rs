@@ -20,7 +20,11 @@ const PROVIDERS: &[&str] = &["github", "circleci"];
 /// groups) run on the jobs that parsed.
 pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     // Unknown top-level keys are reported, and the rest is still checked.
-    let (top, mut errors) = parse_all(Value::Mapping(document.root.clone()), document, &[]);
+    // `flags` is parsed apart, so each flag's problems are `invalid_flag` errors at its path.
+    let mut root = document.root.clone();
+    let flags = root.shift_remove("flags");
+    let (top, mut errors) = parse_all(Value::Mapping(root), document, &[]);
+    let flags = super::flags::parse(flags, document, &mut errors);
     let Some(top): Option<ConfigDocument> = top else {
         return Err(ConfigErrors(errors));
     };
@@ -36,7 +40,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         pass_store: top.pass_store,
         planner: top.planner,
         act: top.act,
-        flags: top.flags,
+        flags,
         github: top.github,
         circleci: top.circleci,
         ..CigenConfig::default()
@@ -137,6 +141,9 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 );
                 broken.insert(id);
                 continue;
+            }
+            if let Some(error) = super::flags::empty_list(&value, document, &at) {
+                errors.push(error);
             }
             let image_written = value
                 .as_mapping()

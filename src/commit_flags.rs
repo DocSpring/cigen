@@ -53,12 +53,14 @@ pub fn decide(config: &CigenConfig, subject: &str, fork: bool) -> Decision {
     decision
 }
 
-/// The subject of the commit checked out in `dir`, read with `git` (no shell).
+/// The subject of the commit checked out in `dir`: the first line of its message, read with
+/// `git` (no shell). Git's own `%s` joins the lines of a first paragraph, so a flag on the
+/// second line of a message without a blank line would count; the first line alone doesn't.
 pub fn head_subject(dir: &Path) -> Result<String> {
     let output = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
-        .args(["log", "-1", "--format=%s", "HEAD"])
+        .args(["log", "-1", "--format=%B", "HEAD"])
         .output()
         .context("running git to read the commit's subject")?;
     if !output.status.success() {
@@ -67,8 +69,12 @@ pub fn head_subject(dir: &Path) -> Result<String> {
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .trim_end_matches(['\n', '\r'])
+    let message = String::from_utf8_lossy(&output.stdout);
+    Ok(message
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('\r')
         .to_string())
 }
 

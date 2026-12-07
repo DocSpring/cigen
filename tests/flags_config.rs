@@ -86,3 +86,115 @@ fn after_may_name_a_gated_job() {
     );
     repo.try_generate().unwrap();
 }
+
+/// Every problem in a flag's own settings is an `invalid_flag` error at its path, serde's too.
+#[test]
+fn a_flag_setting_error_is_invalid_flag_at_its_path() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\nflags:\n  quick: { subject: '[quick]', effect: skip }\n  other: { subjct: x }\n\
+         workflows:\n  ci:\n    jobs:\n      build:\n        image: cimg/base:current\n        steps: [{ run: make }]\n",
+    );
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--config", ".cigen", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let errors = report["errors"].as_array().unwrap();
+    let mut found: Vec<(String, String)> = errors
+        .iter()
+        .map(|error| {
+            let code = error["code"].as_str().unwrap().to_string();
+            let path: Vec<&str> = error["path"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|key| key.as_str().unwrap())
+                .collect();
+            let path = path.join(".");
+            (code, path)
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("invalid_flag".to_string(), "flags.other".to_string()),
+            ("invalid_flag".to_string(), "flags.other.subjct".to_string()),
+            ("invalid_flag".to_string(), "flags.quick".to_string()),
+        ],
+        "{report}"
+    );
+}
+
+#[test]
+fn two_flags_cant_share_a_subject() {
+    let error = error(
+        "provider: circleci\nflags:\n  a: { subject: '[x]' }\n  b: { subject: '[x]' }\n\
+         workflows:\n  ci:\n    jobs:\n      build:\n        image: cimg/base:current\n        steps: [{ run: make }]\n",
+    );
+    assert!(
+        error.contains("flags `a` and `b` have the same `subject`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_subject_inside_another_is_a_warning() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\nflags:\n  all: { subject: '[run all]' }\n  run: { subject: 'run' }\n\
+         workflows:\n  ci:\n    jobs:\n      build:\n        image: cimg/base:current\n        steps: [{ run: make }]\n",
+    );
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate", "--config", ".cigen", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{report}");
+    assert_eq!(warnings[0]["code"], "flag_subject_overlap");
+    let message = warnings[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("flag `all`'s subject `[run all]` contains flag `run`'s (`run`)"),
+        "{message}"
+    );
+}
+
+#[test]
+fn run_if_flag_cant_be_an_empty_list() {
+    let error = error(
+        "provider: circleci\nflags:\n  extra: { subject: '[extra]' }\nworkflows:\n  ci:\n    jobs:\n      \
+         build:\n        image: cimg/base:current\n        run_if_flag: []\n        steps: [{ run: make }]\n",
+    );
+    assert!(
+        error.contains("job `build` has `run_if_flag: []`, which names no flag"),
+        "{error}"
+    );
+}
+
+/// With a gated job, generation writes `.circleci/ungated.yml` without it; without one, the file
+/// goes, like any file cigen stops generating.
+#[test]
+fn ungated_yml_comes_and_goes_with_the_gated_jobs() {
+    let repo = FixtureRepo::new();
+    let config = format!("provider: circleci\nflags:\n  extra: {{ subject: '[extra]' }}\n{JOBS}")
+        .replace("needs: [build]", "after: [build]");
+    repo.write(".cigen/config.yml", &config).generate();
+    let ungated = repo.path().join(".circleci/ungated.yml");
+    let text = std::fs::read_to_string(&ungated).unwrap();
+    let parsed: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    assert!(parsed["jobs"].get("test").is_some(), "{text}");
+    assert!(parsed["jobs"].get("build").is_none(), "{text}");
+
+    repo.write(
+        ".cigen/config.yml",
+        &config.replace("run_if_flag: extra\n        ", ""),
+    )
+    .generate();
+    assert!(!ungated.exists());
+}

@@ -141,6 +141,11 @@ fn a_rerun_flag_runs_every_job_and_still_records() {
 
     let after = pipeline(&mut sim, &push(&repo.commit("plain again")));
     assert!(!after.ran("build"), "the rerun recorded its pass\n{after}");
+
+    // Its pass is for those inputs only: a change runs the job again.
+    repo.write("src/build.sh", "echo build changed\n");
+    let changed = pipeline(&mut sim, &push(&repo.commit("Change the build")));
+    assert!(changed.ran("build"), "{changed}");
 }
 
 /// A pull request from a fork ignores a flag without `forks: true`: its author can't make the

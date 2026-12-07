@@ -178,7 +178,7 @@ workflows:
 
 ## Commit flags
 
-On CircleCI, a commit's subject can ask for more of the pipeline: `[run all]` to run every job whatever passed before,
+On CircleCI, a commit's subject can ask for more of the pipeline: `[run all]` to run every job again whatever passed before,
 `[extra]` to add jobs that don't run by default. Declare each flag under `flags`, and give the jobs that wait for one
 `run_if_flag`:
 
@@ -204,25 +204,33 @@ workflows:
           - run: make extra-tests
 ```
 
-| Key       | What it is                                                                                                              |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `subject` | Required. The text that sets the flag when the commit's subject (its first line) contains it, as written and with case. |
-| `effect`  | `rerun`: every job runs, as with the `skip_cache` parameter, and still records its pass.                                |
-| `forks`   | `true` lets a pull request from a fork set the flag. Off by default.                                                    |
+| Key       | What it is                                                                                                                                           |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subject` | Required. The text that sets the flag when the commit's subject (its first line) contains it, as written and with case.                              |
+| `effect`  | `rerun`: every job runs whatever passed before, as with `skip_cache`, and still records its pass. A job waiting for another flag still waits for it. |
+| `forks`   | `true` lets a pull request from a fork set the flag. Off by default.                                                                                 |
 
 A job with `run_if_flag` (one flag or a list) runs only when the commit sets one of them. Otherwise the setup job leaves
 it out of the pipeline, and `cigen_gate` doesn't wait for it. A job that `needs` it must wait for the same flags (or
 some of them), since it couldn't run without it; `after` may name it freely. A flag can only make more run: there's no
 way to write one that skips a job or reuses a pass, because a commit's subject is free text from anyone who can push.
 
-- **How it's read:** the setup job runs `cigen flags`, which reads the subject of the commit it checked out with `git`
-  and looks for each flag's text in it. The subject never passes through a `<< >>` value, an environment variable or a
-  shell, so nothing in it is evaluated. A flag in the message's body doesn't count.
+- **How it's read:** the setup job runs `cigen flags`, which reads the message of the commit it checked out with `git`
+  and looks for each flag's text in its first line. The subject never passes through a `<< >>` value, an environment
+  variable or a shell, so nothing in it is evaluated. Only that commit counts, never the others in the push, and a flag
+  anywhere after the first line doesn't count, even without a blank line before it.
+- **Reverts and merges:** their subjects quote the original (`Revert "Add [extra]"`), and a flag matches anywhere in
+  the subject, so reverting or merging a flagged commit sets its flag again.
 - **Pull requests from forks:** CircleCI sets `CIRCLE_PR_REPONAME` only for those, and their flags are ignored unless the
   flag says `forks: true`, so a fork's author can't make the pipeline run more than its defaults.
-- **Scheduled pipelines** ignore flags: every job runs, and the flag-gated ones stay out.
-- **If it can't tell:** when `cigen flags` fails, no job is left out for a flag, and when the plan fails, every job runs,
-  flag-gated ones included. A failure only ever runs more.
+- **Scheduled pipelines** ignore flags: every job without `run_if_flag` runs, and the flag-gated ones stay out. Tag
+  and API-triggered pipelines read the flags of the commit they check out, like a push.
+- **Adding `run_if_flag`** to a job changes its hash once, so its first pipeline with it runs it again.
+- **If it can't tell:** a flag-gated job runs only when `cigen flags` read the subject and found its flag. When
+  `cigen flags` fails, or the plan fails after a flag switched jobs on, the setup job continues with
+  `.circleci/ungated.yml` (the continued config without the flag-gated jobs, which generation writes beside
+  `main.yml`), so every other job runs, and then fails with a message saying so: the pipeline isn't green as if the
+  flagged jobs had run. Push again or rerun the pipeline to run them.
 
 GitHub Actions doesn't read commit flags yet: `flags` or `run_if_flag` in a GitHub config is an error.
 

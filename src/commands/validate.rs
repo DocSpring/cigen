@@ -77,6 +77,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                             message,
                         }),
                 )
+                .chain(
+                    cigen::config::flags::warnings(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::flags::WARNING_CODE.to_string(),
+                            message,
+                        }),
+                )
                 .collect()
         }
         Err(_) => Vec::new(),

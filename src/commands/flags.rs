@@ -76,7 +76,9 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
         );
     }
     if decision.rerun {
-        println!("cigen flags: every job runs");
+        println!(
+            "cigen flags: every job runs whatever passed before, except those waiting for a flag that isn't set"
+        );
     }
     if !decision.off.is_empty() {
         println!(

@@ -198,6 +198,7 @@ fn job_to_proto(
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
         skip_flow: skip_flow(config, skip_flows, id, provider),
         always_run: job.always_run,
+        run_if_flag: job.run_if_flag.clone(),
         skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
         runner_platform: job.runner_platform.clone().unwrap_or_default(),

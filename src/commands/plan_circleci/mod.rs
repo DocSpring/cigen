@@ -12,7 +12,9 @@
 
 mod approvals;
 pub(crate) mod channels;
+mod continuation;
 mod entries;
+mod look_up;
 mod rewrite;
 
 #[cfg(test)]
@@ -21,10 +23,11 @@ mod after_tests;
 mod flags_tests;
 
 use anyhow::{Context, Result, bail};
-use entries::{after_edges, check_names, workflows};
+pub use continuation::continue_config;
+use entries::{check_names, workflows};
+pub use look_up::look_up;
 use serde_yaml::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 /// The job that stands for the whole workflow in required checks.
 pub const GATE: &str = "cigen_gate";
@@ -77,142 +80,6 @@ fn gates(root: &Value) -> BTreeSet<String> {
                 .is_some_and(Value::is_string);
             (named && checks).then(|| name.to_string())
         })
-        .collect()
-}
-
-/// `--store-url`: looks every job with a hash in `hash_dir` up in the store, and writes each one
-/// found into `passed_dir` with its hash, as the cache lookups would. Whatever goes wrong (no
-/// token, the store down, slow, refusing or wrong) writes nothing, with a warning, so every job
-/// runs.
-pub fn look_up(
-    url: &str,
-    s3: &super::store_env::S3Args,
-    generation: u32,
-    hash_dir: &Path,
-    passed_dir: &Path,
-) -> Result<()> {
-    let mut hashes = std::collections::BTreeMap::new();
-    if let Ok(entries) = std::fs::read_dir(hash_dir) {
-        for entry in entries.flatten() {
-            let (Ok(name), Ok(hash)) = (
-                entry.file_name().into_string(),
-                std::fs::read_to_string(entry.path()),
-            ) else {
-                continue;
-            };
-            if entry.path().is_file() {
-                hashes.insert(name, hash.trim().to_string());
-            }
-        }
-    }
-    let hits = super::plan_github::store::store_hits(url, s3, generation, &hashes);
-    std::fs::create_dir_all(passed_dir)
-        .with_context(|| format!("creating {}", passed_dir.display()))?;
-    for (name, hit) in hits {
-        if hit == "true" {
-            let path = passed_dir.join(&name);
-            std::fs::write(&path, &hashes[&name])
-                .with_context(|| format!("writing {}", path.display()))?;
-        }
-    }
-    Ok(())
-}
-
-/// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
-/// if its file holds the job's hash from there. If it can't plan, it writes `main` unchanged,
-/// so every job runs.
-///
-/// With `flags_dir` (written by `cigen flags`), the jobs its `off` lists, which wait for a commit
-/// flag that isn't set, are left out too, whether they passed or not. A missing `off` leaves
-/// none out: every job runs, the flag-gated ones too.
-pub fn continue_config(
-    main: &Path,
-    passed_dir: &Path,
-    hash_dir: Option<&Path>,
-    flags_dir: Option<&Path>,
-    after: &[String],
-    output: &Path,
-) -> Result<()> {
-    let original =
-        std::fs::read_to_string(main).with_context(|| format!("reading {}", main.display()))?;
-    let passed = passed_jobs(passed_dir, hash_dir);
-    let off = flags_dir.map(flagged_off).unwrap_or_default();
-    let channels = hash_dir.map(channels::read).unwrap_or_default();
-    let planned = match after_edges(after)
-        .and_then(|after| plan_with_off(&original, &passed, &off, &channels, &after))
-    {
-        Ok(planned) => {
-            if !planned.off.is_empty() {
-                let names: Vec<_> = planned.off.iter().cloned().collect();
-                println!(
-                    "cigen plan: leaving out {} (waiting for a commit flag that isn't set)",
-                    names.join(", ")
-                );
-            }
-            if planned.skipped.is_empty() {
-                println!("cigen plan: every job runs");
-            } else {
-                let names: Vec<_> = planned.skipped.into_iter().collect();
-                println!("cigen plan: skipping {} (passed)", names.join(", "));
-            }
-            if !planned.dropped_approvals.is_empty() {
-                let names: Vec<_> = planned.dropped_approvals.into_iter().collect();
-                println!(
-                    "cigen plan: leaving out {} (nothing left waits on it)",
-                    names.join(", ")
-                );
-            }
-            planned.text
-        }
-        Err(error) => {
-            eprintln!(
-                "warning: cigen plan can't plan {}, so every job runs: {error:#}",
-                main.display()
-            );
-            original
-        }
-    };
-    std::fs::write(output, planned).with_context(|| format!("writing {}", output.display()))
-}
-
-/// The jobs `cigen flags` listed in `<dir>/off`. A missing file lists none.
-fn flagged_off(dir: &Path) -> BTreeSet<String> {
-    std::fs::read_to_string(dir.join("off"))
-        .map(|text| {
-            text.lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The jobs with a file in `dir` (holding the job's hash from `hash_dir`, when given). A
-/// missing directory means none passed.
-fn passed_jobs(dir: &Path, hash_dir: Option<&Path>) -> BTreeSet<String> {
-    let read = |path: &Path| std::fs::read_to_string(path).map(|text| text.trim().to_string());
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().is_file())
-        .filter(|entry| {
-            let Some(hashes) = hash_dir else {
-                return true;
-            };
-            match (read(&entry.path()), read(&hashes.join(entry.file_name()))) {
-                (Ok(passed), Ok(hash)) if !hash.is_empty() && passed == hash => true,
-                _ => {
-                    eprintln!(
-                        "cigen plan: the pass found for {} isn't for its current hash, so it runs",
-                        entry.file_name().to_string_lossy()
-                    );
-                    false
-                }
-            }
-        })
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect()
 }
 

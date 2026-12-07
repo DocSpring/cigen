@@ -98,6 +98,13 @@ pub(super) fn render(
             format!("warning: {warning}"),
         );
     }
+    for warning in cigen::config::flags::warnings(&config) {
+        cigen::report::warn(
+            cigen::config::flags::WARNING_CODE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
     for warning in config.circleci_runs_on_warnings() {
         cigen::report::warn(
             CIRCLECI_RUNS_ON,

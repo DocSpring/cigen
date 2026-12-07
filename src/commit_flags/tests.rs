@@ -74,3 +74,46 @@ fn a_fork_sets_only_flags_that_allow_forks() {
         ["extra_tests-amd64", "extra_tests-arm64"]
     );
 }
+
+/// The subject is the message's first line: git's `%s` would join a first paragraph's lines,
+/// so a flag on the second line of a message without a blank line would count.
+#[test]
+fn the_subject_is_the_first_line_of_the_head_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "Earlier [extra]"]);
+    git(&[
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "Fix a typo\n[extra] on the second line",
+    ]);
+    let subject = super::head_subject(dir.path()).unwrap();
+    assert_eq!(
+        subject, "Fix a typo",
+        "only the head commit's first line counts"
+    );
+    assert!(decide(&config(CONFIG), &subject, false).set.is_empty());
+}
+
+/// A revert's or a merge's subject quotes the original, and a flag in it matches like any
+/// other substring: reverting a flagged commit runs its flagged jobs again.
+#[test]
+fn revert_and_merge_subjects_match_as_substrings() {
+    let config = config(CONFIG);
+    let revert = decide(&config, "Revert \"Speed up [extra] tests\"", false);
+    assert!(revert.set.contains("extra"));
+    let merge = decide(&config, "Merge pull request #7 from a/[docs]-fix", false);
+    assert!(merge.set.contains("docs"));
+}

@@ -1,6 +1,7 @@
 //! The setup job: installs cigen, hashes the planned jobs, looks up their passes and continues
 //! with the main config minus the jobs that passed (`cigen plan`, `passes.rs`).
 use crate::context::{CircleciContext, JobVariant};
+use crate::flag_steps;
 use crate::heredoc::read_value;
 use crate::install::install_step;
 use crate::job::build_checkout_invocation;
@@ -68,11 +69,12 @@ pub(crate) fn build_setup_job(
         })
         .unwrap_or_default();
     if context.schema.commit_flags {
-        steps.push(flags_step(&context.config_flag));
-        steps.push(flagged_plan_step(
+        steps.push(flag_steps::flags_step(&context.config_flag));
+        steps.push(flag_steps::flagged_plan_step(
             context.scheduled_signal,
             &after.concat(),
             &store,
+            crate::flag_gates::fallback(context.schema),
         ));
     } else {
         steps.push(plan_step(
@@ -81,6 +83,9 @@ pub(crate) fn build_setup_job(
         ));
     }
     steps.extend(build_continuation_steps(&context.raw_config)?);
+    if context.schema.commit_flags {
+        steps.push(flag_steps::check_step());
+    }
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
@@ -156,64 +161,6 @@ fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
 {scheduled}else
   cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
     || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}
-fi
-"#
-    );
-    run_step("Plan jobs", &command, None)
-}
-
-/// Where `cigen flags` writes what the commit's flags decide.
-const FLAGS_DIR: &str = "${TMPDIR:-/tmp}/cigen/flags";
-
-/// Reads the commit flags the commit's subject sets (`cigen flags`). The subject never passes
-/// through a `<< >>` value or the shell: `cigen` reads it with git. If it fails, it writes
-/// nothing, and the plan leaves no flag-gated job out: more runs, never less.
-fn flags_step(config_flag: &str) -> Value {
-    let command = format!(
-        "set -eu
-rm -rf \"{FLAGS_DIR}\"
-cigen flags --out \"{FLAGS_DIR}\"{config_flag} || echo \"WARNING: cigen flags failed, so no job waiting for a flag is left out\"
-"
-    );
-    run_step("Read commit flags", &command, None)
-}
-
-/// [`plan_step`] for a config with commit flags. Every plan leaves out the jobs waiting for a
-/// flag that isn't set (`--flags-dir`). `skip_cache`, a scheduled pipeline (which ignores the
-/// commit's flags, so its flag-gated jobs stay out) and a flag with `effect: rerun` plan with
-/// no passes; anything else looks them up
-/// as usual. A plan that fails continues with every job, the flag-gated ones too.
-fn flagged_plan_step(scheduled: ScheduledSignal, after: &str, store: &str) -> Value {
-    let (read, scheduled) = scheduled.test().unzip();
-    let read = read.unwrap_or_default();
-    let every = |flags: &str| {
-        format!(
-            r#"cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/none" --flags-dir "{flags}"{after} --output .circleci/planned.yml \
-    || {{ echo "WARNING: cigen plan failed, so every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}"#
-        )
-    };
-    let scheduled = scheduled
-        .map(|test| {
-            format!(
-                "elif {test}; then
-  echo \"A scheduled pipeline, so every job runs, and commit flags are ignored\"
-  {}
-",
-                every(&format!("{FLAGS_DIR}/none"))
-            )
-        })
-        .unwrap_or_default();
-    let every_job = every(FLAGS_DIR);
-    let command = format!(
-        r#"set -eu
-{read}if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
-  echo "skip_cache is set, so every job runs"
-  {every_job}
-{scheduled}elif [ -e "{FLAGS_DIR}/rerun" ]; then
-  echo "A commit flag says to run every job"
-  {every_job}
-else
-  cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes" --flags-dir "{FLAGS_DIR}"{after}{store} --output .circleci/planned.yml     || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}
 fi
 "#
     );

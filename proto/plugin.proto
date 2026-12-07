@@ -170,6 +170,7 @@ message JobDefinition {
   string runner_platform = 25;         // GitHub: the platform a job whose `runs-on` cigen can't resolve states (`linux-x64`); empty otherwise
   repeated string default_runs_on = 26; // The runner labels the job takes from its workflow's `runs_on` (it names no runner of its own); empty for none
   bool always_run = 27;                 // `always_run: true`: the job has no skip flow of its own (`skip_flow` is false), though the jobs that need it may
+  repeated string run_if_flag = 28;     // The commit flags the job waits for (`run_if_flag`): it runs only when the commit sets one; empty for an ordinary job
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

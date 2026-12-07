@@ -4,7 +4,7 @@
 mod always_run;
 mod code;
 mod error;
-mod flags;
+pub mod flags;
 mod input_matches;
 mod layout;
 mod lower;
