@@ -770,6 +770,35 @@ cigen replay --last 100 --workflow ci
 cigen replay --last 200 --config ../my-cigen.yml --format json
 ```
 
+## `cigen analyze`
+
+Reports the CI best practices a repository's GitHub workflows have and miss, with the edits that fix each one, for
+any repository (unreleased, on main). See [analyze CI](/docs/analyze/) for the rules, the JSON and the baseline.
+
+```sh
+cigen analyze --format json
+cigen analyze --fix-safe
+cigen analyze --write-baseline && cigen analyze --fail-on-new
+```
+
+| Flag                  | What it does                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `--base-dir <dir>`    | The repository to read. Default `.`.                                                                               |
+| `--format text\|json` | A report for a person (default) or the JSON for an agent.                                                          |
+| `--rule <id>`         | Run only this rule; repeat for more.                                                                               |
+| `--path <file>`       | Report only this workflow file's findings. An error when it names no workflow file.                                |
+| `--finding <id>`      | Report only this finding; repeat for more. Each finding's `verify` runs it.                                        |
+| `--baseline <file>`   | The baseline to read or write. Default `.cigen/analyze-baseline.yml`.                                              |
+| `--write-baseline`    | Write every current finding to the baseline, keeping each entry's `reason`.                                        |
+| `--prune`             | With `--write-baseline`, drop entries no finding matches, of the rules that ran. Not with `--path` or `--finding`. |
+| `--fail-on-new`       | Exit 1 when there's a new finding or an unreadable workflow file.                                                  |
+| `--fix <id>`          | Apply this finding's edits; repeat for more.                                                                       |
+| `--fix-safe`          | Apply every new finding's edits that are high confidence and keep assurance.                                       |
+
+It exits 0 when it ran, and 1 when `--fail-on-new` found something, or a `--fix` or `--fix-safe` finding couldn't be
+fixed (the others are still applied, and stderr says why). A wrong flag, rule id, path or finding id is an error, exit
+2 for a flag clap rejects and 1 for the rest, with a message saying what to change.
+
 ## Environment
 
 | Variable              | What it does                                                                                                                                                                       |
