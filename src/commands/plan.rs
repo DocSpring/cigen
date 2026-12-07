@@ -87,6 +87,8 @@ pub struct PlanArgs {
 }
 
 pub fn plan_command(args: PlanArgs) -> Result<()> {
+    // On GitHub Actions, a checkout that isn't `$GITHUB_SHA`'s makes each job run.
+    cigen::checkout_guard::enable();
     if args.github.requested() {
         return plan_github::run(
             &args.github,

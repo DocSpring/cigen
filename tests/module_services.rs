@@ -70,6 +70,38 @@ fn database_url_false_leaves_it_unset_for_the_job() {
     assert!(log.contains("url= redis= pg=127.0.0.1:32768"), "{run}");
 }
 
+/// A suite that connects to `localhost:6379` whatever is set, and gives each parallel worker its
+/// own Redis database unless `REDIS_URL` is set (#322): Redis at its own port, with no variables.
+#[test]
+fn a_service_on_its_default_port_with_no_variables() {
+    let repo = services_fixture(
+        "{ postgres: '17', redis: { version: '7.4', port: default, variables: false } }",
+        "",
+    );
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(workflow.contains("- 6379:6379\n"), "{workflow}");
+    assert!(!workflow.contains("REDIS_URL="), "{workflow}");
+    let mut sim = simulator(&repo);
+    let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    assert!(tests_ran(&run));
+    let log = &run.job("test").step(TEST_STEP).log;
+    assert!(
+        log.contains(
+            "url=postgres://postgres:postgres@127.0.0.1:32768/postgres redis= pg=127.0.0.1:32768"
+        ),
+        "{run}"
+    );
+
+    // With no variables at all, there's no step to set them.
+    let repo = services_fixture("{ redis: { version: '7.4', variables: false } }", "");
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(
+        !workflow.contains("Connect to the job's services"),
+        "{workflow}"
+    );
+    assert!(workflow.contains("image: redis:7.4"), "{workflow}");
+}
+
 #[test]
 fn changing_a_service_reruns_the_job() {
     let base = "{ postgres: '17' }";
@@ -82,6 +114,8 @@ fn changing_a_service_reruns_the_job() {
         "{ postgres: '17', redis: '7.4' }",
         "{ postgres: '17', database_url: false }",
         "{ postgres: '17', database_url: TEST_DATABASE_URL }",
+        "{ postgres: { version: '17', port: default } }",
+        "{ postgres: { version: '17', variables: false } }",
     ] {
         let repo = services_fixture(base, "");
         let mut sim = simulator(&repo);
@@ -201,4 +235,47 @@ fn the_mysql_client_logs_in_from_its_options_file() {
         log.contains("url=mysql://root:mysql@127.0.0.1:32768/app_test"),
         "{run}"
     );
+}
+
+/// Two jobs whose modules ask for different versions of one service (#319).
+fn two_versions(repo: &FixtureRepo, db: &str, test: &str) {
+    for (job, version) in [("db", db), ("test", test)] {
+        repo.write(
+            &format!(".cigen/workflows/ci/jobs/{job}.yml"),
+            &format!(
+                "modules:\n  - services: {{ postgres: '{version}' }}\ninputs: \"src/**\"\nsteps:\n  \
+                 - run:\n      name: Run tests\n      command: echo \"url=$DATABASE_URL\"\n"
+            ),
+        );
+    }
+    repo.generate();
+}
+
+/// Each job's hash holds its own service, whichever job's definition the config holds under the
+/// plain name: changing one job's version reruns that job and not the other.
+#[test]
+fn each_job_reruns_for_its_own_version_of_a_shared_service_name() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write("src/index.js", "export const one = 1;\n");
+    two_versions(&repo, "17", "16");
+    let mut sim = simulator(&repo);
+    let ran = |sim: &mut cigen_mockci::Simulator, sha: &str| {
+        let run = sim.run(WORKFLOW, &push(sha)).unwrap();
+        let ran = |job: &str| run.job(job).ran(TEST_STEP);
+        (ran("db"), ran("test"))
+    };
+    let sha = repo.commit("initial");
+    assert_eq!(ran(&mut sim, &sha), (true, true));
+    assert_eq!(ran(&mut sim, &sha), (false, false));
+
+    two_versions(&repo, "15", "16");
+    assert_eq!(ran(&mut sim, &repo.commit("db's version")), (true, false));
+    two_versions(&repo, "15", "14");
+    assert_eq!(ran(&mut sim, &repo.commit("test's version")), (false, true));
+    // The same version in both: one definition, and the pass each recorded for it still holds.
+    two_versions(&repo, "15", "15");
+    assert_eq!(ran(&mut sim, &repo.commit("the same")), (false, true));
+    two_versions(&repo, "15", "14");
+    assert_eq!(ran(&mut sim, &repo.commit("back")), (false, false));
 }

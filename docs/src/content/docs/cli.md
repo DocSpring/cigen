@@ -392,6 +392,7 @@ Also hashed:
   cigen 0.2.0
   the job's definition (workflows.ci.jobs.test)
   the settings of workflow `ci`
+  the actions cigen writes for it: `actions/checkout` v7.0.1
 
 Hash: 14142dcec65e19205b7e312f791c519ad6bfde6b61210489c41bcc56d9aa9cd7
 ```

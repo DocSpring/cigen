@@ -18,7 +18,7 @@ mod toolchain_file;
 use toolchain_file::toolchain_file;
 
 /// `Swatinem/rust-cache` v2.9.3.
-const RUST_CACHE: &str = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0";
+const RUST_CACHE: &str = crate::actions::RUST_CACHE;
 
 /// The toolchain files rustup reads, in the order it prefers them.
 const TOOLCHAIN_FILES: &[&str] = &["rust-toolchain", "rust-toolchain.toml"];

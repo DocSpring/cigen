@@ -29,15 +29,19 @@ pub(crate) fn add_services(
                 job.id
             );
         };
-        if services.contains_key(name.as_str()) {
+        // A module's service that another job defines differently has a key of its own
+        // (`postgres@<job>`, `cigen::modules::service_id`): the job runs it under the id before
+        // the `@`, which no name in the config's own `services` may hold.
+        let id = name.split('@').next().unwrap_or(name);
+        if services.contains_key(id) {
             bail!(
-                "job '{}' defines service '{name}' twice: in `services` and in its `github:` block",
+                "job '{}' defines service '{id}' twice: in `services` and in its `github:` block",
                 job.id
             );
         }
         let rendered = render_service(definition)
-            .map_err(|error| anyhow::anyhow!("job '{}', service '{name}': {error}", job.id))?;
-        services.insert(Value::String(name.clone()), Value::Mapping(rendered));
+            .map_err(|error| anyhow::anyhow!("job '{}', service '{id}': {error}", job.id))?;
+        services.insert(Value::String(id.to_string()), Value::Mapping(rendered));
     }
     job_map.insert(Value::String("services".into()), Value::Mapping(services));
     Ok(())
