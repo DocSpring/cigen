@@ -82,6 +82,9 @@ echo "Every job passed or was skipped because it already passed."
         steps.push(crate::install::install_step(&context.version));
         steps.push(crate::store::record_step(store));
     }
+    if context.schema.commit_flags {
+        steps.push(crate::flag_gates::gate_step());
+    }
     steps.push(run_step("Check every job passed", check, None));
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))

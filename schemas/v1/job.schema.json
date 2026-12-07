@@ -97,6 +97,10 @@
       "$ref": "#/$defs/OneOrMany",
       "default": []
     },
+    "run_if_flag": {
+      "description": "Commit flags the job waits for: it runs only when the commit sets one of them, and is\nleft out of the pipeline otherwise",
+      "$ref": "#/$defs/OneOrMany"
+    },
     "runner_platform": {
       "description": "GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an\nexpression (`${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}`): `linux`, `macos` or\n`windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,\nand it can take `cigen_install`'s build, as it would with a label naming that platform.",
       "type": [

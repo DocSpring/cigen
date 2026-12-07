@@ -296,6 +296,8 @@ assumptions:
 replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given with
 `--config`. `resolve_channels` is `false` with `--no-resolve`, `assume_fixed_images` is `true` with
 `--assume-fixed-images`, and `floating_channels` lists the floating channels the replay met, as `<toolchain> <channel>` (left out when there are none). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
-`no_github: true` or `hash_errors` (each with its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons; under the planner, `ran_for` and `skipped_while` name the jobs it ran with or skipped beside; and a matrix job has `entries`, its runs per
+`no_github: true` or `hash_errors` (each with its `job` and `error`), and `hashes` maps each run replay hashed to its
+hash, the one `cigen hash` prints for it at that commit (`--matrix` with its entry for a matrix instance) (unreleased,
+on main). A job that can't always skip has `always_runs_because`, the reasons; under the planner, `ran_for` and `skipped_while` name the jobs it ran with or skipped beside; and a matrix job has `entries`, its runs per
 push. `left_out`, when present, maps each
 workflow left out to why.
