@@ -71,8 +71,8 @@ fn a_function_beside_a_move_always_runs() {
         always_runs_because(&fixture("", "", &quoted_step(command)), why);
     }
     for command in [
-        "install() { echo installing; }; install; sh tools/check.sh",
-        "cd tools; install() { echo installing; }; install; sh check.sh",
+        "setup() { echo installing; }; setup; sh tools/check.sh",
+        "cd tools; setup() { echo installing; }; setup; sh check.sh",
     ] {
         let repo = fixture("", "", &quoted_step(command));
         assert_eq!(always_runs_warning(&repo), None, "{command}");

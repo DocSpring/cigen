@@ -6,8 +6,10 @@
 //! as text a shell runs, read by the same grammar.
 //!
 //! Package managers and build tools take subcommands, packages and targets (`make install`,
-//! `npm link`), so they are known, but their `exec` and `run` subcommands are wrappers
-//! (`bundle exec cp …`).
+//! `npm link`), so they are known, but one with `exec`, `run`, `x` or `dlx` among its words is a
+//! wrapper (`bundle exec cp …`, `pnpm --silent exec cp …`, `corepack pnpm exec cp …`).
+
+mod sql;
 
 use super::lex::Word;
 use super::{Parser, Refusal, expansions, programs, unwrap};
@@ -77,7 +79,8 @@ const RUN_NO_ARGUMENTS: &[&str] = &[
     "jq",
     "yq",
     "envsubst",
-    // Writers: they copy, move or extract what they name, and run none of it.
+    // Writers: they copy, move or extract what they name. Their options that run a program
+    // (`tar --to-command`, `rsync -e`, `scp -S`) are read in `writers`.
     "cp",
     "mv",
     "ln",
@@ -110,7 +113,7 @@ const RUN_NO_ARGUMENTS: &[&str] = &[
     "shuf",
     "iconv",
     "openssl",
-    // git reads its own options (`git.rs`).
+    // git's subcommands and their options are read in `git`.
     "git",
 ];
 
@@ -201,31 +204,12 @@ const INTERPRETERS: &[&str] = &[
     "nawk",
 ];
 
-/// Database clients, whose `-c` and `-e` take SQL, not shell text.
-const SQL_CLIENTS: &[&str] = &["psql", "mysql", "mariadb", "sqlite3"];
-
-/// Refuses a database client's arguments that may run a program: psql's and mysql's `\!`
-/// and other backslash commands, mysql's `system`, sqlite's `.shell` and `.system`, and
-/// PostgreSQL's `COPY … PROGRAM`. Any other SQL runs nothing on the runner.
-fn sql(args: &[Word], at: usize) -> Result<(), Refusal> {
-    let runs = args.iter().any(|word| {
-        let text = word.text.to_ascii_lowercase();
-        text.contains('\\')
-            || ["program", "system", ".shell"]
-                .iter()
-                .any(|w| text.contains(w))
-    });
-    if runs {
-        return Err((
-            "a database client's command that may run a program (`\\!`, `system`, `PROGRAM`)",
-            at,
-        ));
-    }
-    Ok(())
-}
-
 /// Their subcommands that run a program named after them.
 const RUNNING_SUBCOMMANDS: &[&str] = &["exec", "run", "x", "dlx"];
+
+/// PowerShell, whose `-c` (`-Command`, which it takes abbreviated and in any case) is
+/// PowerShell, not a shell's text.
+const POWERSHELL: &[&str] = &["pwsh", "powershell", "pwsh.exe", "powershell.exe"];
 
 impl Parser<'_> {
     /// Applies the write rules to each program `program` (with `args`) may run among its
@@ -236,15 +220,31 @@ impl Parser<'_> {
         args: &[Word],
         at: usize,
     ) -> Result<(), Refusal> {
-        if SQL_CLIENTS.contains(&program) {
-            return sql(args, at);
+        if sql::is_client(program) {
+            return sql::check(program, args, at);
         }
-        let subcommand = args.first().map(|word| word.text.as_str());
+        if POWERSHELL.contains(&program)
+            && args.iter().any(|word| {
+                let option = word.text.to_ascii_lowercase();
+                let option = option.trim_start_matches(['-', '/']);
+                word.text.starts_with(['-', '/'])
+                    && !option.is_empty()
+                    && ["command", "encodedcommand", "ec"]
+                        .iter()
+                        .any(|full| full.starts_with(option))
+            })
+        {
+            return Err(("PowerShell's `-Command`, which cigen doesn't read", at));
+        }
+        // A word anywhere may be the subcommand: options come before it (`pnpm --silent exec`,
+        // `bundle _2.5.0_ exec`), and corepack's first word is a package manager.
+        let runs = args
+            .iter()
+            .any(|word| RUNNING_SUBCOMMANDS.contains(&word.text.as_str()));
         if expansions::reads_without_running(program)
             || RUN_NO_ARGUMENTS.contains(&program)
             || programs::is_shell(program)
-            || (SUBCOMMANDS.contains(&program)
-                && !subcommand.is_some_and(|sub| RUNNING_SUBCOMMANDS.contains(&sub)))
+            || (SUBCOMMANDS.contains(&program) && !runs)
         {
             return Ok(());
         }
@@ -258,7 +258,9 @@ impl Parser<'_> {
                 self.record_text(script, at)?;
                 continue;
             }
-            if text.starts_with('-') || !word.literal {
+            // A quoted name is the program it names (`"cp"`, `c'p'`); one that expands is a
+            // value cigen can't see, refused on its own (`expansions`).
+            if text.starts_with('-') || word.expands {
                 continue;
             }
             let name = unwrap::base(text);
@@ -266,10 +268,7 @@ impl Parser<'_> {
                 return Err(("a function called after a write it may run", at));
             }
             if self.builds_after_write(name) {
-                return Err((
-                    "a build tool after a write: a committed build file may include what the step wrote",
-                    at,
-                ));
+                return Err((super::written::BUILT, at));
             }
             self.record_writer(name, &args[index..], at)?;
         }

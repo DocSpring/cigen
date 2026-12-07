@@ -91,3 +91,10 @@ pub fn hook_reruns(command: &str) {
 pub fn always_runs_warning(command: &str) -> Option<String> {
     super::working_directory::always_runs_warning(&fixture(command, &[]))
 }
+
+/// Whether a program named `name` is on `PATH`, for a test that needs one not every machine has.
+pub fn on_path(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|directory| directory.join(name).is_file())
+    })
+}

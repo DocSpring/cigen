@@ -24,7 +24,21 @@ pub(super) enum Inline {
 /// its arguments.
 pub(super) fn inline(name: &str, args: &[Word]) -> Option<Inline> {
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+    // A versioned name runs the same interpreter (`ruby3.3`, `php8.3`, `perl5.38`).
+    let unversioned = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    let name = match unversioned {
+        "ruby" | "perl" | "php" | "node" | "lua" => unversioned,
+        "pypy" => "python",
+        _ => name,
+    };
     match name {
+        "osascript" | "Rscript" | "lua" | "luajit" => {
+            option(args, "e", "", "").then_some(Inline::Runs)
+        }
+        "tsx" => texts
+            .iter()
+            .any(|text| matches!(*text, "-e" | "--eval" | "-p" | "--print"))
+            .then_some(Inline::Runs),
         "sed" | "gsed" => Some(sed::read(&texts)),
         "awk" | "gawk" | "mawk" | "nawk" => Some(awk(&texts)),
         "perl" => option(args, "eEi", "MmIFCxDdV0", "").then_some(Inline::Runs),

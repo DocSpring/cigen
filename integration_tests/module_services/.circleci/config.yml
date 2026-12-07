@@ -269,21 +269,9 @@ jobs:
           set -eu
           dir="${TMPDIR:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job migrate-16:migrate=f73447fc2d3baf10 --matrix 'migrate-16={"postgres":"16"}' --job migrate-17:migrate=ff5e7d90ada14350 --matrix 'migrate-17={"postgres":"17"}' --job mysql=9de1f31c479ed2ea --job test=4d805a009a093784 || echo "cigen plan failed, so every job runs"
-          [ -s "$dir/migrate-16" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/migrate-16"
-          [ -s "$dir/migrate-17" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/migrate-17"
+          cigen plan --hash-dir "$dir" --job mysql=9de1f31c479ed2ea --job test=4d805a009a093784 || echo "cigen plan failed, so every job runs"
           [ -s "$dir/mysql" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/mysql"
           [ -s "$dir/test" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/test"
-    - restore_cache:
-        name: 'Look up pass: migrate-16'
-        keys:
-        - 'cigen-pass-v2-migrate-16-{{ checksum "/tmp/cigen/hashes/migrate-16" }}-branch:{{ .Branch }}:'
-        - 'cigen-pass-v2-migrate-16-{{ checksum "/tmp/cigen/hashes/migrate-16" }}-branch:main:'
-    - restore_cache:
-        name: 'Look up pass: migrate-17'
-        keys:
-        - 'cigen-pass-v2-migrate-17-{{ checksum "/tmp/cigen/hashes/migrate-17" }}-branch:{{ .Branch }}:'
-        - 'cigen-pass-v2-migrate-17-{{ checksum "/tmp/cigen/hashes/migrate-17" }}-branch:main:'
     - restore_cache:
         name: 'Look up pass: mysql'
         keys:

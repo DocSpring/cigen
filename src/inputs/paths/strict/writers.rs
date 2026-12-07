@@ -9,6 +9,8 @@
 //! ([`GIT_SAFE_KEYS`]). After any other, every later command but one that runs nothing is
 //! refused, as after a write ([`super::written`]).
 
+mod options;
+
 use super::inline::{Inline, inline};
 use super::lex::{Redirect, Word};
 use super::written::in_config_directory;
@@ -33,7 +35,8 @@ const FIND_WRITES: &[&str] = &["-fprint", "-fprint0", "-fprintf", "-fls"];
 const WROTE: &str = "a command after a copy, link, move, download or extracted archive";
 
 /// Why a command after an inline program is refused.
-const INLINE: &str = "a command after an inline program, which may write a file (`sed`, `awk`, `perl -e`, `python -c`)";
+const INLINE: &str =
+    "a command after an inline program that writes a file (`sed -i`, `awk` with a `>`)";
 
 impl Parser<'_> {
     /// Checks the command `name` with `args` for a write it makes itself, and keeps the step
@@ -44,6 +47,7 @@ impl Parser<'_> {
         args: &[Word],
         at: usize,
     ) -> Result<(), Refusal> {
+        options::check(name, args, at)?;
         let writes = match name {
             "git" => self.git_writes(args, at)?.then_some(WROTE),
             // To stdout (`curl -s URL | jq`) or a device (`-o /dev/null`) it writes nothing.
@@ -128,11 +132,13 @@ impl Parser<'_> {
         let (program, given) =
             unwrap::unwrapped(name, rest).ok_or(("a wrapper's option cigen doesn't read", at))?;
         self.check_background_write(Some(program), given, redirects, at)?;
-        // A function named like a writer (`install() { … }`) runs its body, read already.
-        let function = program == name && self.functions.iter().any(|(f, ..)| f == name);
-        if !function {
-            self.record_writer(program, given, at)?;
-            self.record_wrapped(program, given, at)?;
+        // A function named like a writer (`install() { … }`) may not exist where it's called: it
+        // may have been defined in a branch not taken or a subshell, or unset. Its body is read
+        // already, and the program's rules apply as well.
+        self.record_writer(program, given, at)?;
+        self.record_wrapped(program, given, at)?;
+        if program != name {
+            self.check_after_write(program, at)?;
         }
         self.record_written(Some(program), given, redirects);
         self.record_shell_text(name, rest, at)
@@ -177,6 +183,7 @@ impl Parser<'_> {
     /// whether something runs in the background. Every rule of the step applies to it, so a
     /// spelling the step refuses (`\\cp`, `c"p"`, a leading redirection, a function) is refused
     /// there too. What it writes, the step has written. A refusal there is the step's, at `at`.
+    /// The functions it defines stay there: it runs in a subshell or another shell.
     pub(super) fn record_text(&mut self, script: &str, at: usize) -> Result<(), Refusal> {
         let tokens = super::lex::tokens(script, self.windows).map_err(|(why, _)| (why, at))?;
         let mut nested = super::Parser {
@@ -188,7 +195,7 @@ impl Parser<'_> {
             rules: self.rules,
             written: std::mem::take(&mut self.written),
             unseen_write: self.unseen_write,
-            functions: std::mem::take(&mut self.functions),
+            functions: self.functions.clone(),
             path_values: std::mem::take(&mut self.path_values),
             background: self.background,
             exported: std::mem::take(&mut self.exported),
@@ -202,7 +209,6 @@ impl Parser<'_> {
         });
         self.written = nested.written;
         self.unseen_write = nested.unseen_write;
-        self.functions = nested.functions;
         self.path_values = nested.path_values;
         self.exported = nested.exported;
         self.background |= nested.background;

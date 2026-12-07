@@ -260,10 +260,11 @@ file an inline `python -c` or `awk` program opens), list it.
 - Files that a named script mentions aren't followed.
 - A program written in a step's arguments is read only to tell what it may do (unreleased, on main): the files it
   opens aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`,
-  pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names leave the job
-  alone. `sed -i` and an `awk` program with a `>` may write a file, so a command after one makes the job always run.
-  Any other (`python -c 'import os; …'`, `perl -e`, `php -r`, `sed 's/a/b/e'`) may run a script cigen never sees, so
-  the job always runs: move the program into a script file the step names.
+  pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option
+  after the code, leave the job alone. `sed -i` and an `awk` program with a `>` may write a file, so a command after
+  one makes the job always run. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
+  `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so the job always runs: move
+  the program into a script file the step names.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -310,20 +311,33 @@ file an inline `python -c` or `awk` program opens), list it.
   path (`/bin/cp`), behind `env`, `sudo`, `nice`, `timeout`, `nohup`, `stdbuf` and their kin (an option of theirs that
   cigen doesn't read is refused). From here to "`git config`", this is new (unreleased, on main). A command cigen
   doesn't know to run none of its arguments counts as running each program named after it (`flock lock cp …`,
-  `taskset -c 0 git config …`, `bundle exec cp …`; a package manager or build tool takes subcommands, so `make install`
-  stays a subcommand). Text another shell runs (`sh -c '…'`, `flock -c`, `script -c`, `--command=…`, a command
+  `taskset -c 0 git config …`, `bundle exec cp …`, a quoted name too: `flock lock "cp" …`; a package manager or build
+  tool takes subcommands, so `make install` stays a subcommand, unless `exec`, `run`, `x` or `dlx` is among its words:
+  `pnpm --silent exec cp …`). A function named like a writer doesn't hide it, since it may not exist where it's called
+  (defined in a branch not taken or a subshell, or unset), and a function defined in a command substitution or
+  `sh -c` stays there. Text another shell runs (`sh -c '…'`, `flock -c`, `script -c`, `--command=…`, a command
   substitution anywhere, in a `for` list or a `case` word too) is read by the same grammar as the step, starting from
-  what the step did so far, so everything the step may not do, it may not do there either. A database client's `-c` is
-  SQL, refused only with a command that runs a program (`\!`, `system`, `.shell`, `COPY … PROGRAM`). A build tool
-  (`make`, `cmake`, `ninja`, `just`, `task`, `rake`) after any write, a log included, makes the job always run, since a
+  what the step did so far, so everything the step may not do, it may not do there either. A database client (`psql`,
+  `mysql`, `sqlite3`) is read from a list: its common connection and output options, spelled in full, and SQL with no
+  client command (a backslash, a line starting with `.`) and none of the words that run a program, write a file or
+  read another file of commands (`COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`,
+  `writefile`); any other (`psql -f`, `psql -o`, `sqlite3 -init`, `sqlite3 db '.sh …'`) makes the job always run.
+  tar's, rsync's, ssh's and scp's options are read from a list too: `tar --to-command`, `--checkpoint-action`, `-I`,
+  `rsync -e` with anything but `ssh`, `--rsync-path`, `ssh -o ProxyCommand=`, `-F` and `scp -S` make the job always
+  run. A build tool (`make`, `cmake`, `ninja`, `just`, `task`, `rake`) after any write, a log included, behind a
+  wrapper or by its path too (`nice make`, `/usr/bin/make`), makes the job always run, since a
   committed build file may include what the step wrote, and a written file's name counts anywhere in a later word
   (`make -frules.txt`). `git config` and `git -c` may set only keys that run nothing (`user.name`, `user.email`,
   `safe.directory`, `core.autocrlf`, `core.longpaths` and a few more), never `core.hooksPath`, an alias or a pager, and
   before git's subcommand only `-c`, `--no-pager`, `-P`, `--no-optional-locks`, `--literal-pathspecs` and
   `--no-replace-objects` are read: `--git-dir`, `--work-tree`, `--exec-path`, `--namespace` and any other are refused.
   The same keys are checked in `git clone -c` and `--config`, and a `--template` (clone, init) or `--upload-pack` is
-  refused (unreleased, on main). A write while a command sent to the background may still run is refused (add `wait`
-  first) unless it's to a log or report. A loop or a function that writes a file is read again with that write known, as
+  refused. Only git subcommands that run nothing they're given are read: `difftool`, `filter-branch`, an alias and any
+  subcommand not on cigen's list make the job always run, as do `rebase -x`, `bisect run`, `grep -O`,
+  `archive --exec`, `push --receive-pack` and `submodule foreach`. git takes a long option abbreviated, so `--templ=`
+  counts as `--template` (unreleased, on main). A write while a command sent to the background may still run is refused
+  (add `wait` first) unless it's to a log or report. A loop or a function that writes a file is read again with that
+  write known, as
   its next pass runs after it, and a function defined before a write can't be called after it.
   Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic

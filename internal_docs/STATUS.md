@@ -1509,19 +1509,31 @@ What the code does today, checked against the code in December 2026. Where cigen
    `.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`:
    `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
    arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
-   `bundle exec cp …`; package managers and build tools take subcommands and count only with `exec` or `run`:
-   `strict/wrapped.rs`), and for text another shell runs (`sh -c`, `flock -c`, `script -c`, `--command=`, a command
+   `bundle exec cp …`, a quoted name read unquoted; package managers and build tools take subcommands and count only
+   with `exec`, `run`, `x` or `dlx` among their words, so `pnpm --silent exec` and `corepack pnpm exec` count:
+   `strict/wrapped.rs`; a function named like a writer is checked as the writer too, and functions defined in nested
+   text stay there), and for text another shell runs (`sh -c`, `flock -c`, `script -c`, `--command=`, a command
    substitution in any word, a `for` list or a `case` word included), which the same grammar reads as a script of its
    own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
    program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
    `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are
-   read; any other, `perl -e`, `php -r` included, may run a script cigen never sees), a database client's `\!`,
-   `system`, `.shell` or `PROGRAM`, a `git config` or `git -c` key outside a short list that runs nothing
+   read with no option after the code; any other, `perl -e`, `php -r`, a versioned name (`ruby3.3`), `osascript -e`,
+   `tsx -e`, `Rscript -e`, `lua -e` and PowerShell's `-Command` included, may run a script cigen never sees), a
+   database client's option or SQL outside a short list (`strict/wrapped/sql.rs`: no backslash, no line starting with
+   `.`, no `COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`, `writefile`, and only common
+   options in full, so `psql -f`, `psql -o` and `sqlite3 -init` are refused), an option of tar, rsync, ssh, scp or
+   sftp outside a list (`strict/writers/options.rs`: `--to-command`, `--checkpoint-action`, `-I`, `rsync -e` but
+   `ssh`, `-o ProxyCommand=`, `-F`, `scp -S`), a wrapper's long option abbreviated or outside its list
+   (`env --split-string=`, `sudo -s`, `-i`, `-D`), a git subcommand outside a list (`strict/git/subcommands.rs`:
+   `difftool`, `filter-branch`, an alias) or an option of one that runs a program (`rebase -x`, `bisect run`,
+   `grep -O`, `archive --exec`, `push --receive-pack`, `submodule foreach`, a long option git would take for one,
+   abbreviated: `--templ=`), a `git config` or `git -c` key outside a short list that runs nothing
    (`core.hooksPath`, aliases, pagers), and the same keys in `git clone -c`/`--config`, a `--template` for clone or
    init, and `--upload-pack` (`-u` for clone), a git option before the subcommand outside a short list (`--git-dir`,
-   `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`, `just`, `task`, `rake`) after
-   any write, a log included, since a committed build file may include it, a write to anything but a log while a
-   background command may still run, a program that runs what it's given (`sort --co…`, GNU's abbreviations of
+   `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`, `just`, `task`, `rake`,
+   behind a wrapper or a path too) after any write, a log included, since a committed build file may include it, a write
+   to anything but a log while a background command may still run, a program that runs what it's given (`sort --co…`,
+   GNU's abbreviations of
    `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
    `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
    so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
@@ -1838,8 +1850,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
     Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
     rules: a package manager or build tool on `strict/wrapped.rs`'s list is trusted to run none of its arguments but
-    through `exec` or `run` (a plugin subcommand that runs one is missed); a program written in a file the step names
-    (`psql -f`, `mysql < file.sql`) isn't read; a committed symbolic link named like
+    with `exec`, `run`, `x` or `dlx` among them (a plugin subcommand that runs one is missed); a program that runs a
+    command line given as one word (`hyperfine '…'`, `watch '…'`, `tmux new '…'`, `nix-shell --run '…'`) and
+    `python -m pkg.mod` running a module from the checkout aren't read; a build tool outside the list after a write
+    (`npm run`, `cargo`, `meson`, `scons`) isn't refused (all three in #404); a program written in a file the step names
+    (`mysql < file.sql`) isn't read; a committed symbolic link named like
     a log (`ci.log` pointing at `Makefile`) takes a write the reader counts as a log; any program cigen doesn't know
     as a writer (a build tool, a project script) can write a file a later command runs; and a write in one step is
     not known to the next. `scripts/corpus` measures what a change to the reader costs over checkouts of real

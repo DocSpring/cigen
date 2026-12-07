@@ -38,6 +38,16 @@ pub(super) fn python(texts: &[&str]) -> Inline {
 
 /// What `ruby` with `texts` does: one `-e` and options that load nothing.
 pub(super) fn ruby(texts: &[&str]) -> Inline {
+    // ruby reads options after the code too (`ruby -e 'puts 1' -r./tools/x`).
+    let after = texts.iter().enumerate().find_map(|(at, text)| {
+        let letters = cluster(text)?;
+        // The code is the rest of the cluster after `e`, or the next word.
+        let joined = !letters.split_once('e')?.1.is_empty();
+        Some(if joined { at + 1 } else { at + 2 })
+    });
+    if after.is_some_and(|at| texts.iter().skip(at).any(|text| text.starts_with('-'))) {
+        return Inline::Runs;
+    }
     let code = code(texts, 'e', "wv", "W");
     verdict(
         code.and_then(|code| tokens(code, Language::Ruby))
@@ -58,7 +68,11 @@ pub(super) fn ruby(texts: &[&str]) -> Inline {
 
 /// What `node` with `texts` does: `-p` with an expression, or `-e` with one `console.log`.
 pub(super) fn node(texts: &[&str]) -> Inline {
+    // node reads options after the code too (`node -p 1 -r ./tools` loads `tools/index.js`).
     let (print, code) = match texts {
+        [_, _, rest @ ..] if rest.iter().any(|text| text.starts_with('-')) => {
+            return Inline::Runs;
+        }
         [option, code, ..] if matches!(*option, "-p" | "-pe" | "--print") => (true, *code),
         [option, code, ..] if matches!(*option, "-e" | "--eval") => (false, *code),
         _ => return Inline::Runs,

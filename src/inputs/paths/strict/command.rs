@@ -225,10 +225,7 @@ impl Parser<'_> {
             ));
         }
         if self.builds_after_write(&name) {
-            return Err((
-                "a build tool after a write: a committed build file may include what the step wrote",
-                at,
-            ));
+            return Err((super::written::BUILT, at));
         }
         if self.windows
             && [".ps1", ".bat", ".cmd"]

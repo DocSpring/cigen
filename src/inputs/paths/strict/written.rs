@@ -11,17 +11,21 @@
 //! later command but one that runs nothing is refused. The grammar also keeps every literal
 //! target, and refuses a later command that names one unless it only reads or prints it.
 
-use super::Parser;
 use super::env_files::ENV_FILES;
 use super::expansions;
 use super::lex::{Redirect, Word};
 use super::programs::runner_file;
+use super::{Parser, Refusal};
 
 /// Why a command after a write that isn't [`harmless`] is refused.
 pub(super) const WRITE: &str = "a command after a write to a file a program may read (anything but a log or report in the project)";
 
 /// Programs that read build files cigen doesn't, which can include any other file.
 const BUILD_TOOLS: &[&str] = &["make", "gmake", "cmake", "ninja", "just", "task", "rake"];
+
+/// Why a build tool after a write is refused.
+pub(super) const BUILT: &str =
+    "a build tool after a write: a committed build file may include what the step wrote";
 
 /// Extensions of files no program reads to decide what to run: logs, reports and data.
 const DATA_EXTENSIONS: &[&str] = &[
@@ -265,5 +269,17 @@ impl Parser<'_> {
     /// committed build file may include it (`include out.txt` in a Makefile).
     pub(super) fn builds_after_write(&self, name: &str) -> bool {
         !self.written.is_empty() && BUILD_TOOLS.contains(&name)
+    }
+
+    /// Refuses the program a wrapper or a path runs (`nice make`, `/usr/bin/make`) where the
+    /// command word itself would be refused after a write.
+    pub(super) fn check_after_write(&self, program: &str, at: usize) -> Result<(), Refusal> {
+        if let Some(why) = self.after_unseen_write(program) {
+            return Err((why, at));
+        }
+        if self.builds_after_write(program) {
+            return Err((BUILT, at));
+        }
+        Ok(())
     }
 }
