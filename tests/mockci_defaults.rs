@@ -65,3 +65,51 @@ fn an_unknown_run_default_is_an_error() {
         "{error:#}"
     );
 }
+
+/// A container job's run step with no `shell:` of its own or from `defaults.run` runs as
+/// `sh -e {0}`, as the runner runs it in the container, not bash as on the host (#345).
+#[test]
+fn a_container_step_with_no_shell_runs_sh() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        WORKFLOW,
+        r#"on: push
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ps -o comm= -p $$
+  container:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - run: ps -o comm= -p $$
+      - run: ps -o comm= -p $$
+        shell: bash
+  defaulted:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: ps -o comm= -p $$
+"#,
+    );
+    let sha = repo.commit("initial");
+    let mut sim = Simulator::new(repo.path()).unwrap();
+    let run = sim
+        .run(
+            WORKFLOW,
+            &Event::Push {
+                branch: "main".into(),
+                sha,
+            },
+        )
+        .unwrap();
+    let log = |job: &str, step: usize| run.job(job).steps[step].log.trim().to_string();
+    assert_eq!(log("host", 0), "bash", "{run}");
+    assert_eq!(log("container", 0), "sh", "{run}");
+    assert_eq!(log("container", 1), "bash", "{run}");
+    assert_eq!(log("defaulted", 0), "bash", "{run}");
+}

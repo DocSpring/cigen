@@ -25,9 +25,22 @@ pub(super) struct PatternHasher {
     done: BTreeMap<(String, Reach), (Vec<u8>, PatternFiles)>,
     /// Each project's submodules and their pins, read once.
     pins: BTreeMap<PathBuf, BTreeMap<PathBuf, String>>,
+    /// Each project's files, read once, for checking input case.
+    cases: BTreeMap<PathBuf, crate::pathspec::CaseCheck>,
 }
 
 impl PatternHasher {
+    /// The project's files for checking input case, listed once.
+    pub(super) fn case_check(&mut self, base_dir: &Path) -> Result<&crate::pathspec::CaseCheck> {
+        if !self.cases.contains_key(base_dir) {
+            self.cases.insert(
+                base_dir.to_path_buf(),
+                crate::pathspec::CaseCheck::new(base_dir)?,
+            );
+        }
+        Ok(&self.cases[base_dir])
+    }
+
     pub(super) fn hash(
         &mut self,
         pattern: &str,

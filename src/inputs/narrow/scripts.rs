@@ -8,8 +8,34 @@ use crate::inputs::paths::{Rules, strict_programs};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// Scripts a package manager runs unasked, on install.
-const LIFECYCLE: &[&str] = &["preinstall", "install", "postinstall", "prepare"];
+/// Scripts a package manager runs unasked, on install: npm's whole install lifecycle (npm 11
+/// runs `prepublish`, `preprepare` and `postprepare` on `npm ci` and `npm install` too, and
+/// `dependencies` when the installed packages change), and pnpm's `pnpm:devPreinstall`.
+const LIFECYCLE: &[&str] = &[
+    "preinstall",
+    "install",
+    "postinstall",
+    "prepublish",
+    "preprepare",
+    "prepare",
+    "postprepare",
+    "dependencies",
+    "pnpm:devPreinstall",
+];
+
+/// Project files that make a package manager run project code of their own: pnpm's hooks file,
+/// and settings that load a script into every run (npm's `node-options`, `script-shell` and
+/// `onload-script`, Yarn's plugins). With one, the default leaves a job that runs one alone.
+const MANAGER_HOOKS: &[(&str, &[&str])] = &[
+    (".pnpmfile.cjs", &[]),
+    (".pnpmfile.mjs", &[]),
+    (".npmrc", &["node-options", "script-shell", "onload-script"]),
+    (".yarnrc.yml", &["plugins", "yarnPath"]),
+];
+
+/// Cargo's settings files, whose `[alias]` can make one cargo subcommand run another (`fmt =
+/// "test"`).
+const CARGO_CONFIGS: &[&str] = &[".cargo/config.toml", ".cargo/config"];
 
 /// Directories a search for `package.json` files doesn't enter.
 const SKIPPED: &[&str] = &["node_modules", "target"];
@@ -32,10 +58,35 @@ impl<'a> Check<'a> {
 
     /// Judges `command`; an error is why the job is left alone.
     pub fn command(&mut self, command: &[String]) -> Result<(), String> {
+        if command.first().is_some_and(|program| program == "cargo")
+            && let Some(file) = CARGO_CONFIGS.iter().find(|file| {
+                std::fs::read_to_string(self.seen.root.join(file))
+                    .is_ok_and(|text| text.contains("alias"))
+            })
+        {
+            return Err(format!(
+                "it runs `cargo`, and `{file}` may define an alias that makes a cargo subcommand run another"
+            ));
+        }
         self.verdict(judge(command), command)
     }
 
+    /// The first of [`MANAGER_HOOKS`] the project has.
+    fn manager_hook(&self) -> Option<&'static str> {
+        MANAGER_HOOKS.iter().find_map(|(file, keys)| {
+            let text = std::fs::read_to_string(self.seen.root.join(file)).ok()?;
+            (keys.is_empty() || keys.iter().any(|key| text.contains(key))).then_some(*file)
+        })
+    }
+
     pub fn verdict(&mut self, verdict: Verdict, command: &[String]) -> Result<(), String> {
+        if matches!(verdict, Verdict::Script(_) | Verdict::Install)
+            && let Some(file) = self.manager_hook()
+        {
+            return Err(format!(
+                "it runs a package manager, and `{file}` makes it run project code cigen doesn't read"
+            ));
+        }
         match verdict {
             Verdict::Fine => Ok(()),
             Verdict::Unknown(why) => Err(why),

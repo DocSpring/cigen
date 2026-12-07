@@ -127,6 +127,21 @@ fn render(job: &JobHash) -> String {
         }
     }
 
+    if !job.templates.is_empty() {
+        out.push_str("\nFrom templates (`extends`), merged into the job before it's hashed:\n");
+        for origin in &job.templates {
+            let replaced = origin
+                .replaced
+                .as_ref()
+                .map(|replaced| format!(", replacing {} from {}", replaced.value, replaced.from))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "  {} = {} ({}{replaced})\n",
+                origin.key, origin.value, origin.from
+            ));
+        }
+    }
+
     out.push_str("\nAlso hashed:\n");
     for item in &job.also_hashed {
         out.push_str(&format!("  {item}\n"));

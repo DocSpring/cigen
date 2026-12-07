@@ -10,7 +10,6 @@ pub(super) const STARTS_NOTHING: &[&str] = &[
     "apt",
     "apt-get",
     "basename",
-    "brew",
     "cat",
     "cd",
     "chmod",
@@ -143,6 +142,21 @@ pub(super) const RUNNERS: &[(&str, &str)] = &[
     ("pipenv", "run"),
     ("mise", "exec"),
     ("mise", "x"),
+];
+
+/// The options each runner of [`RUNNERS`] may take between its subcommand and the command it
+/// runs: those that change nothing about which command that is. Any other option (`uv run
+/// --group test pytest`, whose `test` is the option's value) leaves the job alone, since the
+/// command cigen reads after it may not be the one that runs.
+pub(super) const RUNNER_OPTIONS: &[(&str, &[&str])] = &[
+    ("npx", &["--yes", "-y", "--no", "--quiet", "-q"]),
+    ("pnpx", &[]),
+    ("bunx", &[]),
+    ("uvx", &[]),
+    (
+        "uv",
+        &["--frozen", "--locked", "--no-sync", "--quiet", "-q"],
+    ),
 ];
 
 /// A package manager's options that run it in another directory or in workspace packages.

@@ -35,6 +35,9 @@ pub struct JobHash {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pipeline_values: BTreeMap<String, String>,
     pub hash: String,
+    /// The settings the job's templates touched, and where each came from
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<crate::schema::TemplateOrigin>,
     /// Why the job never skips, though it has a hash: it gets no skip flow (`cigen::skip_flow`),
     /// so it runs on every commit.
     #[serde(skip_serializing_if = "Option::is_none")]

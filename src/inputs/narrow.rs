@@ -21,6 +21,7 @@ mod commands;
 mod known;
 mod lists;
 mod managers;
+mod options;
 mod scripts;
 pub mod texts;
 mod trust;

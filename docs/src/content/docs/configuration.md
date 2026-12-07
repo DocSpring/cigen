@@ -112,6 +112,7 @@ one for completion and errors as you type.
 | [`workflow.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/workflow.schema.json) | `.cigen/workflows/<name>.yml` and `.cigen/workflows/<name>/config.yml` |
 | [`job.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/job.schema.json)           | `.cigen/workflows/<name>/jobs/**/*.yml`                                |
 | [`command.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/command.schema.json)   | `.cigen/commands/<name>.yml`                                           |
+| [`template.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/template.schema.json) | `.cigen/templates/<name>.yml` (unreleased, on main)                    |
 
 The top level of a config accepts a `$schema` key:
 
@@ -151,7 +152,7 @@ steps:
 | `provider`      | Required. `github`, `circleci`, or a list of both.                                                                                                                                                                                                                              |
 | `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                                                                                                                               |
 | `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                                                                  |
-| `narrow_inputs` | `true` makes each job whose every program cigen knows hash only its toolchains' lockfiles and pins. See [inputs](/docs/inputs/#narrow_inputs-and-toolchains) (unreleased, on main).                                                                                             |
+| `narrow_inputs` | `true` narrows the few jobs that run only commands cigen knows to their toolchains' lockfiles and pins; `toolchains` on a job is how to narrow more. See [inputs](/docs/inputs/#narrow_inputs-and-toolchains) (unreleased, on main).                                            |
 | `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                                                                                                                             |
 | `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                                                                            |
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                                                                                                                   |

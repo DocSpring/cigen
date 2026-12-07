@@ -107,6 +107,13 @@ pub(super) fn render(
             format!("warning: {warning}"),
         );
     }
+    for warning in &config.unused_templates {
+        cigen::report::warn(
+            cigen::config::templates::UNUSED_WARNING_CODE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
     for warning in config.circleci_runs_on_warnings() {
         cigen::report::warn(
             CIRCLECI_RUNS_ON,

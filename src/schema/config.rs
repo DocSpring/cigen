@@ -55,6 +55,9 @@ pub struct CigenConfig {
 
     /// Top-level keys passed untouched to the CircleCI provider
     pub circleci: Option<Mapping>,
+
+    /// A warning for each job template no job extends (set by the loader)
+    pub unused_templates: Vec<String>,
 }
 
 impl CigenConfig {

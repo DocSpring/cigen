@@ -20,9 +20,10 @@ pub(super) enum Verdict {
 }
 
 use super::lists::{
-    ELSEWHERE, GIT, INTERPRETERS, READS_NO_FILE, RUNNERS, STARTS_NOTHING, TAR_RUNS,
+    ELSEWHERE, GIT, INTERPRETERS, READS_NO_FILE, RUNNER_OPTIONS, RUNNERS, STARTS_NOTHING, TAR_RUNS,
 };
 use super::managers::manager;
+use super::options::unknown_option;
 use super::trust::FAMILY;
 
 pub(super) fn unknown(command: &[String]) -> Verdict {
@@ -35,9 +36,25 @@ pub(super) fn unknown(command: &[String]) -> Verdict {
     Verdict::Unknown(format!("it runs `{shown}`, which may start any tool"))
 }
 
-/// The first argument that isn't an option (or cargo's `+toolchain`).
+/// The subcommand: the first argument, or the second after cargo's `+toolchain`. An option
+/// before it (`go -C dir test`, `poetry -n run`) leaves none, since what the option takes as
+/// its value isn't known.
 fn subcommand(args: &[String]) -> Option<&str> {
-    (args.iter().map(String::as_str)).find(|arg| !arg.starts_with('-') && !arg.starts_with('+'))
+    let first = args.first().map(String::as_str);
+    let word = if first.is_some_and(|arg| arg.starts_with('+')) {
+        args.get(1).map(String::as_str)
+    } else {
+        first
+    };
+    word.filter(|arg| !arg.starts_with('-'))
+}
+
+/// `verdict`, or why an option in `args` leaves the job alone.
+fn checked(program: &str, sub: Option<&str>, args: &[String], verdict: Verdict) -> Verdict {
+    match unknown_option(program, sub, args) {
+        Some(why) => Verdict::Unknown(why),
+        None => verdict,
+    }
 }
 
 /// Whether `arg` names the checkout's root, or files in it by a pattern: `.`, `*`, `$PWD`,
@@ -63,12 +80,26 @@ pub(super) fn judge(command: &[String]) -> Verdict {
     let sub = subcommand(args);
     let version =
         args.len() == 1 && matches!(args[0].as_str(), "--version" | "-v" | "-V" | "-version");
-    if RUNNERS
+    let first = args.first().map(String::as_str);
+    let runner = RUNNERS
         .iter()
-        .any(|(tool, then)| *tool == program && (then.is_empty() || sub == Some(then)))
-        && !(args.first()).is_some_and(|arg| ELSEWHERE.contains(&arg.as_str()))
+        .find(|(tool, then)| *tool == program && (then.is_empty() || first == Some(*then)));
+    if let Some((_, then)) = runner
+        && !first.is_some_and(|arg| ELSEWHERE.contains(&arg))
     {
-        return Verdict::Fine;
+        // The command it runs is judged on its own (`strict_programs` gives it), as the first
+        // word after the runner's options: only options that take no value may stand there.
+        let allowed = (RUNNER_OPTIONS.iter().find(|(tool, _)| *tool == program))
+            .map_or(&[][..], |(_, options)| *options);
+        let rest = &args[usize::from(!then.is_empty())..];
+        let option = (rest.iter().take_while(|arg| arg.starts_with('-')))
+            .find(|arg| *arg != "--" && !allowed.contains(&arg.as_str()));
+        return match option {
+            Some(option) => Verdict::Unknown(format!(
+                "it runs `{program}` with `{option}`, an option cigen doesn't know, so the command it runs may not be the one cigen reads"
+            )),
+            None => Verdict::Fine,
+        };
     }
     match program {
         "git" => {
@@ -100,8 +131,15 @@ pub(super) fn judge(command: &[String]) -> Verdict {
         "composer" => {
             let quiet = args.iter().any(|arg| arg == "--no-scripts");
             return match sub {
-                Some("install" | "update") if quiet => Verdict::Fine,
-                None => Verdict::Fine,
+                Some("install" | "update") if quiet => checked(program, sub, args, Verdict::Fine),
+                None if version => Verdict::Fine,
+                _ => unknown(command),
+            };
+        }
+        "brew" => {
+            return match sub {
+                Some("install") => checked(program, sub, args, Verdict::Fine),
+                None if version => Verdict::Fine,
                 _ => unknown(command),
             };
         }
@@ -140,7 +178,7 @@ pub(super) fn judge(command: &[String]) -> Verdict {
                 "`{program}` reads files of the checkout's root that cigen doesn't name"
             ))
         } else {
-            Verdict::Fine
+            checked(program, None, args, Verdict::Fine)
         };
     }
     for (family, tool, fine, runs_project) in FAMILY {
@@ -151,15 +189,27 @@ pub(super) fn judge(command: &[String]) -> Verdict {
         let listed = |list: &[&str]| list.contains(&"") || list.contains(&key);
         // Installing the project itself builds it.
         // Installing the project itself, or what a requirements file names, builds it.
+        // Joined spellings too: `-e.`, `--editable=.`, `-rrequirements.txt`.
         let project = matches!(program, "pip" | "pip3")
             && args.iter().any(|arg| {
-                matches!(arg.as_str(), "-e" | "--editable" | "-r" | "--requirement")
+                [
+                    "-e",
+                    "--editable",
+                    "-r",
+                    "--requirement",
+                    "-c",
+                    "--constraint",
+                ]
+                .iter()
+                .any(|option| arg.starts_with(option))
                     || arg.starts_with('.')
-                    || arg.starts_with("--requirement=")
                     || arg.contains('/')
             });
-        if listed(fine) && !project {
+        if version {
             return Verdict::Fine;
+        }
+        if listed(fine) && !project {
+            return checked(program, sub, args, Verdict::Fine);
         }
         if listed(runs_project) || (listed(fine) && project && !runs_project.is_empty()) {
             return Verdict::RunsProject(family);

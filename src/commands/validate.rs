@@ -85,6 +85,15 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                             message,
                         }),
                 )
+                .chain(
+                    config
+                        .unused_templates
+                        .iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::templates::UNUSED_WARNING_CODE.to_string(),
+                            message: message.clone(),
+                        }),
+                )
                 .collect()
         }
         Err(_) => Vec::new(),
