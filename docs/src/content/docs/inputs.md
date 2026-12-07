@@ -322,10 +322,13 @@ file an inline `python -c` or `awk` program opens), list it.
   makes the job always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a
   pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
 - A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the
-  job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each, as is a cigen
-  command's `<< parameters.x >>` with its default and each call's value, so `sh << parameters.script >>` with a default
-  of `tools/check.sh` follows that script. At most 64 combinations are read; past that, and for a value from `fromJSON`,
-  an expression, or a key only `include` sets, the job always runs.
+  job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each. A cigen
+  command's `<< parameters.x >>` is read with its default and with each call's value, whatever the value is: one word,
+  several (`extra: ffmpeg libpam-dev`) or none, since cigen puts it in before any shell runs and the result is the
+  text that runs. So `sh << parameters.script >>` with a default of `tools/check.sh` follows that script, and an
+  argument that holds shell syntax is read as that syntax. Only an argument that holds a template itself
+  (`<< pipeline.parameters.x >>`) is a value cigen can't see. At most 64 combinations are read; past that, and for a
+  matrix value from `fromJSON`, an expression, or a key only `include` sets, the job always runs.
 - The steps a [module](/docs/modules/) adds aren't read by the grammar: their text is cigen's own, and every parameter
   that reaches it is checked as a plain value (letters, digits and a few punctuation marks) when you generate, so
   `without: ['x; cd ..']` is an error. The module's parameters and the files it names are in the job's hash.
