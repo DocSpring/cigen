@@ -91,6 +91,9 @@ message CigenSchema {
   uint32 pass_store_generation = 16;
   // Set when `pass_store_url` is `s3://<bucket>/<prefix>`: the bucket's settings
   S3PassStore pass_store_s3 = 17;
+  // Set when the config defines commit flags (`flags:`): the CircleCI setup job reads them with
+  // `cigen flags`. 18 is taken by `act_node` (#34).
+  bool commit_flags = 19;
 }
 
 // An S3-compatible bucket of passes (`pass_store: { s3 }`)

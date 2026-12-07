@@ -110,6 +110,10 @@ error_codes! {
     WorkflowTooLarge,
     /// `always_run` on a step, or on a job with no `inputs`, where it can't change anything
     MisplacedAlwaysRun,
+    /// A commit flag that isn't valid (an empty subject, a name that isn't one), a
+    /// `run_if_flag` naming no flag, a job that needs a flag-gated job without waiting for the
+    /// same flags, or flags on a provider that doesn't read them
+    InvalidFlag,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -176,6 +180,7 @@ mod tests {
         "reusable_caller",
         "workflow_too_large",
         "misplaced_always_run",
+        "invalid_flag",
         "provider_error",
         "error",
     ];

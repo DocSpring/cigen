@@ -57,6 +57,10 @@ pub struct PlanArgs {
     #[arg(long = "passed", value_name = "DIR", requires = "circleci_continue")]
     pub passed: Option<PathBuf>,
 
+    /// The directory `cigen flags` wrote: the jobs its `off` lists are left out
+    #[arg(long = "flags-dir", value_name = "DIR", requires = "circleci_continue")]
+    pub flags_dir: Option<PathBuf>,
+
     /// Where to write the planned config
     #[arg(long = "output", value_name = "FILE", requires = "circleci_continue")]
     pub output: Option<PathBuf>,
@@ -111,6 +115,7 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             main,
             passed,
             args.hash_dir.as_deref(),
+            args.flags_dir.as_deref(),
             &args.github.after,
             output,
         );

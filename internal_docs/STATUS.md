@@ -673,7 +673,20 @@ What the code does today, checked against the code in December 2026. Where cigen
     CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing the pipeline's
     parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
     `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
-    fails the step loudly (it's one argument to `jq`), so the pipeline doesn't continue. A job with `inputs` and
+    fails the step loudly (it's one argument to `jq`), so the pipeline doesn't continue. Commit flags (`flags:`,
+    `src/schema/flags.rs`, CircleCI only; GitHub refuses them, `src/config/flags.rs`): with any flag defined
+    (`CigenSchema.commit_flags`), the setup job runs `cigen flags` (`src/commands/flags.rs`, `src/commit_flags.rs`),
+    which reads the checked-out commit's subject with `git log -1 --format=%s` (no shell, no `<< >>` value) and looks
+    for each flag's literal `subject`; on a fork's pull request (`CIRCLE_PR_REPONAME` or `CIRCLE_PR_USERNAME` set) only
+    `forks: true` flags count. It writes `off` (the jobs whose `run_if_flag` names no set flag, by generated name),
+    `none/off` (the same with no flag set) and `rerun` (a set flag with `effect: rerun`). `cigen plan
+--circleci-continue --flags-dir` leaves the `off` jobs out like passed ones, trimming the gate
+    (`plan_with_off`); one a staying job requires is an error, so the plan continues with every job. The plan step
+    (`flagged_plan_step`) plans with no passes for `skip_cache`, a scheduled pipeline (with `none/off`: flags ignored)
+    and `rerun`, and looks passes up otherwise; a failed `cigen flags` leaves nothing out, a failed plan copies
+    `main.yml`, so a failure only runs more. No flag can make a job skip: there is no such key. A job that needs a
+    flag-gated job must wait for a subset of its flags (`after` may name one freely). A config without flags gets the
+    old plan step, unchanged. A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job
@@ -859,6 +872,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   tree skips and a changed input runs, a job that runs keeps the passed job it needs, a failure fails the gate and
   records no pass, the gate passes when every job was skipped, a fork build records nothing, and `skip_cache` runs
   every job.
+- `tests/circleci_flags.rs`: in mockci, a commit without the flag leaves the gated job out and the gate passes; with it,
+  a failing gated job fails the gate; a subject full of `$(…)`, backticks, `${{ }}`, `<< >>` and quotes evaluates
+  nothing and still matches, and a flag in the body doesn't count; `effect: rerun` runs every job and records, so the
+  next plain commit skips; a fork's pull request ignores flags without `forks: true`. `tests/flags_config.rs`: the
+  `invalid_flag` errors. `src/commit_flags/tests.rs` and `src/commands/plan_circleci/flags_tests.rs`: matching is
+  literal and case-sensitive, and a plan that can't leave an off job out runs every job.
 - `tests/circleci_scheduled_pipelines.rs`: a scheduled pipeline runs a job that passed and records its pass, and pushes
   skip on it after, with the default signal (GitHub App and OAuth projects) and with `pipeline.schedule.name` on
   Server, also when the schedule's name holds quotes, `$(...)`, a backslash and `$HOME` (it runs every job and runs

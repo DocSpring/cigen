@@ -66,6 +66,11 @@ pub struct ConfigDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planner: Option<super::PlannerConfig>,
 
+    /// Commit flags: a text in the built commit's subject that makes more run, by name:
+    /// `{ run_all: { subject: '[run all]', effect: rerun } }`
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flags: BTreeMap<String, super::FlagConfig>,
+
     /// Top-level keys passed untouched to GitHub Actions
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]

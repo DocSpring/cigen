@@ -29,6 +29,16 @@ pub struct Job {
     #[schemars(with = "OneOrMany")]
     pub after: Vec<String>,
 
+    /// Commit flags the job waits for: it runs only when the commit sets one of them, and is
+    /// left out of the pipeline otherwise
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "OneOrMany")]
+    pub run_if_flag: Vec<String>,
+
     /// Matrix build configuration
     #[serde(default)]
     pub matrix: Option<JobMatrix>,

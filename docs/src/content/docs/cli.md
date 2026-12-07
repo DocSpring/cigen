@@ -140,6 +140,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `reusable_caller`          | A job that calls a reusable workflow and has a key only a job with steps can have           |
 | `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs                         |
 | `misplaced_always_run`     | `always_run` on a step, or on a job with no `inputs`, where it can't change anything        |
+| `invalid_flag`             | A commit flag or `run_if_flag` that isn't valid, or flags on GitHub Actions                 |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`                             |
 | `error`                    | Any other failure                                                                           |
 
@@ -640,6 +641,7 @@ runs a matrix and gets no `--matrix` gets a warning: its hash is the job's, whic
 | `--circleci-continue <file>`                | The CircleCI config to continue with.                                                                                                                                                                                                       |
 | `--passed <dir>`                            | A directory holding a file named after each job whose pass was found.                                                                                                                                                                       |
 | `--after <job>=<after>`                     | A `requires` edge to a job in the job's `after`: that job may go while the job runs.                                                                                                                                                        |
+| `--flags-dir <dir>`                         | What `cigen flags` wrote: the jobs its `off` lists, which wait for a commit flag that isn't set, are left out too. A job that stays and requires one is a reason it can't plan.                                                             |
 | `--output <file>`                           | Where to write the planned config.                                                                                                                                                                                                          |
 
 ### On GitHub Actions
@@ -695,6 +697,26 @@ key in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (no token). A pass is the
 403 for a key that can't list the bucket) is a miss. No keys (a fork's pull request), a bucket that's down or slow, a
 5xx, a redirect, an object that isn't the key's record, or every key refused runs every job, with a warning.
 `pass_store:` in the config generates these flags ([skipping](/docs/skipping/#an-s3-or-r2-bucket)).
+
+## `cigen flags`
+
+```sh
+cigen flags --out /tmp/cigen/flags
+```
+
+A CircleCI setup job runs it for a config with [commit flags](/docs/configuration/#commit-flags). It reads the subject
+of the checked-out commit with `git`, looks for each flag's text in it, and writes what that decides into `--out`:
+`off`, the jobs (as generated) whose `run_if_flag` names no flag that's set, one a line; `none/off`, the same as if no
+flag were set, for a scheduled pipeline; and `rerun`, present when a set flag has `effect: rerun`. On a pull request
+from a fork (`CIRCLE_PR_REPONAME` or `CIRCLE_PR_USERNAME` set), only flags with `forks: true` count. It prints the flags
+it found and the jobs it leaves out. The subject is never evaluated: it doesn't pass through the command line, an
+environment variable or a shell.
+
+| Option             | What it does                                              |
+| ------------------ | --------------------------------------------------------- |
+| `--out <dir>`      | Where to write `off`, `none/off` and `rerun`.             |
+| `--config <path>`  | The config. Default: the one in `--base-dir`.             |
+| `--base-dir <dir>` | The checkout whose commit's subject is read. Default `.`. |
 
 ## `cigen record`
 

@@ -17,6 +17,8 @@ mod rewrite;
 
 #[cfg(test)]
 mod after_tests;
+#[cfg(test)]
+mod flags_tests;
 
 use anyhow::{Context, Result, bail};
 use entries::{after_edges, check_names, workflows};
@@ -119,44 +121,71 @@ pub fn look_up(
 /// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
 /// if its file holds the job's hash from there. If it can't plan, it writes `main` unchanged,
 /// so every job runs.
+///
+/// With `flags_dir` (written by `cigen flags`), the jobs its `off` lists, which wait for a commit
+/// flag that isn't set, are left out too, whether they passed or not. A missing `off` leaves
+/// none out: every job runs, the flag-gated ones too.
 pub fn continue_config(
     main: &Path,
     passed_dir: &Path,
     hash_dir: Option<&Path>,
+    flags_dir: Option<&Path>,
     after: &[String],
     output: &Path,
 ) -> Result<()> {
     let original =
         std::fs::read_to_string(main).with_context(|| format!("reading {}", main.display()))?;
     let passed = passed_jobs(passed_dir, hash_dir);
+    let off = flags_dir.map(flagged_off).unwrap_or_default();
     let channels = hash_dir.map(channels::read).unwrap_or_default();
-    let planned =
-        match after_edges(after).and_then(|after| plan(&original, &passed, &channels, &after)) {
-            Ok(planned) => {
-                if planned.skipped.is_empty() {
-                    println!("cigen plan: every job runs");
-                } else {
-                    let names: Vec<_> = planned.skipped.into_iter().collect();
-                    println!("cigen plan: skipping {} (passed)", names.join(", "));
-                }
-                if !planned.dropped_approvals.is_empty() {
-                    let names: Vec<_> = planned.dropped_approvals.into_iter().collect();
-                    println!(
-                        "cigen plan: leaving out {} (nothing left waits on it)",
-                        names.join(", ")
-                    );
-                }
-                planned.text
-            }
-            Err(error) => {
-                eprintln!(
-                    "warning: cigen plan can't plan {}, so every job runs: {error:#}",
-                    main.display()
+    let planned = match after_edges(after)
+        .and_then(|after| plan_with_off(&original, &passed, &off, &channels, &after))
+    {
+        Ok(planned) => {
+            if !planned.off.is_empty() {
+                let names: Vec<_> = planned.off.iter().cloned().collect();
+                println!(
+                    "cigen plan: leaving out {} (waiting for a commit flag that isn't set)",
+                    names.join(", ")
                 );
-                original
             }
-        };
+            if planned.skipped.is_empty() {
+                println!("cigen plan: every job runs");
+            } else {
+                let names: Vec<_> = planned.skipped.into_iter().collect();
+                println!("cigen plan: skipping {} (passed)", names.join(", "));
+            }
+            if !planned.dropped_approvals.is_empty() {
+                let names: Vec<_> = planned.dropped_approvals.into_iter().collect();
+                println!(
+                    "cigen plan: leaving out {} (nothing left waits on it)",
+                    names.join(", ")
+                );
+            }
+            planned.text
+        }
+        Err(error) => {
+            eprintln!(
+                "warning: cigen plan can't plan {}, so every job runs: {error:#}",
+                main.display()
+            );
+            original
+        }
+    };
     std::fs::write(output, planned).with_context(|| format!("writing {}", output.display()))
+}
+
+/// The jobs `cigen flags` listed in `<dir>/off`. A missing file lists none.
+fn flagged_off(dir: &Path) -> BTreeSet<String> {
+    std::fs::read_to_string(dir.join("off"))
+        .map(|text| {
+            text.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The jobs with a file in `dir` (holding the job's hash from `hash_dir`, when given). A
@@ -187,11 +216,14 @@ fn passed_jobs(dir: &Path, hash_dir: Option<&Path>) -> BTreeSet<String> {
         .collect()
 }
 
+#[derive(Debug)]
 pub struct Planned {
     /// The config to continue with.
     pub text: String,
     /// The passed jobs it leaves out.
     pub skipped: BTreeSet<String>,
+    /// The jobs it leaves out because they wait for a commit flag that isn't set.
+    pub off: BTreeSet<String>,
     /// The approval jobs it leaves out, since everything after them was.
     pub dropped_approvals: BTreeSet<String>,
 }
@@ -199,9 +231,23 @@ pub struct Planned {
 /// Plans `text` with the `passed` jobs left out, and each job that runs given the Rust
 /// `channels` its plan resolved (job name → JSON). A job in a staying job's `after`, an
 /// `(entry, required job)` pair in `after`, may still leave: that job consumes nothing from it.
+#[cfg(test)]
 pub fn plan(
     text: &str,
     passed: &BTreeSet<String>,
+    channels: &BTreeMap<String, String>,
+    after: &BTreeSet<(String, String)>,
+) -> Result<Planned> {
+    plan_with_off(text, passed, &BTreeSet::new(), channels, after)
+}
+
+/// [`plan`], also leaving out the `off` jobs, which wait for a commit flag that isn't set. A job
+/// that stays and requires one is an error (generation refuses such a config), so the caller
+/// continues with every job.
+pub fn plan_with_off(
+    text: &str,
+    passed: &BTreeSet<String>,
+    off: &BTreeSet<String>,
     channels: &BTreeMap<String, String>,
     after: &BTreeSet<(String, String)>,
 ) -> Result<Planned> {
@@ -264,7 +310,9 @@ pub fn plan(
 
     // Passed jobs, and approvals something waits on, can go; then keep each one that something
     // staying requires, until nothing changes.
+    let off: BTreeSet<String> = names.intersection(off).cloned().collect();
     let mut leaving: BTreeSet<String> = names.intersection(passed).cloned().collect();
+    leaving.extend(off.iter().cloned());
     leaving.extend(
         approvals
             .iter()
@@ -284,16 +332,22 @@ pub fn plan(
         if kept.is_empty() {
             break;
         }
+        if let Some(job) = kept.iter().find(|job| off.contains(*job)) {
+            bail!(
+                "`{job}` waits for a commit flag that isn't set, but a job that stays requires it"
+            );
+        }
         for job in kept {
             leaving.remove(&job);
         }
     }
     let gained = approvals::kept(&names, &approvals, &requires_of, &mut leaving);
-    let (mut dropped_approvals, skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
+    let (mut dropped_approvals, mut skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
         .iter()
         .cloned()
         .partition(|name| approvals.contains(name));
-    if skipped.is_empty() {
+    skipped.retain(|name| !off.contains(name));
+    if skipped.is_empty() && off.is_empty() {
         // An approval goes only with a job that skips.
         leaving.clear();
         dropped_approvals.clear();
@@ -303,10 +357,11 @@ pub fn plan(
     let ambiguous = cigen::yaml11::plain_scalars_read_differently(text)?;
     // With nothing to skip, the config is rewritten only to hand jobs their Rust channels, and
     // left as it is when it can't be: each job then resolves its channels itself.
-    if skipped.is_empty() && (channels.is_empty() || !ambiguous.is_empty()) {
+    if skipped.is_empty() && off.is_empty() && (channels.is_empty() || !ambiguous.is_empty()) {
         return Ok(Planned {
             text: text.to_string(),
             skipped,
+            off,
             dropped_approvals,
         });
     }
@@ -338,6 +393,7 @@ pub fn plan(
     Ok(Planned {
         text: format!("{text}\n"),
         skipped,
+        off,
         dropped_approvals,
     })
 }

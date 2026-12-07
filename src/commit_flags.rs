@@ -1,0 +1,76 @@
+//! Which commit flags a pipeline's commit sets, and what that leaves out. The subject is
+//! untrusted text from anyone who can push: it's read with `git` and only searched for each
+//! flag's literal `subject`, never put into a shell or an expression.
+
+use crate::schema::{CigenConfig, FlagEffect};
+use anyhow::{Context, Result, bail};
+use std::collections::BTreeSet;
+use std::path::Path;
+
+/// What a commit's flags decide for its pipeline.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Decision {
+    /// The flags the commit sets, by name.
+    pub set: BTreeSet<String>,
+    /// Flags the subject names that a fork's pull request may not set, by name.
+    pub ignored: BTreeSet<String>,
+    /// Whether every job runs (a set flag with `effect: rerun`).
+    pub rerun: bool,
+    /// The jobs, by the names they're generated as, that wait for a flag that isn't set.
+    pub off: BTreeSet<String>,
+}
+
+/// Decides for `subject` (the commit's first line). On a fork's pull request (`fork`), only
+/// flags with `forks: true` count. `config` must have its jobs expanded (one per instance, as
+/// generated), so `off` holds the names the generated config uses.
+pub fn decide(config: &CigenConfig, subject: &str, fork: bool) -> Decision {
+    let mut decision = Decision::default();
+    for (name, flag) in &config.flags {
+        if !subject.contains(flag.subject.as_str()) {
+            continue;
+        }
+        if fork && !flag.forks {
+            decision.ignored.insert(name.clone());
+            continue;
+        }
+        decision.set.insert(name.clone());
+        if flag.effect == Some(FlagEffect::Rerun) {
+            decision.rerun = true;
+        }
+    }
+    decision.off = config
+        .jobs
+        .iter()
+        .filter(|(_, job)| {
+            !job.run_if_flag.is_empty()
+                && !job
+                    .run_if_flag
+                    .iter()
+                    .any(|flag| decision.set.contains(flag))
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    decision
+}
+
+/// The subject of the commit checked out in `dir`, read with `git` (no shell).
+pub fn head_subject(dir: &Path) -> Result<String> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["log", "-1", "--format=%s", "HEAD"])
+        .output()
+        .context("running git to read the commit's subject")?;
+    if !output.status.success() {
+        bail!(
+            "git couldn't read the commit's subject: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end_matches(['\n', '\r'])
+        .to_string())
+}
+
+#[cfg(test)]
+mod tests;

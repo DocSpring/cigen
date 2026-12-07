@@ -156,6 +156,7 @@ steps:
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                                                           |
 | `pass_store`    | Where `skip: planner` workflows and CircleCI pipelines keep their passes: an HTTP pass-record store (`url`) or an S3-compatible bucket (`s3`, GitHub Actions only). See [skipping](/docs/skipping/#an-http-pass-store). |
 | `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner). From 0.2.2 (unreleased).                                        |
+| `flags`         | CircleCI only: commit flags, a text in the built commit's subject that makes more run. See [commit flags](#commit-flags). From 0.2.2 (unreleased).                                                                      |
 | `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                              |
 | `github`        | Passed to the GitHub provider untouched.                                                                                                                                                                                |
 | `circleci`      | Passed to the CircleCI provider untouched.                                                                                                                                                                              |
@@ -173,6 +174,56 @@ workflows:
         steps:
           - run: cargo test
 ```
+
+## Commit flags
+
+On CircleCI, a commit's subject can ask for more of the pipeline: `[run all]` to run every job whatever passed before,
+`[extra]` to add jobs that don't run by default. Declare each flag under `flags`, and give the jobs that wait for one
+`run_if_flag`:
+
+```yaml
+# cigen.yml
+provider: circleci
+flags:
+  run_all: { subject: '[run all]', effect: rerun }
+  extra: { subject: '[extra]' }
+workflows:
+  ci:
+    jobs:
+      build:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: make
+      extra_tests:
+        image: cimg/base:current
+        run_if_flag: [extra]
+        inputs: ['src/**']
+        steps:
+          - run: make extra-tests
+```
+
+| Key       | What it is                                                                                                              |
+| --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `subject` | Required. The text that sets the flag when the commit's subject (its first line) contains it, as written and with case. |
+| `effect`  | `rerun`: every job runs, as with the `skip_cache` parameter, and still records its pass.                                |
+| `forks`   | `true` lets a pull request from a fork set the flag. Off by default.                                                    |
+
+A job with `run_if_flag` (one flag or a list) runs only when the commit sets one of them. Otherwise the setup job leaves
+it out of the pipeline, and `cigen_gate` doesn't wait for it. A job that `needs` it must wait for the same flags (or
+some of them), since it couldn't run without it; `after` may name it freely. A flag can only make more run: there's no
+way to write one that skips a job or reuses a pass, because a commit's subject is free text from anyone who can push.
+
+- **How it's read:** the setup job runs `cigen flags`, which reads the subject of the commit it checked out with `git`
+  and looks for each flag's text in it. The subject never passes through a `<< >>` value, an environment variable or a
+  shell, so nothing in it is evaluated. A flag in the message's body doesn't count.
+- **Pull requests from forks:** CircleCI sets `CIRCLE_PR_REPONAME` only for those, and their flags are ignored unless the
+  flag says `forks: true`, so a fork's author can't make the pipeline run more than its defaults.
+- **Scheduled pipelines** ignore flags: every job runs, and the flag-gated ones stay out.
+- **If it can't tell:** when `cigen flags` fails, no job is left out for a flag, and when the plan fails, every job runs,
+  flag-gated ones included. A failure only ever runs more.
+
+GitHub Actions doesn't read commit flags yet: `flags` or `run_if_flag` in a GitHub config is an error.
 
 ## Workflow settings
 
