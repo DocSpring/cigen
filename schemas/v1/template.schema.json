@@ -18,10 +18,7 @@
     },
     "always_run": {
       "description": "Run on every push",
-      "type": [
-        "boolean",
-        "null"
-      ]
+      "type": "boolean"
     },
     "artifacts": {
       "description": "Artifacts: set in one place only (the template or the job)",
@@ -39,7 +36,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "circleci": {
       "description": "Keys passed to the CircleCI job, merged by key",
@@ -47,7 +46,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "env": {
       "description": "Environment variables, merged by name: a job's own (or a later template's) value wins",
@@ -65,14 +66,13 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "image": {
       "description": "The image or runner label, which the job's own replaces",
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "inputs": {
       "description": "Inputs every job that extends it hashes, added to the job's own",
@@ -97,10 +97,7 @@
     },
     "runner_platform": {
       "description": "GitHub only: the platform when `runs-on` is an expression",
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "services": {
       "description": "Service containers, added to the job's own",
@@ -114,14 +111,7 @@
     },
     "skip": {
       "description": "`in_job` takes the job out of its workflow's planner",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/SkipMode"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/SkipMode"
     }
   },
   "additionalProperties": false,
@@ -356,6 +346,12 @@
           }
         }
       ]
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
     },
     "SkipMode": {
       "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",

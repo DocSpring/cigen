@@ -322,7 +322,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     `modules` and `artifacts` may be set in one place only. A template with
     `needs`, `matrix`, `steps` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
     take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template
-    no job extends is an `unused_template` warning. An undefined service or input group a template added is reported
+    no job extends is an `unused_template` warning. An entry left empty in a job's or a template's `github`,
+    `circleci` or `checkout`, and an empty `image`, `runner_platform`, `always_run` or `skip` in a template or a job
+    with `extends`, is an error (`invalid_value` in a job, `invalid_template` in a template; `templates/empty.rs`,
+    reported with the job's other errors), so a job can't clear a template's setting; the schemas refuse the same
+    nulls (`schema/passed_on.rs`, and the template's scalars aren't nullable). An `extends` naming an undefined
+    template suggests where to define it: the top-level `templates:` of a single file, whatever its name, or
+    `templates/` in the directory a split config was read from (`Document::directory`), and one naming a template
+    with errors says so (`templates/extended.rs`).
+    An undefined service or input group a template added is reported
     at the template (`schema::added_by`). `Job.template_origins` records each setting a template touched,
     its source and the value it replaced, which `cigen explain` shows (`JobHash.templates`). The `extends` names
     themselves aren't hashed.
@@ -378,6 +386,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
+  A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
+  (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
+  stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
+  (a word match that only adds); `.tool-versions` and mise files stay in every job, and every `package.json` and
+  `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script,
+  hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which
+  the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the list is sorted
+  before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
+  top-level default: one that inferred the families from the job's commands was tried in #348 and dropped (see
+  DIRECTION.md). `cigen explain` lists each family with its reason (`tests/narrow_inputs.rs`,
+  `tests/narrow_inputs_reports.rs`).
   A module's floating pins (`Module::floating`) are resolved at hash time (`src/hashing/floating/`), so a new release
   reruns the job. The `rust` module's `stable`, `beta`, `nightly` or `X.Y` (from `toolchain:` or the toolchain file):
   `cigen hash` and `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from
@@ -1784,5 +1803,4 @@ What the code does today, checked against the code in December 2026. Where cigen
 
 ## Next
 
-More modules: a Redis pass store; the `narrow_inputs`
-opt-in is in review (PR #26). See "Modules" in DIRECTION.md.
+More modules: a Redis pass store. See "Modules" in DIRECTION.md.
