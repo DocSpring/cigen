@@ -66,8 +66,9 @@ pub(super) fn check(config: &CigenConfig, project_dir: &Path) -> Vec<ConfigError
     if sets.is_empty() {
         return Vec::new();
     }
-    // Listed once, for every set.
-    let case = match CaseCheck::shared(project_dir) {
+    // Listed afresh for this load (the tree may have changed since the last one), once for every
+    // set.
+    let case = match CaseCheck::relist(project_dir) {
         Ok(case) => case,
         Err(error) => {
             let message =
@@ -84,12 +85,15 @@ pub(super) fn check(config: &CigenConfig, project_dir: &Path) -> Vec<ConfigError
         for pattern in patterns.iter().filter(|pattern| pattern.contains('\\')) {
             result = result.and(crate::pathspec::list_files(project_dir, pattern).map(drop));
         }
+        let at: Vec<&str> = path.iter().map(String::as_str).collect();
+        if let Err(error) = result {
+            errors.push(ConfigError::new(ErrorCode::InvalidInput, format!("{error:#}")).at(&at));
+            continue;
+        }
         // Every pattern, escapes included, counts towards what the job hashes, as in `hash`.
-        if let Err(error) = result.and_then(|()| case.check(patterns)) {
-            errors.push(
-                ConfigError::new(ErrorCode::InvalidInput, format!("{error:#}"))
-                    .at(&path.iter().map(String::as_str).collect::<Vec<_>>()),
-            );
+        // Each refused glob is a problem of its own.
+        for refusal in case.refusals(patterns) {
+            errors.push(ConfigError::new(ErrorCode::InvalidInput, refusal).at(&at));
         }
     }
     errors

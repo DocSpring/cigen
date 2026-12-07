@@ -14,9 +14,10 @@ mod matching;
 use super::disk::matcher;
 use super::{gitlinks, globs, slash};
 use anyhow::{Context, Result, bail};
-use matching::Icase;
+use matching::{Entry, Icase};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// Refuses `pattern`, which matches no files as written, when it matches `spellings` (sorted,
 /// `/`-separated) ignoring case.
@@ -83,18 +84,27 @@ impl CaseCheck {
         })
     }
 
-    /// The project's check, listed once per run and shared: loading the config and generating
-    /// both check the same files.
-    pub fn shared(base_dir: &Path) -> Result<std::sync::Arc<Self>> {
-        static SHARED: std::sync::Mutex<BTreeMap<PathBuf, std::sync::Arc<CaseCheck>>> =
-            std::sync::Mutex::new(BTreeMap::new());
-        let mut shared = SHARED.lock().expect("the shared case check lock");
-        if let Some(check) = shared.get(base_dir) {
+    /// The project's files as they are now, listed afresh and shared with later `shared` calls
+    /// for the same directory. Loading the config calls this, so each load (each commit
+    /// `cigen replay` checks out in one worktree) sees its own tree, and generating after the
+    /// load reuses the listing.
+    pub fn relist(base_dir: &Path) -> Result<Arc<Self>> {
+        let check = Arc::new(Self::new(base_dir)?);
+        Self::cache().insert(base_dir.to_path_buf(), check.clone());
+        Ok(check)
+    }
+
+    /// The listing the last load of `base_dir` made, or a new one.
+    pub fn shared(base_dir: &Path) -> Result<Arc<Self>> {
+        if let Some(check) = Self::cache().get(base_dir) {
             return Ok(check.clone());
         }
-        let check = std::sync::Arc::new(Self::new(base_dir)?);
-        shared.insert(base_dir.to_path_buf(), check.clone());
-        Ok(check)
+        Self::relist(base_dir)
+    }
+
+    fn cache() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, Arc<CaseCheck>>> {
+        static SHARED: Mutex<BTreeMap<PathBuf, Arc<CaseCheck>>> = Mutex::new(BTreeMap::new());
+        SHARED.lock().expect("the shared case check lock")
     }
 
     /// Matches every one of `patterns` now, in one pass, so the per-job checks that follow
@@ -121,17 +131,41 @@ impl CaseCheck {
     /// ignoring case that none of the job's patterns hash, all of them in one error.
     /// `['readme.md', 'README.md']` passes: the second hashes what the first would miss.
     pub fn check<S: AsRef<str>>(&self, patterns: &[S]) -> Result<()> {
-        let names: Vec<&str> = patterns.iter().map(AsRef::as_ref).collect();
+        let refused = self.refusals(patterns);
+        if !refused.is_empty() {
+            bail!("{}", refused.join("\n"));
+        }
+        Ok(())
+    }
+
+    /// Each refusal `check` makes, one per pattern however often the job lists it, in order.
+    pub fn refusals<S: AsRef<str>>(&self, patterns: &[S]) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        let names: Vec<&str> = patterns
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|pattern| seen.insert(*pattern))
+            .collect();
         let (files, cache) = self.refusal_list();
         let matched = cache.matched(files, &self.links, &names, Icase::Unmatched);
         let hashed: BTreeSet<&String> = matched
             .iter()
-            .flatten()
+            .filter_map(Entry::matched)
             .flat_map(|m| m.exact.iter())
             .collect();
         let mut refused = Vec::new();
         for (pattern, found) in names.iter().zip(&matched) {
-            let Some(found) = found else { continue };
+            let found = match found {
+                Entry::Matched(found) => found,
+                Entry::Invalid => continue,
+                Entry::TooBig => {
+                    refused.push(format!(
+                        "`{pattern}` is too big for cigen to check its letter case (globset's \
+                         size limit), so it can't be hashed safely: split it into smaller globs"
+                    ));
+                    continue;
+                }
+            };
             if !found.exact.is_empty() {
                 continue;
             }
@@ -141,10 +175,7 @@ impl CaseCheck {
                 refused.push(error.to_string());
             }
         }
-        if !refused.is_empty() {
-            bail!("{}", refused.join("\n"));
-        }
-        Ok(())
+        refused
     }
 
     /// Each of one job's `patterns` that matches some files as written and others only ignoring
@@ -157,14 +188,14 @@ impl CaseCheck {
             .matched(&self.files, &self.links, &names, Icase::All);
         let hashed: BTreeSet<&String> = matched
             .iter()
-            .flatten()
+            .filter_map(Entry::matched)
             .flat_map(|m| m.exact.iter())
             .collect();
         names
             .iter()
             .zip(&matched)
             .filter_map(|(pattern, found)| {
-                let found = found.as_ref().filter(|found| !found.exact.is_empty())?;
+                let found = found.matched().filter(|found| !found.exact.is_empty())?;
                 let icase = found.icase.as_deref().into_iter().flatten();
                 let missed: Vec<String> = icase
                     .filter(|file| !hashed.contains(file))
