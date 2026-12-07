@@ -582,8 +582,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     `src/config/triggers.rs`) is lowered into its `github:` block's `on:` when the config loads (an `on:` there too is
     an error): `pushes` and `tags` to `push.branches`/`tags`, `pull_requests` to `pull_request` (with base branches)
     and `merge_group`, `schedules` to `schedule` crons, `manual` to `workflow_dispatch`. Patterns are checked with
-    `crates/filterpattern`. `pull_requests` gives `merge_group` the same base branches. A `skip: planner` workflow whose triggers leave out pull requests gets a `gate_without_pull_requests`
-    warning from `validate` and `generate`. A scheduled run never skips, and still
+    `crates/filterpattern`. `pull_requests` gives `merge_group` the same base branches. A `skip: planner` workflow whose triggers take pushes or tags and leave out pull requests gets a
+    `gate_without_pull_requests` warning from `validate` and `generate`. A scheduled run never skips, and still
     records its pass.
     - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
       Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
@@ -660,11 +660,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     already passed with the same inputs. A workflow's `triggers:` (`triggers.rs`, sent as `WorkflowDefinition.triggers_yaml`)
     becomes its `when:` in `main.yml`: `pushes` as `matches` on `<< pipeline.git.branch >>` combined in order with
     `and`/`or`/`not`, `pull_requests` as any branch (a base-branch list is a `circleci_ignores_pull_request_bases`
-    warning), `manual` as a declared boolean parameter `run_<workflow>`, all `and` any `run_when`; `tags` and
-    `schedules` are `invalid_triggers` on CircleCI for now. `pushes` selects every pipeline on a matching branch,
-    scheduled, API and manual ones without `run_<workflow>` included (extra runs, never a skip; PR 4 of #36 keeps
-    scheduled pipelines out). A workflow whose triggers leave out pull requests gets the `gate_without_pull_requests`
-    warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its `pushes` is `'**'`. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
+    warning), `manual` as a declared boolean parameter `run_<workflow>`, all `and` any `run_when`, and all of these
+    `and` not scheduled; `schedules` match a scheduled pipeline by `scheduled_pipeline_signal`
+    (`pipeline.schedule.name` by name; `pipeline.trigger.type` any schedule, so workflows naming different schedules
+    are `invalid_triggers`; `none` makes `schedules` an error). `tags` are `invalid_triggers` on CircleCI for now.
+    `pushes` selects every pipeline on a matching branch that isn't scheduled, API and manual ones without
+    `run_<workflow>` included (extra runs, never a skip). A workflow whose triggers take pushes or tags and leave out pull requests gets the
+    `gate_without_pull_requests` warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its
+    `pushes` is `'**'`. An unknown `scheduled_pipeline_signal`, and under `pipeline.schedule.name` a schedule name with
+    `<<`, `>>` or a quote (CircleCI pastes the name into the `when` raw), are `invalid_triggers` for a workflow with
+    `schedules`. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`; with `pass_store: { url }`, `cigen plan --store-url` looks them all up in one request with the
     pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate
@@ -846,10 +851,15 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
   skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
   record.
+- `tests/circleci_trigger_schedules.rs`: `triggers: { schedules }` on CircleCI in mockci: with
+  `pipeline.trigger.type`, a scheduled pipeline runs the workflows with schedules and the one without `triggers:`, not
+  one whose triggers leave schedules out, and still runs a job that passed; with `pipeline.schedule.name` (Server),
+  each schedule runs only the workflows naming it; `none`, and different names under `pipeline.trigger.type`, are
+  errors in validate and generate.
 - `tests/circleci_triggers.rs`: `triggers:` on CircleCI, rendered as the workflow's `when:` and run in mockci: a push
   runs the workflow only on branches its patterns select (`!` included), a manual run's parameter runs it on any
   branch, `pull_requests` runs it on every branch, a changed input runs its job, no `when` holds a quoted boolean
-  (CircleCI counts `'false'` as true), `tags` and `schedules` are errors, and base branches a warning.
+  (CircleCI counts `'false'` as true), `tags` are an error, and base branches a warning.
 - `tests/workflow_triggers.rs`: `triggers:` rendered as GitHub's `on:`, run in mockci (with its tag push and
   `workflow_dispatch` events): pushes and tags start runs only where the patterns select them, `!` included; a
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under
