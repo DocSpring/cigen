@@ -155,7 +155,7 @@ fi
 
 pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
     let mut lines = vec![
-        "set -euo pipefail".to_string(),
+        "set -eu".to_string(),
         "cp -f .circleci/config.yml .circleci/config.yml.bak".to_string(),
         "cigen generate".to_string(),
         "if ! diff -q .circleci/config.yml .circleci/config.yml.bak > /dev/null 2>&1; then"

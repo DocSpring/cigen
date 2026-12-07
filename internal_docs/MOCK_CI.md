@@ -8,7 +8,7 @@ what GitHub would do with it.
 ## What it does
 
 - **Real work:** each run clones the repository at the event's commit, runs `run:` steps with the shell GitHub would
-  use (`bash -e {0}` by default, `bash --noprofile --norc -eo pipefail {0}` for `shell: bash`, `sh -e {0}`), and
+  use (`bash -e {0}` by default, `sh -e {0}` by default in a container job, `bash --noprofile --norc -eo pipefail {0}` for `shell: bash`, `sh -e {0}`), and
   reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps run on the host; `container:`
   is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS` say `Windows` (`macos-*` and
   `xcode-*`: `macOS`), and a `-arm` label, a macOS one from 14 on (not `-intel` or `-large`), or a self-hosted `ARM64` label makes `runner.arch` and
