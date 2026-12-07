@@ -40,6 +40,10 @@ pub struct JobContext<'a> {
     pub interrupt: Option<(&'a str, Interruption)>,
     /// `runner.os` for the job's runner (`Job::runner_os`): `Windows`, `macOS` or `Linux`.
     pub runner_os: &'static str,
+    /// The `matrix` context: the entry's values for a job of a GitHub matrix, else empty.
+    pub matrix: Value,
+    /// The `strategy` context: the entry's place in its matrix, or one entry of one.
+    pub strategy: Value,
 }
 
 impl JobContext<'_> {
@@ -178,6 +182,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         cache_events: ctx.sim.db.cache_events(ctx.job_row)?,
         environment: state.environment.take(),
         error,
+        entries: Vec::new(),
     })
 }
 

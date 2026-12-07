@@ -1,7 +1,8 @@
 //! A job that runs GitHub's own matrix (`github: { strategy: { matrix } }`) must give each entry
 //! its own skip key. Otherwise an entry that failed reuses the pass of one that succeeded: a
-//! false skip. mockci can't run a matrix yet, so this runs the generated hash step itself, once
-//! per entry, as GitHub would, and plays the scenario out against a set of recorded passes.
+//! false skip. This runs the generated hash step itself, once per entry, as GitHub would, and
+//! plays the scenario out against a set of recorded passes; `tests/github_matrix_entries_skip.rs`
+//! runs the whole workflow in mockci.
 
 mod support;
 
