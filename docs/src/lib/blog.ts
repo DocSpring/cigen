@@ -5,7 +5,7 @@ export type Post = CollectionEntry<"blog">;
 export const BLOG_INDEX = {
   title: "cigen blog",
   description:
-    "Notes from building cigen: skipping CI jobs that already passed, the bugs that make skipping unsafe, and what it saves on real projects.",
+    "Notes from building cigen: generating CI from a small config, keeping it fast, and the bugs that make skipping unsafe.",
 };
 
 /** Published posts (drafts too under the dev server), newest first. */

@@ -5,7 +5,7 @@ import { BASE_PATH, docMarkdown, orderedDocs, sections } from "./docs";
 import { markdownPath } from "./markdown";
 
 const SUMMARY =
-  "cigen compiles one strict CI config (cigen.yml, or the same document split under .cigen/) into native GitHub Actions workflows and CircleCI config, and skips jobs whose inputs already passed.";
+  "cigen generates native GitHub Actions workflows and CircleCI config from one small, strict config (cigen.yml, or the same document split under .cigen/), with modules for toolchains, caches and services, and skips jobs whose inputs already passed.";
 
 /** An absolute URL on the site, for files agents fetch. */
 export function absolute(site: URL | undefined, path: string): string {

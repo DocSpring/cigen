@@ -157,7 +157,7 @@ export async function renderCardSvg(page: CardPage): Promise<string> {
           color: COLORS.muted,
         },
         [
-          el("div", { display: "flex" }, "CI that skips what already passed"),
+          el("div", { display: "flex" }, "Fast CI from a small config"),
           el(
             "div",
             { display: "flex", color: COLORS.ran },

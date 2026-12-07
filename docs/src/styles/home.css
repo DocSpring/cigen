@@ -510,3 +510,27 @@ a.chip:hover {
     justify-content: center;
   }
 }
+
+/* cigen's own CI in the hero: what you write, and what cigen generates from it. */
+.is-written .runlog__mark {
+  background: var(--color-ran);
+}
+
+.is-written .runlog__status {
+  color: var(--color-ran);
+}
+
+.is-generated .runlog__mark {
+  border: 1.5px solid var(--color-skip);
+}
+
+.is-generated .runlog__status {
+  color: var(--color-skip);
+}
+
+/* A "coming" chip on the dark band. */
+.stage__chip {
+  align-self: flex-start;
+  border-color: var(--color-graphite-rule);
+  color: var(--color-on-graphite-muted);
+}

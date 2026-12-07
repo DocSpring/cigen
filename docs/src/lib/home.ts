@@ -1,6 +1,6 @@
 // Content for the homepage. The homepage's config is src/examples/home.cigen.yml, which
-// tests/docs_examples.rs generates like every docs example. The modules example below is a
-// design preview of a feature that isn't built, so nothing can check it yet.
+// tests/docs_examples.rs generates like every docs example. The modules example below is
+// illustrative: it has no Cargo.toml or package.json beside it, so the docs test can't generate it.
 
 import cargoToml from "../../../Cargo.toml?raw";
 
@@ -19,6 +19,61 @@ export const cigenVersion = (() => {
 export function setupPrompt(setupDoc: string): string {
   return `Set up cigen in this repository. Follow ${setupDoc}`;
 }
+
+/** Lines that do something: not blank, not a comment. */
+function countLines(texts: string[]): number {
+  return texts
+    .flatMap((text) => text.split("\n"))
+    .filter((line) => line.trim() !== "" && !line.trim().startsWith("#"))
+    .length;
+}
+
+function raw(files: Record<string, string>): string[] {
+  const texts = Object.values(files);
+  if (texts.length === 0) {
+    throw new Error("a homepage line count matched no files");
+  }
+  return texts;
+}
+
+/** cigen's own CI, counted when the site is built: the config it keeps, and what cigen generates from it. */
+export const ownCi = (() => {
+  const config = raw(
+    import.meta.glob<string>("../../../.cigen/**/*.{yml,yaml}", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    })
+  );
+  const workflows = import.meta.glob<string>(
+    "../../../.github/workflows/*.yml",
+    {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }
+  );
+  const scripts = raw(
+    import.meta.glob<string>("../../../.github/cigen/*", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    })
+  );
+  const generated = Object.entries(workflows)
+    .map(([path, text]) => ({
+      file: path.split("/").pop() ?? path,
+      lines: countLines([text]),
+    }))
+    .sort((a, b) => a.file.localeCompare(b.file));
+  if (generated.length === 0) {
+    throw new Error("no generated workflows in .github/workflows");
+  }
+  generated.push({ file: "scripts", lines: countLines(scripts) });
+  const written = countLines(config);
+  const total = generated.reduce((sum, entry) => sum + entry.lines, 0);
+  return { written, generated, total };
+})();
 
 /** An example second push: one Rust file changed. */
 export const run = {
