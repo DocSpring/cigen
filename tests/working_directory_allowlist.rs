@@ -6,7 +6,7 @@ mod support;
 
 use support::working_directory::{
     always_runs_because, always_runs_warning, block_step, editing_reruns,
-    editing_the_script_reruns, fixture, fixture_in, job_hash, step,
+    editing_the_script_reruns, fixture, fixture_in, job_hash, step, with_bash,
 };
 
 /// Why a loop, `case`, group or function with a move inside is refused.
@@ -130,7 +130,13 @@ fn what_cigen_follows_gives_no_warning() {
         "# cd somewhere else first\ncd tools && sh check.sh # then cd back",
         r#"cd "$(git rev-parse --show-toplevel)/tools" && sh check.sh"#,
     ] {
-        let repo = fixture("", "", &block_step(command));
+        let step = block_step(command);
+        let step = if command.starts_with("pushd") {
+            with_bash(&step)
+        } else {
+            step
+        };
+        let repo = fixture("", "", &step);
         assert_eq!(always_runs_warning(&repo), None, "{command}");
         editing_the_script_reruns(&repo);
     }
