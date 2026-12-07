@@ -326,7 +326,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   - Keys: `needs`, `inputs` (globs and `@group` references), top-level `input_groups` (groups may include other
     groups; cycles and unknown groups are errors; a `\` that doesn't escape a glob metacharacter, a `\\`, and a
     glob with a `\` that matches no files are errors, `pathspec::check_separators` and `check_matched` (also checked when
-    the config loads, `config/input_matches.rs`), as `docs\guide` or `src\*.rs` would match nothing), `services` (a job's `services:` must name a top-level service,
+    the config loads, `config/input_matches.rs`), as `docs\guide` or `src\*.rs` would match nothing; a job's input glob that matches no files but matches some ignoring case is an error naming git's spelling, when the config loads (`pathspec::CaseCheck`, one listing for every input) and when `cigen hash` lists it (`list_inputs`, with `git ls-files ':(glob,icase)'`; patterns cigen adds aren't checked), as Windows and macOS would open the file the input doesn't hash (#301, `tests/case_inputs.rs`); `cigen generate` warns about tracked files that differ only in case where an input matches one, `inputs_differ_only_in_case`), `services` (a job's `services:` must name a top-level service,
     checked before modules expand, with a hint when another job's module adds that name), `commands`,
     `workflows.<name>.jobs`, a job's `modules`. `packages` is an error that says to use `modules`.
   - Provider blocks are passed through unchanged: a job's `github:` or `circleci:` block becomes that provider's job

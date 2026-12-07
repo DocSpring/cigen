@@ -15,9 +15,11 @@
 //! Outside one, the same rules are applied to the files on disk. Matching too little is a false
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
+mod case;
 mod disk;
 mod gitlinks;
 
+pub use case::CaseCheck;
 pub use disk::files_under;
 pub use gitlinks::{pins as submodule_pins, unchecked_submodule};
 
@@ -28,44 +30,63 @@ use std::path::{Path, PathBuf};
 
 /// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
 pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, None)
+    list(base_dir, pattern, None, false)
 }
 
 /// What hashing `pattern` reads: [`list_files`], and every submodule the pattern could match a
-/// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]).
+/// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]). A
+/// pattern the user wrote, so one that matches nothing but matches a file in another case is
+/// refused ([`case`]).
 pub fn list_inputs(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, Some(gitlinks::reaches_inside))
+    list(base_dir, pattern, Some(gitlinks::reaches_inside), true)
 }
 
 /// What hashing a pattern cigen adds itself reads (`**/package.json`, a module's lockfile):
 /// [`list_files`], and each submodule its literal leading segments reach inside
 /// ([`gitlinks`]), so a pattern that could match anywhere doesn't count every submodule's pin.
 pub fn list_derived(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, Some(gitlinks::reaches_literally))
+    list(base_dir, pattern, Some(gitlinks::reaches_literally), false)
 }
 
-/// `reaches` says which submodules the pattern counts by their pins: `None` for none.
+/// `reaches` says which submodules the pattern counts by their pins: `None` for none. `case`
+/// refuses a pattern that matches nothing but matches a file in another case.
 fn list(
     base_dir: &Path,
     pattern: &str,
     reaches: Option<gitlinks::Reaches>,
+    case: bool,
 ) -> Result<Vec<PathBuf>> {
     let globs = globs(pattern)?;
-    let mut files = match tracked_files(base_dir, pattern, &globs)? {
+    let in_git;
+    let mut files = match tracked_files(base_dir, pattern, &globs, false)? {
         Some(mut files) => {
+            in_git = true;
             if let Some(reaches) = reaches {
                 files.extend(gitlinks::reached(base_dir, &globs, reaches)?);
             }
             files
         }
         None => {
+            in_git = false;
             gitlinks::refuse_outside_git(base_dir)?;
-            files_on_disk(base_dir, pattern, &globs)?
+            files_on_disk(base_dir, pattern, &globs, false)?
         }
     };
     files.sort();
     files.dedup();
     check_matched(pattern, &files)?;
+    if case && files.is_empty() {
+        let mut spellings = if in_git {
+            tracked_files(base_dir, pattern, &globs, true)?.unwrap_or_default()
+        } else {
+            files_on_disk(base_dir, pattern, &globs, true)?
+        };
+        spellings.sort();
+        case::refuse(
+            pattern,
+            &spellings.iter().map(|p| slash(p)).collect::<Vec<_>>(),
+        )?;
+    }
     Ok(files)
 }
 
@@ -183,15 +204,18 @@ fn git_glob(glob: &str) -> String {
     out
 }
 
-/// `git ls-files` with glob magic, or `None` when `base_dir` isn't in a git repository.
+/// `git ls-files` with glob magic (and `icase`, ignoring case), or `None` when `base_dir` isn't
+/// in a git repository.
 fn tracked_files(
     base_dir: &Path,
     pattern: &str,
     globs: &[String; 2],
+    icase: bool,
 ) -> Result<Option<Vec<PathBuf>>> {
+    let magic = if icase { "glob,icase" } else { "glob" };
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-z", "--"])
-        .args(globs.iter().map(|glob| format!(":(glob){}", git_glob(glob))))
+        .args(globs.iter().map(|glob| format!(":({magic}){}", git_glob(glob))))
         // Untranslated, so "not a git repository" can be recognised.
         .env("LC_ALL", "C")
         .output()

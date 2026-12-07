@@ -47,6 +47,7 @@ impl WorkflowOrchestrator {
         {
             crate::skip_flow::warn_no_inputs_needs(&config, provider);
         }
+        crate::config::warn_case_collisions(&config, project_root);
 
         // 5. Spawn plugins
         let plugin_ids = self.spawn_plugins(&providers).await?;

@@ -3,7 +3,7 @@
 
 use super::{invalid_glob, slash};
 use anyhow::{Context, Result, bail};
-use globset::{GlobBuilder, GlobSetBuilder};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use std::path::{Path, PathBuf};
 
 /// Every file under the directory `dir` (relative to `base_dir`; empty for the root), relative
@@ -54,23 +54,14 @@ pub fn files_under(base_dir: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// The same globs, applied to the files on disk.
+/// The same globs, applied to the files on disk; `icase` ignores case.
 pub(super) fn files_on_disk(
     base_dir: &Path,
     pattern: &str,
     globs: &[String; 2],
+    icase: bool,
 ) -> Result<Vec<PathBuf>> {
-    let mut set = GlobSetBuilder::new();
-    for glob in globs {
-        set.add(
-            GlobBuilder::new(glob)
-                .literal_separator(true)
-                .backslash_escape(true)
-                .build()
-                .with_context(|| invalid_glob(pattern))?,
-        );
-    }
-    let set = set.build().with_context(|| invalid_glob(pattern))?;
+    let set = matcher(pattern, globs, icase)?;
     let mut files = Vec::new();
     for entry in walkdir::WalkDir::new(base_dir)
         .into_iter()
@@ -91,4 +82,21 @@ pub(super) fn files_on_disk(
         }
     }
     Ok(files)
+}
+
+/// `pattern`'s globs as one matcher over `/`-separated paths, as `git ls-files` reads them;
+/// `icase` ignores case.
+pub(super) fn matcher(pattern: &str, globs: &[String; 2], icase: bool) -> Result<GlobSet> {
+    let mut set = GlobSetBuilder::new();
+    for glob in globs {
+        set.add(
+            GlobBuilder::new(glob)
+                .literal_separator(true)
+                .backslash_escape(true)
+                .case_insensitive(icase)
+                .build()
+                .with_context(|| invalid_glob(pattern))?,
+        );
+    }
+    set.build().with_context(|| invalid_glob(pattern))
 }

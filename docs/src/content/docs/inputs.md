@@ -342,6 +342,12 @@ workflows:
 
 An entry must be a glob: an empty one, an input group (`@name`) or a Windows path (`docs\guide`) is an error.
 
+Globs are case-sensitive on every runner, as git is, so every runner hashes the same files. Windows and macOS open
+`README.MD` when git has `README.md`, so an input spelled in another case would match nothing while the build reads the
+file, and the job would skip when the file changes. A glob that matches no files, but matches some in another case, is
+an error that names git's spelling, when the config loads and when the job hashes. `cigen generate` warns about files
+that differ only in case where an input matches one: a Windows or macOS checkout keeps only one of them.
+
 ## See a job's hash
 
 `cigen hash --job <id>` prints the hash CI computes for a job. See [CLI](/docs/cli/#cigen-hash).

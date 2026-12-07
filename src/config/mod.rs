@@ -19,6 +19,7 @@ mod workflow_runner;
 
 pub use code::ErrorCode;
 pub use error::{ConfigError, ConfigErrors};
+pub use input_matches::warn_case_collisions;
 
 use crate::schema::CigenConfig;
 use std::path::{Path, PathBuf};
