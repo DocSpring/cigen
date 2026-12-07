@@ -13,11 +13,19 @@
 //! `make`, a task runner, an action cigen doesn't know) keeps every family, and
 //! [`not_narrowed`] says so.
 
-use super::families::{FAMILIES, Family, family, of_command};
+use super::families::{FAMILIES, Family, family};
 use crate::schema::{CigenConfig, Job, Step};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod commands;
+mod known;
+mod lists;
+mod managers;
+mod scripts;
 pub mod texts;
+mod trust;
+
+use known::{SETUP_ACTIONS, unknown};
 
 /// Whether a job hashes one family's files, and why.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -39,136 +47,29 @@ pub struct Narrowing {
 impl Narrowing {
     /// Whether the job hashes `path`, one of the pins and lockfiles in the project root.
     pub fn hashes(&self, path: &str) -> bool {
-        match super::families::of_file(path) {
-            Some(family) => (self.choices.iter()).any(|c| c.family == family.name && c.included),
-            None => true,
-        }
+        super::families::of_file(path).is_none_or(|family| self.includes(family.name))
+    }
+
+    /// Whether the job hashes the files of `family`. A job that chose nothing hashes every
+    /// family's.
+    pub fn includes(&self, family: &str) -> bool {
+        self.choices.is_empty() || (self.choices.iter()).any(|c| c.family == family && c.included)
     }
 }
-
-/// Programs that start no other tool: the shell's own commands, the usual file and text tools,
-/// downloads, git, and the system's package managers.
-const STARTS_NOTHING: &[&str] = &[
-    ":",
-    "[",
-    "[[",
-    "apt",
-    "apt-get",
-    "basename",
-    "brew",
-    "cat",
-    "cd",
-    "chmod",
-    "chown",
-    "cmp",
-    "cp",
-    "curl",
-    "cut",
-    "date",
-    "df",
-    "diff",
-    "dirname",
-    "dpkg",
-    "du",
-    "echo",
-    "egrep",
-    "exit",
-    "export",
-    "false",
-    "fgrep",
-    "gh",
-    "git",
-    "grep",
-    "gunzip",
-    "gzip",
-    "head",
-    "id",
-    "jq",
-    "ln",
-    "ls",
-    "md5sum",
-    "mkdir",
-    "mktemp",
-    "mv",
-    "nproc",
-    "popd",
-    "printenv",
-    "printf",
-    "pushd",
-    "pwd",
-    "read",
-    "return",
-    "rm",
-    "rmdir",
-    "sed",
-    "set",
-    "sha256sum",
-    "shasum",
-    "sleep",
-    "sort",
-    "tail",
-    "tar",
-    "tee",
-    "test",
-    "touch",
-    "tr",
-    "true",
-    "uname",
-    "uniq",
-    "unset",
-    "unzip",
-    "wait",
-    "wc",
-    "wget",
-    "which",
-    "whoami",
-    "yq",
-    "zip",
-];
-
-/// Actions that run nothing of the project's: the checkout, caches, artifacts.
-const NEUTRAL_ACTIONS: &[&str] = &[
-    "actions/cache",
-    "actions/checkout",
-    "actions/download-artifact",
-    "actions/upload-artifact",
-];
-
-/// Actions that set a toolchain up, by the family they belong to.
-const SETUP_ACTIONS: &[(&str, &str)] = &[
-    ("actions/setup-go", "go"),
-    ("actions/setup-java", "java"),
-    ("actions/setup-node", "node"),
-    ("oven-sh/setup-bun", "node"),
-    ("pnpm/action-setup", "node"),
-    ("actions/setup-python", "python"),
-    ("astral-sh/setup-uv", "python"),
-    ("ruby/setup-ruby", "ruby"),
-    ("actions-rust-lang/setup-rust-toolchain", "rust"),
-    ("dtolnay/rust-toolchain", "rust"),
-    ("Swatinem/rust-cache", "rust"),
-    ("hashicorp/setup-terraform", "terraform"),
-];
-
-/// CircleCI's own steps, which run nothing of the project's.
-const NEUTRAL_STEPS: &[&str] = &[
-    "add_ssh_keys",
-    "attach_workspace",
-    "checkout",
-    "persist_to_workspace",
-    "setup_remote_docker",
-    "store_artifacts",
-    "store_test_results",
-];
 
 /// What a job's steps hold, for [`choose`].
 pub struct Seen<'a> {
     /// The steps of the job and of the commands it uses.
     pub steps: Vec<&'a Step>,
     /// The program each command of their scripts runs (`strict_programs`).
-    pub programs: &'a BTreeSet<String>,
+    pub programs: &'a BTreeSet<Vec<String>>,
     /// A script the strict grammar doesn't read.
     pub unread: bool,
+    /// A step changes directory (`cd`, `working-directory`), so a package script it runs may
+    /// be another `package.json`'s.
+    pub moves: bool,
+    /// The project root.
+    pub root: &'a std::path::Path,
     /// Every text to look for a family's command in: the steps' strings, the scripts and local
     /// actions they name, and `package.json` scripts (see [`scan`]).
     pub texts: Vec<(String, String)>,
@@ -179,10 +80,10 @@ pub fn choose(config: &CigenConfig, job: &Job, seen: &Seen) -> Narrowing {
     let stated = job.narrow_inputs == Some(true)
         || (job.narrow_inputs.is_none() && !job.toolchains.is_empty());
     let by_default = config.narrow_inputs && job.narrow_inputs.is_none() && !stated;
-    let kept = if by_default {
-        unknown(config, seen)
-    } else {
-        None
+    let (kept, trusted) = match by_default.then(|| unknown(config, job, seen)) {
+        Some(Err(why)) => (Some(why), Vec::new()),
+        Some(Ok(trusted)) => (None, trusted),
+        None => (None, Vec::new()),
     };
     let narrowed = stated || (by_default && kept.is_none());
     let mut used: BTreeMap<&str, String> = BTreeMap::new();
@@ -202,6 +103,18 @@ pub fn choose(config: &CigenConfig, job: &Job, seen: &Seen) -> Narrowing {
         for (family, found) in scan(&seen.texts) {
             used.entry(family).or_insert(found);
         }
+    }
+    // Under the default, a build or test command runs project code cigen trusts to start no
+    // other toolchain's tool: say so where the user reads why.
+    for (family, command) in trusted {
+        let trust = format!("`{command}` is trusted to start only {family} tools");
+        used.entry(family)
+            .and_modify(|reason| {
+                if !reason.contains("trusted") {
+                    *reason = format!("{reason}; {trust}");
+                }
+            })
+            .or_insert(trust);
     }
     let every = match (&kept, job.narrow_inputs) {
         (Some(why), _) => {
@@ -239,39 +152,6 @@ pub fn choose(config: &CigenConfig, job: &Job, seen: &Seen) -> Narrowing {
     }
 }
 
-/// What the job runs that cigen doesn't know, if anything: the top-level default leaves such a
-/// job alone.
-fn unknown(config: &CigenConfig, seen: &Seen) -> Option<String> {
-    if seen.unread {
-        return Some("a script cigen can't read".to_string());
-    }
-    let task = |program: &str| of_command(program).is_some_and(|f| f.tasks.contains(&program));
-    if let Some(program) = (seen.programs.iter()).find(|program| {
-        task(program)
-            || (of_command(program).is_none() && !STARTS_NOTHING.contains(&program.as_str()))
-    }) {
-        return Some(format!("it runs `{program}`, which may start any tool"));
-    }
-    seen.steps.iter().find_map(|step| match step {
-        Step::Uses(uses) => {
-            let name = uses.uses.split('@').next().unwrap_or(&uses.uses);
-            let known = NEUTRAL_ACTIONS.contains(&name)
-                || SETUP_ACTIONS.iter().any(|(action, _)| *action == name);
-            (!known).then(|| format!("it uses `{name}`, an action that may start any tool"))
-        }
-        Step::Custom(value) => {
-            let name = match value {
-                serde_yaml::Value::String(name) => Some(name.as_str()),
-                serde_yaml::Value::Mapping(map) => map.keys().next().and_then(|key| key.as_str()),
-                _ => None,
-            }?;
-            let known = NEUTRAL_STEPS.contains(&name) || config.commands.contains_key(name);
-            (!known).then(|| format!("it has a `{name}` step, which cigen doesn't read"))
-        }
-        _ => None,
-    })
-}
-
 /// Each family a command or setup action of which stands in `texts` (each with where it's
 /// from), and where. Plain matching on word boundaries, not a parse: `yarn` counts wherever it
 /// stands (behind `sudo`, in a comment, in `setup-node`'s name), since a family too many only
@@ -307,6 +187,17 @@ pub(super) fn holds_word(text: &str, word: &str) -> bool {
     })
 }
 
+/// Whether a step changes directory: a `cd` or `pushd` among `programs`, or a working
+/// directory on a step.
+pub fn moves(steps: &[&Step], programs: &BTreeSet<Vec<String>>) -> bool {
+    let cd = (programs.iter()).any(|command| matches!(command[0].as_str(), "cd" | "pushd"));
+    cd || steps.iter().any(|step| {
+        serde_json::to_string(step).is_ok_and(|text| {
+            text.contains("\"working-directory\"") || text.contains("\"working_directory\"")
+        })
+    })
+}
+
 /// The family names a job's `toolchains` may hold.
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|family: &Family| family.name).collect()
@@ -322,12 +213,13 @@ pub fn not_narrowed(config: &CigenConfig, project_root: &std::path::Path) -> Vec
         return Vec::new();
     }
     let kept: Vec<String> = (config.jobs.keys())
-        .filter_map(|id| {
-            let why = super::derive(config, id, project_root)
-                .ok()?
-                .narrowing
-                .kept?;
-            Some(format!("`{id}` ({why})"))
+        .filter_map(|id| match super::derive(config, id, project_root) {
+            Ok(derived) => Some(format!("`{id}` ({})", derived.narrowing.kept?)),
+            // A matrix job whose module needs an entry's value is read one entry at a time.
+            Err(_) if config.jobs[id].matrix.is_some() => Some(format!(
+                "`{id}` (a matrix job cigen reads one entry at a time: `cigen explain {id} --matrix '<entry>'` says)"
+            )),
+            Err(error) => Some(format!("`{id}` (cigen couldn't read its inputs: {error})")),
         })
         .collect();
     if kept.is_empty() {

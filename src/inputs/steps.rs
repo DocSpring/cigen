@@ -55,7 +55,7 @@ pub(super) struct Walk<'a> {
     /// or a description.
     pub unplaced: BTreeSet<String>,
     /// The program each command of the scripts runs (`strict_programs`).
-    pub programs: BTreeSet<String>,
+    pub programs: BTreeSet<Vec<String>>,
     /// A script the strict grammar doesn't read: its programs aren't all in `programs`.
     pub unread: bool,
 }

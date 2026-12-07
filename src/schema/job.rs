@@ -48,7 +48,11 @@ pub struct Job {
     /// Toolchains the job uses that no module or step of it names (a Rake task that runs
     /// `yarn`): the job hashes their lockfiles and pins, and only those of its toolchains, as
     /// with `narrow_inputs: true`. Each one of go, java, node, php, python, ruby, rust, terraform.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "listed_toolchains"
+    )]
     pub toolchains: Vec<String>,
 
     /// Service containers, by name from the top-level `services`
@@ -238,6 +242,20 @@ impl MatrixScalar {
 impl From<&str> for MatrixScalar {
     fn from(value: &str) -> Self {
         Self::Text(value.to_string())
+    }
+}
+
+/// A `toolchains` list, which must name at least one: an empty one (`[]`, or the key alone)
+/// would read as a statement and narrow nothing.
+fn listed_toolchains<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    let listed: Option<Vec<String>> = serde::Deserialize::deserialize(deserializer)?;
+    match listed {
+        Some(names) if !names.is_empty() => Ok(names),
+        _ => Err(serde::de::Error::custom(
+            "`toolchains` is empty: list the toolchains the job uses (`toolchains: [ruby, node]`), or remove the key",
+        )),
     }
 }
 

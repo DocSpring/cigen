@@ -30,7 +30,7 @@ pub const FAMILIES: &[Family] = &[
         name: "java",
         files: &[".java-version"],
         commands: &["java", "javac"],
-        tasks: &["gradle", "mvn"],
+        tasks: &["gradle", "gradlew", "mvn", "mvnw"],
     },
     Family {
         name: "node",
@@ -58,7 +58,8 @@ pub const FAMILIES: &[Family] = &[
         name: "python",
         files: &[".python-version", "Pipfile.lock", "poetry.lock", "uv.lock"],
         commands: &[
-            "pip", "pip3", "pipenv", "poetry", "pytest", "python", "python3", "uv", "uvx",
+            "pip", "pip3", "pipenv", "poetry", "pytest", "python", "python2", "python3", "uv",
+            "uvx",
         ],
         tasks: &["tox", "nox"],
     },

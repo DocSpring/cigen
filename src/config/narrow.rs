@@ -11,10 +11,21 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
         for (index, name) in job.toolchains.iter().enumerate() {
+            let repeated = job.toolchains[..index].contains(name);
+            let index = index.to_string();
+            if repeated {
+                errors.push(
+                    ConfigError::new(
+                        ErrorCode::InvalidValue,
+                        format!("job `{id}` lists the toolchain `{name}` twice"),
+                    )
+                    .at(&["workflows", workflow, "jobs", id, "toolchains", &index])
+                    .suggest("Remove one of them."),
+                );
+            }
             if names().contains(&name.as_str()) {
                 continue;
             }
-            let index = index.to_string();
             errors.push(
                 ConfigError::new(
                     ErrorCode::InvalidValue,

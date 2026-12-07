@@ -56,7 +56,7 @@ pub(in crate::inputs) fn strict_programs(
     text: &str,
     windows: bool,
     rules: &Rules,
-) -> Option<BTreeSet<String>> {
+) -> Option<BTreeSet<Vec<String>>> {
     read(text, windows, rules)
         .ok()
         .map(|(_, programs)| programs)
@@ -117,7 +117,7 @@ fn read(
     text: &str,
     windows: bool,
     rules: &Rules,
-) -> Result<(Vec<Move>, BTreeSet<String>), Refusal> {
+) -> Result<(Vec<Move>, BTreeSet<Vec<String>>), Refusal> {
     let tokens = lex::tokens(text, windows)?;
     if windows {
         single_plain_command(&tokens)?;
@@ -197,7 +197,7 @@ struct Parser<'a> {
     /// every program after it.
     exported: Vec<String>,
     /// The program each command runs (`writers::record_writes`), for [`strict_programs`].
-    programs: BTreeSet<String>,
+    programs: BTreeSet<Vec<String>>,
 }
 
 impl Parser<'_> {

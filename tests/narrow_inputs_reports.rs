@@ -40,14 +40,14 @@ fn generate_names_each_job_the_top_level_default_leaves_alone() {
     let repo = repo("narrow_inputs: true\n", "", "bin/rails test");
     let (_, warnings) = cigen(&repo, &["generate", "--config", ".cigen"]);
     assert!(
-        warnings.contains("`test` (it runs `bin/rails`, which may start any tool)"),
+        warnings.contains("`test` (it runs `bin/rails test`, which may start any tool)"),
         "{warnings}"
     );
     assert!(warnings.contains("`toolchains: [ruby]`"), "{warnings}");
     // A job that says so itself, or one cigen knows every command of, isn't named.
     for (job, command) in [
         ("toolchains: [ruby]\n", "bin/rails test"),
-        ("", "yarn test"),
+        ("", "yarn install"),
     ] {
         let repo = self::repo("narrow_inputs: true\n", job, command);
         let (_, warnings) = cigen(&repo, &["generate", "--config", ".cigen"]);
@@ -60,10 +60,10 @@ fn explain_says_for_each_toolchain_whether_it_is_hashed_and_why() {
     let repo = repo("", "toolchains: [ruby]\n", "bin/rails test && yarn build");
     let (explained, _) = cigen(&repo, &["explain", "test", "--config", ".cigen"]);
     for line in [
-        "Toolchains (whose lockfiles and pins the job hashes):",
-        "  ruby: hashed, the job's `toolchains`",
-        "  node: hashed, `yarn` in a step",
-        "  rust: not hashed, narrowed away: no module, `toolchains` entry or command of the job names it",
+        "Toolchains (root lockfiles and pins added to the hash; a file `inputs` or a step names is hashed anyway):",
+        "  ruby: added, the job's `toolchains`",
+        "  node: added, `yarn` in a step",
+        "  rust: not added, narrowed away: no module, `toolchains` entry or command of the job names it",
     ] {
         assert!(explained.contains(line), "{line}\n{explained}");
     }

@@ -154,7 +154,7 @@ pub(crate) fn render_workflow_file(
     // The core puts cigen's header in front (`cigen::generated::stamp`).
     let rendered = serde_yaml::to_string(&workflow_map)
         .with_context(|| format!("Failed to serialize workflow {workflow_name}"))?;
-    Ok(rendered)
+    Ok(crate::pin_comments::annotate(&rendered))
 }
 
 pub(crate) fn default_on_value() -> Value {

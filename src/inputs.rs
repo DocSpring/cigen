@@ -142,15 +142,6 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.floating.extend(images::pins(config, job_id, job));
     derived.floating.sort();
     derived.floating.dedup();
-    derived
-        .patterns
-        .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
-    if let Some(manager) = package_manager(project_root)? {
-        derived
-            .config
-            .push(("package.json:packageManager".to_string(), manager));
-    }
-    derived.config.sort();
 
     let submodules: Vec<String> = crate::pathspec::submodule_pins(project_root)?
         .into_keys()
@@ -185,11 +176,26 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     );
     let seen = narrow::Seen {
         texts: narrow::texts::gather(&steps, &files, project_root)?,
+        moves: narrow::moves(&steps, &walk.programs),
         steps,
         programs: &walk.programs,
         unread: walk.unread,
+        root: project_root,
     };
     derived.narrowing = narrow::choose(config, job, &seen);
+    // Every `package.json` and the package manager's pin are node's: a job narrowed away from
+    // node runs no package script.
+    if derived.narrowing.includes("node") {
+        derived
+            .patterns
+            .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
+        if let Some(manager) = package_manager(project_root)? {
+            derived
+                .config
+                .push(("package.json:packageManager".to_string(), manager));
+        }
+    }
+    derived.config.sort();
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         if derived.narrowing.hashes(pin) && project_root.join(pin).is_file() {
             files.insert((*pin).to_string());

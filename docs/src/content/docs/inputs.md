@@ -238,7 +238,8 @@ file an inline `python -c` or `awk` program opens), list it.
   script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`, `X=$W/x.js`); a directory there
   (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A step that sets `$GITHUB_WORKSPACE`, `$RUNNER_TEMP` or GitHub's output
   files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT` and its kin (quoted or not), a
-  device (`/dev/null`), or a log or report in the project (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`,
+  device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log or report in the project
+  (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`,
   `.sarif`, `.lcov`), outside `.git`, `.cargo`, `.bundle`, `.config` and `.husky`, and not `CMakeLists.txt` or a pip
   requirements file. After any other write (a script, a `Makefile`, any config file, a file in `$RUNNER_TEMP`, `/tmp`
   or the home directory, a target cigen can't see), only a command that runs nothing or a filter may follow, and no
@@ -249,7 +250,10 @@ file an inline `python -c` or `awk` program opens), list it.
   it, and it can write a file), and one that names `.git` or another of those directories is refused outright. These
   rules read the program a command runs, whatever its spelling: by its path (`/bin/cp`), behind `env`, `sudo`, `nice`,
   `timeout`, `nohup`, `stdbuf` and their kin (an option of theirs that cigen doesn't read is refused), or in the text a
-  shell runs with `-c` or a command substitution (`out=$(cp a b)`). `git config` and `git -c` may set only keys that run
+  shell runs with `-c` or a command substitution (`out=$(cp a b)`). That text is read word by word, not parsed, so
+  it misses a program spelled `\cp` or `c"p"`, behind a leading redirection, `xargs`, `builtin` or a function, or
+  behind a wrapper cigen doesn't list (`flock`, `taskset`, `script -c`), and it doesn't read a substitution in a `for`
+  list or a `case` word. `git config` and `git -c` may set only keys that run
   nothing (`user.name`, `user.email`, `safe.directory`, `core.autocrlf`, `core.longpaths` and a few more), never
   `core.hooksPath`, an alias or a pager, and before git's subcommand only `-c`, `--no-pager`, `-P`,
   `--no-optional-locks`, `--literal-pathspecs` and `--no-replace-objects` are read: `--git-dir`, `--work-tree`,
@@ -364,7 +368,10 @@ a job that only runs `cargo`. A job that states its toolchains hashes only their
 lockfile changes. **The statement is yours to get right:** cigen adds a toolchain whose command it finds in the job's
 steps, but it can't see what a program starts. A Rails job with `toolchains: [ruby]` whose step is
 `bin/rails assets:precompile` skips when `yarn.lock` changes, although the task runs `yarn`: write
-`toolchains: [ruby, node]` there.
+`toolchains: [ruby, node]` there. The top-level `narrow_inputs: true` narrows only jobs whose every command cigen knows,
+and it **trusts a toolchain's own build and test commands to start no other toolchain's tools**: a `cargo build` whose
+`build.rs` runs `yarn`, a `bundle exec rspec` whose specs compile assets with `yarn`, or a `pip install .` whose build
+backend runs `cargo` skips when that other lockfile changes. Set `narrow_inputs: false` or `toolchains` on such a job.
 
 ```yaml
 # cigen.yml
@@ -398,29 +405,64 @@ A job narrows when it has `narrow_inputs: true` or a `toolchains` list. It then 
   root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
   toolchain, never drop one.
 
-`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them, narrowed or not. So does
-every `package.json`. Narrowing changes only the root files listed under [derived inputs](#derived-inputs): a module
+`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them, narrowed or not. Every
+`package.json` and `package.json`'s `packageManager` belong to `node`: a job narrowed away from `node` doesn't hash
+them. Narrowing changes only the root files listed under [derived inputs](#derived-inputs): a module
 still hashes its own lockfile at its `path`, and what a job `needs` is hashed as before.
 
-The top-level `narrow_inputs: true` is a default for every job, and it is more careful, because nobody stated anything
-about any one job. It narrows a job only when every program its steps run is a toolchain's own command (`cargo`,
-`yarn`, `bundle install`) or one that starts nothing else (`echo`, `cp`, `git`, `curl`, `tar`). A job that runs
-anything else (a project script, `make`, `bin/rails`, `bundle exec rake`, `npx` or `bundle exec` of a project task, a
-local action, an action or CircleCI step cigen doesn't know, or a script the
-[strict grammar](#known-gaps) doesn't read) keeps every toolchain, and `cigen validate` and
-`cigen generate` warn once, naming those jobs (`narrow_inputs_left_a_job_alone`). State `toolchains` or
-`narrow_inputs: true` on such a job to narrow it, or `narrow_inputs: false` to keep every toolchain and take it out of
-the warning.
+The commands and actions that count for each toolchain:
 
-`narrow_inputs: false` with a `toolchains` list is an error, as is a toolchain cigen doesn't know. Turning either key
+| Toolchain   | Words                                                                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `go`        | `go`, `gofmt`, `actions/setup-go`                                                                                                                    |
+| `java`      | `java`, `javac`, `gradle`, `gradlew`, `mvn`, `mvnw`, `actions/setup-java`                                                                            |
+| `node`      | `node`, `npm`, `npx`, `pnpm`, `pnpx`, `yarn`, `bun`, `bunx`, `corepack`, `actions/setup-node`, `oven-sh/setup-bun`, `pnpm/action-setup`              |
+| `php`       | `php`, `composer`                                                                                                                                    |
+| `python`    | `python`, `python2`, `python3`, `pip`, `pip3`, `pipenv`, `poetry`, `uv`, `uvx`, `pytest`, `tox`, `nox`, `actions/setup-python`, `astral-sh/setup-uv` |
+| `ruby`      | `ruby`, `gem`, `bundle`, `bundler`, `rake`, `rails`, `rspec`, `rubocop`, `ruby/setup-ruby`                                                           |
+| `rust`      | `cargo`, `cargo-*`, `rustc`, `rustfmt`, `rustup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `actions-rust-lang/setup-rust-toolchain`          |
+| `terraform` | `terraform`, `tofu`, `hashicorp/setup-terraform`                                                                                                     |
+
+A tool run by its own name (`eslint .`, `tsc`, `jest`) matches none of these: list its toolchain. A script is
+followed one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package
+script's `pre` and `post` hooks are read with it.
+
+### The top-level default
+
+The top-level `narrow_inputs: true` is a default for every job, and it is more careful, because nobody stated anything
+about any one job. It narrows a job only when cigen knows every command the job runs:
+
+- a command that starts nothing else (`echo`, `cp`, `curl`, `tar`, `git fetch`), unless it reads the whole checkout
+  (`tar czf src.tgz .`, `grep -r`, `cp -r .`, `cat *.lock`);
+- a toolchain's command that runs no project code (`cargo fmt`, `bundle install`, `pip install ruff`, `go mod download`,
+  `corepack enable`, `terraform fmt`);
+- a toolchain's build, lint or test command, trusted to stay in its toolchain as the first paragraph says:
+  `cargo build`, `check`, `clippy`, `test`, `doc`, `bench`, `nextest` and `install`; `bundle exec` or bare `rspec` and
+  `rubocop`; `pytest`, `ruff`, `black`, `mypy`, `flake8`, `pip install .` or `-r`, `uv sync`, `poetry install`;
+  `go build`, `test`, `vet` and `install`; `eslint`, `prettier`, `stylelint`, `tsc`, `jest`, `vitest`, `bun test`;
+- a package install (`yarn install`, `npm ci`, `pnpm install`, the `node` module's own), when every `preinstall`,
+  `install`, `postinstall` and `prepare` script in the project's `package.json` files holds only such commands;
+- a script of the root `package.json` (`yarn lint`, `npm run build`, `npm test`), when it and its `pre` and `post`
+  hooks hold only such commands.
+
+A job that runs anything else keeps every toolchain: a project script, `make`, `bin/rails`, `bundle exec rake`, an
+interpreter on a file or module (`ruby x.rb`, `python -m tox`, `node x.js`), `cargo run`, `cargo xtask`, `go run`,
+`go generate`, `sed`, a package script after a `cd`, under a `working-directory`, with `--prefix` or `--filter`, or in
+a workspace, `npx` or `yarn` of a program that isn't listed above, a local action, an action or CircleCI step cigen
+doesn't know, or a script the [strict grammar](#known-gaps) doesn't read. `cigen validate` and `cigen generate` warn
+once, naming those jobs and why (`narrow_inputs_left_a_job_alone`). State `toolchains` or `narrow_inputs: true` on such
+a job to narrow it, or `narrow_inputs: false` to keep every toolchain and take it out of the warning.
+
+`narrow_inputs: false` with a `toolchains` list is an error, as is an empty list, a toolchain listed twice or one
+cigen doesn't know. Turning either key
 on or off changes the job's hash only through the files it adds or drops, so the job runs once.
 [`cigen explain <job>`](/docs/cli/#cigen-explain) lists each toolchain, whether the job hashes it, and why:
 
 ```text
-Toolchains (whose lockfiles and pins the job hashes):
-  node: hashed, the job's `toolchains`
-  ruby: hashed, `bundle` in a step
-  rust: not hashed, narrowed away: no module, `toolchains` entry or command of the job names it
+Toolchains (root lockfiles and pins added to the hash; a file `inputs` or a step names is hashed anyway):
+  node: added, the job's `toolchains`
+  ruby: added, `bundle` in a step
+  rust: not added, narrowed away: no module, `toolchains` entry or command of the job names it
 ```
 
 ## Unclaimed files

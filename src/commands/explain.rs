@@ -96,12 +96,12 @@ fn render(job: &JobHash) -> String {
     }
 
     if !derived.toolchains.is_empty() {
-        out.push_str("\nToolchains (whose lockfiles and pins the job hashes):\n");
+        out.push_str("\nToolchains (root lockfiles and pins added to the hash; a file `inputs` or a step names is hashed anyway):\n");
         for choice in &derived.toolchains {
             let hashed = if choice.included {
-                "hashed"
+                "added"
             } else {
-                "not hashed"
+                "not added"
             };
             out.push_str(&format!(
                 "  {}: {hashed}, {}\n",

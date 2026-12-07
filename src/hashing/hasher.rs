@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod action_pins;
 mod declared;
 mod needed;
 
@@ -143,9 +144,15 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             github_entry,
             pipeline: pipeline_values.clone(),
         };
-        let derived = super::floating::with_image_context(context, || {
+        let mut derived = super::floating::with_image_context(context, || {
             inputs::derive(config, job_id, base_dir)
         })?;
+        // On GitHub Actions, a tree that isn't `$GITHUB_SHA`'s makes the hash a value used once.
+        if let Some(problem) = crate::checkout_guard::problem(base_dir) {
+            derived
+                .floating
+                .push(super::floating::FloatingPin::unhashable(problem));
+        }
         super::derived_config::update(&mut hasher, &derived.config);
         for rel in &derived.files {
             let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;
@@ -190,6 +197,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 "the digest of the job's modules ({modules_digest})"
             ));
         }
+
+        // The actions cigen writes into the job's generated steps (`crate::actions`).
+        action_pins::update(&mut hasher, config, &derived.config, &mut also_hashed);
 
         // What each floating pin resolves to now: a new release changes the hash.
         let mut node_releases = std::collections::BTreeMap::new();

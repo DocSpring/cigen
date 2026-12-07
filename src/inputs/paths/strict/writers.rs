@@ -96,7 +96,7 @@ impl Parser<'_> {
         // A function named like a writer (`install() { … }`) runs its body, read already.
         let function = program == name && self.functions.iter().any(|(f, ..)| f == name);
         if !function {
-            self.programs.extend(unwrap::programs(name, rest));
+            self.programs.extend(unwrap::commands(name, rest));
             self.record_writer(program, given, at)?;
         }
         self.record_written(Some(program), given, redirects);
@@ -161,7 +161,7 @@ impl Parser<'_> {
                 continue;
             };
             unseen |= programs::shell_text(&first.text, rest).is_some();
-            self.programs.extend(unwrap::programs(&first.text, rest));
+            self.programs.extend(unwrap::commands(&first.text, rest));
             let (program, given) = unwrap::unwrapped(&first.text, rest)
                 .ok_or(("a wrapper's option cigen doesn't read", at))?;
             self.record_writer(program, given, at)?;
@@ -184,9 +184,19 @@ impl Parser<'_> {
 /// (`2>&1`) or a device (`2>/dev/null`).
 fn redirects_to_a_file(script: &str) -> bool {
     script.match_indices('>').any(|(at, _)| {
-        let target = script[at + 1..].trim_start_matches(['>', '|', ' ', '\t', '"', '\'']);
-        !target.starts_with('&')
-            && !target.starts_with("/dev/")
+        let target = script[at + 1..].trim_start_matches(['>', '|', ' ', '\t']);
+        // `>&2` and `>&-` name a descriptor; `>& file` writes the file.
+        let target = match target.strip_prefix('&') {
+            Some(rest) if rest.starts_with(|c: char| c.is_ascii_digit() || c == '-') => {
+                return false;
+            }
+            Some(rest) => rest.trim_start_matches([' ', '\t']),
+            None => target,
+        };
+        let end = target
+            .find([' ', '\t', '\n', ';', '&', '|', ')'])
+            .unwrap_or(target.len());
+        !super::targets::device(target[..end].trim_matches(['"', '\'']))
             && !script[at + 1..].starts_with('>')
     })
 }
@@ -310,5 +320,5 @@ fn outputs<'a>(args: &'a [Word], long: &'a str, short: char) -> impl Iterator<It
 /// An output that writes no file: stdout (`-`) or a device.
 fn harmless_output(target: &str) -> bool {
     let target = target.trim_matches(['"', '\'']);
-    target == "-" || (target.starts_with("/dev/") && !target.contains(".."))
+    target == "-" || super::targets::device(target)
 }

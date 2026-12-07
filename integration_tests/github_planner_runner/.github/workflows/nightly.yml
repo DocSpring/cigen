@@ -19,7 +19,7 @@ jobs:
       hash_audit: ${{ steps.hashes.outputs.hash_audit }}
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -37,7 +37,7 @@ jobs:
       id: lookup_audit
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/audit
         key: cigen/1/0/audit/${{ steps.hashes.outputs.hash_audit }}
@@ -63,7 +63,7 @@ jobs:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -195,7 +195,7 @@ jobs:
     - name: Save audit
       if: env.ACT != 'true' && needs.audit.result == 'success' && needs.audit.outputs.cigen_passed == 'true' && needs.audit.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/audit
         key: cigen/1/0/audit/${{ needs.audit.outputs.cigen_hash }}

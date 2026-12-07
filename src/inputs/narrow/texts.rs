@@ -91,10 +91,20 @@ fn package_scripts(texts: &[(String, String)], root: &Path) -> Vec<(String, Stri
         }
     }
     while let Some(text) = pending.pop() {
-        for (name, command) in &scripts {
-            if !run.contains_key(name.as_str()) && holds_word(text, name) {
-                run.insert(name, command);
-                pending.push(command);
+        let named: Vec<&String> = (scripts.keys())
+            .filter(|name| holds_word(text, name))
+            .collect();
+        // npm runs `prebuild` and `postbuild` around `build`.
+        let hooks = named.iter().flat_map(|name| {
+            [format!("pre{name}"), format!("post{name}")]
+                .into_iter()
+                .filter_map(|hook| scripts.get_key_value(&hook))
+                .map(|(hook, _)| hook)
+        });
+        for name in named.iter().copied().chain(hooks) {
+            if !run.contains_key(name.as_str()) {
+                run.insert(name, &scripts[name]);
+                pending.push(&scripts[name]);
             }
         }
     }

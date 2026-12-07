@@ -21,6 +21,15 @@ fn a_filter_that_writes_a_file() {
     reruns("printf 'sh tools/%s\\n' check.sh > gen.txt\nsort --output=gen.sh gen.txt\nsh gen.sh");
 }
 
+/// `>& file` writes the file (only `>&2` and its kin name a descriptor), and `/dev/shm` holds
+/// files, unlike `/dev/null`.
+#[test]
+fn a_redirection_that_looks_like_a_descriptor_or_a_device() {
+    reruns("out=$(printf 'sh tools/%s\\n' check.sh >& gen.sh)\nsh gen.sh");
+    #[cfg(target_os = "linux")]
+    reruns("printf 'sh tools/%s\\n' check.sh > /dev/shm/cigen-gen.sh\nsh /dev/shm/cigen-gen.sh");
+}
+
 /// A writer or git named by its path, or run by a wrapper.
 #[test]
 fn a_writer_behind_a_path_or_a_wrapper() {

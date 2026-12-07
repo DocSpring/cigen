@@ -25,7 +25,7 @@ mod versions;
 
 pub use expand::{JobModules, expand_jobs, for_job};
 pub use problem::Problem;
-pub use service::{Credentials, Service, add_to_job};
+pub use service::{Credentials, Service, add_to_job, service_id};
 
 use crate::schema::{ModuleUse, Step};
 use anyhow::{Context as _, Result, bail};

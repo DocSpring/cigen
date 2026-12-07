@@ -68,10 +68,8 @@ fn skip_key(repo: &FixtureRepo, job: &str, matrix: Option<&str>) -> String {
         .env("PATH", path)
         .env("GITHUB_OUTPUT", output.path())
         .env("CIGEN_IMAGE_DIGESTS", support::image_digests_url());
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("GIT_") {
-            command.env_remove(name);
-        }
+    for name in support::inherited_to_drop(&["GITHUB_OUTPUT"]) {
+        command.env_remove(name);
     }
     if let Some(matrix) = matrix {
         assert_eq!(
