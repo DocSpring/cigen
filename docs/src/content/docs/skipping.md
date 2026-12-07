@@ -53,7 +53,7 @@ The generated steps look like this (trimmed):
   shell: bash
 - name: Restore skip cache
   id: job_skip_cache
-  uses: actions/cache/restore@v4
+  uses: actions/cache/restore@<commit> # v6.1.0
   with:
     path: .cigen/skip-cache/test
     key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
@@ -100,8 +100,8 @@ GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow
 512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes
 against that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow.
 At 90% of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is
-caught before it breaks. A simple job with skipping takes about 2,400 bytes, so a workflow warns at about 190 such jobs
-and fails at about 210.
+caught before it breaks. A simple job with skipping takes about 2,660 bytes (its actions are pinned to commits,
+unreleased, on main), so a workflow warns at about 174 such jobs and fails at 193.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds it:
 
@@ -698,9 +698,9 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
 - `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags).
 - Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
   and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
-  job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. Nor are the actions
-  cigen's own steps and its modules' steps use (`actions/checkout@v4`, `actions/cache@v4`, `actions/setup-node@v4`):
-  they're named by tags that move, and only their names are in the hash.
+  job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
+  own steps and its modules' steps use are [pinned to commits](#the-actions-cigen-writes) (unreleased, on main), so
+  they need no lookup.
 - `cigen explain` shows the commit each ref resolved to, under the inputs it hashed.
 - [`cigen replay`](/docs/replay/) can't know where a ref pointed in the past: by default a job with one runs on every
   commit, and `--assume-fixed-images` treats refs as never changing.
@@ -708,6 +708,31 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   that stands in for every server. Tests use it. It's honoured in real runs too, as is `CIGEN_ACTION_REFS` (the plan's
   hand-off): a workflow `env:` that sets either freezes the commit of every action it names, and those jobs keep
   skipping when their refs move. Don't set them outside tests.
+
+## The actions cigen writes
+
+> This section is new (unreleased, on main).
+
+Every action cigen writes into a generated workflow (the checkout, the skip cache's restore and save, the `cigen-bin`
+download, and the modules' `setup-node`, `pnpm/action-setup`, `setup-ruby`, `rust-cache`, `kache-action` and
+`actions/cache` steps) is pinned to a full commit SHA, with its release tag in a comment:
+
+```yaml
+# generated: .github/workflows/ci.yml
+- uses: actions/checkout@<commit> # v7.0.1
+```
+
+A `uses:` you write in your own steps stays as you wrote it. Each cigen release carries the pins it was tested with,
+so upgrading cigen updates them. A job's hash covers the pins its generated steps use (the checkout, and its modules'
+actions). Every hash covers cigen's version too, so upgrading to a release reruns every job once, whichever pins it
+moved. Between two builds of the same version (cigen built from source), a moved pin reruns only the jobs that use
+it. The skip cache and the
+`cigen-bin` download aren't in it: they decide whether the job's steps run, never what they do.
+
+The pinned releases (checkout v7, cache v6, download-artifact v8, setup-node v7) run on Node.js 24, so they need
+GitHub Actions runner 2.327.1 or newer. GitHub's hosted runners have it; a self-hosted runner older than that can't
+run cigen's generated workflows. `download-artifact` v8 fails a download whose digest doesn't match, and v4 and later
+artifacts can't be overwritten, which the `cigen-bin` artifact never is.
 
 ## Scheduled runs
 

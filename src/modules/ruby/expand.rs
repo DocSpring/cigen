@@ -30,7 +30,7 @@ use serde_yaml::Value;
 use std::collections::BTreeMap;
 
 /// `ruby/setup-ruby` v1.348.0.
-pub const SETUP_RUBY: &str = "ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7";
+pub const SETUP_RUBY: &str = crate::actions::SETUP_RUBY;
 
 /// Prints the Ruby that runs, as the cache key names it.
 const RUBY_ID: &str =

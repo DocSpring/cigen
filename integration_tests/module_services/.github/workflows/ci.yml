@@ -22,7 +22,7 @@ jobs:
         options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -46,7 +46,7 @@ jobs:
         CIGEN_MATRIX: '{"postgres":"16"}'
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/migrate-16
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-migrate-16-${{ steps.compute_hash.outputs.job_hash }}
@@ -79,7 +79,7 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/migrate-16
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-migrate-16-${{ steps.compute_hash.outputs.job_hash }}
@@ -98,7 +98,7 @@ jobs:
         options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -122,7 +122,7 @@ jobs:
         CIGEN_MATRIX: '{"postgres":"17"}'
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/migrate-17
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-migrate-17-${{ steps.compute_hash.outputs.job_hash }}
@@ -155,7 +155,7 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/migrate-17
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-migrate-17-${{ steps.compute_hash.outputs.job_hash }}
@@ -175,7 +175,7 @@ jobs:
         options: --health-cmd "mysqladmin ping -h 127.0.0.1 -P 3306 --silent" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -196,7 +196,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/mysql
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-mysql-${{ steps.compute_hash.outputs.job_hash }}
@@ -227,7 +227,7 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/mysql
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-mysql-${{ steps.compute_hash.outputs.job_hash }}
@@ -251,7 +251,7 @@ jobs:
         options: --health-cmd "redis-cli -h 127.0.0.1 -p 6379 ping" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -272,7 +272,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/test
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
@@ -310,7 +310,7 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/test
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
