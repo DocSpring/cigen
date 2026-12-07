@@ -100,8 +100,8 @@ GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow
 512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes
 against that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow.
 At 90% of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is
-caught before it breaks. A simple job with skipping takes about 2,660 bytes (its actions are pinned to commits,
-unreleased, on main), so a workflow warns at about 174 such jobs and fails at 193.
+caught before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits
+(unreleased, on main), so a workflow warns at about 174 such jobs and fails at 193.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds it:
 

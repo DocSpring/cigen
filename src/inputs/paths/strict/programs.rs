@@ -130,47 +130,41 @@ fn xargs_fixed(args: &[Word]) -> bool {
 /// words the shell reads as cigen sees them: no quotes, escapes, globs, braces or expansions,
 /// which would join or build a path inside that shell (`sh -c "sh run_''me.sh"`).
 fn shell_text_is_plain(name: &str, args: &[Word]) -> bool {
+    shell_text(name, args).is_none_or(|script| {
+        // A `$` there is a value cigen can't see, refused on its own.
+        script.contains(['$', '`']) || !script.contains(['\'', '"', '\\', '*', '?', '[', '{', '}'])
+    })
+}
+
+/// The text a shell among `name` and `args` runs with `-c`: the first word after the option
+/// that isn't an option itself (`sh -c -- '…'`, `bash -c -x '…'`).
+pub(super) fn shell_text<'a>(name: &'a str, args: &'a [Word]) -> Option<&'a str> {
     let all: Vec<&str> = std::iter::once(name)
         .chain(args.iter().map(|word| word.text.as_str()))
         .collect();
-    let Some(shell) = all
+    let shell = all
         .iter()
-        .position(|text| SHELLS.contains(&text.rsplit('/').next().unwrap_or(text)))
-    else {
-        return true;
-    };
+        .position(|text| SHELLS.contains(&text.rsplit('/').next().unwrap_or(text)))?;
     let mut rest = all[shell + 1..].iter();
     while let Some(text) = rest.next() {
         let flags = text
             .strip_prefix('-')
             .filter(|flags| !flags.starts_with('-'));
         if flags.is_some_and(|flags| flags.contains('c')) {
-            // The text is the first word that isn't an option (`sh -c -- '…'`, `bash -c -x '…'`).
-            let mut script = None;
             while let Some(text) = rest.next() {
                 match *text {
-                    "--" => {
-                        script = rest.next();
-                        break;
-                    }
+                    "--" => return rest.next().copied(),
                     "-o" | "+o" | "-O" | "+O" => {
                         rest.next();
                     }
                     _ if text.starts_with(['-', '+']) => {}
-                    _ => {
-                        script = Some(text);
-                        break;
-                    }
+                    _ => return Some(text),
                 }
             }
-            return script.is_none_or(|script| {
-                // A `$` there is a value cigen can't see, refused on its own.
-                script.contains(['$', '`'])
-                    || !script.contains(['\'', '"', '\\', '*', '?', '[', '{', '}'])
-            });
+            return None;
         }
     }
-    true
+    None
 }
 
 /// Whether `name` with `args` is on the allow-list of programs whose arguments never name a
@@ -238,7 +232,7 @@ pub(super) fn trusted(name: &str) -> bool {
 }
 
 /// Whether `word` is one of the files GitHub gives a step for its summary and outputs, quoted.
-fn runner_file(word: &Word) -> bool {
+pub(super) fn runner_file(word: &Word) -> bool {
     !word.split
         && word.expansions.len() == 1
         && ["GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT", "GITHUB_STATE"]
