@@ -8,4 +8,4 @@
   escape (`d/\[k\].md`). Outside git, the case error sees ignored files too, since hashing reads them. Every refused glob
   of a job is named, as a problem of its own (once, however often the job lists it), a pair of files that differ only
   in case gets one warning, and `\!x.md` gets an error saying to write `/!x.md` (`docs/\!n.md` to write `docs/!n.md`,
-  and `[\!a]` to move the `!` later in the class).
+  and `[\!a]` to write `[a!]`).
