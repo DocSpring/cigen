@@ -439,11 +439,14 @@ merge in the order the job lists them, and then the job's own settings go on top
 | `inputs`, `services`, `after`                    | Joined, never replaced: dropping a template's input would let a job skip when a file it depends on changed.                                            |
 | `modules`, `artifacts`                           | Set in one place only, a template or the job. Their order and entries both matter, so no merge is right for every job: setting them twice is an error. |
 
-A key left empty (`env:` with nothing under it, `env: {}` or `inputs: []`) adds nothing, so it keeps what the templates
-set. `needs`, `matrix` and `steps` stay in each job, and a template that has one is an error. A template can't
-`extends` another: list both in the job. An empty template is an error, and one that no job extends is a warning
-(`unused_template`). A service or input group a template names but the config doesn't define is reported at the
-template, in its file.
+A map or list left empty (`env:` with nothing under it, `env: {}` or `inputs: []`) adds nothing, so it keeps what the
+templates set. An entry left empty inside a map (`github: { timeout-minutes: }`) is an error, in a job or a template,
+and so is an empty `image`, `runner_platform`, `always_run` or `skip` (`skip:`, `skip: ~`) in a template or a job that
+extends one. A job can't clear a setting its templates give it: set the value it should have (`''` for empty text), or
+move the setting out of the template, into the jobs that want it. `needs`, `matrix` and `steps` stay in each job, and a
+template that has one is an error. A template can't `extends` another: list both in the job. An empty template is an
+error, and one that no job extends is a warning (`unused_template`). A service or input group a template names but the
+config doesn't define is reported at the template, in its file.
 
 A job is merged before it's checked, hashed or generated, so it's exactly as if it had written every setting itself.
 Changing a template reruns the jobs that extend it, and no other. `cigen explain <job>` lists each setting its

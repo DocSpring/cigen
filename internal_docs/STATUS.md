@@ -322,7 +322,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     `modules` and `artifacts` may be set in one place only. A template with
     `needs`, `matrix`, `steps` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
     take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template
-    no job extends is an `unused_template` warning. An undefined service or input group a template added is reported
+    no job extends is an `unused_template` warning. An entry left empty in a job's or a template's `github`,
+    `circleci` or `checkout`, and an empty `image`, `runner_platform`, `always_run` or `skip` in a template or a job
+    with `extends`, is an error (`invalid_value` in a job, `invalid_template` in a template; `templates/empty.rs`,
+    reported with the job's other errors), so a job can't clear a template's setting; the schemas refuse the same
+    nulls (`schema/passed_on.rs`, and the template's scalars aren't nullable). An `extends` naming an undefined
+    template suggests where to define it: the top-level `templates:` of a single file, whatever its name, or
+    `templates/` in the directory a split config was read from (`Document::directory`), and one naming a template
+    with errors says so (`templates/extended.rs`).
+    An undefined service or input group a template added is reported
     at the template (`schema::added_by`). `Job.template_origins` records each setting a template touched,
     its source and the value it replaced, which `cigen explain` shows (`JobHash.templates`). The `extends` names
     themselves aren't hashed.
