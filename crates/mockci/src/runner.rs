@@ -46,12 +46,18 @@ impl Job {
 }
 
 impl crate::sim::Simulator {
-    /// The job with the expressions in its `runs-on` labels evaluated from `github` and `vars` (and
-    /// empty `inputs`), as GitHub evaluates it before the job starts, so `runner.os` follows a
-    /// repository variable, or the variable of the environment the job names. `None` for a literal
-    /// label, or for an expression mockci can't evaluate here (one reading `matrix` or `needs`),
-    /// which stays as written and counts as Linux.
-    pub(crate) fn resolve_runs_on(&self, job: &Job, github: &crate::expr::Value) -> Option<Job> {
+    /// The job with the expressions in its `runs-on` labels evaluated from `github`, `vars` and
+    /// `matrix` (a matrix entry's values, else empty; `inputs` empty), as GitHub evaluates it
+    /// before the job starts, so `runner.os` follows a repository variable, the variable of the
+    /// environment the job names, or the entry's `matrix.os`. `None` for a literal label, or for
+    /// an expression mockci can't evaluate here (one reading `needs`), which stays as written and
+    /// counts as Linux.
+    pub(crate) fn resolve_runs_on(
+        &self,
+        job: &Job,
+        github: &crate::expr::Value,
+        matrix: &crate::expr::Value,
+    ) -> Option<Job> {
         use crate::expr::{Scope, Status, Value, interpolate};
         if !job.runs_on.iter().any(|label| label.contains("${{")) {
             return None;
@@ -59,6 +65,7 @@ impl crate::sim::Simulator {
         let scope = |vars: Value| Scope {
             contexts: Value::object([
                 ("github", github.clone()),
+                ("matrix", matrix.clone()),
                 ("vars", vars),
                 ("inputs", Value::object::<&str>([])),
             ]),

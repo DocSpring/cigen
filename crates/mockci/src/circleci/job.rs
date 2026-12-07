@@ -172,6 +172,7 @@ impl<'a> JobRun<'a> {
             cache_events: self.sim.db.cache_events(self.job_row)?,
             environment: None,
             error: None,
+            entries: Vec::new(),
         })
     }
 
