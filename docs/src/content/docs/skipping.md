@@ -81,8 +81,8 @@ Set `CIGEN_RELEASE_URL` on the runner to download from a mirror with the same la
 The script lives in one file that `cigen generate` writes beside the workflows, `.github/cigen/install.sh`, and each job's
 install step runs it from the checkout (`sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" <version>`), so a workflow with
 many jobs stays under GitHub's limit on a workflow file. The step that records a job's pass runs
-`.github/cigen/record.sh` the same way, and so does the step that installs Node under `act`
-(`.github/cigen/act-node.sh`). Commit these files with the workflows; `cigen generate` rewrites them, so a hand edit
+`.github/cigen/record.sh` the same way, and so does the step that installs Node under `act` with
+[`act: { node: true }`](/docs/configuration/#running-locally-with-act) (`.github/cigen/act-node.sh`). Commit these files with the workflows; `cigen generate` rewrites them, so a hand edit
 doesn't survive, and writes only the ones a step runs, with a `.github/cigen/.gitattributes` that keeps their line
 endings LF in every checkout. The install step passes the version it was generated for, and the script fails it when it
 installs another, so a file left from another `cigen generate` stops the job rather than install the wrong cigen.
@@ -531,6 +531,16 @@ Only `actions/checkout` steps are read: a fork or a wrapper of the action, or a 
 isn't seen, so a job that checks out another tree that way can skip on files it didn't build. Leave out such a
 job's `inputs`, so it always runs.
 
+On GitHub Actions, cigen also checks the checkout before it hashes. `HEAD` must be the commit the workflow runs for
+(`$GITHUB_SHA`), no tracked file may differ from it, and git mustn't be told to stop looking at one
+(`git update-index --assume-unchanged` or `--skip-worktree`, which hide an edit). When a check fails, the hash is a value used once and the
+job runs, with a warning that says why. That covers a checkout action that left another commit, or the wrong files,
+whatever its options. The planner checks its own checkout the same way: when the check fails, it plans no job and
+every job runs, each saying why. Untracked files
+don't count, since cigen's caches and the tools a job installs land in the workspace. Off GitHub Actions (`cigen hash`
+on your machine, or CircleCI), nothing is checked. A submodule whose `.gitmodules` entry sets `ignore = all` isn't
+checked either: the hash reads a submodule's pin, not its files.
+
 A job's hash covers the repository's own files, not what's inside its submodules (`cigen hash` reads the files the
 repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). That's
 why a job with `submodules` always runs: a commit that only moves a submodule to another commit would otherwise skip
@@ -825,6 +835,15 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
   and finds nothing when that job skipped its steps. Use `skip: planner` for such a workflow. The same goes for a
   download through another action (a composite or third-party one). An upload in a script (the artifact toolkit) goes
   unseen too, so a job that downloads from it may record its pass when that job uploaded nothing.
+- **A CircleCI job on Windows never skips.** CircleCI hashes every job in its Linux setup job, where the checkout has
+  LF text, while a Windows job checks out CRLF, so a change that only changes line endings there (a `.gitattributes`
+  `eol` rule) wouldn't change the hash. A job whose `circleci:` block names a Windows executor (a `windows.*`
+  `resource_class`, a `machine` image for Windows, the `circleci/windows` orb's executors, or one of the config's
+  `executors:` that does) gets no skip flow, and neither does a job that needs it. So does a pipeline parameter
+  (`<< … >>`) in its executor, `resource_class` or `machine` image, since it may be Windows. `cigen generate` warns
+  about each (code `circleci_windows_executor`). Another orb's executors and a self-hosted runner's resource class
+  (`namespace/name`) count as Linux, so a Windows machine behind one of them can still skip on a line-ending change. On
+  GitHub, a Windows job hashes its own checkout and skips.
 - **A skipped job still starts, without the planner.** By default, skipping happens step by step inside a running job,
   so it still takes a runner and a checkout. [`skip: planner`](#the-planner) avoids that, at the cost of one small job
   on the critical path (checkout, install and hashing) before any job starts.

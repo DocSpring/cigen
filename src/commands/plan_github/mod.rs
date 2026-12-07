@@ -186,7 +186,14 @@ fn hashes(
     if let Some(name) = entries.keys().next() {
         bail!("`--github-matrix {name}=...` names no `--github-job`");
     }
-    if let Some((reason, warning)) = linux_only::refusal(base_dir) {
+    // A checkout that isn't `$GITHUB_SHA` as committed would hash another tree than the jobs'.
+    let checkout = cigen::checkout_guard::problem(base_dir).map(|problem| {
+        (
+            super::unplanned::Reason::CheckoutNotTheCommit,
+            format!("{problem}; the planner planned no job, so every job runs"),
+        )
+    });
+    if let Some((reason, warning)) = linux_only::refusal(base_dir).or(checkout) {
         println!("::warning title=cigen plan::{warning}");
         return Ok(jobs
             .into_iter()

@@ -8,16 +8,7 @@ use std::collections::BTreeMap;
 
 /// `name` with every character neither provider allows replaced by `_`.
 pub(super) fn provider_job_name(job_id: &str, name: &str) -> Result<String> {
-    let cleaned: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let cleaned = clean(name);
     if !cleaned.starts_with(|c: char| c.is_ascii_alphabetic()) {
         bail!(
             "job `{job_id}` gives a job named `{name}`, which doesn't start with a letter. Both \
@@ -26,6 +17,20 @@ pub(super) fn provider_job_name(job_id: &str, name: &str) -> Result<String> {
         );
     }
     Ok(cleaned)
+}
+
+/// `name` with every character a job name can't hold replaced by `_`, as instance names are:
+/// `build-3.2` is generated as `build-3_2`.
+pub(super) fn clean(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// Fails when two matrix combinations get the same job name.

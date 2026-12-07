@@ -51,6 +51,8 @@ pub(super) struct Pending {
     /// Whether it counts. A job replay leaves out for its `if:` doesn't, but the planner still
     /// plans it, so it can make the jobs it needs run.
     pub counted: bool,
+    /// The hash it looked its pass up with, which it records when it runs and may record
+    pub hash: Option<String>,
 }
 
 const UNRESOLVED: &str =
@@ -125,6 +127,7 @@ pub(super) fn replay_commit(
             let name = instance.name;
             let entries = runs::entries(config, &instance.job, source);
             let mut image_tags = false;
+            let mut hashed = None;
             let outcome = match eligible {
                 Err(reason) => {
                     state.always_runs.insert(reason);
@@ -151,7 +154,8 @@ pub(super) fn replay_commit(
                                 .or_default()
                                 .extend(tags);
                         }
-                        Ok(state.store.run(&name, &hash.hash, commit.time))
+                        hashed = Some(hash.hash.clone());
+                        Ok(state.store.lookup(&name, &hash.hash, commit.time))
                     }
                     // CI's hash step would fail too, and a failed run records no pass.
                     Err(error) => {
@@ -171,6 +175,7 @@ pub(super) fn replay_commit(
                 outcome,
                 image_tags,
                 counted: true,
+                hash: hashed,
             });
         }
     }
@@ -185,12 +190,14 @@ pub(super) fn replay_commit(
         }
         state.planner_unread.get_or_insert(error);
     }
+    super::records::record(config, root, &pending, &mut state.store, commit.time);
     for Pending {
         name,
         entries,
         outcome,
         image_tags,
         counted,
+        ..
     } in pending
     {
         if !counted {
@@ -268,5 +275,6 @@ fn never_runs(
         outcome: Ok(Outcome::Ran),
         image_tags: false,
         counted: false,
+        hash: None,
     }
 }
