@@ -354,8 +354,74 @@ file an inline `python -c` or `awk` program opens), list it.
   `rustup toolchain install nightly` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as the
   words in the step, so a new release doesn't rerun the job. Use the module, in a cigen
   [`matrix:`](/docs/jobs/#matrix) for one toolchain per entry.
-- Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too. Modules will narrow this
-  per toolchain.
+- Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too, unless the job
+  [narrows them](#narrow_inputs-and-toolchains) (unreleased).
+
+## `narrow_inputs` and `toolchains`
+
+On `main`, unreleased. By default every job hashes every toolchain's lockfiles and pins, so a `yarn.lock` change reruns
+a job that only runs `cargo`. A job that states its toolchains hashes only theirs, and skips when another toolchain's
+lockfile changes. **The statement is yours to get right:** cigen adds a toolchain whose command it finds in the job's
+steps, but it can't see what a program starts. A Rails job with `toolchains: [ruby]` whose step is
+`bin/rails assets:precompile` skips when `yarn.lock` changes, although the task runs `yarn`: write
+`toolchains: [ruby, node]` there.
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      lint_js:
+        image: ubuntu-latest
+        inputs: ['app/javascript/**']
+        narrow_inputs: true # yarn is in its step: node only
+        steps:
+          - run: yarn install --immutable
+          - run: yarn lint
+      assets:
+        image: ubuntu-latest
+        inputs: ['app/**']
+        toolchains: [ruby, node] # bin/rails runs yarn, which cigen can't see
+        steps:
+          - run: bundle install
+          - run: bin/rails assets:precompile
+```
+
+A job narrows when it has `narrow_inputs: true` or a `toolchains` list. It then hashes the root lockfiles and pins of:
+
+- the toolchains of its [modules](/docs/modules/) (`rust`, `node`, `ruby`);
+- the toolchains in `toolchains`: `go`, `java`, `node`, `php`, `python`, `ruby`, `rust` or `terraform`;
+- every toolchain whose command (`yarn`, `bundle`, `cargo`, `python`, …) or setup action (`actions/setup-node`) stands
+  as a word anywhere in its steps, in the commands it uses, in the scripts and local actions those name, and in the
+  root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
+  toolchain, never drop one.
+
+`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them, narrowed or not. So does
+every `package.json`. Narrowing changes only the root files listed under [derived inputs](#derived-inputs): a module
+still hashes its own lockfile at its `path`, and what a job `needs` is hashed as before.
+
+The top-level `narrow_inputs: true` is a default for every job, and it is more careful, because nobody stated anything
+about any one job. It narrows a job only when every program its steps run is a toolchain's own command (`cargo`,
+`yarn`, `bundle install`) or one that starts nothing else (`echo`, `cp`, `git`, `curl`, `tar`). A job that runs
+anything else (a project script, `make`, `bin/rails`, `bundle exec rake`, `npx` or `bundle exec` of a project task, a
+local action, an action or CircleCI step cigen doesn't know, or a script the
+[strict grammar](#known-gaps) doesn't read) keeps every toolchain, and `cigen validate` and
+`cigen generate` warn once, naming those jobs (`narrow_inputs_left_a_job_alone`). State `toolchains` or
+`narrow_inputs: true` on such a job to narrow it, or `narrow_inputs: false` to keep every toolchain and take it out of
+the warning.
+
+`narrow_inputs: false` with a `toolchains` list is an error, as is a toolchain cigen doesn't know. Turning either key
+on or off changes the job's hash only through the files it adds or drops, so the job runs once.
+[`cigen explain <job>`](/docs/cli/#cigen-explain) lists each toolchain, whether the job hashes it, and why:
+
+```text
+Toolchains (whose lockfiles and pins the job hashes):
+  node: hashed, the job's `toolchains`
+  ruby: hashed, `bundle` in a step
+  rust: not hashed, narrowed away: no module, `toolchains` entry or command of the job names it
+```
 
 ## Unclaimed files
 

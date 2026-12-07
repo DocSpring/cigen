@@ -36,6 +36,13 @@ pub struct ConfigDocument {
     #[serde(default)]
     pub unclaimed: Vec<String>,
 
+    /// Hash, in each job whose every command cigen knows, only the lockfiles and toolchain pins
+    /// of the toolchains that job uses (its modules' and those its steps name). A job that runs
+    /// anything else (a project script, `make`) keeps every toolchain's until it says
+    /// `narrow_inputs: true` or lists `toolchains` itself. Off by default.
+    #[serde(default)]
+    pub narrow_inputs: bool,
+
     /// Service containers jobs can name, passed to the provider as written
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]

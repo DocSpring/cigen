@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 pub mod background;
+#[cfg(unix)]
 pub mod breaking;
 pub mod case_folding;
 pub mod circleci;

@@ -96,6 +96,7 @@ impl Parser<'_> {
         // A function named like a writer (`install() { … }`) runs its body, read already.
         let function = program == name && self.functions.iter().any(|(f, ..)| f == name);
         if !function {
+            self.programs.extend(unwrap::programs(name, rest));
             self.record_writer(program, given, at)?;
         }
         self.record_written(Some(program), given, redirects);
@@ -160,6 +161,7 @@ impl Parser<'_> {
                 continue;
             };
             unseen |= programs::shell_text(&first.text, rest).is_some();
+            self.programs.extend(unwrap::programs(&first.text, rest));
             let (program, given) = unwrap::unwrapped(&first.text, rest)
                 .ok_or(("a wrapper's option cigen doesn't read", at))?;
             self.record_writer(program, given, at)?;

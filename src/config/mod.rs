@@ -9,6 +9,7 @@ mod layout;
 mod lower;
 mod matrix_values;
 mod modules;
+mod narrow;
 mod parse;
 mod planner_runner;
 mod services;

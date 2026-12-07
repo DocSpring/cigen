@@ -25,8 +25,10 @@
 //! - **Modules**: each module's resolved parameters and its steps for every provider, and the
 //!   files it contributes (see `crate::modules`).
 
+pub mod families;
 mod images;
 mod named;
+pub mod narrow;
 mod packages;
 mod paths;
 mod steps;
@@ -88,6 +90,8 @@ pub struct Derived {
     pub modules_digest: String,
     /// Pins whose toolchain the hash resolves (see `crate::hashing::floating`).
     pub floating: Vec<crate::hashing::floating::FloatingPin>,
+    /// Which toolchains' lockfiles and pins are among `files`, and why (see [`narrow`]).
+    pub narrowing: narrow::Narrowing,
 }
 
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
@@ -173,8 +177,21 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .extend(named.images.into_iter().map(FloatingPin::image));
     let mut files = named.files;
     files.extend(walk.files);
+    let mut steps: Vec<&crate::schema::Step> = job.steps.iter().collect();
+    steps.extend(
+        commands
+            .iter()
+            .flat_map(|name| &config.commands[name].steps),
+    );
+    let seen = narrow::Seen {
+        texts: narrow::texts::gather(&steps, &files, project_root)?,
+        steps,
+        programs: &walk.programs,
+        unread: walk.unread,
+    };
+    derived.narrowing = narrow::choose(config, job, &seen);
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
-        if project_root.join(pin).is_file() {
+        if derived.narrowing.hashes(pin) && project_root.join(pin).is_file() {
             files.insert((*pin).to_string());
         }
     }

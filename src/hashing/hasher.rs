@@ -258,6 +258,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
                 files: derived.files.into_iter().map(DerivedFile::new).collect(),
                 patterns: derived_patterns,
+                toolchains: if derived.narrowing.narrowed || derived.narrowing.kept.is_some() {
+                    derived.narrowing.choices
+                } else {
+                    Vec::new()
+                },
             },
             needs,
             also_hashed,

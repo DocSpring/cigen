@@ -26,6 +26,7 @@ use super::moves::{
     CHANGES_DIRECTORY, Move, changes_directory_otherwise, directory_move, sets_errexit,
 };
 use lex::{Kind, Token};
+use std::collections::BTreeSet;
 
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
@@ -33,7 +34,7 @@ pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
 pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) -> Vec<Move> {
     match read(text, windows, rules) {
-        Ok(mut moves) => {
+        Ok((mut moves, _)) => {
             if moves.last().is_some_and(|step| *step != Move::End) {
                 moves.push(Move::End);
             }
@@ -44,6 +45,21 @@ pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) 
             numbered(text, at)
         ))],
     }
+}
+
+/// The program each command of `text` runs, its path and wrappers taken off (`sudo -E
+/// /usr/bin/yarn` is `yarn`), one run from a path in the project kept as written
+/// (`bin/rails`), and for a tool that runs another by name (`bundle exec rubocop`, `npx
+/// eslint`) that one too; None when the grammar doesn't read the text. A function the step
+/// defines isn't one: its body's commands are.
+pub(in crate::inputs) fn strict_programs(
+    text: &str,
+    windows: bool,
+    rules: &Rules,
+) -> Option<BTreeSet<String>> {
+    read(text, windows, rules)
+        .ok()
+        .map(|(_, programs)| programs)
 }
 
 /// The line of `text` holding byte `at`, with each template `guard::normalize` read as a
@@ -97,7 +113,11 @@ enum Frame {
 
 type Refusal = (&'static str, usize);
 
-fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> {
+fn read(
+    text: &str,
+    windows: bool,
+    rules: &Rules,
+) -> Result<(Vec<Move>, BTreeSet<String>), Refusal> {
     let tokens = lex::tokens(text, windows)?;
     if windows {
         single_plain_command(&tokens)?;
@@ -115,12 +135,13 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         path_values: Vec::new(),
         background: false,
         exported: Vec::new(),
+        programs: BTreeSet::new(),
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
         return Err(("a keyword or `)` out of place", parser.at()));
     }
-    Ok(parser.moves)
+    Ok((parser.moves, parser.programs))
 }
 
 /// PowerShell and cmd have call and dot-source operators (`& (…)`, `. ./x.ps1`), script blocks
@@ -175,6 +196,8 @@ struct Parser<'a> {
     /// Variables `export NAME` handed on before the step set them: a later `NAME=…` reaches
     /// every program after it.
     exported: Vec<String>,
+    /// The program each command runs (`writers::record_writes`), for [`strict_programs`].
+    programs: BTreeSet<String>,
 }
 
 impl Parser<'_> {

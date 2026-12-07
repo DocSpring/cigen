@@ -37,6 +37,20 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<ModuleUse>,
 
+    /// Hash only the lockfiles and toolchain pins of the toolchains this job uses: those of its
+    /// modules, those in `toolchains`, and those whose commands its steps name. Overrides the
+    /// top-level `narrow_inputs`. It's a statement about the job: if one of its tools starts
+    /// another toolchain's tool without a step naming it (`bin/rails assets:precompile` runs
+    /// `yarn`), the job skips when that toolchain's lockfile changes, unless `toolchains` lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrow_inputs: Option<bool>,
+
+    /// Toolchains the job uses that no module or step of it names (a Rake task that runs
+    /// `yarn`): the job hashes their lockfiles and pins, and only those of its toolchains, as
+    /// with `narrow_inputs: true`. Each one of go, java, node, php, python, ruby, rust, terraform.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub toolchains: Vec<String>,
+
     /// Service containers, by name from the top-level `services`
     #[serde(default)]
     pub services: Vec<String>,

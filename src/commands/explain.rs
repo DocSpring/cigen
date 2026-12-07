@@ -95,6 +95,21 @@ fn render(job: &JobHash) -> String {
         push_pattern(&mut out, "  ", &pattern, &format!("{}, ", derived.reason));
     }
 
+    if !derived.toolchains.is_empty() {
+        out.push_str("\nToolchains (whose lockfiles and pins the job hashes):\n");
+        for choice in &derived.toolchains {
+            let hashed = if choice.included {
+                "hashed"
+            } else {
+                "not hashed"
+            };
+            out.push_str(&format!(
+                "  {}: {hashed}, {}\n",
+                choice.family, choice.reason
+            ));
+        }
+    }
+
     if job.needs.iter().any(|need| !need.after) {
         out.push_str("\nNeeds (each job's own hash):\n");
         for need in job.needs.iter().filter(|need| !need.after) {

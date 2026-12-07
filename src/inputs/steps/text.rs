@@ -3,7 +3,7 @@
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
     Move, Place, Shell, cd_moves, may_change_directory, normalize, pops_a_link, resolve,
-    shell_tokens, strict_moves, templates_restored, words,
+    shell_tokens, strict_moves, strict_programs, templates_restored, words,
 };
 use std::collections::BTreeSet;
 
@@ -28,6 +28,13 @@ impl Walk<'_> {
             return;
         }
         let normalized = normalize(text, self.rules.circleci());
+        if script {
+            let windows = starts.shell.is_some_and(|shell| shell.windows);
+            match strict_programs(&normalized, windows, &self.rules) {
+                Some(programs) => self.programs.extend(programs),
+                None => self.unread = true,
+            }
+        }
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
