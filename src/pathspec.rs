@@ -113,6 +113,27 @@ pub fn check_matched(pattern: &str, files: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
+/// Refuses what a pattern can't mean: a leading `!` (`check_exclude`), or a `\` that doesn't
+/// escape anything (`check_separators`).
+pub fn check_pattern(pattern: &str) -> Result<()> {
+    check_exclude(pattern)?;
+    check_separators(pattern)
+}
+
+/// Refuses a pattern starting with `!`. In gitignore it's an exclude, but cigen has no excludes
+/// yet, so it would be a pattern of its own that matches nothing while the config reads as if
+/// those files were left out.
+pub fn check_exclude(pattern: &str) -> Result<()> {
+    if pattern.starts_with('!') {
+        bail!(
+            "`{pattern}` starts with `!`, which would exclude files in gitignore, but inputs have no \
+             excludes yet (https://github.com/DocSpring/cigen/issues/346): list the paths the job \
+             reads instead, or remove it"
+        );
+    }
+    Ok(())
+}
+
 /// Refuses a `\` that doesn't escape a glob metacharacter (`\*`, `\?`, `\[`, `\]`, `\{`, `\}`).
 /// In a glob `\` escapes the next character, so `docs\guide` (a Windows path) is `docsguide`
 /// and silently matches nothing: a false skip. `\**` is refused too (it's `docs\**` with
@@ -143,7 +164,7 @@ pub fn check_separators(pattern: &str) -> Result<()> {
 /// The root-relative globs `pattern` stands for: the files it matches, and everything under
 /// the directories it matches.
 fn globs(pattern: &str) -> Result<[String; 2]> {
-    check_separators(pattern)?;
+    check_pattern(pattern)?;
     // A separator at the start anchors the glob, as in gitignore; `./x` counts as one.
     let (anchored, rest) = match pattern.strip_prefix("./").or(pattern.strip_prefix('/')) {
         Some(rest) => (true, rest),

@@ -78,6 +78,12 @@ Separate directories with `/`, on Windows too. In a glob `\` escapes the next ch
 that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
 spelling.
 
+Inputs have no excludes yet ([#346](https://github.com/DocSpring/cigen/issues/346)). In gitignore a leading `!`
+excludes files, but in `inputs` it would be a glob of its own that matches nothing, so `['**', '!plugins/**']` would
+still hash every file. cigen refuses a glob that starts with `!` in `inputs`, `input_groups` and `unclaimed`. A `!`
+later in a glob is an ordinary character (`docs/!notes.md`), and `/!notes.md` names a root file whose name starts
+with `!`.
+
 ## `input_groups`
 
 Named lists of globs at the top level. A job refers to one as `@name`. A group can include other groups. A reference to

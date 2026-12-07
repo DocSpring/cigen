@@ -42,7 +42,7 @@ pub(super) fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
     }
     for (name, patterns) in &config.input_groups {
         for pattern in patterns {
-            if let Err(error) = crate::pathspec::check_separators(pattern) {
+            if let Err(error) = crate::pathspec::check_pattern(pattern) {
                 errors.push(
                     ConfigError::new(ErrorCode::InvalidInput, error.to_string())
                         .at(&["input_groups", name]),
@@ -54,7 +54,7 @@ pub(super) fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
         for pattern in job.inputs.iter().filter(|entry| !entry.starts_with('@')) {
-            if let Err(error) = crate::pathspec::check_separators(pattern) {
+            if let Err(error) = crate::pathspec::check_pattern(pattern) {
                 errors.push(
                     ConfigError::new(ErrorCode::InvalidInput, error.to_string()).at(&[
                         "workflows",
@@ -269,7 +269,7 @@ pub(super) fn check_unclaimed(config: &CigenConfig) -> Vec<ConfigError> {
             .suggest(format!(
                 "List the files `{group}` shouldn't claim as globs, such as `docs/`."
             ))
-        } else if let Err(error) = crate::pathspec::check_separators(pattern) {
+        } else if let Err(error) = crate::pathspec::check_pattern(pattern) {
             ConfigError::new(ErrorCode::InvalidInput, error.to_string())
         } else {
             continue;

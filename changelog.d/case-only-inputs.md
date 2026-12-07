@@ -6,3 +6,5 @@
   skipped when it changed. `['readme.md', 'README.md']` stays valid. `cigen generate` warns about files that differ only
   in case where an input matches one, and about an input that matches some files only ignoring case (`Split/**` with
   `split/two.rs`). Case is compared in ASCII only, as git does. (#301)
+- An input glob that starts with `!` is an error, in `inputs`, `input_groups` and `unclaimed`. In gitignore it would
+  exclude files, but inputs have no excludes yet, so `['**', '!plugins/**']` silently hashed every file. (#346)
