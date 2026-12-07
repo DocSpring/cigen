@@ -118,24 +118,24 @@ On top of the job's `inputs`, a job's hash covers:
 - **Services** the job names.
 - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
-  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A word is looked up from the project root and
-  from each directory the step may start in: its `working-directory` (a CircleCI run step's `working_directory`),
-  GitHub's `defaults.run.working-directory` (the job's, the workflow's or the top-level `github:` block's), and any
-  directory a `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. cigen follows
-  the script as the shell runs it: each `cd` from wherever earlier ones went (`cd tools && cd sub` reaches
-  `tools/sub`), including directories the script creates (`mkdir -p build && cd build && sh ../configure`), with quotes
-  read as the shell reads them (`cd "a b"` is one directory). A command after `&&` or `||` runs only where the one
-  before succeeded or failed, each branch of an `if` starts where its condition went, and a `cd` that may not run
-  leaves the script in either place (`test -d app && cd app; sh x.sh` looks for `x.sh` in `app` and at the top). A
-  failing command stops the script under errexit (GitHub's default `bash -e` and `sh -e`, CircleCI's
-  `bash -eo pipefail`), and not without it (`shell: bash {0}`, `set +e`, PowerShell, cmd). A subshell, `popd` and
-  `cd -` put the script back where it was. Under PowerShell or cmd (a step's `shell`, `defaults.run.shell`, or a
-  Windows runner), a backslash separates paths
-  (`cd tools\sub`). The workspace is the project root however it's written: GitHub's
-  `${{ github.workspace }}` or `$GITHUB_WORKSPACE` (quoted or not), or the CircleCI job's `working_directory`
-  (`~/project` by default) as `~/`, `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a
-  submodule) counts the submodule's pin, whether it's checked out or not, and so does a local action that is a submodule
-  (`uses: ./tools`) or sits inside one.
+  `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A word is looked up from the project root
+  and from each directory the step may start in (unreleased, on main), where 0.2.1 looks only from the project root.
+  Those directories are its `working-directory` (a CircleCI run step's `working_directory`), GitHub's
+  `defaults.run.working-directory` (the job's, the workflow's or the top-level `github:` block's), and any directory a
+  `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. cigen follows the script as
+  the shell runs it: each `cd` from wherever earlier ones went (`cd tools && cd sub` reaches `tools/sub`), including
+  directories the script creates (`mkdir -p build && cd build && sh ../configure`), with quotes read as the shell reads
+  them (`cd "a b"` is one directory). A command after `&&` or `||` runs only where the one before succeeded or failed,
+  each branch of an `if` starts where its condition went, and a `cd` that may not run leaves the script in either place
+  (`test -d app && cd app; sh x.sh` looks for `x.sh` in `app` and at the top). A failing command stops the script under
+  errexit (GitHub's default `bash -e` and `sh -e`, CircleCI's `bash -eo pipefail`), and not without it
+  (`shell: bash {0}`, `set +e`, PowerShell, cmd). A subshell, `popd` and `cd -` put the script back where it was. Under
+  PowerShell or cmd (a step's `shell`, `defaults.run.shell`, or a Windows runner), a backslash separates paths
+  (`cd tools\sub`). The workspace is the project root however it's written: GitHub's `${{ github.workspace }}` or
+  `$GITHUB_WORKSPACE` (quoted or not), or the CircleCI job's `working_directory` (`~/project` by default) as `~/`,
+  `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
+  submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
+  sits inside one.
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
@@ -206,7 +206,7 @@ file an inline `python -c` or `awk` program opens), list it.
 - Files that a named script mentions aren't followed.
 - A program written in a step's arguments isn't read (`python -c '…'`, `perl -e`, `ruby -e`, `node -e`, `awk`, `sed`):
   the files it opens aren't inputs unless you declare them. What cigen does know is that such a program can write a
-  file, so a command after one in the same step makes the job always run (below).
+  file, so a command after one in the same step makes the job always run (unreleased, on main), as below.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -225,7 +225,8 @@ file an inline `python -c` or `awk` program opens), list it.
   runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path under a system or home
   directory), whether the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
   (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
-  lets a bare command name run a script. A `work` directory under a home directory (where GitHub's runners check out)
+  lets a bare command name run a script. From here to "Anything outside the allow-list", this item is new
+  (unreleased, on main). A `work` directory under a home directory (where GitHub's runners check out)
   and a self-hosted runner's `_work` (or `/root/work`) are refused however they're written (`$HOME/work/…`,
   `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,

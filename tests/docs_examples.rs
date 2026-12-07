@@ -47,6 +47,100 @@ fn site_examples() -> Vec<std::path::PathBuf> {
     files
 }
 
+/// The marker a docs page puts on a change that's on `main` but in no release yet. A release
+/// removes every one (CLAUDE.md, Releases).
+const UNRELEASED: &str = "(unreleased, on main)";
+
+/// The unreleased entries in `changelog.d/`: every Markdown file but its README.
+fn changelog_fragments() -> Vec<std::path::PathBuf> {
+    let dir = support::repo_root().join("changelog.d");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .expect("changelog.d exists")
+        .map(|entry| entry.expect("readable entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .filter(|path| !path.ends_with("README.md"))
+        .collect();
+    files.sort();
+    files
+}
+
+/// A page's text with Markdown's line structure flattened: each line's indent and blockquote `>`
+/// dropped, and every run of whitespace, newlines included, made one space. A marker split across
+/// lines then still reads whole.
+fn flattened(text: &str) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(|line| line.trim_start().trim_start_matches('>'))
+        .collect();
+    lines
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Each place a page has the marker's words without its exact brackets, with some text around it.
+fn malformed_markers(text: &str) -> Vec<String> {
+    let flat = flattened(text);
+    let words = &UNRELEASED[1..UNRELEASED.len() - 1];
+    flat.match_indices(words)
+        .filter(|(at, _)| {
+            !(flat[..*at].ends_with('(') && flat[at + words.len()..].starts_with(')'))
+        })
+        .map(|(at, _)| {
+            let start = (0..=at.saturating_sub(40))
+                .rev()
+                .find(|i| flat.is_char_boundary(*i))
+                .unwrap_or(0);
+            flat[start..].chars().take(100).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn pages_mark_changes_unreleased_only_while_changelog_d_has_entries() {
+    if !changelog_fragments().is_empty() {
+        return;
+    }
+    let marked: Vec<String> = pages()
+        .into_iter()
+        .filter(|(_, text)| flattened(text).contains(UNRELEASED))
+        .map(|(name, _)| name)
+        .collect();
+    assert!(
+        marked.is_empty(),
+        "changelog.d/ has no entries, so every change is released: remove \"{UNRELEASED}\" from {}",
+        marked.join(", ")
+    );
+}
+
+#[test]
+fn every_unreleased_marker_is_written_exactly() {
+    let malformed: Vec<String> = pages()
+        .into_iter()
+        .flat_map(|(name, text)| {
+            malformed_markers(&text)
+                .into_iter()
+                .map(move |context| format!("{name}: …{context}…"))
+        })
+        .collect();
+    assert!(
+        malformed.is_empty(),
+        "write the marker exactly \"{UNRELEASED}\", so a release finds it:\n{}",
+        malformed.join("\n")
+    );
+}
+
+#[test]
+fn a_marker_split_across_lines_still_counts() {
+    assert!(flattened("This section is new (unreleased,\n> on main).").contains(UNRELEASED));
+    assert!(flattened("- the step (unreleased, on\n  main), so").contains(UNRELEASED));
+    assert!(malformed_markers("- the step (unreleased, on\n  main), so").is_empty());
+    let lost_bracket = malformed_markers("pinned to commits,\nunreleased, on main), so a workflow");
+    assert_eq!(lost_bracket.len(), 1, "{lost_bracket:?}");
+    assert!(lost_bracket[0].contains("commits, unreleased, on main)"));
+}
+
 /// Generates one example in a scratch project; returns a problem, if there is one.
 fn check(example: &Example) -> Option<String> {
     let project = tempfile::tempdir().expect("temp dir");
@@ -162,11 +256,16 @@ fn every_file_this_test_reads_is_an_input_of_cigens_test_job() {
     let read = pages()
         .into_iter()
         .map(|(name, _)| std::path::PathBuf::from(name))
-        .chain(site_examples().into_iter().map(|path| {
-            path.strip_prefix(&root)
-                .expect("examples are in the repository")
-                .to_path_buf()
-        }));
+        .chain(
+            site_examples()
+                .into_iter()
+                .chain(changelog_fragments())
+                .map(|path| {
+                    path.strip_prefix(&root)
+                        .expect("examples and fragments are in the repository")
+                        .to_path_buf()
+                }),
+        );
     let missing: Vec<String> = read
         .filter(|path| !inputs.contains(path))
         .map(|path| path.display().to_string())
