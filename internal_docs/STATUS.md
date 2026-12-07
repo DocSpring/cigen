@@ -228,8 +228,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   must parse to the original with exactly that change. An edit inside one job is placed and checked on that job's
   lines alone when no anchor or layout can reach across jobs (`edits/local.rs`), so a report stays linear in the
   number of jobs. A finding whose edits can't all be placed (a flow mapping, CRLF, a workflow cigen generated, two
-  edits to one path) has none, and is low confidence. Four static rules: `pr-concurrency-cancel` and `pin-actions`
-  (high confidence: 20 of 20 hand-read corpus findings right), `setup-cache` and `job-timeout` (low); `checkout-depth`
+  edits to one path) has none, and is low confidence. Five static rules: `pr-concurrency-cancel` and `pin-actions`
+  (high confidence: 20 of 20 hand-read corpus findings right), `setup-cache` and `job-timeout` (low), and
+  `service-health-interval` (prompt only: a service's `--health-interval` under a second, read from the job fact
+  `service_health_intervals_ms`, `facts/services.rs`; #335); `checkout-depth`
   was right on none of its corpus findings and waits for a better test (#385). Findings carry an id (`<rule>:<16 hex>`,
   a hash of file, job, step kind and occurrence: no line, no step index, no repository text), evidence with file,
   line, job, step and action, a diff, a prompt, a `verify` (`cigen analyze --finding <id>`, as argv and as a quoted
