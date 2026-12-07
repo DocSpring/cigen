@@ -37,24 +37,24 @@ workflows:
 
 ## Keys
 
-| Key               | What it is                                                                                          |
-| ----------------- | --------------------------------------------------------------------------------------------------- |
-| `image`           | Where the job runs. Without one, each provider picks a default: see below.                          |
-| `steps`           | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
-| `needs`           | Jobs that must finish first: one id or a list.                                                      |
-| `after`           | Jobs that must succeed first, from which the job takes nothing. See below.                          |
-| `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                     |
-| `services`        | Names from the top-level `services`.                                                                |
-| `matrix`          | Run the job once per combination of values. See below.                                              |
-| `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
-| `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.             |
-| `artifacts`       | Accepted, but neither provider generates anything from it yet.                                      |
-| `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                  |
-| `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.    |
-| `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                |
-| `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`. |
-| `circleci`        | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.               |
+| Key               | What it is                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------- |
+| `image`           | Where the job runs. Without one, each provider picks a default: see below.                                |
+| `steps`           | What the job does. See [steps and commands](/docs/steps-and-commands/).                                   |
+| `needs`           | Jobs that must finish first: one id or a list.                                                            |
+| `after`           | Jobs that must succeed first, from which the job takes nothing. See below. Unreleased, on main.           |
+| `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).             |
+| `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                           |
+| `services`        | Names from the top-level `services`.                                                                      |
+| `matrix`          | Run the job once per combination of values. See below.                                                    |
+| `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                       |
+| `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.                   |
+| `artifacts`       | Accepted, but neither provider generates anything from it yet.                                            |
+| `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below. Unreleased, on main.   |
+| `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.          |
+| `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image). Unreleased, on main. |
+| `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.       |
+| `circleci`        | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                     |
 
 Any other key is an error that says what to write instead.
 
@@ -97,8 +97,8 @@ other jobs, always runs too, and the planner never plans it.
 ## `image`
 
 - **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15`, `windows-latest` or one of Depot's
-  (`depot-ubuntu-24.04`) becomes `runs-on`. Anything else is a container image, and the job runs in it on
-  `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`. A workflow's [`runs_on`](#a-workflows-runner)
+  (`depot-ubuntu-24.04`, unreleased, on main) becomes `runs-on`. Anything else is a container image, and the job runs in
+  it on `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`. A workflow's [`runs_on`](#a-workflows-runner)
   replaces that `ubuntu-latest`.
 - **CircleCI:** a Docker image for the job's executor. A job with no `image` runs in `cimg/base`, CircleCI's base image,
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
@@ -109,11 +109,11 @@ other jobs, always runs too, and the planner never plans it.
 To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
 `image`, on that runner.
 
-A `runs-on` in the `github:` block can be an expression, such as a repository variable with a fallback. cigen can't
-tell which platform such a runner is, so under the [planner](/docs/skipping/#jobs-the-planner-leaves-out) the job runs
-on every commit (it might be Windows), and it can't take the
-[install job's](/docs/skipping/#installing-cigen-on-the-runner) build. State the platform with `runner_platform`, and
-cigen treats the job as it would a label naming it:
+A `runs-on` in the `github:` block can be an expression, such as a repository variable with a fallback. cigen can't tell
+which platform such a runner is, so under the [planner](/docs/skipping/#jobs-the-planner-leaves-out) the job runs on
+every commit (it might be Windows), and it can't take the
+[install job's](/docs/skipping/#installing-cigen-on-the-runner) build. State the platform with `runner_platform`
+(unreleased, on main), and cigen treats the job as it would a label naming it:
 
 ```yaml
 # cigen.yml
@@ -180,6 +180,8 @@ workflows:
 
 ### A workflow's runner
 
+> Unreleased, on main.
+
 On GitHub Actions, a workflow's `runs_on` (one runner label, or a list a self-hosted runner must all have) is the runner
 of each of its jobs that names none of its own, in place of `ubuntu-latest`. A job names its own runner with a runner
 label or an expression as its `image`, or a `runs-on` in its `github:` block, and keeps it. A job with no `image` runs
@@ -227,6 +229,8 @@ has no instance in (an approval in `review`) needs every instance. A job in a wo
 stage needs every job in that stage, as generated, and hashes them like the jobs it names itself.
 
 ## `after`
+
+> Unreleased, on main.
 
 `after` takes job ids like `needs`, for jobs that must succeed first but give the job nothing it uses: no outputs,
 artifacts, caches or workspace. The job waits for them as it waits for `needs`, and its hash includes their hashes, so
@@ -298,6 +302,8 @@ stays in `build`'s hash, a change to it always runs `build` again: a missed depe
 pass reused without it.
 
 ## `always_run`
+
+> Unreleased, on main.
 
 `always_run: true` runs a job on every push, even one whose inputs haven't changed since it last passed: a deploy, a
 smoke test against a live service, a job that reads something cigen can't hash. The job never skips on a pass and

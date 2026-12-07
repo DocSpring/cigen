@@ -239,16 +239,16 @@ workflows:
 | `path`        | `.`          | the directory whose `package.json` depends on Playwright                                                  |
 
 It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release. On macOS,
-where Playwright keeps its browsers in `~/Library/Caches/ms-playwright`, it links that directory to the cached one first,
-and the OS release is macOS's major and minor version. On Linux,
-it tells apt to keep the `.deb` files it downloads for `playwright install-deps` in a cached directory, prunes that
-directory to the packages installed, and on GitHub saves it only from `save_branch`, under a key named for the browsers
-and those packages, so pull requests and other branches read `main`'s packages and never write a cache of their own. A workspace member takes
-the package manager from its workspace root. It adds `package.json`, the lockfile and `playwright.config.*` to the
-job's inputs. `chrome` and `msedge` install the vendor's current stable release, and apt's package versions aren't
-pinned, so neither moves the hash. On CircleCI each branch saves both caches under its own name (so each new branch stores
-its own copy of the browsers) and restores its own, then `save_branch`'s, never another feature branch's. Its full reference is
-[`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
+where Playwright keeps its browsers in `~/Library/Caches/ms-playwright`, it links that directory to the cached one
+first, and the OS release is macOS's major and minor version. On Linux, it tells apt to keep the `.deb` files it
+downloads for `playwright install-deps` in a cached directory, prunes that directory to the packages installed, and on
+GitHub saves it only from `save_branch`, under a key named for the browsers and those packages, so pull requests and
+other branches read `main`'s packages and never write a cache of their own. A workspace member takes the package manager
+from its workspace root. It adds `package.json`, the lockfile and `playwright.config.*` to the job's inputs. `chrome`
+and `msedge` install the vendor's current stable release, and apt's package versions aren't pinned, so neither moves the
+hash. On CircleCI (unreleased, on main) each branch saves both caches under its own name (so each new branch stores its
+own copy of the browsers) and restores its own, then `save_branch`'s, never another feature branch's. Its full reference
+is [`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
 
 ## The `services` module
 
@@ -294,12 +294,13 @@ There's no default version. The hash holds the digest a tag such as `postgres:17
 (see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
 (`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up.
 
-An image in a private registry takes `credentials: { username, password }`: GitHub's service `credentials`, with the
-password one `${{ }}` expression (`${{ secrets.GITHUB_TOKEN }}`), or CircleCI's `auth`, with the password an environment
-variable (`$REGISTRY_PASSWORD`). cigen refuses a password written out, which would be public in the generated config.
-Each provider names a secret its own way, so a config that generates for both can't use `credentials`. The check catches a password written out by accident, not every expression: GitHub's `${{ 'hunter2' }}` or a `||` fallback passes it.
-Credentials aren't in the job's hash. Pin a private image by digest: the tag lookup is anonymous, so a private tag makes
-the job run every time. Its full reference is
+Unreleased, on main, an image in a private registry takes `credentials: { username, password }`: GitHub's service
+`credentials`, with the password one `${{ }}` expression (`${{ secrets.GITHUB_TOKEN }}`), or CircleCI's `auth`, with the
+password an environment variable (`$REGISTRY_PASSWORD`). cigen refuses a password written out, which would be public in
+the generated config. Each provider names a secret its own way, so a config that generates for both can't use
+`credentials`. The check catches a password written out by accident, not every expression: GitHub's `${{ 'hunter2' }}`
+or a `||` fallback passes it. Credentials aren't in the job's hash. Pin a private image by digest: the tag lookup is
+anonymous, so a private tag makes the job run every time. Its full reference is
 [`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
 
 ## The `kache` module
@@ -325,13 +326,13 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                                                     |
-| ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                            |
-| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                          |
-| `remote`            | none                                  | from 0.2.2 (unreleased), an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
-| `write_environment` | `kache-write`, with `remote`          | from 0.2.2 (unreleased), GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
-| `manifest_key`      | none                                  | from 0.2.2 (unreleased), GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
+| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                                                 |
+| ------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                        |
+| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                      |
+| `remote`            | none                                  | unreleased, on main, an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`          | unreleased, on main, GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
+| `manifest_key`      | none                                  | unreleased, on main, GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
 saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
@@ -343,7 +344,7 @@ own config can still write under `save_branch`'s key
 keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
 
-From 0.2.2 (unreleased), with `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
+Unreleased, on main, with `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
 keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY`, or on GitHub the names in
 `access_key_secret` and `secret_key_secret`. Only `save_branch` writes:
 
