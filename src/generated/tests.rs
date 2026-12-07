@@ -35,6 +35,7 @@ fn workflows_and_circleci_configs_get_the_header_and_nothing_else_does() {
         ".github/workflows/docs.yaml",
         ".circleci/config.yml",
         ".circleci/main.yml",
+        ".circleci/ungated.yml",
     ] {
         assert!(
             stamp(path, "x\n", ".cigen", "").starts_with(super::MARKER),
