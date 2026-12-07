@@ -37,17 +37,29 @@ pub struct JobTemplate {
     #[schemars(with = "Option<OneOrMany>")]
     after: Option<Value>,
     /// The image or runner label, which the job's own replaces
-    image: Option<String>,
+    #[serde(default)]
+    #[schemars(transform = no_default)]
+    image: String,
     /// GitHub only: the platform when `runs-on` is an expression
-    runner_platform: Option<String>,
+    #[serde(default)]
+    #[schemars(transform = no_default)]
+    runner_platform: String,
     /// Modules: set in one place only (the template or the job)
     modules: Option<Vec<ModuleUse>>,
     /// Artifacts: set in one place only (the template or the job)
     artifacts: Option<Vec<Artifact>>,
     /// Run on every push
-    always_run: Option<bool>,
+    #[serde(default)]
+    #[schemars(transform = no_default)]
+    always_run: bool,
     /// `in_job` takes the job out of its workflow's planner
     skip: Option<super::workflow::SkipMode>,
+}
+
+/// `#[serde(default)]` keeps a key optional without allowing null, and schemars shows the type's
+/// default, which a template doesn't have: it takes the job's.
+fn no_default(schema: &mut schemars::Schema) {
+    schema.remove("default");
 }
 
 /// A job setting a template touched: its value, where it came from, and the value it replaced.

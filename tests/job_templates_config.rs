@@ -35,6 +35,34 @@ fn errors(config: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Each error's `(message, suggestion)` from `cigen validate` in `repo`.
+fn validate_json(repo: &FixtureRepo) -> Vec<(String, String)> {
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    report["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| {
+            (
+                error["message"].as_str().unwrap_or_default().to_string(),
+                error["suggestion"].as_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect()
+}
+
+/// [`validate_json`] for a `cigen.yml`.
+fn errors_with_help(config: &str) -> Vec<(String, String)> {
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", config);
+    validate_json(&repo)
+}
+
 fn refused(config: &str, expected: &str) {
     let found = errors(config);
     assert!(
@@ -99,7 +127,7 @@ fn extends_names_defined_templates_once() {
     let base = "  base: { image: x }\n";
     refused(
         &config(base, "        extends: [base, other]\n"),
-        "names template `other`, which `templates` doesn't define",
+        "names template `other`, which isn't defined",
     );
     refused(
         &config(base, "        extends: []\n"),
@@ -194,5 +222,106 @@ fn a_bad_reference_from_a_template_names_the_template_and_its_file() {
             text.contains(".cigen/templates/base.yml (at templates.base."),
             "{text}"
         );
+    }
+}
+
+/// An entry left empty in `github`, `circleci` or `checkout` is refused, in a job (with
+/// templates or without) and in a template, as an empty `env` entry is: it would replace a
+/// template's value with nothing, or fail to generate (`if:`).
+#[test]
+fn an_empty_entry_in_a_passed_on_map_is_refused() {
+    for (templates, job, expected) in [
+        (
+            "  base: { github: { timeout-minutes: 10 } }\n",
+            "        extends: base\n        github: { timeout-minutes: }\n",
+            "`github.timeout-minutes` is empty",
+        ),
+        (
+            "  base: { checkout: { fetch-depth: 0 } }\n",
+            "        extends: base\n        checkout: { fetch-depth: }\n",
+            "`checkout.fetch-depth` is empty",
+        ),
+        (
+            "  base: { image: x }\n",
+            "        extends: base\n        github: { if: }\n",
+            "`github.if` is empty",
+        ),
+    ] {
+        let found = errors(&config(templates, job));
+        assert!(
+            found
+                .iter()
+                .any(|(code, message)| code == "invalid_value" && message.contains(expected)),
+            "{expected}: {found:?}"
+        );
+    }
+    // A job without templates.
+    let found = errors(
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: rust:latest\n        github: { if: }\n        steps:\n          - run: make\n",
+    );
+    assert!(
+        found
+            .iter()
+            .any(|(_, message)| message.contains("`github.if` is empty")),
+        "{found:?}"
+    );
+    refused(
+        &config(
+            "  base: { circleci: { resource_class: } }\n",
+            "        extends: base\n",
+        ),
+        "`circleci.resource_class` is empty",
+    );
+}
+
+/// The help for an undefined template names where to define it in the project's layout, and a
+/// template refused for its own errors isn't called undefined.
+#[test]
+fn an_undefined_template_gets_help_for_the_layout_in_use() {
+    let help = |found: &[(String, String)]| format!("{found:?}");
+    let single =
+        errors_with_help(&config("", "        extends: base\n").replace("templates:\n", ""));
+    assert!(
+        help(&single).contains("Define it under the top-level `templates:`."),
+        "{}",
+        help(&single)
+    );
+    assert!(
+        !help(&single).contains(".cigen/templates"),
+        "{}",
+        help(&single)
+    );
+
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n").write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        "extends: base\nimage: rust:latest\nsteps:\n  - run: make\n",
+    );
+    let split = validate_json(&repo);
+    assert!(
+        help(&split).contains("Define it in `.cigen/templates/base.yml`."),
+        "{}",
+        help(&split)
+    );
+
+    let refused_template = errors_with_help(&config("  base: {}\n", "        extends: base\n"));
+    let text = help(&refused_template);
+    assert!(
+        text.contains("which has errors (reported where it's defined)"),
+        "{text}"
+    );
+    assert!(!text.contains("Define it"), "{text}");
+}
+
+/// The template schema refuses what the loader refuses: a null `image`, `runner_platform` or
+/// `always_run`.
+#[test]
+fn the_template_schema_refuses_null_values() {
+    let schemas = cigen::schema::json::schemas();
+    let schema: serde_json::Value = serde_json::from_str(&schemas["template.schema.json"]).unwrap();
+    for key in ["image", "runner_platform", "always_run"] {
+        let property = &schema["properties"][key];
+        assert!(property.is_object(), "{key}: {schema}");
+        assert!(!property.to_string().contains("null"), "{key}: {property}");
     }
 }
