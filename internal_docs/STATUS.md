@@ -309,10 +309,23 @@ What the code does today, checked against the code in December 2026. Where cigen
   ignores it (`circleci_runs_on`).
 - **Config loading** (`src/config/`, `src/schema/`): one schema in two layouts. `cigen.yml` is the whole document;
   `.cigen/` is the same document split into files (`config.yml` and `config/*.yml` for the top level,
-  `commands/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a workflow's settings, and
+  `commands/<name>.yml`, `templates/<name>.yml`, `workflows/<name>.yml` or `workflows/<name>/config.yml` for a
+  workflow's settings, and
   `workflows/<name>/jobs/**/*.yml` for its jobs, where nested directories make ids like `build/compile`). Having both
   layouts is an error (a `.cigen/` holding only CI state such as `bin/` or `cache/` isn't a layout), and so is a key
   defined in two files. Both layouts load to the same config and hash the same.
+  - Job templates (`templates:`, `src/config/templates.rs`): a job's `extends` (one name or a list) merges them, in
+    order, and then the job's own settings, before the job is read (`templates/merge.rs`), so it's checked, hashed and
+    generated as merged and a template's change reruns exactly the jobs that extend it. `env`, `github`, `circleci`
+    and `checkout` merge by key; `image`, `runner_platform`, `always_run` and `skip` are replaced; `inputs`,
+    `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries);
+    `modules` and `artifacts` may be set in one place only. A template with
+    `needs`, `matrix`, `steps` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
+    take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template
+    no job extends is an `unused_template` warning. An undefined service or input group a template added is reported
+    at the template (`schema::added_by`). `Job.template_origins` records each setting a template touched,
+    its source and the value it replaced, which `cigen explain` shows (`JobHash.templates`). The `extends` names
+    themselves aren't hashed.
   - The top level, workflow settings and jobs are strict: an unknown key is an error that names its file and path and
     says what to write instead (a close match, a renamed key such as `requires` → `needs`, or a provider-only key
     to move into a `github:` or `circleci:` block). Module parameters are strict too. Commands still accept unknown keys.

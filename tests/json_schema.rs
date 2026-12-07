@@ -75,6 +75,7 @@ fn schema_for(relative: &Path) -> &'static str {
     match parts.as_slice() {
         ["config.yml"] | ["config", _] => "cigen.schema.json",
         ["commands", _] => "command.schema.json",
+        ["templates", _] => "template.schema.json",
         ["workflows", _] | ["workflows", _, "config.yml"] => "workflow.schema.json",
         ["workflows", _, "jobs", ..] => "job.schema.json",
         other => panic!("no schema for {other:?}"),
