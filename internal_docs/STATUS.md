@@ -697,13 +697,18 @@ What the code does today, checked against the code in December 2026. Where cigen
       emptied every job. The file-hash cache keys each file by its absolute path under the checkout
       (`HashCache::key`, `src/hashing/files/cache.rs`), so a cache two checkouts share (the `/tmp` fallback) never gives one
       checkout's digest to the other's file of the same path, size and mtime (`tests/hash_cache_shared.rs`). An entry
-      holds the file's size, nanosecond mtime and, on Unix, ctime and inode, and is trusted only when the file's mtime
-      and ctime are older than the cache file's own mtime (git's racy-clean rule, #394: a same-size change checked out
-      in the same second kept the old digest, 19 of 20 times). A file changed in place within one timestamp tick of
-      being hashed, with its mtime put back, before the cache is written in a later tick, can still keep its digest, as
-      in git; on Windows, with no ctime, so can any same-size change with its mtime put back. The cache is written to a
-      temporary file and renamed into place. The file carries a format version (`VERSION`), and one that can't be read
-      (garbage, cut short, an older cigen's or another version) is an empty one, with a debug note, never an error
+      holds the file's size, nanosecond mtime and, on Unix, ctime and inode. A file changed in the tick it was hashed in
+      keeps all of those, so the cache never keeps an entry whose file's mtime or ctime is within a second
+      (`RACY_WINDOW_NS`) of the run's start, read from the filesystem's clock (the mtime of a file made at load), and at
+      load drops an entry not older than the cache file by the same window, so a later save can't carry such an entry
+      forward (#394, and the review of #396: a same-size change checked out in the same second kept the old digest 19 of
+      20 times; a change in the tick of hashing, 13 of 20; carried forward by another job's save, 18 of 20). The second
+      covers a checkout on a filesystem with coarser timestamps than the cache's (whole seconds); one coarser still
+      (FAT's two seconds) is not covered. A file just checked out is hashed again on the next run, and kept once
+      settled. On Windows, with no ctime, a same-size change with its mtime put back keeps its digest. The cache is written to a
+      temporary file and renamed into place (removed if the save fails), compactly through a buffer. The file carries a format version (`VERSION`), and one that can't be read
+      (garbage, cut short, an older cigen's or another version) is an empty one, with a debug note, never an error, and
+      a digest that isn't hex is a miss
       (`tests/hash_cache_racy.rs`, `tests/hash_cache_unreadable.rs`). The tests that run the generated hash step in bash
       give it its own `RUNNER_TEMP`, so no test shares the `/tmp` fallback. On a self-hosted runner whose home persists, two repositories or two runs of one job share a
       marker directory: a skip depends only on the cache key hitting, never on the directory's contents, and the record

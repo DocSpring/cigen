@@ -1,11 +1,21 @@
-use super::HashCache;
+use super::{HashCache, RACY_WINDOW_NS};
 use std::fs::{self, File};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-/// A cache at `dir/cache.json` holding `file`'s digest, saved.
+/// The cache at `dir/cache.json`, with the racy window `window`.
+fn load(dir: &Path, window: u128) -> HashCache {
+    HashCache::load_with_window(&dir.join("cache.json"), dir, window).unwrap()
+}
+
+/// Hashes `file` into the cache at `dir/cache.json` (racy window 0: only a file changed after
+/// the run started is racy) and saves it.
 fn cached(dir: &Path, file: &Path) -> Vec<u8> {
-    let mut cache = HashCache::load(&dir.join("cache.json"), dir).unwrap();
+    cached_with(dir, file, 0)
+}
+
+fn cached_with(dir: &Path, file: &Path, window: u128) -> Vec<u8> {
+    let mut cache = load(dir, window);
     let metadata = fs::metadata(dir.join(file)).unwrap();
     let digest = super::super::content_digest(&dir.join(file)).unwrap();
     cache.store(file, &metadata, &digest);
@@ -14,9 +24,9 @@ fn cached(dir: &Path, file: &Path) -> Vec<u8> {
 }
 
 fn lookup(dir: &Path, file: &Path) -> Option<Vec<u8>> {
-    let cache = HashCache::load(&dir.join("cache.json"), dir).unwrap();
+    let cache = load(dir, 0);
     let metadata = fs::metadata(dir.join(file)).unwrap();
-    cache.lookup(file, &metadata).unwrap()
+    cache.lookup(file, &metadata)
 }
 
 /// Longer than a filesystem timestamp's tick (Linux updates them every few milliseconds), so
@@ -34,41 +44,71 @@ fn set_modified(path: &Path, time: SystemTime) {
         .unwrap();
 }
 
-/// A file settled before the cache was written is trusted.
+fn modified(path: &Path) -> SystemTime {
+    fs::metadata(path).unwrap().modified().unwrap()
+}
+
+/// A file settled before the run started is kept, and trusted next time.
 #[test]
-fn a_file_older_than_the_cache_is_trusted() {
+fn a_settled_file_is_kept_and_trusted() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("a.txt");
     fs::write(dir.path().join(file), "aaaa").unwrap();
-    set_modified(
-        &dir.path().join(file),
-        SystemTime::now() - Duration::from_secs(60),
-    );
-    // Setting the mtime moved the ctime: the cache must be written in a later tick.
     next_tick();
     let digest = cached(dir.path(), file);
     assert_eq!(lookup(dir.path(), file), Some(digest));
 }
 
-/// Git's racy-clean rule (#394): an entry whose file isn't older than the cache file may have
-/// changed in the same clock tick without its signature showing it, so it's hashed again.
+/// Review of #396, MUST 2: a file changed after the run started may have changed in the tick
+/// it was hashed in, with the same signature, so it isn't kept.
 #[test]
-fn a_file_as_new_as_the_cache_is_hashed_again() {
+fn a_file_newer_than_the_run_is_not_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("a.txt");
+    let mut cache = load(dir.path(), 0);
+    next_tick();
+    fs::write(dir.path().join(file), "aaaa").unwrap();
+    let metadata = fs::metadata(dir.path().join(file)).unwrap();
+    cache.store(file, &metadata, &[1, 2, 3]);
+    // Saved a tick later, so the cache file is newer than the file and the load-side rule
+    // (`an_entry_as_new_as_the_cache_is_dropped_not_carried_forward`) wouldn't drop it.
+    next_tick();
+    cache.save().unwrap();
+    assert_eq!(lookup(dir.path(), file), None);
+}
+
+/// The real window is a second: a file written just before the run isn't kept either.
+#[test]
+fn a_file_within_the_window_of_the_run_is_not_kept() {
     let dir = tempfile::tempdir().unwrap();
     let file = Path::new("a.txt");
     fs::write(dir.path().join(file), "aaaa").unwrap();
+    next_tick();
+    cached_with(dir.path(), file, RACY_WINDOW_NS);
+    assert_eq!(lookup(dir.path(), file), None);
+}
+
+/// Review of #396, MUST 1: an entry as new as the cache file (written another way, or by a
+/// cigen before this rule) is dropped at load, so a save that moves the cache file's mtime on
+/// doesn't carry it forward as settled.
+#[test]
+fn an_entry_as_new_as_the_cache_is_dropped_not_carried_forward() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("a.txt");
+    let path = dir.path().join(file);
+    fs::write(&path, "aaaa").unwrap();
+    next_tick();
     cached(dir.path(), file);
-    let modified = fs::metadata(dir.path().join(file))
-        .unwrap()
-        .modified()
-        .unwrap();
-    set_modified(&dir.path().join("cache.json"), modified);
+    set_modified(&dir.path().join("cache.json"), modified(&path));
+    // A run that looks nothing up, then saves.
+    load(dir.path(), 0).save().unwrap();
+    next_tick();
     assert_eq!(lookup(dir.path(), file), None);
 }
 
 /// The issue's probe: a same-size change with the old mtime put back (as `touch -d` did, and as
-/// a checkout in the same second gives) is never answered from the cache. The file is older than
-/// the cache, so the racy rule doesn't apply; where there's a ctime, the write moved it.
+/// a checkout in the same second gives) is never answered from the cache: the write moved the
+/// ctime.
 #[cfg(unix)]
 #[test]
 fn a_same_size_change_with_the_old_mtime_is_hashed_again() {
@@ -102,7 +142,45 @@ fn an_unreadable_cache_is_empty() {
     }
 }
 
-/// The cache is written to a temporary file and renamed into place, so none is left behind.
+/// A cache of another version is empty, even when its entries would otherwise be trusted.
+#[test]
+fn a_cache_of_another_version_is_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("a.txt");
+    fs::write(dir.path().join(file), "aaaa").unwrap();
+    next_tick();
+    let digest = cached(dir.path(), file);
+    assert_eq!(
+        lookup(dir.path(), file),
+        Some(digest),
+        "the entry is trusted"
+    );
+    let path = dir.path().join("cache.json");
+    let text = fs::read_to_string(&path).unwrap();
+    let version = format!("\"version\":{}", super::VERSION);
+    assert!(text.contains(&version), "{text}");
+    fs::write(&path, text.replace(&version, "\"version\":1")).unwrap();
+    assert_eq!(lookup(dir.path(), file), None);
+}
+
+/// A digest that isn't hex is a miss, never an error that fails the run.
+#[test]
+fn a_digest_that_isnt_hex_is_a_miss() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("a.txt");
+    fs::write(dir.path().join(file), "aaaa").unwrap();
+    next_tick();
+    let digest = cached(dir.path(), file);
+    let path = dir.path().join("cache.json");
+    let text = fs::read_to_string(&path).unwrap();
+    let hex = hex::encode(&digest);
+    assert!(text.contains(&hex), "{text}");
+    fs::write(&path, text.replace(&hex, &"z".repeat(hex.len()))).unwrap();
+    assert_eq!(lookup(dir.path(), file), None);
+}
+
+/// The cache is written to a temporary file and renamed into place, and the clock probe goes:
+/// nothing is left behind.
 #[test]
 fn saving_leaves_only_the_cache() {
     let dir = tempfile::tempdir().unwrap();
@@ -117,27 +195,16 @@ fn saving_leaves_only_the_cache() {
     assert_eq!(names, ["a.txt", "cache.json"]);
 }
 
-/// A cache of another version is empty, even when its entries would otherwise be trusted.
+/// A save that can't rename into place (here the cache's path is a directory) fails, and
+/// removes its temporary file.
 #[test]
-fn a_cache_of_another_version_is_empty() {
+fn a_failed_save_leaves_no_temporary_file() {
     let dir = tempfile::tempdir().unwrap();
-    let file = Path::new("a.txt");
-    fs::write(dir.path().join(file), "aaaa").unwrap();
-    set_modified(
-        &dir.path().join(file),
-        SystemTime::now() - Duration::from_secs(60),
-    );
-    next_tick();
-    let digest = cached(dir.path(), file);
-    assert_eq!(
-        lookup(dir.path(), file),
-        Some(digest),
-        "the entry is trusted"
-    );
-    let path = dir.path().join("cache.json");
-    let text = fs::read_to_string(&path).unwrap();
-    let version = format!("\"version\": {}", super::VERSION);
-    assert!(text.contains(&version), "{text}");
-    fs::write(&path, text.replace(&version, "\"version\": 1")).unwrap();
-    assert_eq!(lookup(dir.path(), file), None);
+    fs::create_dir_all(dir.path().join("cache.json/inside")).unwrap();
+    assert!(load(dir.path(), 0).save().is_err());
+    let names: Vec<String> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["cache.json"]);
 }

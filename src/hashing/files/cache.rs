@@ -4,9 +4,9 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::BufReader;
+use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// File digests kept between runs, keyed by path and checked against the file's
 /// [`Signature`]. A key is the file's absolute path under the checkout's root, not its path
@@ -14,21 +14,29 @@ use std::time::UNIX_EPOCH;
 /// `/tmp`) would otherwise give one checkout's digest to a file of the other with the same path,
 /// size and mtime, a false skip.
 ///
-/// An entry is trusted only when the file's mtime (and ctime, where there is one) is older than
-/// the cache file's own mtime, git's rule for a racily clean index entry (#394): a file changed
-/// in the same clock tick as it was hashed keeps its mtime and size, so its signature can't tell
-/// the change, and it's hashed again. The cache file's mtime comes from the same clock, at the
-/// same granularity, as the files'.
-#[derive(Default)]
+/// A file changed in the same clock tick as it was hashed keeps its mtime, ctime and size, so
+/// its signature can't show the change (#394). So the cache never keeps an entry whose file's
+/// mtime or ctime is within [`RACY_WINDOW_NS`] of the run's start, read from the filesystem's
+/// clock (the mtime of a file made when the cache is loaded): such a file is hashed again next
+/// time, and kept once it has settled. At load, an entry not older than the cache file itself,
+/// by the same window, is dropped too, so one written another way can't be carried forward by
+/// a later save and then trusted.
 pub struct HashCache {
     path: PathBuf,
     /// The checkout's root, as `std::fs::canonicalize` gives it.
     root: PathBuf,
     entries: BTreeMap<String, CacheEntry>,
-    /// The cache file's mtime when it was loaded, in nanoseconds; 0 without one, so no entry is
-    /// trusted.
-    written: u128,
+    /// When this run started, in nanoseconds, by the filesystem's clock.
+    started: u128,
+    /// How close to `started` (or, at load, to the cache file's mtime) a file's time may be and
+    /// still count as racy.
+    window: u128,
 }
+
+/// How close to the run's start a file's mtime or ctime counts as racy: one second, so a
+/// checkout on a filesystem with coarser timestamps than the cache's (whole seconds on HFS+ or
+/// ext3) is covered too. In a checkout-then-hash flow almost no file is that new.
+pub(crate) const RACY_WINDOW_NS: u128 = 1_000_000_000;
 
 /// The cache file's format. A file with another version, or one that doesn't parse, is an empty
 /// cache: a CI cache restored from an older cigen hashes every file again, never fails.
@@ -60,80 +68,77 @@ struct Signature {
     inode: u64,
 }
 
+impl Signature {
+    /// Whether the file's times are older than `against` by more than `window`. A time that
+    /// doesn't parse isn't.
+    fn settled(&self, against: u128, window: u128) -> bool {
+        let older = |time: &str| {
+            time.parse::<u128>()
+                .is_ok_and(|time| time.saturating_add(window) < against)
+        };
+        older(&self.modified_ns) && (self.changed_ns.is_empty() || older(&self.changed_ns))
+    }
+}
+
 impl HashCache {
     /// The cache at `path`, for files under `root`.
     pub fn load(path: &Path, root: &Path) -> Result<Self> {
+        Self::load_with_window(path, root, RACY_WINDOW_NS)
+    }
+
+    /// As [`Self::load`], with `window` as the racy window (the tests' is shorter).
+    pub(super) fn load_with_window(path: &Path, root: &Path, window: u128) -> Result<Self> {
         let root = fs::canonicalize(root)
             .with_context(|| format!("Failed to resolve {}", root.display()))?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("Failed to create cache directory {}", parent.display())
-            })?;
-        }
+        let parent = match path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
+        fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create cache directory {}", parent.display()))?;
+        let started = filesystem_now(parent);
 
         // A cache that can't be read (missing, from an older cigen, of another version, or cut
         // short) is an empty one: every file is hashed again, the safe direction.
-        let (entries, written) = match File::open(path) {
-            Ok(file) => {
-                let written = file
-                    .metadata()
-                    .ok()
-                    .and_then(|metadata| metadata.modified().ok())
-                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                    .map_or(0, |duration| duration.as_nanos());
-                match serde_json::from_reader::<_, CacheFile>(BufReader::new(file)) {
-                    Ok(cache) if cache.version == VERSION => (cache.entries, written),
-                    Ok(cache) => {
-                        tracing::debug!(
-                            "Ignoring hash cache {}: version {}, not {VERSION}",
-                            path.display(),
-                            cache.version
-                        );
-                        (BTreeMap::new(), 0)
-                    }
-                    Err(error) => {
-                        tracing::debug!("Ignoring hash cache {}: {error}", path.display());
-                        (BTreeMap::new(), 0)
-                    }
-                }
-            }
-            Err(_) => (BTreeMap::new(), 0),
-        };
+        let mut entries =
+            File::open(path).map_or_else(|_| BTreeMap::new(), |file| read(path, file));
+        let written = fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .map_or(0, nanos);
+        entries.retain(|_, entry| entry.signature.settled(written, window));
 
         Ok(Self {
             path: path.to_path_buf(),
             root,
             entries,
-            written,
+            started,
+            window,
         })
     }
 
-    pub(super) fn lookup(
-        &self,
-        relative: &Path,
-        metadata: &fs::Metadata,
-    ) -> Result<Option<Vec<u8>>> {
-        if let Some(entry) = self.entries.get(&self.key(relative))
-            && entry.signature == signature(metadata)
-            && self.settled(metadata)
-        {
-            return Ok(Some(hex::decode(&entry.hash)?));
+    /// The cached digest of `relative`, if its file's signature is the one cached. A digest
+    /// that doesn't decode is a miss.
+    pub(super) fn lookup(&self, relative: &Path, metadata: &fs::Metadata) -> Option<Vec<u8>> {
+        let entry = self.entries.get(&self.key(relative))?;
+        if entry.signature != signature(metadata) {
+            return None;
         }
-        Ok(None)
+        hex::decode(&entry.hash).ok()
     }
 
-    /// Whether the file's mtime and ctime are older than the cache file's, so a change made
-    /// after it was hashed shows in its signature (see [`HashCache`]).
-    fn settled(&self, metadata: &fs::Metadata) -> bool {
-        let (modified, changed) = times(metadata);
-        modified < self.written && changed.is_none_or(|changed| changed < self.written)
-    }
-
+    /// Keeps `relative`'s digest, unless its file is too new for its signature to show a change
+    /// made in the same tick (see [`HashCache`]).
     pub(super) fn store(&mut self, relative: &Path, metadata: &fs::Metadata, hash: &[u8]) {
+        let key = self.key(relative);
+        let signature = signature(metadata);
+        if !signature.settled(self.started, self.window) {
+            self.entries.remove(&key);
+            return;
+        }
         self.entries.insert(
-            self.key(relative),
+            key,
             CacheEntry {
-                signature: signature(metadata),
+                signature,
                 hash: hex::encode(hash),
             },
         );
@@ -144,43 +149,83 @@ impl HashCache {
         self.root.join(relative).to_string_lossy().into_owned()
     }
 
+    /// Writes the cache whole to a temporary file, then renames it into place: a run reading
+    /// it meanwhile (another job, a concurrent test) sees the old file or the new one, never
+    /// half of one. The temporary file goes when anything fails.
     pub(super) fn save(self) -> Result<()> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("Failed to create cache directory {}", parent.display())
-            })?;
-        }
-        // Written whole, then renamed into place: a run reading the cache meanwhile (another
-        // job, a concurrent test) sees the old file or the new one, never half of one.
         let temporary = self
             .path
             .with_extension(format!("tmp.{}", std::process::id()));
-        let mut file = File::create(&temporary)
-            .with_context(|| format!("Failed to create cache file {}", temporary.display()))?;
         let cache = CacheFile {
             version: VERSION,
             entries: self.entries,
         };
-        serde_json::to_writer_pretty(&mut file, &cache)
-            .with_context(|| format!("Failed to write cache file {}", temporary.display()))?;
-        drop(file);
-        fs::rename(&temporary, &self.path).with_context(|| {
-            format!(
-                "Failed to move {} to {}",
-                temporary.display(),
-                self.path.display()
-            )
-        })
+        let saved = write(&temporary, &cache).and_then(|()| {
+            fs::rename(&temporary, &self.path).with_context(|| {
+                format!(
+                    "Failed to move {} to {}",
+                    temporary.display(),
+                    self.path.display()
+                )
+            })
+        });
+        if saved.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        saved
     }
+}
+
+fn write(path: &Path, cache: &CacheFile) -> Result<()> {
+    let file = File::create(path)
+        .with_context(|| format!("Failed to create cache file {}", path.display()))?;
+    let mut writer = BufWriter::new(file);
+    serde_json::to_writer(&mut writer, cache)
+        .with_context(|| format!("Failed to write cache file {}", path.display()))?;
+    writer
+        .flush()
+        .with_context(|| format!("Failed to write cache file {}", path.display()))
+}
+
+/// The entries of the cache file at `path`, or none when it can't be used.
+fn read(path: &Path, file: File) -> BTreeMap<String, CacheEntry> {
+    match serde_json::from_reader::<_, CacheFile>(BufReader::new(file)) {
+        Ok(cache) if cache.version == VERSION => cache.entries,
+        Ok(cache) => {
+            tracing::debug!(
+                "Ignoring hash cache {}: version {}, not {VERSION}",
+                path.display(),
+                cache.version
+            );
+            BTreeMap::new()
+        }
+        Err(error) => {
+            tracing::debug!("Ignoring hash cache {}: {error}", path.display());
+            BTreeMap::new()
+        }
+    }
+}
+
+/// Now by the filesystem's clock in `dir`: the mtime of a file made there, or the wall clock
+/// when that fails.
+fn filesystem_now(dir: &Path) -> u128 {
+    let probe = dir.join(format!(".cigen-clock.{}", std::process::id()));
+    let now = File::create(&probe)
+        .and_then(|file| file.metadata())
+        .and_then(|metadata| metadata.modified())
+        .map_or_else(|_| nanos(SystemTime::now()), nanos);
+    let _ = fs::remove_file(&probe);
+    now
+}
+
+fn nanos(time: SystemTime) -> u128 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos())
 }
 
 /// The file's mtime, and its ctime where the platform has one, in nanoseconds.
 fn times(metadata: &fs::Metadata) -> (u128, Option<u128>) {
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |duration| duration.as_nanos());
+    let modified = metadata.modified().map_or(0, nanos);
     #[cfg(unix)]
     let changed = {
         use std::os::unix::fs::MetadataExt;

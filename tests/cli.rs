@@ -63,6 +63,12 @@ fn hash_subcommand_produces_deterministic_output() -> Result<(), Box<dyn std::er
     Ok(())
 }
 
+/// Waits out the hash cache's racy window (`RACY_WINDOW_NS`, a second), so the files just
+/// written are kept.
+fn settle() {
+    std::thread::sleep(Duration::from_millis(1100));
+}
+
 /// The hash cache's key for `relative` in the checkout at `root`: its absolute path, so two
 /// checkouts sharing a cache file keep their entries apart.
 fn cache_key(root: &std::path::Path, relative: &str) -> String {
@@ -80,6 +86,8 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     let file_path = dir.path().join("example.txt");
     fs::create_dir_all(dir.path().join(".cigen/cache"))?;
     fs::write(&file_path, "cached content")?;
+    // A file changed within a second of the run isn't kept (racy, #394): let it settle.
+    settle();
 
     let mut cmd = support::cigen();
     cmd.current_dir(dir.path()).args([
@@ -195,6 +203,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
         .current_dir(repo)
         .status()?;
     assert!(status.success(), "initial commit failed");
+    settle();
 
     let mut cmd = support::cigen();
     cmd.current_dir(repo).args([

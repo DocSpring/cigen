@@ -63,7 +63,7 @@ impl FileHasher {
             .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?;
 
         if let Some(cache) = &self.persistent
-            && let Some(bytes) = cache.lookup(relative, &metadata)?
+            && let Some(bytes) = cache.lookup(relative, &metadata)
         {
             self.cache.insert(relative.to_path_buf(), bytes.clone());
             return Ok(bytes);

@@ -1,7 +1,9 @@
 //! #394: `cigen hash --cache` trusted a cached digest when the file's whole-second mtime and size
 //! matched, so checking out a commit with a same-size change in the same second kept the old
 //! hash, a false skip (19 of 20 runs in the issue's probe). Now the cache compares nanosecond
-//! mtime, ctime and inode, and hashes again any file not older than the cache file itself.
+//! mtime, ctime and inode, and never keeps a file changed within a second of the run's start: a
+//! change in the tick it was hashed in leaves its signature as it was (the review of #396 had
+//! 13 of 20 stale that way, and 18 of 20 when a later save carried such an entry forward).
 
 mod support;
 
@@ -71,4 +73,48 @@ fn a_same_size_change_with_the_old_mtime_changes_the_hash() {
     repo.git_output(&["checkout", "--quiet", &b]);
     set(modified);
     assert_ne!(first, hash(&repo, &cache), "B kept A's hash");
+}
+
+fn entries(cache: &std::path::Path) -> serde_json::Map<String, serde_json::Value> {
+    let file: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(cache).unwrap()).unwrap();
+    file["entries"].as_object().unwrap().clone()
+}
+
+/// The racy rule: a file changed within a second of the run isn't kept, as its signature can't
+/// show a change in the same tick; once it has settled it is, and the next run answers it from
+/// the cache. Without the rule the first run would keep it. The file's mtime is put in the
+/// future rather than relying on the run starting within a second of the checkout, which a
+/// loaded machine may not.
+#[test]
+fn a_file_changed_within_the_window_isnt_kept_until_it_settles() {
+    let (repo, a, _) = commits();
+    let cache = repo.path().join(".git/cigen-cache-settle.json");
+    repo.git_output(&["checkout", "--quiet", &a]);
+    let file = repo.path().join("src/a.txt");
+    let set = |time| {
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    };
+    set(std::time::SystemTime::now() + Duration::from_secs(60));
+    let first = hash(&repo, &cache);
+    let key = std::fs::canonicalize(&file)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert!(!entries(&cache).contains_key(&key), "a racy file was kept");
+
+    // An old mtime, and a ctime (moved by setting it) a second old: settled.
+    set(std::time::SystemTime::now() - Duration::from_secs(60));
+    std::thread::sleep(Duration::from_millis(1100));
+    assert_eq!(hash(&repo, &cache), first);
+    assert!(
+        entries(&cache).contains_key(&key),
+        "a settled file wasn't kept"
+    );
+    assert_eq!(hash(&repo, &cache), first);
 }
