@@ -110,3 +110,80 @@ fn a_job_that_downloads_nothing_still_records() {
     let again = run(&mut sim, &push(&sha));
     assert!(!reported(&again), "{again}");
 }
+
+/// When its producer ran its steps and uploaded, the planned downloader records (#280), and a
+/// change to the producer's input runs both again.
+#[test]
+fn a_downloader_whose_producer_ran_records_and_reruns_with_it() {
+    for (repo, mut sim, _store) in both() {
+        let sha = repo.commit("initial");
+        let first = run(&mut sim, &push(&sha));
+        assert!(
+            first.job("report").step("Report").log.contains("building"),
+            "{first}"
+        );
+        let again = run(&mut sim, &push(&sha));
+        assert!(!reported(&again), "{again}");
+
+        repo.write("src/build.sh", "echo building again\n");
+        let sha = repo.commit("change the build");
+        let changed = run(&mut sim, &push(&sha));
+        assert!(changed.job("build").ran("Build"), "{changed}");
+        assert!(
+            changed
+                .job("report")
+                .step("Report")
+                .log
+                .contains("building again"),
+            "{changed}"
+        );
+    }
+}
+
+/// A GitHub matrix producer can't say it ran: the gate writes no step that records the
+/// downloader.
+#[test]
+fn behind_a_github_matrix_producer_the_gate_has_no_record_step() {
+    let config = config("").replacen(
+        "        inputs: ['src/**']\n",
+        "        inputs: ['src/**']\n        github:\n          strategy:\n            matrix:\n              rust: [stable, beta]\n",
+        1,
+    );
+    let repo = repo_with(&config);
+    let workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
+            .unwrap();
+    let names: Vec<&str> = workflow["jobs"]["cigen_gate"]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter_map(|step| step["name"].as_str())
+        .collect();
+    assert!(
+        !names.contains(&"Record report") && !names.contains(&"Save report"),
+        "{names:?}"
+    );
+}
+
+/// A plain download (no `continue-on-error`): an unchanged push skips both jobs, and so does an
+/// unrelated commit. Before #280 the planned downloader never recorded, so it ran again while
+/// its producer skipped, and its download failed.
+#[test]
+fn a_plain_download_skips_with_its_producer() {
+    for (repo, mut sim, _store) in both() {
+        let config = std::fs::read_to_string(repo.path().join(".cigen/config.yml")).unwrap();
+        repo.write(
+            ".cigen/config.yml",
+            &config.replace("            continue-on-error: true\n", ""),
+        )
+        .generate();
+        let sha = repo.commit("initial");
+        run(&mut sim, &push(&sha));
+        let again = run(&mut sim, &push(&sha));
+        assert!(!reported(&again), "{again}");
+        repo.write("README.md", "unrelated\n");
+        let sha = repo.commit("unrelated");
+        let unrelated = run(&mut sim, &push(&sha));
+        assert!(!reported(&unrelated), "{unrelated}");
+    }
+}

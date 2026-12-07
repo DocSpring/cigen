@@ -1,5 +1,6 @@
 pub mod checkout_options;
 pub mod config;
+pub mod gate;
 pub mod generated;
 pub mod git;
 pub mod github_events;

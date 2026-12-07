@@ -27,6 +27,8 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) checkout: CheckoutConfig,
     pub(crate) services: BTreeMap<String, ServiceDefinition>,
     pub(crate) workflow_conditions: BTreeMap<String, Vec<WorkflowRunCondition>>,
+    /// Each workflow's `triggers:`, by workflow id (`triggers.rs`).
+    pub(crate) triggers: BTreeMap<String, cigen::schema::Triggers>,
     pub(crate) raw_config: Value,
     /// What tells the setup job a pipeline is scheduled, so it plans nothing away.
     pub(crate) scheduled_signal: ScheduledSignal,
@@ -38,6 +40,16 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) orbs_without_pipeline_values: PinnedOrbs,
     /// The pipeline values each job uses, and the jobs that always run (`pipeline_values.rs`).
     pub(crate) pipeline: crate::pipeline_values::PipelineUses,
+    /// An HTTP pass-record store (`pass_store: { url }`), in place of the CircleCI cache.
+    pub(crate) store: Option<Store>,
+}
+
+/// An HTTP pass-record store: the setup job looks every planned job up in it, and `cigen_gate`
+/// records the jobs that passed (`store.rs`).
+#[derive(Clone, Debug)]
+pub(crate) struct Store {
+    pub(crate) url: String,
+    pub(crate) generation: u32,
 }
 
 /// `core_version` is the version of the cigen that is generating, from the handshake.
@@ -54,8 +66,10 @@ pub(crate) fn build_circleci_fragments(
     if !cigen::plugin::install::is_release_version(core_version) {
         bail!("The core sent `{core_version}` as its version, which can't name a cigen release");
     }
-    let raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
+    let mut raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
         .context("Failed to parse raw configuration from schema")?;
+    let triggers = crate::triggers::extract(schema)?;
+    crate::triggers::add_manual_parameters(&mut raw_config, &triggers)?;
 
     let orbs_without_pipeline_values = extract_pinned_orbs(&raw_config)?;
     let mut context = CircleciContext {
@@ -65,11 +79,13 @@ pub(crate) fn build_circleci_fragments(
         scheduled_signal: extract_scheduled_signal(&raw_config)?,
         services: extract_services(&raw_config),
         workflow_conditions: extract_workflow_conditions(schema)?,
+        triggers,
         raw_config,
         config_flag: config_flag(&schema.config_file)?,
         version: core_version.to_string(),
         orbs_without_pipeline_values,
         pipeline: Default::default(),
+        store: store(schema)?,
     };
     context.pipeline = crate::pipeline_values::scan_jobs(&context)?;
 
@@ -108,6 +124,23 @@ pub(crate) fn build_circleci_fragments(
     });
 
     Ok(fragments)
+}
+
+/// The HTTP store `pass_store` names, if any. `cigen validate` refuses a bucket on CircleCI first.
+fn store(schema: &CigenSchema) -> Result<Option<Store>> {
+    let url = &schema.pass_store_url;
+    if url.is_empty() {
+        return Ok(None);
+    }
+    if url.starts_with("s3://") {
+        bail!(
+            "an S3 pass store doesn't work on CircleCI yet: use an HTTP pass-record store (`pass_store: {{ url }}`)"
+        );
+    }
+    Ok(Some(Store {
+        url: url.clone(),
+        generation: schema.pass_store_generation,
+    }))
 }
 
 pub(crate) fn validate_config_content(content: &str) -> Result<()> {

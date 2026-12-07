@@ -32,6 +32,10 @@ pub(super) struct Rendered {
     symlinks: Vec<String>,
     /// The warnings to give once the files are written or checked.
     planned_warnings: Vec<String>,
+    /// Gate checks a workflow's `triggers:` keep off pull requests.
+    trigger_warnings: Vec<String>,
+    /// Pull request base branches CircleCI can't filter on.
+    bases_warnings: Vec<String>,
 }
 
 impl Rendered {
@@ -40,6 +44,20 @@ impl Rendered {
         for warning in &self.planned_warnings {
             cigen::report::warn(
                 cigen::planning::warnings::CODE,
+                warning.clone(),
+                format!("warning: {warning}"),
+            );
+        }
+        for warning in &self.trigger_warnings {
+            cigen::report::warn(
+                cigen::config::triggers::WARNING_CODE,
+                warning.clone(),
+                format!("warning: {warning}"),
+            );
+        }
+        for warning in &self.bases_warnings {
+            cigen::report::warn(
+                cigen::config::triggers::BASES_WARNING_CODE,
                 warning.clone(),
                 format!("warning: {warning}"),
             );
@@ -163,6 +181,8 @@ pub(super) fn render(
         orphans: orphans.paths,
         symlinks: orphans.symlinks,
         planned_warnings,
+        trigger_warnings: cigen::config::triggers::gate_warnings(&config),
+        bases_warnings: cigen::config::triggers::circleci_warnings(&config),
     })
 }
 

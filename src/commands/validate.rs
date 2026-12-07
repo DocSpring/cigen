@@ -61,6 +61,22 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                     code: cigen::planning::warnings::CODE.to_string(),
                     message,
                 })
+                .chain(
+                    cigen::config::triggers::gate_warnings(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::triggers::WARNING_CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
+                    cigen::config::triggers::circleci_warnings(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::triggers::BASES_WARNING_CODE.to_string(),
+                            message,
+                        }),
+                )
                 .collect()
         }
         Err(_) => Vec::new(),

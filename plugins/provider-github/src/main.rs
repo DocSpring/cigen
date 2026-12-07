@@ -9,6 +9,7 @@ mod install;
 mod job;
 mod params;
 mod planner;
+mod producers;
 mod runner;
 mod runs_on;
 mod scripts;
