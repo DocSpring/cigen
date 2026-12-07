@@ -14,8 +14,8 @@ planned, in order. What's released is on the other pages.
    languages), measuring the config saved alongside the minutes.
 2. **More modules.** Packaged setups that each add the inputs they know about. `rust`, `node` and `playwright` are in
    0.2.0, and [`services`](/docs/modules/#the-services-module) (Postgres, Redis, MySQL),
-   [`ruby`](/docs/modules/#the-ruby-module) and [`kache`](/docs/modules/#the-kache-module) are in 0.2.1. From 0.2.2
-   (unreleased), kache can also share compiles through an S3-compatible remote. Next: Python, Docker builds and release
+   [`ruby`](/docs/modules/#the-ruby-module) and [`kache`](/docs/modules/#the-kache-module) are in 0.2.1. kache can also
+   share compiles through an S3-compatible remote (unreleased, on main). Next: Python, Docker builds and release
    matrices.
 3. **Fast defaults.** Every generated job gets an efficient checkout: the smallest fetch it needs (shallow, partial or
    sparse where its inputs allow). On self-hosted runners, a module and a guide set up a local clone that a job fetches
