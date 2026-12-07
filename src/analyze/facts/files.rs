@@ -44,12 +44,15 @@ pub fn workflow_texts(root: &Path) -> Result<(Vec<FileText>, Vec<Unreadable>)> {
     }
     names.sort();
     for name in names {
-        // A control character in a name would reach the terminal raw, and a newline would
-        // forge a diff's headers (`+++ b/...`): cigen neither reads nor writes such a file.
-        if name.chars().any(char::is_control) {
+        // A hidden character in a name would reach the terminal raw, a newline or U+2028
+        // would forge a diff's headers (`+++ b/...`), and a bidi override reverses what a
+        // reader sees: cigen neither reads nor writes such a file.
+        if name.chars().any(super::super::text::hidden) {
             unreadable.push(Unreadable {
                 file: format!(".github/workflows/{}", super::super::text::escape(&name)),
-                error: "its name has a control character (a newline, an escape): rename it".into(),
+                error: "its name has a hidden character (a newline, an escape, a bidi override, a \
+                        zero-width or line separator): rename it"
+                    .into(),
             });
             continue;
         }
@@ -75,13 +78,9 @@ fn read_one(path: &Path, inside: bool) -> Result<String, String> {
             "it isn't a regular file (a link, or a device): cigen reads only regular files".into(),
         );
     }
-    if meta.len() > MAX_BYTES {
-        return Err(format!(
-            "it's {} bytes, over cigen's limit of {MAX_BYTES}",
-            meta.len()
-        ));
-    }
-    let bytes = std::fs::read(path).map_err(|error| format!("can't read it: {error}"))?;
+    // Opened without following a link, in case one was swapped in since the check, and read
+    // up to the size limit.
+    let bytes = super::super::safe_file::read(path, MAX_BYTES)?;
     String::from_utf8(bytes).map_err(|_| "it isn't UTF-8 text".to_string())
 }
 

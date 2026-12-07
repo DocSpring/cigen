@@ -3,7 +3,6 @@
 //! `serde_yaml` for the values and [`super::positions`] for where each node is.
 
 pub(crate) mod files;
-mod history;
 mod steps;
 
 pub use files::{Unreadable, writable};
@@ -100,6 +99,21 @@ fn valid_job_id(id: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+/// Whether a header's `# Source:` value looks like a config path cigen writes (`.cigen`,
+/// `config/ci/cigen.yml`): relative, no `..`, path characters only, at most 255 bytes. It's the
+/// repository's text, and prompts point agents at it, so anything else is read as `.cigen`.
+fn config_path(source: &str) -> bool {
+    !source.is_empty()
+        && source.len() <= 255
+        && !source.starts_with('/')
+        && source
+            .split('/')
+            .all(|part| !part.is_empty() && part != "..")
+        && source
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+}
+
 fn workflow(file: &str, text: String) -> Result<Workflow> {
     let value: Value = serde_yaml::from_str(&text).with_context(|| format!("parsing {file}"))?;
     // saphyr is stricter than GitHub's parser in a few layouts (a flow sequence's `]` at its
@@ -114,8 +128,9 @@ fn workflow(file: &str, text: String) -> Result<Workflow> {
             text.lines()
                 .take_while(|line| line.starts_with('#'))
                 .find_map(|line| line.strip_prefix("# Source: "))
+                .map(str::trim)
+                .filter(|source| config_path(source))
                 .unwrap_or(".cigen")
-                .trim()
                 .to_string()
         });
     let events: Vec<String> = match value.get("on") {

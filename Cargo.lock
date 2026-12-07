@@ -477,6 +477,7 @@ dependencies = [
  "insta",
  "jiff 1.1.0",
  "jsonschema",
+ "libc",
  "nodejs-semver",
  "once_cell",
  "petgraph 0.8.2",

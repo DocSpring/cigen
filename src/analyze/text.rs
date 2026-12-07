@@ -1,7 +1,7 @@
 //! The report for a person: each finding as a short paragraph, grouped by category. The JSON
 //! output carries the same findings with everything an agent needs. The repository's own text
-//! (file names, job ids, `uses:`) is printed with control characters escaped, so a crafted name
-//! can't move the cursor or rewrite the terminal.
+//! (file names, job ids, `uses:`) is printed with hidden characters escaped ([`hidden`]), so a crafted
+//! name can't move the cursor, rewrite the terminal, reverse text or split a line.
 
 use super::Report;
 use std::fmt::Write;
@@ -103,15 +103,69 @@ pub fn render(report: &Report) -> String {
     out
 }
 
-/// `text` with every control character written as an escape (`\n`, `\u{1b}`).
+/// `text` with every hidden character written as an escape (`\n`, `\u{1b}`, `\u{202e}`).
 pub fn escape(text: &str) -> String {
     text.chars()
         .map(|c| {
-            if c.is_control() {
+            if hidden(c) {
                 c.escape_default().to_string()
             } else {
                 c.to_string()
             }
         })
         .collect()
+}
+
+/// `value` as pretty JSON with every hidden character above U+001F written as a `\uXXXX` escape:
+/// serde_json escapes only those below, and leaves U+0085, U+2028 and U+202E raw, which split
+/// lines or reverse text for whoever reads it. The escapes are valid JSON, so nothing is lost.
+pub fn json(value: &impl serde::Serialize) -> serde_json::Result<String> {
+    let raw = serde_json::to_string_pretty(value)?;
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        // Below U+0020 only the layout's own line breaks are left raw.
+        if hidden(c) && u32::from(c) >= 0x20 {
+            let mut units = [0u16; 2];
+            for unit in c.encode_utf16(&mut units) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether `c` is invisible or moves text when printed: a control character (Unicode category
+/// Cc), a format character (Cf: bidi overrides, zero-width characters, tags) or a line or
+/// paragraph separator (Zl, Zp). The repository's text with one is refused or escaped.
+pub fn hidden(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || format_character(c)
+}
+
+/// Unicode's general category Cf.
+fn format_character(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0xAD | 0x600..=0x605
+            | 0x61C
+            | 0x6DD
+            | 0x70F
+            | 0x890..=0x891
+            | 0x8E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
 }

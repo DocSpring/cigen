@@ -235,9 +235,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   line, job, step and action, a diff, a prompt, a `verify` (`cigen analyze --finding <id>`, as argv and as a quoted
   command), confidence and assurance, sorted by id; JSON is versioned (`analyze::SCHEMA`). `.cigen/analyze-baseline.yml`
   accepts (id, rule version) pairs, so only others are `new`; `--prune` drops entries only for the rules that ran; it's
-  read and written only as a regular file inside the repository, at most 1 MiB (`analyze::baseline`). A workflow
-  file whose name has a control character is unreadable. A generated workflow's source path goes in
-  `generated_from`, never the prompt (`tests/analyze_hostile.rs`).
+  read and written only as a regular file inside the repository, at most 1 MiB (`analyze::baseline`). Reads open the
+  file without following a link or waiting on a FIFO, and writes rename a new file over the old, so a link or hard
+  link swapped in after a check is never followed (`analyze::safe_file`). A workflow file whose name has a hidden
+  character (control, bidi, zero-width, line separator: `text::hidden`) is unreadable; the text report escapes them
+  and the JSON writes them as `\uXXXX`. A generated workflow's source path goes in `generated_from`, never the prompt,
+  and only when it's a relative config path (`.cigen` otherwise) (`tests/analyze_hostile.rs`). `setup-cache` counts
+  yarn only as an install (bare `yarn`, `yarn install`, `--frozen-lockfile`, `--immutable`), and `pin-actions` fires
+  only on a path-shaped action and ref.
   `--fix` and `--fix-safe` place every fix before writing, apply those that place and report the rest (exit 1); `pin`
   resolves refs as `cigen hash` does. Rules that need history are listed in `skipped_rules`.
   `cigen replay (<from>..<to> | --last N) [--config <path>] [--repo <dir>] [--workflow <name>] [--no-expiry]
@@ -1077,7 +1082,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   non-UTF-8 workflows, an empty repository, ids that survive an inserted step, `--path`, `--finding`, `--prune` with
   `--rule`, the text report hiding accepted findings, and `--fix` applying what it can. Unit tests in
   `src/analyze/**/*tests.rs` cover positions, edits (comments kept, block scalars, anchors and CRLF declined, a step
-  never merged into the one before, local edits matching whole-file ones), git-history detection and rule loading.
+  never merged into the one before, local edits matching whole-file ones), rule loading, and reading and writing
+  without following links (`safe_file`). `tests/analyze_hostile.rs` covers repositories that try to reach an agent or
+  the machine through cigen.
 - `tests/replay.rs`: `cigen replay` over histories built in the test, with exact counts: an unchanged input skips, a
   change outside the inputs skips, a lockfile change (a derived input) runs, a revert skips, a job definition change
   runs, a marker expires after 7 idle days and a hit refreshes it, a range replays first-parent commits only,

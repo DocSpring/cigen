@@ -45,15 +45,11 @@ fn load(root: &Path, path: &Path) -> Result<Baseline> {
             path.display()
         );
     }
-    let limit = super::facts::files::MAX_BYTES;
-    if meta.len() > limit {
-        bail!(
-            "the baseline {} is {} bytes, over cigen's limit of {limit}",
-            path.display(),
-            meta.len()
-        );
-    }
-    let text = std::fs::read_to_string(path)
+    // Opened without following a link, in case one was swapped in since the check, and read
+    // up to the size limit.
+    let bytes = super::safe_file::read(path, super::facts::files::MAX_BYTES)
+        .map_err(|error| anyhow::anyhow!("reading the baseline {}: {error}", path.display()))?;
+    let text = String::from_utf8(bytes)
         .with_context(|| format!("reading the baseline {}", path.display()))?;
     serde_yaml::from_str(&text).with_context(|| format!("parsing the baseline {}", path.display()))
 }
@@ -171,6 +167,7 @@ pub fn write(
         std::fs::create_dir_all(parent)?;
     }
     // `load` refused a link or a device at `path`, and `check_inside` a directory that leads
-    // out of the repository, so this writes a regular file inside it.
-    std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
+    // out of the repository. The rename replaces whatever is at `path` by now, so a link
+    // swapped in since is never written through.
+    super::safe_file::replace(path, &text).with_context(|| format!("writing {}", path.display()))
 }

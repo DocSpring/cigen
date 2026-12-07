@@ -10,6 +10,7 @@ mod facts;
 mod findings;
 mod positions;
 pub mod rule;
+mod safe_file;
 pub mod text;
 
 pub use edits::Edit;
@@ -210,7 +211,10 @@ impl Fixes {
     /// Writes every changed file, and returns them.
     pub fn write(self, root: &Path) -> Result<Vec<String>> {
         for (file, text) in &self.texts {
-            std::fs::write(root.join(file), text.text())?;
+            // Renamed over the file: a link or hard link swapped in since it was checked is
+            // replaced, never written through.
+            safe_file::replace(&root.join(file), &text.text())
+                .with_context(|| format!("writing {file}"))?;
         }
         Ok(self.texts.into_keys().collect())
     }

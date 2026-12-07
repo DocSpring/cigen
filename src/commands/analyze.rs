@@ -1,7 +1,7 @@
 //! `cigen analyze`: CI best practices a repository has and misses (`cigen::analyze`).
 
 use super::hash::canonicalize_path;
-use super::report::{OutputFormat, print_json};
+use super::report::OutputFormat;
 use anyhow::{Result, bail};
 use cigen::analyze::{self, Options, baseline, rule::Assurance, rule::Level};
 use clap::Args;
@@ -142,7 +142,7 @@ pub fn analyze_command(args: AnalyzeArgs) -> Result<bool> {
         return Ok(failed.is_empty());
     }
     match args.format {
-        OutputFormat::Json => print_json(&report)?,
+        OutputFormat::Json => println!("{}", analyze::text::json(&report)?),
         OutputFormat::Text => print!("{}", analyze::render_text(&report)),
     }
     let failing =

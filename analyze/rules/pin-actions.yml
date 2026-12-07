@@ -10,8 +10,9 @@ confidence: high
 assurance: same
 scope: step
 # Only an action from another repository, `owner/repo[/path]@ref`: not a local action, a Docker image or `$/…`. The
-# ref must look like a git ref (no `;`, spaces or `$`): it goes into the fix as written.
-when: step.uses.matches("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+(/[^@]*)?@[A-Za-z0-9._/-]+$")
+# path and ref must look like a path and a git ref (no `;`, quotes, spaces, `$` or hidden characters): they go into
+# the fix as written.
+when: step.uses.matches("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._/-]+)?@[A-Za-z0-9._/-]+$")
 fires: '!step.ref.matches("^[0-9a-f]{40}$")'
 evidence:
   at: [uses]

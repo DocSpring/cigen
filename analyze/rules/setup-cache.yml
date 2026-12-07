@@ -11,11 +11,13 @@ assurance: same
 scope: step
 # Quiet when another step in the job already caches (actions/cache, setup-uv, an action that caches on its own), and
 # when the job installs no dependencies a cache would hold (a lockfile or requirements install, or an install script).
+# yarn counts only as an install (bare `yarn`, `yarn install`, `yarn --frozen-lockfile`, `yarn --immutable`), never as
+# a script runner (`yarn lint`).
 when: >-
   step.action in ["actions/setup-node", "actions/setup-python"]
   && !job.actions.exists(a, a in ["actions/cache", "astral-sh/setup-uv", "bahmutov/npm-install", "cypress-io/github-action", "pnpm/action-setup", "pre-commit/action"])
   && !job.run_text.matches("(?m)^\\s*uv |\\buv (sync|pip|run)\\b|install-uv\\b")
-  && job.run_text.matches("\\bnpm (ci|install|i)\\b|\\byarn\\b|\\bpnpm (install|i)\\b|\\bpip3? install (-r|--requirement|-e|--editable|\\.)|\\b(poetry|pipenv) install\\b|scripts?/[\\w./-]*(install|bootstrap|setup|deps)")
+  && job.run_text.matches("(?m)\\bnpm (ci|install|i)\\b|(^|[;&|(])\\s*yarn(\\s+install\\b|\\s+--(frozen-lockfile|immutable)\\b|[ \\t]*($|[;&|)]))|\\bpnpm (install|i)\\b|\\bpip3? install (-r|--requirement|-e|--editable|\\.)|\\b(poetry|pipenv) install\\b|scripts?/[\\w./-]*(install|bootstrap|setup|deps)")
 fires: >-
   !("cache" in step.with)
   && !("package-manager-cache" in step.with)

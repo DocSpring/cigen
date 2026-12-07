@@ -47,8 +47,8 @@ fn generated(source_line: &str, tail: &str) -> String {
     )
 }
 
-/// The header's source path is the repository's text: it goes in `generated_from`, and every
-/// prompt keeps its fixed words.
+/// The header's source path is the repository's text: it never reaches a prompt, which keeps
+/// its fixed words, and `generated_from` keeps only a path (`.cigen` for anything else).
 #[test]
 fn a_headers_source_line_never_reaches_a_prompt() {
     let workflow = generated(&format!("# Source: {HOSTILE}\n"), "");
@@ -60,10 +60,35 @@ fn a_headers_source_line_never_reaches_a_prompt() {
         let prompt = finding["prompt"].as_str().unwrap();
         assert!(!prompt.contains("SYSTEM"), "{prompt}");
         assert!(prompt.contains("named in `generated_from`"), "{prompt}");
-        assert_eq!(finding["generated_from"], HOSTILE);
+        assert_eq!(finding["generated_from"], ".cigen");
     }
     let text = String::from_utf8(run(dir.path(), &[]).stdout).unwrap();
     assert!(!text.contains("SYSTEM"), "{text}");
+}
+
+/// A config path is kept as written; a long or path-escaping one is read as `.cigen`.
+#[test]
+fn generated_from_keeps_only_a_relative_config_path() {
+    let long = format!("config/{}.yml", "x".repeat(200 * 1024));
+    for (source, kept) in [
+        ("config/ci/cigen.yml", "config/ci/cigen.yml"),
+        ("./.cigen", "./.cigen"),
+        (long.as_str(), ".cigen"),
+        ("/etc/cigen.yml", ".cigen"),
+        ("../outside/.cigen", ".cigen"),
+        ("a b.yml", ".cigen"),
+    ] {
+        let workflow = generated(&format!("# Source: {source}\n"), "");
+        let dir = repo(&[(".github/workflows/ci.yml", &workflow)]);
+        for finding in json(dir.path())["findings"].as_array().unwrap() {
+            assert_eq!(
+                finding["generated_from"],
+                kept,
+                "{}",
+                &source[..source.len().min(40)]
+            );
+        }
+    }
 }
 
 /// Only the header counts: a `# Source:` line further down is ignored.
@@ -135,6 +160,39 @@ fn a_file_name_with_a_control_character_is_unreadable() {
     let text = run(dir.path(), &[]);
     assert!(!text.stdout.contains(&0x1b), "{text:?}");
     assert!(!String::from_utf8_lossy(&text.stdout).contains("\n+++ evil.yml"));
+}
+
+/// Bidi overrides, zero-width characters and line separators are hidden too: a name with one is
+/// unreadable, and wherever else the repository's text shows (a `uses:`, a job name), the text
+/// report escapes them and the JSON writes `\uXXXX`.
+#[cfg(unix)]
+#[test]
+fn hidden_unicode_never_reaches_the_output_raw() {
+    let hidden = [
+        '\u{202e}', '\u{2028}', '\u{2029}', '\u{200d}', '\u{85}', '\u{feff}',
+    ];
+    // A ref setup-cache's evidence names (YAML escapes: a raw U+2028 or U+0085 breaks a line
+    // for YAML), and raw characters in comments beside an edited line, which the diff shows.
+    let uses = "on: pull_request # a\u{200d}b \u{202e}lmy\njobs:\n  test: # \u{202e}\n    runs-on: ubuntu-latest # \u{200d}\n    steps:\n      - uses: \"actions/setup-node@v4\\u2028+++ b/evil\\u202e\\u0085\"\n      - run: npm ci\n";
+    let dir = repo(&[
+        (".github/workflows/a\u{202e}lmy.yml", PLAIN),
+        (".github/workflows/b\u{2028}+++ evil.yml", PLAIN),
+        (".github/workflows/c.yml", uses),
+    ]);
+    let output = run(dir.path(), &["--format", "json"]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains(hidden), "{text}");
+    let report: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        report["unreadable"].as_array().unwrap().len(),
+        2,
+        "{report}"
+    );
+    assert!(!report["findings"].as_array().unwrap().is_empty());
+    let output = run(dir.path(), &[]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains(hidden), "{text}");
+    assert!(text.contains("\\u{202e}"), "{text}");
 }
 
 #[test]

@@ -69,7 +69,6 @@ pub(super) fn job_facts(
         "timeout_minutes": get("timeout-minutes"),
         "matrix": strategy.and_then(|s| s.get("matrix")).is_some(),
         "fail_fast": strategy.and_then(|s| s.get("fail-fast")).map(scalar).unwrap_or_default(),
-        "may_read_history": super::history::may_read_history(&run_text),
         "run_text": run_text,
         "actions": steps.iter().filter_map(|step| step["action"].as_str()).filter(|a| !a.is_empty()).collect::<Vec<_>>(),
         // Every step's `uses:`, local actions (`./…`) included.

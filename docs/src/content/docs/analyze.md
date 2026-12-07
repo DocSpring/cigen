@@ -5,7 +5,7 @@ description: cigen analyze reports the CI best practices a repository has and mi
 
 `cigen analyze` is a linter for CI best practices: not for syntax or formatting, but for the speed, cost and safety
 habits a careful team adds one at a time. It reads a repository's CI (GitHub Actions workflows today), whether or not
-the repository uses cigen, and reports each finding with (unreleased, on main):
+the repository uses cigen (unreleased, on main). It reports each finding with:
 
 - the evidence: the file, the line and what was found;
 - the edits that fix it, as structured operations and a unified diff;
@@ -136,6 +136,10 @@ lines it couldn't place, whose findings carry no edits.
   whose edits can't all be placed and checked (a flow mapping like `with: { a: 1 }`, a file with CRLF line endings, a
   workflow cigen generated) has empty `edits`, and its `prompt` says what to do.
 - `diff` shows the edits cigen can apply without the network (every edit but a pin).
+- `generated_from`, only on a finding in a workflow cigen generated, is the config its header names (`.cigen`,
+  `cigen.yml`). It's the repository's text: cigen keeps it only when it's a relative path (letters, digits, `.`, `_`,
+  `-` and `/`, no `..`, at most 255 bytes), and writes `.cigen` otherwise. The prompt refers to it by name and never
+  includes it.
 - `verify` is the command that checks the fix, as an argument list to run without a shell (`args`) and as one
   quoted line (`command`). `cigen analyze --finding <id>` reports nothing once the finding is fixed.
 - `schema` changes whenever a field an agent reads changes.
@@ -166,8 +170,10 @@ entry to say why it's accepted; rewriting the baseline keeps it.
 ## Limits
 
 - Only GitHub Actions workflows are read, from the files on disk (not git's index). A file is unreadable when it's a
-  symlink or not a regular file, over 1 MiB, not UTF-8, more than one YAML document, or has a job id GitHub would
-  refuse; its rules don't run, and `unreadable` says why. CircleCI comes later.
+  symlink or not a regular file, over 1 MiB, not UTF-8, more than one YAML document, has a job id GitHub would refuse,
+  or has a name with a hidden character (a control character, a bidi override, a zero-width character or a line
+  separator); its rules don't run, and `unreadable` says why. The text report escapes such characters wherever the
+  repository's text appears, and the JSON writes them as `\uXXXX` escapes. CircleCI comes later.
 - A workflow cigen generated (its `DO NOT EDIT` header) gets findings but no edits: an edit there is overwritten, so
   the prompt says to change the config the finding's `generated_from` names and regenerate.
 - Rules that need git history (job skipping, path filters) or run history (sharding, merge queues) aren't built yet.
