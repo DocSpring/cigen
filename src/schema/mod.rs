@@ -16,6 +16,7 @@ pub mod json;
 mod module_use;
 mod needs;
 mod pass_store;
+mod passed_on;
 pub mod placement;
 mod planner;
 mod platform;
