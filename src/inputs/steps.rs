@@ -127,10 +127,17 @@ impl<'a> Walk<'a> {
             workflow.and_then(|workflow| workflow.github.as_ref()),
             config.github.as_ref(),
         ];
-        self.env_keys(job.env.keys().map(String::as_str));
+        self.env_vars(
+            job.env
+                .iter()
+                .map(|(key, value)| (key.as_str(), Some(value.as_str()))),
+        );
         for block in blocks.iter().flatten() {
             if let Some(env) = block.get("env").and_then(|env| env.as_mapping()) {
-                self.env_keys(env.keys().filter_map(|key| key.as_str()));
+                self.env_vars(
+                    env.iter()
+                        .filter_map(|(key, value)| Some((key.as_str()?, value.as_str()))),
+                );
             }
         }
         // The most specific `defaults.run.shell` decides, else the runner.
@@ -222,7 +229,10 @@ impl<'a> Walk<'a> {
                 // the job's working directory), so it starts from the root.
                 let mut starts = starts.clone();
                 if let Some(Value::Object(env)) = map.get("env") {
-                    self.env_keys(env.keys().map(String::as_str));
+                    self.env_vars(
+                        env.iter()
+                            .map(|(key, value)| (key.as_str(), value.as_str())),
+                    );
                 }
                 if let Some(Value::String(shell)) = map.get("shell") {
                     starts.shell = self.shell(shell);

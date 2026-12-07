@@ -48,7 +48,7 @@ fn what_round_twelve_let_through_always_runs() {
         ),
         (
             "echo 'sh tools/check.sh' > a; dd if=a of=gen.sh 2>/dev/null; sh gen.sh",
-            "a file the step wrote",
+            "a write to a file a program may read",
         ),
     ] {
         always_runs_and_follows_edits(&fixture("", "", &step(command)), why);

@@ -1,15 +1,104 @@
-//! Files a step writes and then runs: a script built with `echo`, `printf` or `tee` (`echo "sh
-//! tools/$S.sh" > gen.sh; sh gen.sh`) runs text cigen never sees. The grammar keeps the literal
-//! targets of output redirections and `tee`, and refuses a later command that names one unless
-//! it only reads or prints it.
+//! Files a step writes. A script built with `echo`, `printf` or `tee` (`echo "sh tools/$S.sh" >
+//! gen.sh; sh gen.sh`) runs text cigen never sees, and so does a program that reads a file the
+//! step wrote without being told (`make` reads `Makefile`, git `.git/config`, a variable naming
+//! `$RUNNER_TEMP/ci.mk`).
+//!
+//! So writes are an allow-list. A write to a file cigen can prove no program reads to decide
+//! what to run leaves the commands after it alone: a log or report in the project
+//! ([`DATA_EXTENSIONS`], outside [`CONFIG_DIRECTORIES`]), a device, and GitHub's own files
+//! (`$GITHUB_OUTPUT` and its kin, and the `$GITHUB_ENV` lines `env_files` reads). After any other
+//! write (a script, a config file, anything outside the project, a target cigen can't see), every
+//! later command but one that runs nothing is refused. The grammar also keeps every literal
+//! target, and refuses a later command that names one unless it only reads or prints it.
 
 use super::Parser;
+use super::env_files::ENV_FILES;
 use super::expansions;
 use super::lex::{Redirect, Word};
+use super::programs::runner_file;
+
+/// Why a command after a write that isn't [`harmless`] is refused.
+pub(super) const WRITE: &str = "a command after a write to a file a program may read (anything but a log or report in the project)";
+
+/// Extensions of files no program reads to decide what to run: logs, reports and data.
+const DATA_EXTENSIONS: &[&str] = &[
+    "log", "out", "txt", "csv", "tsv", "html", "htm", "md", "sarif", "lcov",
+];
+
+/// Files with a data extension that a program reads unnamed all the same.
+const NOT_DATA: &[&str] = &["CMakeLists.txt", "requirements.txt", "constraints.txt"];
+
+/// Directories whose files configure a program: git's (`.git/config`, `.git/hooks/*`), cargo's,
+/// bundler's, and the tools that read `.config/`.
+pub(super) const CONFIG_DIRECTORIES: &[&str] = &[".git", ".cargo", ".bundle", ".config", ".husky"];
+
+/// Whether a write to `path` (as [`Parser::named`] gives it) leaves every program alone: a
+/// device, or a log or report in the project, outside the directories that configure programs.
+fn harmless(path: &str) -> bool {
+    if super::targets::device(path) {
+        return true;
+    }
+    let outside = path.starts_with("~/") || path.starts_with('$') || path.starts_with('/');
+    let in_config = path
+        .split('/')
+        .rev()
+        .skip(1)
+        .any(|directory| CONFIG_DIRECTORIES.contains(&directory));
+    let data = file_name(path)
+        .rsplit_once('.')
+        .is_some_and(|(stem, extension)| {
+            !stem.is_empty() && DATA_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        });
+    !outside && !in_config && data && !NOT_DATA.contains(&file_name(path))
+}
+
+/// Whether `path` is, or is in, one of [`CONFIG_DIRECTORIES`].
+pub(super) fn in_config_directory(path: &str) -> bool {
+    path.trim_start_matches("./")
+        .split('/')
+        .any(|part| CONFIG_DIRECTORIES.contains(&part))
+}
+
+/// GitHub's files for a step's outputs and summary, and the ones `env_files` reads.
+const RUNNER_FILES: &[&str] = &["GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_STATE"];
+
+/// A target whose file is GitHub's or one `env_files` reads, quoted or not (bash never splits
+/// a redirection's target): no script runs from it. The grammar refuses a step that sets one
+/// of these variables (`checks.rs`).
+fn runner_target(word: &Word) -> bool {
+    let text = word.text.trim_matches('"');
+    runner_file(word)
+        || RUNNER_FILES
+            .iter()
+            .chain(ENV_FILES)
+            .any(|name| text == format!("${name}") || text == format!("${{{name}}}"))
+}
 
 /// The last part of a path, without a leading `./`.
 fn file_name(text: &str) -> &str {
     text.rsplit('/').next().unwrap_or(text)
+}
+
+/// The files `sort`'s output options name: `-o FILE`, `-oFILE`, a cluster ending in `o`, and
+/// `--output` or any abbreviation of it, with `=FILE` or before FILE.
+fn sort_outputs(args: &[Word]) -> Vec<(&Word, &str)> {
+    let mut outputs = Vec::new();
+    for (index, word) in args.iter().enumerate() {
+        let text = word.text.as_str();
+        let next = || args.get(index + 1).map(|word| (word, word.text.as_str()));
+        let joined = if text.starts_with("--o") {
+            text.split_once('=').map(|(_, file)| file)
+        } else if text.starts_with('-') && !text.starts_with("--") {
+            let Some((_, file)) = text.split_once('o') else {
+                continue;
+            };
+            Some(file).filter(|file| !file.is_empty())
+        } else {
+            continue;
+        };
+        outputs.extend(joined.map(|file| (word, file)).or_else(next));
+    }
+    outputs
 }
 
 impl Parser<'_> {
@@ -24,21 +113,125 @@ impl Parser<'_> {
             .iter()
             .filter(|word| !word.text.starts_with('-'));
         // `dd of=FILE` writes FILE.
-        let dd = (if name == Some("dd") { args } else { &[] })
+        let dd: Vec<(&Word, &str)> = (if name == Some("dd") { args } else { &[] })
             .iter()
-            .filter_map(|word| word.text.strip_prefix("of=").map(|text| (word, text)));
-        let written = (redirects.iter().filter(|r| !r.reads).map(|r| &r.target))
-            .chain(tee)
-            .filter(|word| {
-                !word.expands && !word.text.is_empty() && !word.text.starts_with("/dev/")
-            })
-            .map(|word| file_name(&word.text).to_string())
-            .chain(
-                dd.filter(|(word, _)| !word.expands)
-                    .map(|(_, text)| file_name(text).to_string()),
-            )
+            .filter_map(|word| word.text.strip_prefix("of=").map(|text| (word, text)))
+            .collect();
+        // `sort -o FILE` and `uniq IN OUT` write a file themselves.
+        let filter: Vec<(&Word, &str)> = match name {
+            Some("sort") => sort_outputs(args),
+            Some("uniq") => (args.iter())
+                .filter(|word| word.text == "-" || !word.text.starts_with('-'))
+                .skip(1)
+                .map(|word| (word, word.text.as_str()))
+                .collect(),
+            _ => Vec::new(),
+        };
+        // A descriptor (`>&2`) has no target.
+        let targets: Vec<(&Word, &str)> = (redirects.iter().filter(|r| r.writes))
+            .filter(|r| !r.target.text.is_empty())
+            .map(|r| (&r.target, r.target.text.as_str()))
+            .chain(tee.map(|word| (word, word.text.as_str())))
+            .chain(dd)
+            .chain(filter)
+            .collect();
+        // A target in the workspace (`"$GITHUB_WORKSPACE/summary.log"`) is a file cigen can name.
+        let targets: Vec<(&Word, Option<String>)> = targets
+            .into_iter()
+            .map(|(word, text)| (word, self.named(word, text)))
+            .collect();
+        if self.unseen_write.is_none() {
+            self.unseen_write = targets.iter().find_map(|(word, path)| match path {
+                _ if runner_target(word) => None,
+                Some(path) if harmless(path) => None,
+                _ => Some(WRITE),
+            });
+        }
+        let written = targets
+            .into_iter()
+            .filter_map(|(_, path)| path)
+            .filter(|path| !path.is_empty() && !super::targets::device(path))
+            .map(|path| file_name(&path).to_string())
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
         self.written.extend(written);
+    }
+
+    /// Refuses a command substitution after a write: its commands (`out=$(sh gen.sh)`,
+    /// `echo "$(make -s)"`, `$(f)`) run as any command does, but the grammar reads only the
+    /// text around them.
+    pub(super) fn check_substitutions(
+        &self,
+        words: &[Word],
+        redirects: &[Redirect],
+        at: usize,
+    ) -> Result<(), super::Refusal> {
+        if self.written.is_empty() && self.unseen_write.is_none() {
+            return Ok(());
+        }
+        // After a log or report only, one that doesn't name it runs what it did before.
+        let follows = |text: &str| self.unseen_write.is_some() || self.names_written(text);
+        let substitutes = |word: &Word| {
+            word.expansions.iter().any(|range| {
+                let text = &word.text[range.clone()];
+                (text.starts_with("$(") || text.starts_with('`')) && follows(text)
+            })
+        };
+        if words
+            .iter()
+            .chain(redirects.iter().map(|r| &r.target))
+            .any(substitutes)
+        {
+            return Err(("a command substitution after a write", at));
+        }
+        Ok(())
+    }
+
+    /// Refuses a write, while a command sent to the background may still run, to anything but
+    /// GitHub's files, a device and a log or report: the command may run what the step writes
+    /// after it in the text (`sh gen.sh & printf … > gen.sh`).
+    pub(super) fn check_background_write(
+        &self,
+        name: Option<&str>,
+        args: &[Word],
+        redirects: &[Redirect],
+        at: usize,
+    ) -> Result<(), super::Refusal> {
+        if !self.background {
+            return Ok(());
+        }
+        let tee = (if name == Some("tee") { args } else { &[] })
+            .iter()
+            .filter(|word| !word.text.starts_with('-'));
+        let writes = redirects
+            .iter()
+            .filter(|r| r.writes && !r.target.text.is_empty())
+            .map(|r| &r.target)
+            .chain(tee)
+            .any(|word| {
+                let named = self.named(word, &word.text);
+                !runner_target(word) && !named.is_some_and(|path| harmless(&path))
+            });
+        if writes {
+            return Err((
+                "a write while a command sent to the background may still run (add `wait` first)",
+                at,
+            ));
+        }
+        Ok(())
+    }
+
+    /// The write cigen can't follow that keeps the command `name` from coming after it: any
+    /// command but one that only reads or prints.
+    pub(super) fn after_unseen_write(&self, name: &str) -> Option<&'static str> {
+        self.unseen_write
+            .filter(|_| !expansions::reads_without_running(name))
+    }
+
+    /// Whether `name` is a function the step defined before a write it made since.
+    pub(super) fn calls_after_write(&self, name: &str) -> bool {
+        self.functions.iter().any(|(function, written, unseen)| {
+            function == name && (self.written.len() > *written || self.unseen_write != *unseen)
+        })
     }
 
     /// Whether the command `name` with `args` and `redirects` names a file the step wrote, other
@@ -47,10 +240,6 @@ impl Parser<'_> {
         if self.written.is_empty() || expansions::reads_without_running(name) {
             return false;
         }
-        let names_one = |text: &str| {
-            text.split(|c: char| c.is_whitespace() || ";&|<>()".contains(c))
-                .any(|part| !part.is_empty() && self.written.iter().any(|w| w == file_name(part)))
-        };
         std::iter::once(name)
             .chain(args.iter().map(|word| word.text.as_str()))
             .chain(
@@ -59,6 +248,12 @@ impl Parser<'_> {
                     .filter(|r| r.reads)
                     .map(|r| r.target.text.as_str()),
             )
-            .any(names_one)
+            .any(|text| self.names_written(text))
+    }
+
+    /// Whether some part of `text` is the name of a file the step wrote.
+    fn names_written(&self, text: &str) -> bool {
+        text.split(|c: char| c.is_whitespace() || ";&|<>()=:,\"'`$".contains(c))
+            .any(|part| !part.is_empty() && self.written.iter().any(|w| w == file_name(part)))
     }
 }

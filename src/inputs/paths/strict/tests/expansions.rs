@@ -8,7 +8,10 @@ use super::{moves, refused};
 fn refused_unseen(text: &str) {
     let why = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
     assert!(
-        why.contains("a value cigen can't see") || why.contains("command substitution holding"),
+        why.contains("a value cigen can't see")
+            || why.contains("command substitution holding")
+            // A script handed to a program through a variable (`S=tools/check.sh bash …`).
+            || why.contains("a file that may be in the checkout"),
         "{text}: {why}"
     );
 }
