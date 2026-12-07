@@ -40,6 +40,23 @@ fn a_windows_job_skips_when_its_inputs_are_unchanged() {
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap()));
 }
 
+/// A Windows job hashes its files as its checkout has them, CRLF text included (#302). A commit
+/// that only pins LF in `.gitattributes` changes no input's blob, but it changes the bytes the
+/// build reads, so the job must run again; a hash that normalised line endings would skip it.
+#[test]
+fn a_windows_job_reruns_when_gitattributes_changes_its_line_endings() {
+    let repo = fixture("");
+    let mut sim = simulator(&repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write(".gitattributes", "*.sh text eol=lf\n");
+    let pinned = repo.commit("pin LF for scripts");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&pinned)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&pinned)).unwrap()));
+}
+
 #[test]
 fn every_generated_run_step_says_shell_bash() {
     let repo = fixture("modules:\n  - rust: { toolchain: stable }\n");
