@@ -161,7 +161,7 @@ Everything the estimate assumes, and which way each assumption moves the number:
   or architecture than the install job (or on a runner cigen can't resolve) always runs, as it can't run that job's
   build, and when cigen can't tell the install job's own platform, every run but a Linux one does. A runner's platform
   comes from its labels (`windows-latest`, `macos-15`, `ubuntu-24.04-arm`, or `windows` among a self-hosted runner's
-  labels; Depot's labels, unreleased, on main, read as the GitHub label they mirror, so `depot-windows-2025` is
+  labels; Depot's labels (unreleased, on main) read as the GitHub label they mirror, so `depot-windows-2025` is
   Windows), with each matrix entry's values filled in, a nested key included (`${{ matrix.platform.runs-on }}`). Entries
   are built as GitHub builds them: an `exclude` or `include` matches leaf by leaf, ignoring case, and a matching
   `include` adds only its keys that aren't the matrix's own. A run whose runner is any other expression

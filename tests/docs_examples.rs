@@ -47,6 +47,40 @@ fn site_examples() -> Vec<std::path::PathBuf> {
     files
 }
 
+/// The marker a docs page puts on a change that's on `main` but in no release yet. A release
+/// removes every one (CLAUDE.md, Releases).
+const UNRELEASED: &str = "(unreleased, on main)";
+
+/// The unreleased entries in `changelog.d/`: every Markdown file but its README.
+fn changelog_fragments() -> Vec<std::path::PathBuf> {
+    let dir = support::repo_root().join("changelog.d");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .expect("changelog.d exists")
+        .map(|entry| entry.expect("readable entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .filter(|path| !path.ends_with("README.md"))
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn pages_mark_changes_unreleased_only_while_changelog_d_has_entries() {
+    if !changelog_fragments().is_empty() {
+        return;
+    }
+    let marked: Vec<String> = pages()
+        .into_iter()
+        .filter(|(_, text)| text.contains(UNRELEASED))
+        .map(|(name, _)| name)
+        .collect();
+    assert!(
+        marked.is_empty(),
+        "changelog.d/ has no entries, so every change is released: remove \"{UNRELEASED}\" from {}",
+        marked.join(", ")
+    );
+}
+
 /// Generates one example in a scratch project; returns a problem, if there is one.
 fn check(example: &Example) -> Option<String> {
     let project = tempfile::tempdir().expect("temp dir");
@@ -162,11 +196,16 @@ fn every_file_this_test_reads_is_an_input_of_cigens_test_job() {
     let read = pages()
         .into_iter()
         .map(|(name, _)| std::path::PathBuf::from(name))
-        .chain(site_examples().into_iter().map(|path| {
-            path.strip_prefix(&root)
-                .expect("examples are in the repository")
-                .to_path_buf()
-        }));
+        .chain(
+            site_examples()
+                .into_iter()
+                .chain(changelog_fragments())
+                .map(|path| {
+                    path.strip_prefix(&root)
+                        .expect("examples and fragments are in the repository")
+                        .to_path_buf()
+                }),
+        );
     let missing: Vec<String> = read
         .filter(|path| !inputs.contains(path))
         .map(|path| path.display().to_string())

@@ -294,7 +294,7 @@ There's no default version. The hash holds the digest a tag such as `postgres:17
 (see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
 (`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up.
 
-Unreleased, on main, an image in a private registry takes `credentials: { username, password }`: GitHub's service
+An image in a private registry (unreleased, on main) takes `credentials: { username, password }`: GitHub's service
 `credentials`, with the password one `${{ }}` expression (`${{ secrets.GITHUB_TOKEN }}`), or CircleCI's `auth`, with the
 password an environment variable (`$REGISTRY_PASSWORD`). cigen refuses a password written out, which would be public in
 the generated config. Each provider names a secret its own way, so a config that generates for both can't use
@@ -326,13 +326,13 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                                                 |
-| ------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                        |
-| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                      |
-| `remote`            | none                                  | unreleased, on main, an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
-| `write_environment` | `kache-write`, with `remote`          | unreleased, on main, GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
-| `manifest_key`      | none                                  | unreleased, on main, GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
+| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                         |
+| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                       |
+| `remote`            | none                                  | An S3-compatible bucket (unreleased, on main): `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`          | GitHub: the environment (unreleased, on main) holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
+| `manifest_key`      | none                                  | GitHub, with `remote` (unreleased, on main): kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
 saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
@@ -344,7 +344,7 @@ own config can still write under `save_branch`'s key
 keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
 
-Unreleased, on main, with `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
+With `remote` (unreleased, on main), kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
 keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY`, or on GitHub the names in
 `access_key_secret` and `secret_key_secret`. Only `save_branch` writes:
 

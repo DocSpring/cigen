@@ -22,10 +22,10 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    (`git status --porcelain`, `git ls-files --others --exclude-standard`) doesn't see them, in a job that hashes its
    inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
    `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. An entry already there counts, even on a
-   line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step. (This is
-   unreleased, on main: 0.2.1 adds nothing to `info/exclude`.)
-2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>` (`<arch>`
-   is unreleased, on main; 0.2.1's key leaves it out). Only an exact match counts.
+   line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step. The
+   exclude entries are new (unreleased, on main): 0.2.1 adds nothing to `info/exclude`.
+2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>` The
+   `<arch>` part is new (unreleased, on main): 0.2.1's key leaves it out. Only an exact match counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
 4. **Record job completion** and **Save skip cache.** If every step passed, a marker is saved under that key
@@ -161,7 +161,7 @@ cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows
 runner's labels); any other runner, a named runner group without `labels:` included, counts as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
-Unreleased, on main, Depot's runner labels read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as
+Depot's runner labels (unreleased, on main) read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as
 `ubuntu-24.04-arm`, `depot-windows-2025` as Windows x64, and `depot-macos-15` as an Arm Mac. Only the labels Depot
 documents are read; any other `depot-` label (`depot-macos-13`, `depot-ubuntu-24.04-gpu`) is a runner cigen can't
 resolve. A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the
@@ -263,7 +263,7 @@ from, so a Windows job's hash differs from the planner's. The planner leaves Win
 
 #### The planner's runner
 
-> Unreleased, on main.
+> This section is new (unreleased, on main).
 
 The planner and the gate run on `ubuntu-latest` unless `planner: { runs_on }` names another runner: one label, or the
 list of labels a self-hosted runner must all have. At the top level it applies to every `skip: planner` workflow; a
@@ -360,7 +360,7 @@ still judges the jobs alone. There's no hosted store yet: VisualCI's is planned,
 
 ### An S3 or R2 bucket
 
-> Unreleased, on main.
+> This section is new (unreleased, on main).
 
 The passes can also live in an S3-compatible bucket you own (AWS S3, Cloudflare R2, MinIO), one small object per pass.
 Name it under `pass_store:` in place of `url`:
@@ -485,8 +485,8 @@ needs, and plans the job like any other.
 
 A job that downloads artifacts (`actions/download-artifact`) and whose `if:` calls `always()` or `!cancelled()`, but not
 `failure()` or a bare `cancelled()`, is the exception: a report that runs `if: ${{ !cancelled() }}` to show what its
-needs did would find nothing to download from a job the plan skipped. The planner plans it instead (unreleased, on main;
-0.2.1 leaves it out), so it runs the jobs it downloads from whenever it runs, and it skips only when they all skip too.
+needs did would find nothing to download from a job the plan skipped. The planner plans it instead
+(unreleased, on main), so it runs the jobs it downloads from whenever it runs, and it skips only when they all skip too.
 It keeps its own `if:` (the generated one is `(!cancelled()) && <the plan says run>`), so it still runs when a job it
 needs failed, and then records no pass: it passed on a broken job's output, so the next run, with the same inputs, runs
 it and that job again. The same goes for a cancelled run, and for a job it needs that was skipped by its own `if:`: it
@@ -644,8 +644,8 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
 
 ## Actions by tag or branch
 
-> Unreleased, on main. In 0.2.1 a job's hash covers the action's name and ref as written, so a moved tag doesn't
-> rerun it.
+> This section is new (unreleased, on main). In 0.2.1 a job's hash covers the action's name and ref as written, so a
+> moved tag doesn't rerun it.
 
 An action from another repository named by a tag or branch (`uses: actions/setup-node@v4`, `@main`) can start running
 new code while the config stays the same: the tag moves to each release. So when cigen hashes a job, it asks the
@@ -705,7 +705,7 @@ finds out that something outside its hash changed under it, such as a new nightl
 service image republished under the same tag. Pushes and pull requests after it skip as before. Under
 [the planner](#the-planner), a scheduled run plans every job to run.
 
-Unreleased, on main, a CircleCI scheduled pipeline does the same: its setup job continues with every job, as
+A CircleCI scheduled pipeline (unreleased, on main) does the same: its setup job continues with every job, as
 `skip_cache` does. CircleCI refuses a config that names a pipeline value its pipeline doesn't define, so the setup job
 reads one value, chosen with the top-level `circleci: { scheduled_pipeline_signal: ... }`:
 
@@ -976,8 +976,8 @@ What to know:
 
 ### An HTTP pass store on CircleCI
 
-> Unreleased, on main. Checked in cigen's CircleCI simulator against CircleCI's documentation, not yet against
-> CircleCI itself.
+> This section is new (unreleased, on main). Checked in cigen's CircleCI simulator against CircleCI's documentation, not
+> yet against CircleCI itself.
 
 An [HTTP pass store](#an-http-pass-store) works on CircleCI too, in place of the cache, and only a pipeline of `main`
 can write the passes every branch reads:

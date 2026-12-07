@@ -119,14 +119,14 @@ On top of the job's `inputs`, a job's hash covers:
 - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
   `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A word is looked up from the project root
-  and from each directory the step may start in (unreleased, on main; 0.2.1 looks only from the project root): its
-  `working-directory` (a CircleCI run step's `working_directory`), GitHub's `defaults.run.working-directory` (the job's,
-  the workflow's or the top-level `github:` block's), and any directory a `cd` or `pushd` in the step moves to, so
-  `cd tools && sh check.sh` names `tools/check.sh`. cigen follows the script as the shell runs it: each `cd` from
-  wherever earlier ones went (`cd tools && cd sub` reaches `tools/sub`), including directories the script creates
-  (`mkdir -p build && cd build && sh ../configure`), with quotes read as the shell reads them (`cd "a b"` is one
-  directory). A command after `&&` or `||` runs only where the one before succeeded or failed, each branch of an `if`
-  starts where its condition went, and a `cd` that may not run leaves the script in either place
+  and from each directory the step may start in (unreleased, on main), where 0.2.1 looks only from the project root.
+  Those directories are its `working-directory` (a CircleCI run step's `working_directory`), GitHub's
+  `defaults.run.working-directory` (the job's, the workflow's or the top-level `github:` block's), and any directory a
+  `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. cigen follows the script as
+  the shell runs it: each `cd` from wherever earlier ones went (`cd tools && cd sub` reaches `tools/sub`), including
+  directories the script creates (`mkdir -p build && cd build && sh ../configure`), with quotes read as the shell reads
+  them (`cd "a b"` is one directory). A command after `&&` or `||` runs only where the one before succeeded or failed,
+  each branch of an `if` starts where its condition went, and a `cd` that may not run leaves the script in either place
   (`test -d app && cd app; sh x.sh` looks for `x.sh` in `app` and at the top). A failing command stops the script under
   errexit (GitHub's default `bash -e` and `sh -e`, CircleCI's `bash -eo pipefail`), and not without it
   (`shell: bash {0}`, `set +e`, PowerShell, cmd). A subshell, `popd` and `cd -` put the script back where it was. Under

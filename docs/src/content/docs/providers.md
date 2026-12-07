@@ -80,7 +80,7 @@ value in any of these keys is hashed per value, as in steps, except one that pic
 always run ([skipping on CircleCI](/docs/skipping/#on-circleci)). `parallelism` must be a whole number, not a parameter
 or a quoted string: cigen needs the count to record the job's pass and check each container in `cigen_gate`. The
 top-level `circleci:` block is merged into the config. A workflow's [`triggers:`](/docs/configuration/#triggers) (all
-but `tags`; unreleased, on main) becomes its `when:` in the continued config. Its `scheduled_pipeline_signal` names the
+but `tags`) (unreleased, on main) becomes its `when:` in the continued config. Its `scheduled_pipeline_signal` names the
 pipeline value that tells the setup job and `schedules` a pipeline is scheduled, or is `none` for a project connected
 through GitLab (see [scheduled runs](/docs/skipping/#scheduled-runs)). Job ids starting with `cigen_` are reserved.
 `cigen_install: { job: ... }` is for GitHub Actions only: on CircleCI the setup job and each job download the cigen
