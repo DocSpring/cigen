@@ -4,46 +4,7 @@
 mod support;
 
 use support::fixture_repo::FixtureRepo;
-
-fn config(templates: &str, job: &str) -> String {
-    format!(
-        "provider: github\ntemplates:\n{templates}workflows:\n  ci:\n    jobs:\n      test:\n{job}        \
-         image: rust:latest\n        steps:\n          - run: make\n"
-    )
-}
-
-/// The `(code, message)` of each error `cigen validate` reports.
-fn errors(config: &str) -> Vec<(String, String)> {
-    let repo = FixtureRepo::new();
-    repo.write("cigen.yml", config);
-    let output = support::cigen()
-        .current_dir(repo.path())
-        .args(["validate", "--format", "json"])
-        .output()
-        .unwrap();
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    report["errors"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|error| {
-            (
-                error["code"].as_str().unwrap().to_string(),
-                error["message"].as_str().unwrap().to_string(),
-            )
-        })
-        .collect()
-}
-
-fn refused(config: &str, expected: &str) {
-    let found = errors(config);
-    assert!(
-        found
-            .iter()
-            .any(|(code, message)| code == "invalid_template" && message.contains(expected)),
-        "expected an invalid_template error containing {expected:?}: {found:?}"
-    );
-}
+use support::templates::{config, errors, refused};
 
 #[test]
 fn a_template_cant_hold_a_job_only_key() {
@@ -99,7 +60,7 @@ fn extends_names_defined_templates_once() {
     let base = "  base: { image: x }\n";
     refused(
         &config(base, "        extends: [base, other]\n"),
-        "names template `other`, which `templates` doesn't define",
+        "names template `other`, which isn't defined",
     );
     refused(
         &config(base, "        extends: []\n"),

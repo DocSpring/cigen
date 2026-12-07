@@ -17,7 +17,10 @@ use std::path::Path;
 
 mod action_pins;
 mod declared;
+mod job_json;
 mod needed;
+
+use job_json::hashed_json;
 
 pub(super) struct JobHasher<'a, 'f> {
     pub config: &'a CigenConfig,
@@ -272,6 +275,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
                 files: derived.files.into_iter().map(DerivedFile::new).collect(),
                 patterns: derived_patterns,
+                toolchains: derived.narrowing.reported(),
             },
             needs,
             also_hashed,
@@ -295,15 +299,4 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         };
         Ok((digest, explained))
     }
-}
-
-/// The job as its hash reads it: everything but `always_run`, which decides only whether the
-/// job skips, never what it does, so turning it on or off keeps the passes of the jobs that
-/// need it.
-fn hashed_json(job: &crate::schema::Job) -> Result<String> {
-    let mut value = serde_json::to_value(job)?;
-    if let Some(map) = value.as_object_mut() {
-        map.remove("always_run");
-    }
-    inputs::canonical_json(&value)
 }

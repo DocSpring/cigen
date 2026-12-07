@@ -27,6 +27,8 @@ type Result<T> = std::result::Result<T, ConfigError>;
 pub struct Document {
     pub root: Mapping,
     sources: BTreeMap<Vec<String>, PathBuf>,
+    /// The directory a split config was read from (`.cigen/`); `None` for a single file.
+    pub directory: Option<PathBuf>,
 }
 
 impl Document {
@@ -135,7 +137,11 @@ pub fn read(path: &Path) -> Result<Document> {
         let root = read_mapping(path)?;
         let mut sources = BTreeMap::new();
         sources.insert(Vec::new(), path.to_path_buf());
-        Ok(Document { root, sources })
+        Ok(Document {
+            root,
+            sources,
+            directory: None,
+        })
     }
 }
 
@@ -150,6 +156,7 @@ pub fn parse(text: &str, label: &str) -> Result<Document> {
     Ok(Document {
         root,
         sources: BTreeMap::from([(Vec::new(), PathBuf::from(label))]),
+        directory: None,
     })
 }
 
@@ -166,6 +173,7 @@ fn read_directory(dir: &Path) -> Result<Document> {
     let mut document = Document {
         root: Mapping::new(),
         sources: BTreeMap::from([(Vec::new(), config_file.clone())]),
+        directory: Some(dir.to_path_buf()),
     };
     merge_top_level(&mut document, &config_file)?;
     for fragment in yaml_files(&dir.join("config"))? {
