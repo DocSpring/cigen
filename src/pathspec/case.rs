@@ -9,9 +9,12 @@
 //! Case is compared in ASCII only, as git's `icase` pathspecs and globset do: `É.md` and `é.md`
 //! are different names here.
 
+mod matching;
+
 use super::disk::matcher;
 use super::{gitlinks, globs, slash};
 use anyhow::{Context, Result, bail};
+use matching::Icase;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -32,17 +35,15 @@ fn refuse(pattern: &str, spellings: &[&String]) -> Result<()> {
     )
 }
 
-/// What one pattern matches: as written, and ignoring case.
-struct Matched {
-    exact: BTreeSet<String>,
-    icase: BTreeSet<String>,
-}
-
 /// Every file of a project (tracked files and submodules in a git repository; outside one, the
 /// files on disk that its `.gitignore` files don't ignore), read once, to check many patterns.
 pub struct CaseCheck {
     files: Vec<String>,
     links: Vec<String>,
+    cache: matching::Cache,
+    /// Outside git, every file on disk, ignored ones included, as hashing reads them: what the
+    /// refusal checks, so an input can't miss a file hashing would have read. `None` in git.
+    on_disk: Option<(Vec<String>, matching::Cache)>,
 }
 
 impl CaseCheck {
@@ -53,66 +54,95 @@ impl CaseCheck {
             .collect();
         // A name that isn't UTF-8 matches no pattern, so it's left out here; hashing a job
         // whose inputs reach it fails on it.
-        let files = match super::tracked_names(base_dir, "**", &globs("**")?, false)? {
-            Some(names) => names
-                .into_iter()
-                .filter_map(|name| String::from_utf8(name).ok())
-                .map(PathBuf::from)
-                .collect(),
-            None => unignored_files(base_dir)?,
+        let (files, on_disk) = match super::tracked_names(base_dir, "**", &globs("**")?, false)? {
+            Some(names) => (
+                names
+                    .into_iter()
+                    .filter_map(|name| String::from_utf8(name).ok())
+                    .map(PathBuf::from)
+                    .collect(),
+                None,
+            ),
+            None => {
+                let every = super::files_under(base_dir, Path::new(""))?;
+                let every = every
+                    .iter()
+                    .filter_map(|f| f.to_str())
+                    .map(|f| slash(Path::new(f)));
+                (
+                    unignored_files(base_dir)?,
+                    Some((every.collect(), matching::Cache::default())),
+                )
+            }
         };
         Ok(Self {
             files: files.iter().map(|file| slash(file)).collect(),
             links,
+            cache: matching::Cache::default(),
+            on_disk,
         })
     }
 
-    /// What `pattern` matches; `None` when it isn't a valid glob (listing it says why).
-    fn matched(&self, pattern: &str) -> Option<Matched> {
-        let globs = globs(pattern).ok()?;
-        let exact = matcher(pattern, &globs, false).ok()?;
-        let icase = matcher(pattern, &globs, true).ok()?;
-        let mut found = Matched {
-            exact: BTreeSet::new(),
-            icase: BTreeSet::new(),
-        };
-        for file in &self.files {
-            if exact.is_match(file) {
-                found.exact.insert(file.clone());
-            }
-            if icase.is_match(file) {
-                found.icase.insert(file.clone());
-            }
+    /// The project's check, listed once per run and shared: loading the config and generating
+    /// both check the same files.
+    pub fn shared(base_dir: &Path) -> Result<std::sync::Arc<Self>> {
+        static SHARED: std::sync::Mutex<BTreeMap<PathBuf, std::sync::Arc<CaseCheck>>> =
+            std::sync::Mutex::new(BTreeMap::new());
+        let mut shared = SHARED.lock().expect("the shared case check lock");
+        if let Some(check) = shared.get(base_dir) {
+            return Ok(check.clone());
         }
-        for link in &self.links {
-            if gitlinks::reaches_inside(&globs, link) {
-                found.exact.insert(link.clone());
-            }
-            if gitlinks::reaches_inside_ignoring_case(&globs, link) {
-                found.icase.insert(link.clone());
-            }
-        }
-        Some(found)
+        let check = std::sync::Arc::new(Self::new(base_dir)?);
+        shared.insert(base_dir.to_path_buf(), check.clone());
+        Ok(check)
     }
 
-    /// Refuses the first of one job's `patterns` that matches nothing as written but matches
-    /// files ignoring case that none of the job's patterns hash. `['readme.md', 'README.md']`
-    /// passes: the second hashes what the first would miss.
+    /// Matches every one of `patterns` now, in one pass, so the per-job checks that follow
+    /// find them done.
+    pub fn prime<S: AsRef<str>>(&self, patterns: &[S], warnings: bool) {
+        let patterns: Vec<&str> = patterns.iter().map(AsRef::as_ref).collect();
+        let (files, cache) = self.refusal_list();
+        cache.matched(files, &self.links, &patterns, Icase::Unmatched);
+        if warnings {
+            self.cache
+                .matched(&self.files, &self.links, &patterns, Icase::All);
+        }
+    }
+
+    /// The listing the refusal checks: every file hashing could read.
+    fn refusal_list(&self) -> (&[String], &matching::Cache) {
+        match &self.on_disk {
+            Some((files, cache)) => (files, cache),
+            None => (&self.files, &self.cache),
+        }
+    }
+
+    /// Refuses each of one job's `patterns` that matches nothing as written but matches files
+    /// ignoring case that none of the job's patterns hash, all of them in one error.
+    /// `['readme.md', 'README.md']` passes: the second hashes what the first would miss.
     pub fn check<S: AsRef<str>>(&self, patterns: &[S]) -> Result<()> {
-        let matched: Vec<(&str, Matched)> = patterns
+        let names: Vec<&str> = patterns.iter().map(AsRef::as_ref).collect();
+        let (files, cache) = self.refusal_list();
+        let matched = cache.matched(files, &self.links, &names, Icase::Unmatched);
+        let hashed: BTreeSet<&String> = matched
             .iter()
-            .filter_map(|pattern| Some((pattern.as_ref(), self.matched(pattern.as_ref())?)))
+            .flatten()
+            .flat_map(|m| m.exact.iter())
             .collect();
-        let hashed: BTreeSet<&String> = matched.iter().flat_map(|(_, m)| &m.exact).collect();
-        for (pattern, found) in &matched {
-            if found.exact.is_empty() {
-                let missed: Vec<&String> = found
-                    .icase
-                    .iter()
-                    .filter(|file| !hashed.contains(file))
-                    .collect();
-                refuse(pattern, &missed)?;
+        let mut refused = Vec::new();
+        for (pattern, found) in names.iter().zip(&matched) {
+            let Some(found) = found else { continue };
+            if !found.exact.is_empty() {
+                continue;
             }
+            let icase = found.icase.as_deref().into_iter().flatten();
+            let missed: Vec<&String> = icase.filter(|file| !hashed.contains(file)).collect();
+            if let Err(error) = refuse(pattern, &missed) {
+                refused.push(error.to_string());
+            }
+        }
+        if !refused.is_empty() {
+            bail!("{}", refused.join("\n"));
         }
         Ok(())
     }
@@ -121,18 +151,22 @@ impl CaseCheck {
     /// case, which no pattern of the job hashes: on Windows or macOS those are the same
     /// directory or file, so a change to them would skip the job. With the files it misses.
     pub fn partial<S: AsRef<str>>(&self, patterns: &[S]) -> Vec<(String, Vec<String>)> {
-        let matched: Vec<(&str, Matched)> = patterns
+        let names: Vec<&str> = patterns.iter().map(AsRef::as_ref).collect();
+        let matched = self
+            .cache
+            .matched(&self.files, &self.links, &names, Icase::All);
+        let hashed: BTreeSet<&String> = matched
             .iter()
-            .filter_map(|pattern| Some((pattern.as_ref(), self.matched(pattern.as_ref())?)))
+            .flatten()
+            .flat_map(|m| m.exact.iter())
             .collect();
-        let hashed: BTreeSet<&String> = matched.iter().flat_map(|(_, m)| &m.exact).collect();
-        matched
+        names
             .iter()
-            .filter(|(_, found)| !found.exact.is_empty())
+            .zip(&matched)
             .filter_map(|(pattern, found)| {
-                let missed: Vec<String> = found
-                    .icase
-                    .iter()
+                let found = found.as_ref().filter(|found| !found.exact.is_empty())?;
+                let icase = found.icase.as_deref().into_iter().flatten();
+                let missed: Vec<String> = icase
                     .filter(|file| !hashed.contains(file))
                     .cloned()
                     .collect();

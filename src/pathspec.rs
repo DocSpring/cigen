@@ -148,6 +148,13 @@ pub fn check_separators(pattern: &str) -> Result<()> {
         let escapes = match chars.next() {
             Some('*') => chars.peek() != Some(&'*'),
             Some('?' | '[' | ']' | '{' | '}') => true,
+            // gitignore's `\!` names a file whose name starts with `!`; here a leading `/`
+            // does that, and `!` needs no escape anywhere else.
+            Some('!') => bail!(
+                "`{pattern}` escapes `!`, which a glob here never needs: for a file whose name \
+                 starts with `!`, anchor it (`/{}`)",
+                pattern.replacen("\\!", "!", 1).trim_start_matches('/')
+            ),
             _ => false,
         };
         if !escapes {

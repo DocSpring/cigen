@@ -67,7 +67,7 @@ pub(super) fn check(config: &CigenConfig, project_dir: &Path) -> Vec<ConfigError
         return Vec::new();
     }
     // Listed once, for every set.
-    let case = match CaseCheck::new(project_dir) {
+    let case = match CaseCheck::shared(project_dir) {
         Ok(case) => case,
         Err(error) => {
             let message =
@@ -75,17 +75,17 @@ pub(super) fn check(config: &CigenConfig, project_dir: &Path) -> Vec<ConfigError
             return vec![ConfigError::new(ErrorCode::InvalidInput, message)];
         }
     };
+    // Every pattern of every set in one pass, so the checks below find them matched.
+    let all: Vec<&String> = sets.iter().flat_map(|(_, patterns)| patterns).collect();
+    case.prime(&all, false);
     let mut errors = Vec::new();
     for (path, patterns) in &sets {
         let mut result = Ok(());
         for pattern in patterns.iter().filter(|pattern| pattern.contains('\\')) {
             result = result.and(crate::pathspec::list_files(project_dir, pattern).map(drop));
         }
-        let checked: Vec<&String> = patterns
-            .iter()
-            .filter(|pattern| !pattern.contains('\\'))
-            .collect();
-        if let Err(error) = result.and_then(|()| case.check(&checked)) {
+        // Every pattern, escapes included, counts towards what the job hashes, as in `hash`.
+        if let Err(error) = result.and_then(|()| case.check(patterns)) {
             errors.push(
                 ConfigError::new(ErrorCode::InvalidInput, format!("{error:#}"))
                     .at(&path.iter().map(String::as_str).collect::<Vec<_>>()),
@@ -104,15 +104,20 @@ pub fn warn_case_collisions(config: &CigenConfig, project_dir: &Path) {
     if sets.is_empty() {
         return;
     }
-    let Ok(case) = CaseCheck::new(project_dir) else {
+    let Ok(case) = CaseCheck::shared(project_dir) else {
         return;
     };
+    let every: Vec<&String> = sets.iter().flat_map(|(_, patterns)| patterns).collect();
+    case.prime(&every, true);
     let all: BTreeSet<&str> = sets
         .iter()
         .flat_map(|(_, patterns)| patterns)
         .map(String::as_str)
         .collect();
+    // Files already named in a collision warning aren't named again as a partial match.
+    let mut collided = BTreeSet::new();
     for files in case.collisions(all) {
+        collided.extend(files.iter().cloned());
         let named = files
             .iter()
             .map(|file| format!("`{file}`"))
@@ -130,6 +135,9 @@ pub fn warn_case_collisions(config: &CigenConfig, project_dir: &Path) {
     let mut warned = BTreeSet::new();
     for (_, patterns) in &sets {
         for (pattern, missed) in case.partial(patterns) {
+            if missed.iter().all(|file| collided.contains(file)) {
+                continue;
+            }
             if !warned.insert((pattern.clone(), missed.clone())) {
                 continue;
             }
