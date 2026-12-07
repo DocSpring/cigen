@@ -147,7 +147,8 @@ pub(super) fn replay_commit(
                     Ok(hash) => {
                         let tags = hash.image_tags.iter().chain(&hash.action_tags);
                         let tags: Vec<String> = tags.cloned().collect();
-                        if !tags.is_empty() {
+                        let tagged = !tags.is_empty();
+                        if tagged {
                             image_tags = state.image_tags_run;
                             state
                                 .image_jobs
@@ -156,7 +157,13 @@ pub(super) fn replay_commit(
                                 .extend(tags);
                         }
                         hashed = Some(hash.hash.clone());
-                        Ok(state.store.lookup(&name, &hash.hash, commit.time))
+                        match hash.used_once.first() {
+                            // A value used once matches no pass, at this commit or any
+                            // other: the job always runs, as `explain` says. Image tags
+                            // say so with their own reason.
+                            Some(reason) if !tagged => Err(reason.clone()),
+                            _ => Ok(state.store.lookup(&name, &hash.hash, commit.time)),
+                        }
                     }
                     // CI's hash step would fail too, and a failed run records no pass.
                     Err(error) => {

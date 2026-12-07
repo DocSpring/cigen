@@ -867,6 +867,21 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 A job with [`always_run: true`](/docs/jobs/#always_run) and `inputs` doesn't count either: it runs on every commit,
 but it still has a hash, and what it makes is assumed to follow from it, as for any job that runs.
 
+## Jobs that can never skip
+
+Some jobs have `inputs` but never skip. cigen gives no skip flow to a job with a step in a directory it can't place, or
+one that needs a job that always runs. And a job whose hash holds something cigen can't hash gets a hash used once, so
+no pass ever matches it: a local action that uses its action path other than as a literal file under it, a file a
+manifest names that git doesn't track. `cigen explain <job>` says why for one job. `cigen validate` (unreleased, on
+main) warns for each such job, with the same reason (code `job_never_skips` in `--format json`):
+
+```text
+warning: job `moves` never skips: a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow)
+```
+
+A job without `inputs`, one with `always_run: true` and the `cigen_install` job never skip by design, and get no
+warning. `cigen replay` counts each such job as always running, with the reason, in `always_runs_because`.
+
 ## Limits today
 
 - **cigen sees only `actions/download-artifact`.** A job that fetches another job's artifacts some other way (a
