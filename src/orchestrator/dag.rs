@@ -256,6 +256,17 @@ pub fn job_instances(config: &CigenConfig, job_id: &str) -> Result<Vec<ConcreteJ
     let mut instances = expand_matrix_job(job_id, job, wf_config)?;
     for instance in &mut instances {
         instance.instance_id = job_names::provider_job_name(job_id, &instance.instance_id)?;
+        // A paired entry (`build-${{ matrix.v }}`) names an instance, so it's cleaned as instance
+        // names are: with `v: '3.2'` it waits for `build-3_2`.
+        let paired = |written: &[String], resolved: &mut Vec<String>| {
+            for (written, resolved) in written.iter().zip(resolved.iter_mut()) {
+                if written.contains("${{") {
+                    *resolved = job_names::clean(resolved);
+                }
+            }
+        };
+        paired(&job.needs, &mut instance.job.needs);
+        paired(&job.after, &mut instance.job.after);
     }
     Ok(instances)
 }

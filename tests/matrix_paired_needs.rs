@@ -202,3 +202,110 @@ fn a_job_that_needs_every_instance_reruns_on_any_of_them() {
         "a job that needs every instance reruns when one does\n{changed}"
     );
 }
+
+/// A job named like another job's instance makes `needs: [build-amd64]` mean either: refused.
+#[test]
+fn a_job_named_like_an_instance_is_an_error() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: cimg/base:current\n        \
+         matrix:\n          arch: [amd64, arm64]\n        steps:\n          - run: make\n      build-amd64:\n        \
+         image: cimg/base:current\n        matrix:\n          v: [x]\n        steps:\n          - run: make\n      \
+         test:\n        image: cimg/base:current\n        needs: [build-amd64]\n        steps:\n          - run: make test\n",
+    );
+    let error = repo.try_generate().unwrap_err();
+    assert!(
+        error.contains(
+            "job `build-amd64` has the same name as an instance of matrix job `build`, so a need on \
+             `build-amd64` could mean either"
+        ),
+        "{error}"
+    );
+}
+
+/// `after` naming the instance a paired need waits for would let it start without it.
+#[test]
+fn after_cant_name_an_instance_the_paired_needs_wait_for() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &config("circleci", "['build-${{ matrix.arch }}']", "[amd64, arm64]").replace(
+            "        needs:",
+            "        after: [build-amd64]\n        needs:",
+        ),
+    );
+    let error = repo.try_generate().unwrap_err();
+    assert!(
+        error.contains(
+            "instance `test-amd64` of job `test` has `build-amd64` in both its `needs` and its `after`"
+        ),
+        "{error}"
+    );
+}
+
+/// A value job names clean (`3.2` → `build-3_2`) pairs the same way.
+#[test]
+fn a_value_with_a_dot_pairs_with_the_instance_named_for_it() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &config("circleci", "['build-${{ matrix.arch }}']", "['3.2', '3.3']")
+            .replace("arch: [amd64, arm64]", "arch: ['3.2', '3.3']"),
+    )
+    .generate();
+    assert_eq!(circleci_requires(&repo, "test-3_2"), ["build-3_2"]);
+    assert_eq!(circleci_requires(&repo, "test-3_3"), ["build-3_3"]);
+}
+
+/// A job whose stage comes from its matrix row hashes the jobs its stage's `needs` bring in, and
+/// only those: `report`, in `post` (which needs `us`), reruns for `build-us`, not `build-eu`.
+#[test]
+fn a_stage_from_the_matrix_row_hashes_its_stages_needs() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    stages:\n      - name: us\n      - name: eu\n      - name: post\n        \
+         needs: [us]\n    jobs:\n      build:\n        matrix: [{ stage: us, r: us }, { stage: eu, r: eu }]\n        \
+         inputs: ['src/${{ matrix.r }}/**']\n        steps:\n          - run:\n              name: Run tests\n              \
+         command: echo ${{ matrix.r }}\n      report:\n        matrix: [{ stage: post }]\n        inputs: ['tests/**']\n        \
+         steps:\n          - run:\n              name: Run tests\n              command: echo report\n",
+    )
+    .write("src/us/u", "u\n")
+    .write("src/eu/e", "e\n")
+    .write("tests/t", "t\n")
+    .generate();
+    let mut sim = simulator(&repo);
+    let first = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    assert!(ran(&first, "report"), "{first}");
+
+    repo.write("src/eu/e", "changed\n");
+    let eu = sim.run(WORKFLOW, &push(&repo.commit("eu"))).unwrap();
+    assert!(ran(&eu, "build-eu"), "{eu}");
+    assert!(
+        !ran(&eu, "report"),
+        "report doesn't wait for build-eu\n{eu}"
+    );
+
+    repo.write("src/us/u", "changed\n");
+    let us = sim.run(WORKFLOW, &push(&repo.commit("us"))).unwrap();
+    assert!(ran(&us, "build-us"), "{us}");
+    assert!(
+        ran(&us, "report"),
+        "report waits for build-us, so it reruns\n{us}"
+    );
+}
+
+#[test]
+fn a_circleci_style_matrix_reference_gets_a_hint() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &config("circleci", "['build-<< matrix.arch >>']", "[amd64, arm64]"),
+    );
+    let error = repo.try_generate().unwrap_err();
+    assert!(
+        error.contains("`${{ matrix.<key> }}`, not `<< matrix.<key> >>`"),
+        "{error}"
+    );
+}

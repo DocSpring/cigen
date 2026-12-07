@@ -336,7 +336,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     exists. With `stage_prefix` on, a job needs the instances of a job in its own stage when there are any, and every
     instance in the other stages otherwise. A `needs` or `after` entry may also name one instance of a matrix job
     (`build-amd64`), and a matrix job's entry may read its own matrix (`build-${{ matrix.arch }}`), so each instance
-    waits for its pair (`src/schema/needs.rs` checks each instance's name; the DAG resolves it). A job's hash folds in
+    waits for its pair (`src/schema/needs.rs` checks each instance's name, cleaned as instance names are, and that
+    `after` doesn't name an instance the paired needs wait for; the DAG resolves it). A job id that's also another job's
+    instance name is refused, since `hashed_needs` hands the hasher bare names. A job's hash folds in
     only the instances it waits for when that isn't all of them (`orchestrator::hashed_needs`, one instance hashed by
     `hashing::matrix::instance_digest`), and the whole job otherwise, as before. A hash step's view of the config,
     where one instance replaces its matrix job, keeps the job's definition (`Job::matrix_source`), so the other jobs'

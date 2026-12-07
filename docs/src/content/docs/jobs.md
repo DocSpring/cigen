@@ -248,9 +248,16 @@ workflows:
 
 `test-amd64` requires `build-amd64`, and `test-arm64` requires `build-arm64`. Each instance's name must be a job or an
 instance (an `arch` that `build` doesn't have is an error), and a job without a `matrix:` can't read one in its
-`needs`. The same goes for `after`. Each instance's hash includes only the instances it waits for: a change that reruns
-`build-arm64` reruns `test-arm64`, and `test-amd64` still skips. A job that needs all of `build` (`needs: [build]`)
-includes every instance, so it reruns when any one of them does. A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
+`needs`. A value that job names can't hold is cleaned as instance names are: with `arch: ['3.2']`, the entry names
+`build-3_2`. The same goes for `after`, which can't name an instance the entry's `needs` already wait for. A job whose id
+is also another job's instance name (a matrix job `build-amd64` beside `build`'s instance) is an error, since a need on
+that name could mean either.
+
+Each instance's hash includes only the instances it waits for: a change that reruns `build-arm64` reruns `test-arm64`,
+and `test-amd64` still skips. A job that needs all of `build` (`needs: [build]`) includes every instance, so it reruns
+when any one of them does.
+
+A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
 would (see [inputs](/docs/inputs/)). A job that a matrix runs in several stages (`- { stage: us }`, `- { stage: eu }`,
 with `stage_prefix` on) is needed stage by stage: a job in the `us` stage needs `us_build`, and a job in a stage `build`
 has no instance in (an approval in `review`) needs every instance. A job in a workflow stage that `needs` another

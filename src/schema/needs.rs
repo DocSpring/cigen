@@ -91,12 +91,24 @@ impl Names<'_> {
 /// to parse, so naming one isn't reported again.
 pub(super) fn validate(config: &CigenConfig, broken: &BTreeSet<String>) -> Vec<ConfigError> {
     let mut instances = BTreeMap::new();
+    let mut errors = Vec::new();
     for job_id in config.jobs.keys() {
         // A job whose instances can't be made is reported where they're made.
         for instance in job_instances(config, job_id).unwrap_or_default() {
-            if instance.instance_id != *job_id {
-                instances.insert(instance.instance_id, job_id.clone());
+            if instance.instance_id == *job_id {
+                continue;
             }
+            // When the other job is generated under that name too, the two jobs' names clash,
+            // and that's reported where names are checked, with the matrix values.
+            if let Some(other) = config.jobs.get(&instance.instance_id)
+                && !job_instances(config, &instance.instance_id)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|theirs| theirs.instance_id == instance.instance_id)
+            {
+                errors.push(name_taken(job_id, &instance.instance_id, other));
+            }
+            instances.insert(instance.instance_id, job_id.clone());
         }
     }
     let names = Names {
@@ -104,7 +116,6 @@ pub(super) fn validate(config: &CigenConfig, broken: &BTreeSet<String>) -> Vec<C
         broken,
         instances,
     };
-    let mut errors = Vec::new();
     for list in [List::Needs, List::After] {
         for job_id in config.jobs.keys() {
             check(&names, job_id, list, &mut errors);
@@ -130,6 +141,23 @@ fn check(names: &Names, job_id: &str, list: List, errors: &mut Vec<ConfigError>)
                     .at(&at)
                     .suggest(format!("Remove `{job_id}` from its `{key}`.")),
             );
+        } else if list == List::After
+            && let Some(instance) = needed_too(names, job_id, position)
+        {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::NeedsAndAfter,
+                    format!(
+                        "instance `{}` of job `{job_id}` has `{}` in both its `needs` and its `after`",
+                        instance.0, instance.1
+                    ),
+                )
+                .at(&at)
+                .suggest(format!(
+                    "`{name}` in `after` would let `{}` start without `{}`: keep it in `needs` only.",
+                    instance.0, instance.1
+                )),
+            );
         } else if list == List::After && job.needs.contains(name) {
             errors.push(
                 ConfigError::new(
@@ -144,13 +172,20 @@ fn check(names: &Names, job_id: &str, list: List, errors: &mut Vec<ConfigError>)
         } else if name.contains("${{") {
             check_per_instance(names, job_id, list, position, name, errors);
         } else if !names.known(name) {
+            let suggestion = if name.contains("<< matrix.") {
+                format!(
+                    "A `{key}` entry reads the job's matrix as `${{{{ matrix.<key> }}}}`, not `<< matrix.<key> >>`."
+                )
+            } else {
+                names.suggestion(name)
+            };
             errors.push(
                 ConfigError::new(
                     ErrorCode::UnknownNeed,
                     format!("job {}, which isn't a job", list.says(job_id, name)),
                 )
                 .at(&at)
-                .suggest(names.suggestion(name)),
+                .suggest(suggestion),
             );
         }
     }
@@ -182,12 +217,14 @@ fn check_per_instance(
         );
         return;
     }
-    // A job whose instances can't be made is reported where they're made.
+    // A job whose instances can't be made is reported where they're made. A name every instance
+    // resolves the same (an expression that doesn't read the matrix) is reported once.
+    let mut reported = BTreeSet::new();
     for instance in job_instances(names.config, job_id).unwrap_or_default() {
         let Some(resolved) = list.entries(&instance.job).get(position) else {
             continue;
         };
-        if !names.known(resolved) {
+        if !names.known(resolved) && reported.insert(resolved.clone()) {
             errors.push(
                 ConfigError::new(
                     ErrorCode::UnknownNeed,
@@ -201,4 +238,44 @@ fn check_per_instance(
             );
         }
     }
+}
+
+/// Where a matrix job's `after` entry names an instance its `needs` already wait for, written
+/// differently (`after: [build-amd64]` beside `needs: ['build-${{ matrix.arch }}']`): the first
+/// instance where it does and the name, as `(instance, name)`. An entry written the same in both
+/// is reported as it's written.
+fn needed_too(names: &Names, job_id: &str, position: usize) -> Option<(String, String)> {
+    let job = &names.config.jobs[job_id];
+    if job.matrix.is_none() || job.needs.contains(&job.after[position]) {
+        return None;
+    }
+    // A job whose instances can't be made is reported where they're made.
+    job_instances(names.config, job_id)
+        .unwrap_or_default()
+        .into_iter()
+        .find_map(|instance| {
+            let after = instance.job.after.get(position)?;
+            instance
+                .job
+                .needs
+                .contains(after)
+                .then(|| (instance.instance_id.clone(), after.clone()))
+        })
+}
+
+/// A job whose id is also the name of another job's instance: a need on that name could mean
+/// either, so it's refused.
+fn name_taken(job_id: &str, instance: &str, other: &super::job::Job) -> ConfigError {
+    let workflow = other.workflow.as_deref().unwrap_or_default();
+    ConfigError::new(
+        ErrorCode::DefinedTwice,
+        format!(
+            "job `{instance}` has the same name as an instance of matrix job `{job_id}`, so a \
+             need on `{instance}` could mean either"
+        ),
+    )
+    .at(&["workflows", workflow, "jobs", instance])
+    .suggest(format!(
+        "Rename the job `{instance}`, or change the names `{job_id}`'s matrix gives its instances."
+    ))
 }
