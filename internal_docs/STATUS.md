@@ -610,11 +610,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     (#45: on Windows the install step installs the `pc-windows-msvc` release, Arm from a `uname -s` ending in
     `-ARM64`, and the planner leaves Windows jobs to check their own pass), except in a container job
     (`Job::runs_in_github_container`, also deciding the provider's `container:`), whose steps run with the container's
-    `sh`, as `shell: bash` fails in an image without bash, so those steps are POSIX `sh` (#345: the hash step said
-    `set -euo pipefail` through 0.2.1, which a dash older than Debian's 0.5.12-7 refuses; `tests/posix_steps.rs` scans
-    every generated workflow, CircleCI config and `.github/cigen/` script for bash-only syntax). When a job or its
-    workflow sets
-    `defaults.run.working-directory`, every `run:` step cigen generates gets `working-directory: ${{ github.workspace }}`
+    `sh` (or the workflow's `defaults.run.shell`), as `shell: bash` fails in an image without bash, so those steps are
+    POSIX `sh` (#345: the hash step said `set -euo pipefail` through 0.2.1, which a dash older than Debian's 0.5.12-7
+    refuses; `tests/posix_steps.rs` scans every generated workflow, CircleCI config and `.github/cigen/` script for
+    bash-only syntax). When a job or its workflow sets `defaults.run.working-directory`, every `run:` step cigen generates gets `working-directory: ${{ github.workspace }}`
     (`working_directory.rs`), so it still finds the config and the markers; the user's steps keep the default. A job
     with GitHub's own matrix (`github: { strategy }`) passes each
     entry to `cigen hash --matrix`, so entries get separate keys. An instance of a cigen `matrix:` job passes its own
