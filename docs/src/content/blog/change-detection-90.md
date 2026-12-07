@@ -2,7 +2,7 @@
 title: We read the CI of 90 large open-source projects. 31 built their own change detection
 description:
   Of 90 large open-source projects we looked at, 65 skip some CI by rules they keep by hand, and 31 built their own job
-  to work out what changed. What those rules look like, where they drift from the jobs they guard, and why a
+  or step to work out what changed. What those rules look like, where they drift from the jobs they guard, and why a
   filter can't tell you what it misses.
 published: 2026-12-07
 draft: true
@@ -12,9 +12,9 @@ Most CI configs start simple: every job runs on every push. As a project grows, 
 for which jobs a change needs. We wanted to know how common that is in large projects, so we read the GitHub Actions
 workflows of 90 of them.
 
-**65 of the 90 skip some CI by rules they keep by hand, 53 of them on test, build or lint work. 31 built their own
-gate: a job that works out what changed, which other jobs read in an `if:`. 21 run every CI workflow on every push, and
-2 run their CI outside GitHub Actions.**
+**65 of the 90 skip some CI by rules they keep by hand, 53 of them on test, build or lint work. 31 built their own gate:
+a job or step that works out what changed, which later jobs or steps read in an `if:`. 21 run every CI workflow on every
+push, and 2 run their CI outside GitHub Actions.**
 
 | How the project decides what runs                                                                                                                                                | Projects |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------: |
@@ -25,11 +25,15 @@ gate: a job that works out what changed, which other jobs read in an `if:`. 21 r
 | Nothing: every CI workflow runs on every push                                                                                                                                    |       21 |
 | CI outside GitHub Actions                                                                                                                                                        |        2 |
 
+medusa, counted under build tool, also keeps a hand-written `paths:` list on one pull-request workflow; count it and 66
+keep rules by hand.
+
 13 of the 31 gates control ten or more jobs (a job counts when its `if:`, or one of its steps', reads the gate's
 output): surrealdb (46), twenty (42), immich (26), Ghost (24), strapi (20), uv (20), rspack (19), cal.com (17), biome
-(16), payload (14), gitea (13), prisma (12) and rolldown (10). The 90 aren't a random sample: we picked well-known
-projects in each language, then projects with services or several languages, the kind of repository cigen is for. The
-full list and how we counted are [at the end](#the-90-projects).
+(16), payload (14), gitea (13), prisma (12) and rolldown (10). twenty's 42 are 42 workflows, each with its own small
+changed-files job, and most of prisma's 12 skip steps inside jobs that still start. The 90 aren't a random sample: we
+picked well-known projects in each language, then projects with services or several languages, the kind of repository
+cigen is for. The full list and how we counted are [at the end](#the-90-projects).
 
 None of this is a criticism of those projects. Slow CI is a real cost, and these rules are a sensible answer to it. The
 question is what the answer costs to keep up.
@@ -79,9 +83,9 @@ The unit project the job runs includes `tools/**/*.spec.ts`
 ([vitest.config.ts](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/vitest.config.ts#L72-L82)).
 
 So a change to the release tooling and its own spec files doesn't run those specs. Of the 408 non-merge commits from 8
-October to 6 December, 5 changed `tools/**` and nothing either filter lists, and 3 of those changed a spec file. On
-[3c1dad0](https://github.com/payloadcms/payload/commit/3c1dad0d66a3dc3711ea7abeb42014d04170e3ea) (30 November, the
-release-notes generator and its spec) and
+October (US Pacific time) to 6 December, 5 changed `tools/**` and nothing either filter lists, and 3 of those changed a
+spec file. On [3c1dad0](https://github.com/payloadcms/payload/commit/3c1dad0d66a3dc3711ea7abeb42014d04170e3ea) (30
+November, the release-notes generator and its spec) and
 [103939e](https://github.com/payloadcms/payload/commit/103939e09175baf761c3cdcf67935e361e9907fb) (20 October, the
 version-bump code and its spec), the check runs show `changes` passing and `tests-unit` skipped
 ([the skipped job on 3c1dad0](https://github.com/payloadcms/payload/actions/runs/46511556903/job/142176046686)).
@@ -99,11 +103,12 @@ included). We didn't find a commit where a skipped job would have failed, and di
 ([test.yml L526–L530](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/.github/workflows/test.yml#L526-L530)),
 yet the server image it tests has the built web app copied into it
 ([Dockerfile](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/server/Dockerfile#L74-L127)).
-76 commits changed the web app's files and none of the end-to-end, server or CLI files, so it didn't run.
+76 commits matched its web filter (which also covers `i18n/**` and `packages/sdk/**`) and none of the end-to-end,
+server or CLI filters, so it didn't run.
 `e2e-tests-web` runs on end-to-end or web changes, not server ones, though it drives the web app against the running
 server
 ([L621–L625](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/.github/workflows/test.yml#L621-L625)):
-38 commits changed the server and neither the web app nor the end-to-end tests, so it didn't run.
+38 commits matched the server filter and neither the web nor the end-to-end filter, so it didn't run.
 
 A fair reading is that immich chose speed here, and that may be the right call. The trouble is that the choice is
 invisible: the config doesn't say the end-to-end tests skip half the code they exercise, and nothing would tell a
