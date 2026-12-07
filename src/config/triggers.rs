@@ -1,8 +1,9 @@
 //! A workflow's `triggers:` (`schema::Triggers`): checked here, then lowered into the workflow's
 //! GitHub `on:`, which everything that reads a workflow's triggers already reads (the provider,
 //! `cigen plan`'s scheduled-only check, replay). The CircleCI provider gets them as they're
-//! written and renders `pushes`, `pull_requests` and `manual` as its workflow's `when:`; `tags`
-//! and `schedules` on CircleCI are an error rather than triggers it would ignore.
+//! written and renders all but `tags` as its workflow's `when:`; `tags` on CircleCI, and
+//! `schedules` its `scheduled_pipeline_signal` can't tell apart, are errors rather than triggers
+//! it would ignore.
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -43,17 +44,17 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             .iter()
             .any(|provider| provider == "circleci")
         {
-            for (key, set) in [
-                ("tags", triggers.tags.is_some()),
-                ("schedules", !triggers.schedules.is_empty()),
-            ] {
-                if set {
-                    errors.push(error(
-                        key,
-                        format!("workflow `{name}` has `triggers: {{ {key} }}`, which CircleCI doesn't render yet"),
-                        "Generate GitHub Actions only, or leave it out: on CircleCI, `pushes`, `pull_requests` and `manual` work.",
-                    ));
-                }
+            if triggers.tags.is_some() {
+                errors.push(error(
+                    "tags",
+                    format!("workflow `{name}` has `triggers: {{ tags }}`, which CircleCI doesn't render yet"),
+                    "Generate GitHub Actions only, or leave it out: on CircleCI, `pushes`, `pull_requests`, `schedules` and `manual` work.",
+                ));
+            }
+            if !triggers.schedules.is_empty()
+                && let Some((message, fix)) = circleci_schedules(config, name, triggers)
+            {
+                errors.push(error("schedules", message, fix));
             }
         }
         if workflow
@@ -119,6 +120,91 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         }
     }
     errors
+}
+
+/// The values `circleci: { scheduled_pipeline_signal }` takes, the first the default.
+const SIGNALS: [&str; 3] = ["pipeline.trigger.type", "pipeline.schedule.name", "none"];
+
+/// `circleci: { scheduled_pipeline_signal }`, or the default when it's not set; `Err` holds what
+/// was written when it's none of `SIGNALS`.
+fn scheduled_signal(config: &CigenConfig) -> Result<&'static str, String> {
+    let Some(value) = config
+        .circleci
+        .as_ref()
+        .and_then(|block| block.get("scheduled_pipeline_signal"))
+    else {
+        return Ok(SIGNALS[0]);
+    };
+    value
+        .as_str()
+        .and_then(|written| SIGNALS.into_iter().find(|signal| *signal == written))
+        .ok_or_else(|| {
+            serde_yaml::to_string(value)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        })
+}
+
+/// What CircleCI pastes in raw where a `when` compares `<< pipeline.schedule.name >>`, so a
+/// schedule name can't hold it: `<<` and `>>` (another value, substituted) and quotes.
+fn unsafe_schedule_name(name: &str) -> bool {
+    name.contains("<<") || name.contains(">>") || name.contains(['\'', '"'])
+}
+
+/// Why CircleCI can't tell `workflow`'s schedules apart, if it can't: `none` reads no value, and
+/// `pipeline.trigger.type` says only that a pipeline is scheduled, not which schedule started it.
+fn circleci_schedules(
+    config: &CigenConfig,
+    workflow: &str,
+    triggers: &Triggers,
+) -> Option<(String, &'static str)> {
+    match scheduled_signal(config) {
+        Err(written) => Some((
+            format!(
+                "workflow `{workflow}` has `triggers: {{ schedules }}`, but `scheduled_pipeline_signal: {written}` isn't a value cigen knows"
+            ),
+            "Set `circleci: { scheduled_pipeline_signal }` to `pipeline.trigger.type` (the default), `pipeline.schedule.name` or `none`.",
+        )),
+        Ok("none") => Some((
+            format!(
+                "workflow `{workflow}` has `triggers: {{ schedules }}`, but `scheduled_pipeline_signal: none` can't tell a scheduled pipeline apart"
+            ),
+            "Leave `schedules` out, or set `circleci: { scheduled_pipeline_signal }` to a value your CircleCI pipelines define.",
+        )),
+        Ok("pipeline.schedule.name") => triggers
+            .schedules
+            .iter()
+            .find(|schedule| unsafe_schedule_name(&schedule.name))
+            .map(|schedule| (
+                format!(
+                    "workflow `{workflow}`'s schedule `{}` has `<<`, `>>` or a quote, which CircleCI would paste into the workflow's `when` as written, so the schedule would never run it",
+                    schedule.name
+                ),
+                "Rename the schedule, here and in the CircleCI project's settings, without `<<`, `>>` or quotes.",
+            )),
+        Ok(_) => {
+            let names = |triggers: &Triggers| -> BTreeSet<String> {
+                triggers
+                    .schedules
+                    .iter()
+                    .map(|schedule| schedule.name.clone())
+                    .collect()
+            };
+            let mine = names(triggers);
+            let other = config.workflows.iter().find(|(other, settings)| {
+                other.as_str() != workflow
+                    && settings
+                        .triggers
+                        .as_ref()
+                        .is_some_and(|t| !t.schedules.is_empty() && names(t) != mine)
+            });
+            other.map(|(other, _)| (
+                format!("workflows `{workflow}` and `{other}` name different schedules, which `pipeline.trigger.type` can't tell apart: every scheduled pipeline would run both"),
+                "Give every workflow with schedules the same schedule names, or set `circleci: { scheduled_pipeline_signal: pipeline.schedule.name }` where your CircleCI pipelines define it.",
+            ))
+        }
+    }
 }
 
 fn is_empty(triggers: &Triggers) -> bool {
@@ -248,7 +334,11 @@ pub fn gate_warnings(config: &CigenConfig) -> Vec<String> {
         let Some(triggers) = &workflow.triggers else {
             continue;
         };
-        if triggers.pull_requests.is_some() {
+        // A workflow no push starts (only schedules or manual runs) has no gate on a branch's
+        // commits for anyone to require.
+        if triggers.pull_requests.is_some()
+            || (triggers.pushes.is_none() && triggers.tags.is_none())
+        {
             continue;
         }
         let mut gates = Vec::new();
