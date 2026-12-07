@@ -154,7 +154,7 @@ fn a_pull_request_that_rewrites_the_gate_never_writes() {
 
     // Forcing the gate's record step instead (it installs cigen on every run, for its check):
     // `cigen record` sees no trusted push.
-    let record_if = "if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}";
+    let record_if = "if: ${{ env.ACT != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}";
     assert_eq!(workflow.matches(record_if).count(), 1, "{workflow}");
     let forced = workflow.replace(record_if, "if: ${{ true }}");
     std::fs::write(&path, &forced).unwrap();

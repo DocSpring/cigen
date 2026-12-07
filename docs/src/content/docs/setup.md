@@ -36,6 +36,8 @@ is.
 
 Write `cigen.yml` at the repository root, or split the same document into files under `.cigen/` when there are many jobs
 ([configuration](/docs/configuration/)). Start from the example in the [quick start](/docs/quick-start/).
+[Convert existing workflows](/docs/converting/) maps each part of a hand-written workflow onto cigen, and lists the
+pitfalls conversions hit.
 
 - `provider: github`. Each workflow becomes `.github/workflows/<name>.yml`, named after its key under `workflows`.
 - Copy each job's steps. A `uses:` step stays a `uses:` step, and keys such as `if:`, `id:` and `shell:` on a step are

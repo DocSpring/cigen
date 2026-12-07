@@ -156,6 +156,7 @@ steps:
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                                                                                                                   |
 | `pass_store`    | Where `skip: planner` workflows keep their passes: an HTTP pass-record store (`url`), or an S3-compatible bucket (`s3`, GitHub Actions only) (unreleased, on main). CircleCI pipelines use `url` too (unreleased, on main). See [skipping](/docs/skipping/#an-http-pass-store). |
 | `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner) (unreleased, on main).                                                                                                   |
+| `act`           | `{ node: true }` gives GitHub jobs that use certain JavaScript actions a step that installs Node, run only under [`act`](#running-locally-with-act). See there for which jobs. Off by default (unreleased, on main).                                                            |
 | `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                                                                                      |
 | `github`        | Passed to the GitHub provider untouched.                                                                                                                                                                                                                                        |
 | `circleci`      | Passed to the CircleCI provider untouched.                                                                                                                                                                                                                                      |
@@ -301,6 +302,35 @@ workflows:
 
 GitHub's `on`, `permissions`, `concurrency`, `timeout-minutes`, `if` and `outputs`, and CircleCI's `resource_class`,
 `parallelism`, `parameters` and `orbs`, all live in provider blocks.
+
+## Running locally with act
+
+> This section is new (unreleased, on main).
+
+[`act`](https://github.com/nektos/act) runs GitHub Actions workflows on your machine, in Docker. A job with a container
+`image` (`rust:latest`) runs its JavaScript actions, the skip cache's included, with Node from that image under `act`,
+where GitHub's runners bring their own. If your images lack Node, ask for a step that installs it:
+
+```yaml
+# cigen.yml
+provider: github
+act:
+  node: true
+workflows:
+  ci:
+    jobs:
+      build:
+        image: rust:latest
+        steps:
+          - uses: actions/setup-node@v4
+          - run: make
+```
+
+A job gets a step, `if: ${{ env.ACT == 'true' }}`, that installs Debian's `nodejs` when there's no `node`, if it skips
+on its inputs (its skip cache is `actions/cache`), downloads an artifact, or uses one of `actions/cache`, `actions/download-artifact`, `actions/upload-artifact`, `actions/github-script`, `actions/configure-pages`, `actions/deploy-pages` or `actions/setup-node`. cigen
+doesn't look inside other actions, so a job whose only JavaScript action is another one (`dorny/paths-filter`,
+`actions/setup-python`) gets no step: give its image Node. On GitHub the step is skipped. Without `act:`, it isn't generated. Under `act`, every job runs: the
+skip cache is turned off ([skipping](/docs/skipping/)).
 
 ## Job ids
 

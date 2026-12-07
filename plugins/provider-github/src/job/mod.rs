@@ -156,8 +156,9 @@ pub(crate) fn render_job(
     let user_steps = render_steps(&job.steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
     let running: Vec<Mapping> = flat_steps(&user_steps).cloned().collect();
-    let needs_node_runtime =
-        job_needs_node_runtime(&running, skip_flow.is_some(), has_download_step);
+    // Only under `act`, and only when the config asks: GitHub's runners provide Node to actions.
+    let needs_node_runtime = context.act_node
+        && job_needs_node_runtime(&running, skip_flow.is_some(), has_download_step);
 
     let skip_condition = skip_flow.as_ref().map(|flow| flow.condition.as_str());
 

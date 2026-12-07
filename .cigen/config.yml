@@ -3,6 +3,9 @@ provider: github
 # cigen's own CI tests the commit under review, so it builds cigen instead of downloading a release.
 cigen_install:
   job: build_cigen
+# Contributors run these workflows with `act` (CLAUDE.md), whose job images lack Node for actions.
+act:
+  node: true
 input_groups:
   rust:
     - "src/**/*.rs"

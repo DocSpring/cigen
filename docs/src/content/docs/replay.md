@@ -29,8 +29,11 @@ cigen replay --last 100 --format json   # the same, as data
    its modules contribute, the job's definition, and the hashes of the jobs it `needs`. So a job reruns when a job it
    needs would have run, as in CI. A [floating Rust channel or loose Node version](/docs/skipping/#floating-toolchains)
    is resolved as of the commit's date rather than today (see [the model](#the-model)).
-6. Counts the job as **skipped** if a run of the same job with the same hash already passed on an earlier commit of the
-   replay and its marker hasn't expired; otherwise as **ran**.
+6. Counts the job as **skipped** if a run of the same job with the same hash already passed and recorded its pass on an
+   earlier commit of the replay, and its marker hasn't expired; otherwise as **ran**. A run records as the generated
+   workflow does (unreleased, on main): a job whose download may pass on nothing (`continue-on-error`, an `if:`, a
+   `pattern`) records only when each job it downloads from that checks its own pass in the job ran its steps, and never
+   behind one it can't read (see [artifacts between jobs](/docs/skipping/#artifacts-between-jobs)).
 7. In a [`skip: planner`](/docs/skipping/#the-planner) workflow, counts a job that would have skipped as **ran** when
    a job that needs it runs, directly or through other jobs, or one the planner leaves out needs it: the planner runs
    every job a running job needs, since a skipped job leaves no outputs or artifacts behind. A job in a running job's
