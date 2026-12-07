@@ -143,9 +143,15 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             github_entry,
             pipeline: pipeline_values.clone(),
         };
-        let derived = super::floating::with_image_context(context, || {
+        let mut derived = super::floating::with_image_context(context, || {
             inputs::derive(config, job_id, base_dir)
         })?;
+        // On GitHub Actions, a tree that isn't `$GITHUB_SHA`'s makes the hash a value used once.
+        if let Some(problem) = crate::checkout_guard::problem(base_dir) {
+            derived
+                .floating
+                .push(super::floating::FloatingPin::unhashable(problem));
+        }
         super::derived_config::update(&mut hasher, &derived.config);
         for rel in &derived.files {
             let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;

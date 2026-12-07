@@ -44,6 +44,10 @@ fn run_step(script: &str, cwd: &Path, env: &[(&str, String)]) -> Option<Output> 
     command
         .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
         .current_dir(cwd);
+    let keep: Vec<&str> = env.iter().map(|(name, _)| *name).collect();
+    for name in support::inherited_to_drop(&keep) {
+        command.env_remove(name);
+    }
     for (name, value) in env {
         command.env(name, value);
     }
