@@ -34,9 +34,13 @@ passes.
   committing. `src/modules/README.md` is generated too (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
 - **A Dependabot PR that bumps `src/actions/action.yml` fails CI until an agent regenerates.** The pins are in every
   golden, in cigen's own workflows and in the `cigen explain` snapshot. Nothing with write access runs on Dependabot
-  branches, by choice. On the PR's branch run `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures &&
-TRYCMD=overwrite cargo test --test cli && cargo build --workspace && cargo run -- generate --config .cigen`, review
-  the diff (only pins, tag comments and hashes should change), commit through the hook and push.
+  branches, by choice. On the PR's branch, run the command below, review the diff (only pins, tag comments and hashes
+  should change), commit through the hook and push:
+
+  ```sh
+  CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures && TRYCMD=overwrite cargo test --test cli && cargo build --workspace && cargo run -- generate --config .cigen
+  ```
+
 - Generated files are excluded from prettier (`.prettierignore`) so they stay exactly what cigen writes.
 
 ## Rules learned the hard way
