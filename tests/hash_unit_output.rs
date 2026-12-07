@@ -126,3 +126,17 @@ fn every_part_of_the_strategy_moves_the_unit_hash() {
         );
     }
 }
+
+/// A number and the same digits as a string are different values in the matrix (`toJSON(matrix)`,
+/// which each entry's step reads, writes `1` and `"1"`), so they hash apart.
+#[test]
+fn a_number_and_a_string_of_its_digits_hash_apart() {
+    let unit = |values: &str| {
+        let strategy = format!("strategy:\n    matrix:\n      shard: {values}\n");
+        let repo = fixture(
+            &MATRIX_JOB.replace("strategy:\n    matrix:\n      shard: [a, b]\n", &strategy),
+        );
+        hash(&repo, &[]).pop().unwrap()
+    };
+    assert_ne!(unit("[1, 2]"), unit("['1', '2']"));
+}

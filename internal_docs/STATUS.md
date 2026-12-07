@@ -619,7 +619,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     entry to `cigen hash --matrix`, so entries get separate keys. Under the planner, such a job is planned as one unit:
     the planner looks it up under its hash without an entry (`cigen hash --job` alone), which covers the `strategy` block
     as written and its needs, and each entry's hash step also writes that unit hash (`--unit-output`, compared with the
-    plan by `--expect-unit`), which the gate records only when the job's result is `success`. The unit hash has a domain
+    plan by `--expect-unit`), which the gate records only when the job's result is `success` (the guard: its "Check the
+    jobs' results" step runs after the record steps, `tests/github_matrix_planned_alone.rs`) and no entry wrote
+    `cigen_unchecked=true`. The entries' outputs merge, one entry's value standing whatever the others wrote, so
+    `cigen_passed` is `true` once any entry passed; an entry of a job with modules or action refs whose
+    `cigen check-toolchains` fails writes `cigen_unchecked` (`planner::UNCHECKED`, never any other value), and the unit
+    isn't recorded (`tests/github_matrix_planned_checked.rs`). The unit hash has a domain
     of its own, the job's digest mixed with `matrix-unit` (`hashing::matrix::unit_hash`), so it never equals an entry's
     hash or the same job's without a matrix: the pass store's keys (`cigen/<scheme>/<generation>/<job>/<hash>`) have no
     room for a namespace. Its entries keep their in-job skip flow, so a job the plan runs (a dependent runs, or an entry

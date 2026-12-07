@@ -2,7 +2,7 @@
 //! passed marker, and the `shell:` every run step it writes carries.
 
 use crate::hash_step::{JOB_HASH_ENV, toolchains_checked};
-use crate::planner::PASSED;
+use crate::planner::{PASSED, UNCHECKED};
 use serde_yaml::{Mapping, Value};
 
 /// `wait-all`, before a job records its pass: it fails if any background step failed.
@@ -21,10 +21,16 @@ pub(super) fn wait_for_background_steps() -> Mapping {
 /// toolchains it installed to be the ones its hash covered, and the action refs to have pointed
 /// to the plan's commits when its hash step asked again (`cigen check-toolchains`); when they
 /// don't, the gate records nothing for it and it runs again next time, and the job keeps its
-/// result.
-pub(super) fn passed_step(checked: bool) -> Mapping {
+/// result. In a GitHub matrix, the entry whose check fails also sets `cigen_unchecked=true`
+/// (`UNCHECKED`): the other entries' `cigen_passed` would otherwise stand for it.
+pub(super) fn passed_step(checked: bool, matrix: bool) -> Mapping {
     let mark = format!("echo \"{PASSED}=true\" >> \"$GITHUB_OUTPUT\"\n");
-    let script = if checked {
+    let script = if checked && matrix {
+        format!(
+            "if {}; then\n  {mark}else\n  echo \"{UNCHECKED}=true\" >> \"$GITHUB_OUTPUT\"\nfi\n",
+            toolchains_checked()
+        )
+    } else if checked {
         format!("if {}; then\n  {mark}fi\n", toolchains_checked())
     } else {
         mark

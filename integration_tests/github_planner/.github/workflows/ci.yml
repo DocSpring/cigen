@@ -374,6 +374,7 @@ jobs:
       shell: bash
     if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_platforms != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
     outputs:
+      cigen_unchecked: ${{ steps.cigen_passed.outputs.cigen_unchecked }}
       cigen_hash: ${{ steps.compute_hash.outputs.unit_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
       cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_platforms == '' && 'true' || '' }}
@@ -697,14 +698,14 @@ jobs:
         path: ~/.cache/cigen/skip-cache/package
         key: cigen/1/0/package/${{ needs.package.outputs.cigen_hash }}
     - name: Record platforms
-      if: needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.platforms.outputs.cigen_hash }}
       run: |
         sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" platforms
       shell: bash
     - name: Save platforms
-      if: env.ACT != 'true' && needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

@@ -1,9 +1,8 @@
 //! Renders one job: its runner, `needs`, environment and steps, wrapped in the skip flow when
 //! the job declares inputs.
 use crate::context::{Context, Install};
-use crate::hash_step::HashStep;
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
-use crate::planner::{PLAN_JOB, Planning};
+use crate::planner::Planning;
 use crate::runner::{determine_runner, job_needs_node_runtime};
 use crate::runs_on::RunsOn;
 use crate::scripts::step_scripts;
@@ -22,12 +21,14 @@ mod cigen_steps;
 mod container;
 mod install;
 mod mapping;
+mod planned_hash;
 use caller::reusable_caller;
 use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
 pub(crate) use mapping::build_jobs_mapping;
+use planned_hash::planned_hash_step;
 
 /// Renders `job`, one of the workflow's `jobs`. `cigen_from` is the install job it takes cigen
 /// from and waits for (`cigen_from()`), if any.
@@ -200,34 +201,16 @@ pub(crate) fn render_job(
     }
 
     // PHASE 2: Skip check (before installing any heavy dependencies)
-    let mut planned_hash = None;
-    if planned {
-        let output = |name: &str| format!("${{{{ needs.{PLAN_JOB}.outputs.{name}_{} }}}}", job.id);
-        let expect = output("hash");
-        // Only a job with modules can have a loose Node version.
-        let node_releases = (!job.modules_digest.is_empty()).then(|| output("node_releases"));
-        // A job whose hash meets a module may resolve a Rust channel, and one whose hash meets
-        // an action's tag or branch resolves its commit: its plan hands it both.
-        let rust_channels = planning
-            .is_some_and(|planning| planning.hashes_modules(job))
-            .then(|| output("rust_channels"));
-        let action_refs = planning
-            .is_some_and(|planning| planning.resolves_action_refs(job))
-            .then(|| output("action_refs"));
-        let step = HashStep {
-            config_id: &job.config_id,
-            config_flag: &context.config_flag,
-            modules_digest: &job.modules_digest,
-            matrix: &matrix,
-            expect: Some(&expect),
-            node_releases: node_releases.as_deref(),
-            rust_channels: rust_channels.as_deref(),
-            runs_on: resolved_runners,
-            action_refs: action_refs.as_deref(),
-            unit: planned_matrix,
-        };
-        planned_hash = Some(step.render());
-    }
+    let planned_hash = planned.then(|| {
+        planned_hash_step(
+            job,
+            context,
+            planning,
+            &matrix,
+            resolved_runners,
+            planned_matrix,
+        )
+    });
     if let Some(flow) = &skip_flow {
         // A planned matrix's entries hash once: the entry's hash for its own pass, and the
         // unit's, checked against the plan's, for the gate.
@@ -287,7 +270,10 @@ pub(crate) fn render_job(
         // Its Rust toolchains, and the action refs its plan handed it, must be what it hashed.
         let checked = !job.modules_digest.is_empty()
             || planning.is_some_and(|planning| planning.resolves_action_refs(job));
-        steps.push(Value::Mapping(with_shell(shell, passed_step(checked))));
+        steps.push(Value::Mapping(with_shell(
+            shell,
+            passed_step(checked, planned_matrix),
+        )));
     }
 
     if pin {

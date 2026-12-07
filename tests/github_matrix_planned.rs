@@ -217,9 +217,11 @@ fn run_result(run: &RunReport) -> Outcome {
 
 /// Without fail-fast, the entries after a failure still run and pass, so the job's merged
 /// outputs say `cigen_passed` (an entry's output counts whatever the others did: probe run
-/// 47849113096). A failed entry makes the job's result `failure`, so the gate records no unit
-/// pass, on two counts: the gate fails on the failed job before its record steps, which then
-/// don't run, and each record step's own condition needs the job's result to be `success`.
+/// 47849113096). A failed entry makes the job's result `failure`, and each record step's own
+/// condition needs it to be `success`: that alone keeps the unit out, since the gate's "Check the
+/// jobs' results" step runs after its record steps. Here `report`, which has no pass, would
+/// force the job to run next time anyway; `tests/github_matrix_planned_alone.rs` has no
+/// dependant, so its tests fail without that condition.
 #[test]
 fn a_failed_entry_without_fail_fast_records_no_unit_pass() {
     let repo = FixtureRepo::new();

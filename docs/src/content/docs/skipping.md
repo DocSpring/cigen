@@ -474,14 +474,19 @@ that reads `matrix` (below), jobs whose `checkout` options give other files than
 Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the
 job states its platform with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or
 `inputs`), and the `cigen_install` job.
-**Every job they need runs too**, on every commit, since they always run: a job without inputs that needs your build
-job keeps that build from ever skipping. Give such a job `inputs` to let its needs skip.
+**Every job they need runs too**, on every commit, since they always run: a job without inputs, or with a GitHub
+matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a job
+`inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let its
+needs skip. That doesn't help a Windows job: whatever it needs (a Linux build job that feeds a Windows test job, say)
+runs on every commit, while the Windows job itself still skips when its inputs are unchanged. To let such a build job
+skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops early on a hit.
 
 **A job that runs GitHub's own matrix is planned as one unit** (unreleased, on main). 0.2.2 leaves every such job
 out.
 The planner looks up one pass for all its entries, under the job's hash without an entry, which covers the
 `strategy` block as written (axes, `include`, `exclude`, `fail-fast` and `max-parallel`) and the jobs it needs. The
-gate records that pass only when the job succeeded, so only when every entry did. When the plan runs the job, each
+gate records that pass only when the job succeeded, so only when every entry did, and, for a job with modules, only
+when every entry installed the toolchains its hash covered. When the plan runs the job, each
 entry still checks its own pass and skips its steps if it has one, so a rerun after one entry failed runs that entry
 and the ones that didn't finish. The planner leaves the job out, and its entries check their own passes as under
 `skip: in_job`, when:
@@ -489,10 +494,7 @@ and the ones that didn't finish. The planner leaves the job out, and its entries
 - its `strategy` has an expression (`matrix: ${{ fromJSON(needs.gen.outputs.matrix) }}`): its entries aren't known
   when the planner hashes, and the hash would cover the expression's text, never its value;
 - it has `continue-on-error`, which lets the job succeed with an entry that failed;
-- its runner, container, image or services read `matrix`, which the planner can't resolve without an entry. That doesn't help a Windows job: whatever
-  it needs (a Linux build job that feeds a Windows test job, say) runs on every commit, while the Windows job itself
-  still skips when its inputs are unchanged. To let such a build job skip, give it `skip: in_job`: it then starts on
-  every commit but checks its own pass and stops early on a hit.
+- its runner, container, image or services read `matrix`, which the planner can't resolve without an entry.
 
 A job whose `if:` calls `always()`, `failure()` or `cancelled()` decides for itself what its needs' results mean, so
 the planner leaves it out and its `if:` alone, and doesn't run the jobs it needs for it: a notify job with
