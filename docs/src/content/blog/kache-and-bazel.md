@@ -63,17 +63,18 @@ to the inputs they declare. Choose one.
 
 For a Cargo workspace, three things together get most of what a team hopes Bazel will do for CI:
 
-1. **cigen skips whole jobs whose inputs already passed.** It hashes everything a job reads, and a job whose hash passed
-   before skips its steps. In 0.2.0 a skipped GitHub job still starts a runner, checks out and hashes (a median of 28
-   seconds in cigen's own CI). From 0.2.1 (unreleased, on `main`), a workflow with `skip: planner` decides first, and a
-   skipped job gets no runner at all ([the planner](/docs/skipping/#the-planner)).
-2. **kache makes the jobs that do run recompile only what changed.** cigen's `kache` module sets it up, after the `rust`
-   module (from 0.2.1, unreleased, on `main`). The store goes in the Actions cache on GitHub and CircleCI's cache on
-   CircleCI, one per job, saved only from `main`. It never decides a skip: `cigen hash` runs before kache is installed
+1. **Two modules set up the toolchain and kache.** A job lists `rust` and `kache` under `modules`, and cigen writes the
+   steps: the `rust` module installs the toolchain the project pins and caches cargo's downloads, and the `kache` module
+   wraps `rustc` with kache, so the jobs that run recompile only what changed. kache's store goes in the Actions cache
+   on GitHub and CircleCI's cache on CircleCI, one per job, saved only from `main`
    ([the kache module](/docs/modules/#the-kache-module)).
-3. **Split slow test suites into jobs per crate or area.** Each job lists the files it reads, so a change to one crate
+2. **Split slow test suites into jobs per crate or area.** Each job lists the files it reads, so a change to one crate
    reruns only the jobs that read it. That's close to Bazel skipping an unchanged test target, at the granularity of a
    job rather than a test.
+3. **cigen skips whole jobs whose inputs already passed.** It hashes everything a job reads, and a job whose hash passed
+   before skips its steps. With `skip: planner`, the workflow decides first and a skipped job gets no runner at all
+   ([the planner](/docs/skipping/#the-planner)). kache never decides a skip: `cigen hash` runs before kache is
+   installed.
 
 For a workspace with two crates:
 
@@ -112,8 +113,9 @@ inputs a job forgets: `Cargo.lock`, the toolchain file and the job's own definit
 ([derived inputs](/docs/inputs/#derived-inputs)).
 
 This has limits. You list each job's inputs yourself, where Bazel works them out from its build graph. The kache module
-doesn't support remote stores or Windows runners yet, and on GitHub it saves a job's store again only when `Cargo.lock`
-changes, so the store gets staler between dependency updates, which costs compile time but never a wrong result.
+doesn't support Windows runners yet, and its S3-compatible remote store is new (unreleased, on main). On GitHub, it
+saves a job's store again only when `Cargo.lock` changes, so the store gets staler between dependency updates, which
+costs compile time but never a wrong result.
 
 ## When Bazel does make sense
 
