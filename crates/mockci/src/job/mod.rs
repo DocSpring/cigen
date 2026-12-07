@@ -42,6 +42,8 @@ pub struct JobContext<'a> {
     pub runner_os: &'static str,
     /// The `matrix` context: the entry's values for a job of a GitHub matrix, else empty.
     pub matrix: Value,
+    /// The `strategy` context: the entry's place in its matrix, or one entry of one.
+    pub strategy: Value,
 }
 
 impl JobContext<'_> {

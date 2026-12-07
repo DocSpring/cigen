@@ -254,6 +254,15 @@ rules.`, and the environment's secrets never reach it. That's `deployment: false
   - The job's result is `failure` when an entry failed, `cancelled` when the run was, otherwise `success`. Its outputs
     are the entries', merged. On GitHub, which entry's value wins depends on timing (in the run above, a cancelled
     entry's value won over a later one), so mockci takes the later entry in run order and a test mustn't depend on it.
+    An empty value doesn't overwrite another entry's
+    ([run](https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47868417683)).
+  - In that run, the `strategy` context holds `job-index`, `job-total`, `fail-fast` and `max-parallel`.
+    `max-parallel` is the number written, or every entry when it isn't set. A job without a matrix sees
+    `0`/`1`/`true`/`1`. Entry names show a number whole (`20`) and an object by its values (`{ x: 1 }` as `1`; only a
+    one-key object was probed). mockci follows all of this.
+  - In that run, an entry that failed under `continue-on-error` cancelled nothing, and its dependents saw the job as
+    `success`. mockci gives the same result for `continue-on-error: true`: each failing entry succeeds, as a single job
+    with it does. The expression form is refused (Strictness).
 
 ## Strictness
 
@@ -277,6 +286,11 @@ mockci fails instead of guessing, so a test can't pass because something was sil
   (`crates/mockci/src/local_action.rs`);
 - a `strategy` key other than `matrix`, `fail-fast` and `max-parallel`, and "re-run failed jobs" when a matrix job
   failed (GitHub re-runs only its failed entries);
+- in a matrix, an `exclude` key that isn't an axis, or more than 256 entries, both of which GitHub fails;
+- a job's `if` that reads a context other than `github`, `needs`, `vars` and `inputs` (`matrix`, `strategy`, `env`),
+  which GitHub's contexts table doesn't allow there;
+- an expression in a job's `continue-on-error`, such as the docs' `${{ matrix.experimental }}` that lets some entries
+  of a matrix fail: mockci takes only `true` or `false` there;
 - `paths` trigger filters, a negated pattern in `branches-ignore` and glob cache paths, which it doesn't model yet.
 
 ## CircleCI mode

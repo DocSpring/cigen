@@ -131,6 +131,36 @@ pub fn check_condition(condition: &str) -> Result<()> {
     Ok(())
 }
 
+/// The contexts a job's own `if:` may read: GitHub's contexts table allows only these in
+/// `jobs.<job_id>.if`. Anything else (`matrix`, `strategy`, `env`) fails the workflow on GitHub;
+/// mockci would read it as null and decide the job's `if` on that.
+const JOB_IF_CONTEXTS: &[&str] = &["github", "needs", "vars", "inputs"];
+
+/// Fails when a job's `if:` reads a context GitHub doesn't offer there.
+pub fn check_job_condition(condition: &str) -> Result<()> {
+    check_condition(condition)?;
+    let source = strip_wrapper(condition.trim());
+    if source.is_empty() {
+        return Ok(());
+    }
+    let expr = parser::parse(source)?;
+    let mut contexts = std::collections::BTreeSet::new();
+    eval::contexts(&expr, &mut contexts);
+    if let Some(name) = contexts.iter().find(|name| {
+        !JOB_IF_CONTEXTS
+            .iter()
+            .any(|allowed| name.eq_ignore_ascii_case(allowed))
+    }) {
+        bail!(
+            "`if: {}` reads the `{name}` context, which a job's `if` can't: GitHub allows only \
+             `github`, `needs`, `vars` and `inputs` there (a matrix entry's values aren't known \
+             until the job's `if` has passed)",
+            condition.trim()
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

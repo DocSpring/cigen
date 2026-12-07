@@ -170,6 +170,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
                 .map(|matrix| crate::matrix::Strategy {
                     matrix: matrix.clone(),
                     fail_fast: strategy.get("fail-fast").cloned(),
+                    max_parallel: strategy.get("max-parallel").cloned(),
                 })
         }
         Some(other) => bail!("`strategy` must be a mapping, got {other:?}"),
@@ -200,6 +201,9 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     if name.as_deref().is_some_and(|name| name.contains("${{")) {
         bail!("mockci doesn't evaluate expressions in a job's `name` yet");
     }
+    if let Some(condition) = optional_scalar(map, "if")? {
+        crate::expr::check_job_condition(&condition).with_context(|| format!("in job `{id}`"))?;
+    }
     for text in string_map(map, "env")?
         .values()
         .chain(string_map(map, "outputs")?.values())
@@ -217,7 +221,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         outputs: string_map(map, "outputs")?,
         shell: defaults.shell,
         working_directory: defaults.working_directory,
-        continue_on_error: optional_bool(map, "continue-on-error")?,
+        continue_on_error: job_continue_on_error(map)?,
         timeout_minutes: rules::timeout_minutes(map)?,
         strategy,
         id_token: false,
@@ -225,6 +229,19 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         services: services::parse(map)?,
         environment: rules::environment(map)?,
     })
+}
+
+/// A job's `continue-on-error`. GitHub takes an expression too, most often one that reads the
+/// matrix (`${{ matrix.experimental }}`) so that some entries may fail; mockci takes only true or
+/// false.
+fn job_continue_on_error(map: &Mapping) -> Result<bool> {
+    match map.get("continue-on-error") {
+        Some(Yaml::String(text)) if text.contains("${{") => bail!(
+            "mockci doesn't evaluate an expression in a job's `continue-on-error` (`{text}`), such \
+             as one that lets some entries of a GitHub matrix fail: write true or false"
+        ),
+        _ => optional_bool(map, "continue-on-error"),
+    }
 }
 
 pub(crate) fn parse_step(index: usize, step: &Yaml) -> Result<Step> {

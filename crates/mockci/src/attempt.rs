@@ -89,7 +89,10 @@ impl Simulator {
             let report = match (&job.strategy, runs) {
                 (_, false) => self.not_run(&running, job, &job.check_name())?,
                 (Some(strategy), true) => self.run_matrix(&mut running, job, strategy, &needs)?,
-                (None, true) => self.run_job(&mut running, job, &needs, None)?,
+                (None, true) => {
+                    let strategy = crate::matrix::strategy_context(0, 1, true, 1);
+                    self.run_job(&mut running, job, &needs, None, strategy)?
+                }
             };
             reports.insert(id, report);
         }
@@ -112,13 +115,15 @@ impl Simulator {
         })
     }
 
-    /// Runs `job`, or one entry of its matrix (`entry`, with its position), as a job of its own.
+    /// Runs `job`, or one entry of its matrix (`entry`, with its position), as a job of its own,
+    /// with the `strategy` context it sees.
     fn run_job(
         &self,
         running: &mut Running,
         job: &Job,
         needs: &Value,
         entry: Option<(usize, &Entry)>,
+        strategy: Value,
     ) -> Result<JobReport> {
         let matrix = entry.map_or_else(|| Value::object::<&str>([]), |(_, entry)| entry.context());
         let resolved;
@@ -161,6 +166,7 @@ impl Simulator {
                 })
                 .map(|interrupt| (interrupt.step.as_str(), interrupt.kind)),
             matrix,
+            strategy,
         };
         let mut report = job::run(&ctx, running.workflow, job, needs)?;
         report.name = name;

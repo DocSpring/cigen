@@ -14,6 +14,7 @@ fn strategy(yaml: &str) -> Strategy {
     Strategy {
         matrix: serde_yaml::from_str(yaml).unwrap(),
         fail_fast: None,
+        max_parallel: None,
     }
 }
 
@@ -135,4 +136,49 @@ fn fail_fast_defaults_to_true() {
     assert!(strategy.fail_fast(&scope(Value::Null)).unwrap());
     strategy.fail_fast = Some(serde_yaml::Value::Bool(false));
     assert!(!strategy.fail_fast(&scope(Value::Null)).unwrap());
+}
+
+#[test]
+fn an_exclude_key_that_isnt_an_axis_is_refused() {
+    let error = strategy("{ os: [linux], exclude: [{ node: 20 }] }")
+        .entries(&scope(Value::Null))
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("`exclude` names `node`"),
+        "{error:#}"
+    );
+}
+
+#[test]
+fn more_than_256_entries_are_refused() {
+    let axis: Vec<String> = (0..17).map(|n| n.to_string()).collect();
+    let yaml = format!("{{ a: [{0}], b: [{0}] }}", axis.join(", "));
+    let error = strategy(&yaml).entries(&scope(Value::Null)).unwrap_err();
+    assert!(format!("{error:#}").contains("289 entries"), "{error:#}");
+    let axis: Vec<String> = (0..16).map(|n| n.to_string()).collect();
+    let yaml = format!("{{ a: [{0}], b: [{0}] }}", axis.join(", "));
+    assert_eq!(
+        strategy(&yaml).entries(&scope(Value::Null)).unwrap().len(),
+        256
+    );
+}
+
+/// As GitHub named `outs (a, 20, 1)` in
+/// https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47868417683.
+#[test]
+fn entry_names_show_numbers_whole_and_an_objects_values() {
+    let entries = strategy("{ s: [a], n: [20], cfg: [{ x: 1 }] }")
+        .entries(&scope(Value::Null))
+        .unwrap();
+    assert_eq!(entries[0].job_name("outs"), "outs (a, 20, 1)");
+}
+
+#[test]
+fn max_parallel_defaults_to_every_entry() {
+    let mut written = strategy("{ s: [a, b, c] }");
+    assert_eq!(written.max_parallel(&scope(Value::Null), 3).unwrap(), 3);
+    written.max_parallel = Some(serde_yaml::from_str("1").unwrap());
+    assert_eq!(written.max_parallel(&scope(Value::Null), 3).unwrap(), 1);
+    written.max_parallel = Some(serde_yaml::from_str("0").unwrap());
+    assert!(written.max_parallel(&scope(Value::Null), 3).is_err());
 }

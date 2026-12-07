@@ -58,7 +58,10 @@ fn each_entry_skips_on_its_own_pass_and_reruns_when_an_input_changes() {
     let sha = repo.commit("initial");
     let mut sim = simulator(&repo);
 
-    // `b` fails; fail-fast cancels `c`, which never started.
+    // `b` fails; fail-fast cancels `c`, which never started. mockci runs entries in order, so `a`
+    // finished and recorded its pass first: the next run's skip of `a` depends on that. On GitHub
+    // the failure cancelled `a` too (probe run 47849113096), so `a` would rerun there. That's the
+    // safe direction: a pass is recorded only when the entry's steps succeeded.
     sim.runner_env("FAIL_SHARD", "b");
     let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
     assert_eq!(run.job("test").result, Outcome::Failure, "{run}");

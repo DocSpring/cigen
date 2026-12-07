@@ -14,12 +14,29 @@ use anyhow::{Context, Result, bail};
 use serde_yaml::Value as Yaml;
 use std::collections::BTreeMap;
 
+mod expand;
+use expand::expand;
+
 /// A job's `strategy`, as written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Strategy {
     pub matrix: Yaml,
     /// `fail-fast`, as written; GitHub's default is true.
     pub fail_fast: Option<Yaml>,
+    /// `max-parallel`, as written; GitHub's default is every entry at once.
+    pub max_parallel: Option<Yaml>,
+}
+
+/// The `strategy` context a job sees. GitHub fills it in for every job: a job without a matrix
+/// sees one entry of one (https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47868417683).
+pub fn strategy_context(index: usize, total: usize, fail_fast: bool, max_parallel: usize) -> Value {
+    let number = |n: usize| Value::Number(n as f64);
+    Value::object([
+        ("fail-fast", Value::Bool(fail_fast)),
+        ("job-index", number(index)),
+        ("job-total", number(total)),
+        ("max-parallel", number(max_parallel)),
+    ])
 }
 
 /// One entry: its values, each key in the order the matrix wrote it.
@@ -35,16 +52,25 @@ impl Entry {
     }
 
     /// GitHub's name for the entry's job: the job's name, then its values in parentheses
-    /// (`tests (a)`, `tests (linux, 20)`).
+    /// (`tests (a)`, `tests (linux, 20)`). An object value shows its values: `{ x: 1 }` shows
+    /// as `1` (https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47868417683, a
+    /// one-key object only).
     pub fn job_name(&self, job: &str) -> String {
         let values: Vec<String> = (self.values.iter())
-            .map(|(_, value)| match value {
-                Value::String(text) => text.clone(),
-                Value::Array(_) | Value::Object(_) => expr::to_json(value).to_string(),
-                other => other.to_interpolated_string(),
-            })
+            .map(|(_, value)| name_part(value))
             .collect();
         format!("{job} ({})", values.join(", "))
+    }
+}
+
+fn name_part(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Object(object) => (object.values().map(name_part))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Value::Array(_) => expr::to_json(value).to_string(),
+        other => other.to_interpolated_string(),
     }
 }
 
@@ -56,6 +82,25 @@ impl Strategy {
             Some(Yaml::Bool(value)) => Ok(*value),
             Some(Yaml::String(text)) => Ok(value_of(text, scope)?.is_truthy()),
             Some(other) => bail!("`fail-fast` must be a boolean or an expression, got {other:?}"),
+        }
+    }
+
+    /// `max-parallel`: the number written, or every one of the job's `total` entries at once
+    /// (as `strategy.max-parallel` shows it in the run cited above).
+    pub fn max_parallel(&self, scope: &Scope, total: usize) -> Result<usize> {
+        let value = match &self.max_parallel {
+            None => return Ok(total),
+            Some(Yaml::Number(number)) => number.as_f64(),
+            Some(Yaml::String(text)) => match value_of(text, scope)? {
+                Value::Number(number) => Some(number),
+                Value::String(text) => text.trim().parse().ok(),
+                _ => None,
+            },
+            Some(_) => None,
+        };
+        match value {
+            Some(number) if number >= 1.0 && number.fract() == 0.0 => Ok(number as usize),
+            _ => bail!("`max-parallel` must be a whole number of at least 1"),
         }
     }
 
@@ -77,6 +122,13 @@ impl Strategy {
         let entries = expand(&matrix, &order)?;
         if entries.is_empty() {
             bail!("the matrix has no entries");
+        }
+        // "A matrix will generate a maximum of 256 jobs per workflow run" (the matrix docs).
+        if entries.len() > 256 {
+            bail!(
+                "the matrix has {} entries, and GitHub allows at most 256",
+                entries.len()
+            );
         }
         Ok(entries)
     }
@@ -134,112 +186,6 @@ fn key_order(written: &Yaml, matrix: &Value) -> Vec<String> {
             _ => Vec::new(),
         },
     }
-}
-
-/// GitHub's expansion: every combination of the axes, less those an `exclude` entry matches,
-/// then each `include` entry added to every combination whose original values it matches
-/// (never overwriting one, though it may overwrite a value an earlier `include` added), or
-/// appended as an entry of its own when it matches none.
-fn expand(matrix: &Value, order: &[String]) -> Result<Vec<Entry>> {
-    let Value::Object(object) = matrix else {
-        bail!(
-            "the matrix must be an object, got {}",
-            expr::to_json(matrix)
-        );
-    };
-    let axes: Vec<(&String, &Vec<Value>)> = order
-        .iter()
-        .filter(|key| !matches!(key.as_str(), "include" | "exclude"))
-        .filter_map(|key| Some((key, object.get(key)?)))
-        .map(|(key, value)| match value {
-            Value::Array(values) => Ok((key, values)),
-            other => bail!(
-                "matrix axis `{key}` must be a list, got {}",
-                expr::to_json(other)
-            ),
-        })
-        .collect::<Result<_>>()?;
-    let list = |key: &str| -> Result<Vec<BTreeMap<String, Value>>> {
-        match object.get(key) {
-            None => Ok(Vec::new()),
-            Some(Value::Array(items)) => items
-                .iter()
-                .map(|item| match item {
-                    Value::Object(entry) => Ok(entry.clone()),
-                    other => bail!(
-                        "each `{key}` entry must be an object, got {}",
-                        expr::to_json(other)
-                    ),
-                })
-                .collect(),
-            Some(other) => bail!("`{key}` must be a list, got {}", expr::to_json(other)),
-        }
-    };
-    let (include, exclude) = (list("include")?, list("exclude")?);
-    let mut combinations: Vec<Vec<(String, Value)>> = if axes.is_empty() {
-        Vec::new()
-    } else {
-        vec![Vec::new()]
-    };
-    for (key, values) in &axes {
-        combinations = combinations
-            .into_iter()
-            .flat_map(|combination| {
-                values.iter().map(move |value| {
-                    let mut next = combination.clone();
-                    next.push(((*key).clone(), value.clone()));
-                    next
-                })
-            })
-            .collect();
-    }
-    combinations.retain(|combination| {
-        !exclude.iter().any(|excluded| {
-            excluded.iter().all(|(key, value)| {
-                combination
-                    .iter()
-                    .any(|(have, held)| have == key && held == value)
-            })
-        })
-    });
-    let original = combinations.len();
-    for included in include {
-        let mut matched = false;
-        for combination in combinations.iter_mut().take(original) {
-            let fits = included.iter().all(|(key, value)| {
-                let is_axis = axes.iter().any(|(axis, _)| *axis == key);
-                !is_axis
-                    || combination
-                        .iter()
-                        .any(|(have, held)| have == key && held == value)
-            });
-            if fits {
-                matched = true;
-                for (key, value) in &included {
-                    match combination.iter_mut().find(|(have, _)| have == key) {
-                        Some((_, held)) => *held = value.clone(),
-                        None => combination.push((key.clone(), value.clone())),
-                    }
-                }
-            }
-        }
-        if !matched {
-            // The axes' keys first, in the matrix's order, then the rest.
-            let mut entry: Vec<(String, Value)> = (axes.iter())
-                .filter_map(|(key, _)| Some(((*key).clone(), included.get(*key)?.clone())))
-                .collect();
-            for (key, value) in included {
-                if !entry.iter().any(|(have, _)| *have == key) {
-                    entry.push((key, value));
-                }
-            }
-            combinations.push(entry);
-        }
-    }
-    Ok(combinations
-        .into_iter()
-        .map(|values| Entry { values })
-        .collect())
 }
 
 #[cfg(test)]

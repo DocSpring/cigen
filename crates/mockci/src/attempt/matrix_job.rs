@@ -10,15 +10,18 @@
 //!   entries one at a time in order, so the entries before the failing one finish, and those
 //!   after it are cancelled without starting.
 //! - The job's result is `failure` when any entry failed (cancelled ones included, in the run
-//!   above), `cancelled` when the run was cancelled, otherwise `success`.
+//!   above), `cancelled` when the run was cancelled, otherwise `success`. An entry under
+//!   `continue-on-error: true` that fails succeeds, as a single job does, so it cancels nothing
+//!   and leaves the job successful, as GitHub did
+//!   (https://github.com/cigen-dev/matrix-skip-probe/actions/runs/47868417683).
 //! - Its outputs are every entry's, merged: on GitHub the value of an output two entries set
 //!   depends on which finished last (in the run above, a cancelled entry's value won over an
 //!   entry later in order). mockci takes the later entry in run order, so a test mustn't depend
-//!   on which entry's value wins.
+//!   on which entry's value wins. An empty value overwrites nothing (the run cited above).
 
 use super::Running;
 use crate::expr::{Scope, Status, Value};
-use crate::matrix::Strategy;
+use crate::matrix::{Strategy, strategy_context};
 use crate::report::{JobReport, Outcome};
 use crate::sim::Simulator;
 use crate::workflow::Job;
@@ -65,10 +68,11 @@ impl Simulator {
                 entries,
             }
         };
-        let read = strategy
-            .entries(&scope)
-            .and_then(|entries| Ok((entries, strategy.fail_fast(&scope)?)));
-        let (entries, fail_fast) = match read {
+        let read = strategy.entries(&scope).and_then(|entries| {
+            let max_parallel = strategy.max_parallel(&scope, entries.len())?;
+            Ok((entries, strategy.fail_fast(&scope)?, max_parallel))
+        });
+        let (entries, fail_fast, max_parallel) = match read {
             Ok(read) => read,
             Err(error) => {
                 let error = format!("strategy could not be evaluated: {error:#}");
@@ -82,7 +86,8 @@ impl Simulator {
             let report = if (failed && fail_fast) || running.cancelled {
                 self.never_started(running, job, &name, Outcome::Cancelled)?
             } else {
-                self.run_job(running, job, needs, Some((index, entry)))?
+                let context = strategy_context(index, entries.len(), fail_fast, max_parallel);
+                self.run_job(running, job, needs, Some((index, entry)), context)?
             };
             failed |= report.result == Outcome::Failure;
             reports.push(report);

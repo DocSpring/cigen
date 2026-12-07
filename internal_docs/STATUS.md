@@ -1060,6 +1060,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   `exclude`, `runs-on: ${{ matrix.os }}`, a matrix from a job's output, a job whose `if` is false skipping without
   reading its matrix, one that can't be read or is empty failing without entries, `fail-fast` on and off, and
   "re-run failed jobs" refused over a matrix.
+- `tests/mockci_matrix_contexts.rs`:
+  - the `strategy` context each entry sees, and the one a job without a matrix sees;
+  - `matrix` or `strategy` in a job's `if` refused;
+  - an expression in a job's `continue-on-error` refused;
+  - an entry failing under `continue-on-error` leaving the job successful.
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
   (`GIT_TEST_ASSUME_DIFFERENT_OWNER`), at the repository root and in a subdirectory, matches the hash computed as its
   owner.
