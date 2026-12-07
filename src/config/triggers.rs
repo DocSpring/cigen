@@ -1,7 +1,8 @@
 //! A workflow's `triggers:` (`schema::Triggers`): checked here, then lowered into the workflow's
 //! GitHub `on:`, which everything that reads a workflow's triggers already reads (the provider,
-//! `cigen plan`'s scheduled-only check, replay). CircleCI doesn't render them yet, so a config
-//! that generates CircleCI with `triggers:` is an error rather than a workflow that ignores them.
+//! `cigen plan`'s scheduled-only check, replay). The CircleCI provider gets them as they're
+//! written and renders `pushes`, `pull_requests` and `manual` as its workflow's `when:`; `tags`
+//! and `schedules` on CircleCI are an error rather than triggers it would ignore.
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -42,11 +43,18 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             .iter()
             .any(|provider| provider == "circleci")
         {
-            errors.push(error(
-                "",
-                format!("workflow `{name}` has `triggers:`, which CircleCI doesn't render yet"),
-                "On CircleCI, leave `triggers:` out (every pipeline runs the workflow) and use `run_when`; or generate GitHub Actions only.",
-            ));
+            for (key, set) in [
+                ("tags", triggers.tags.is_some()),
+                ("schedules", !triggers.schedules.is_empty()),
+            ] {
+                if set {
+                    errors.push(error(
+                        key,
+                        format!("workflow `{name}` has `triggers: {{ {key} }}`, which CircleCI doesn't render yet"),
+                        "Generate GitHub Actions only, or leave it out: on CircleCI, `pushes`, `pull_requests` and `manual` work.",
+                    ));
+                }
+            }
         }
         if workflow
             .github
@@ -92,7 +100,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 errors.push(error(
                     "schedules",
                     "a schedule has an empty `name`".to_string(),
-                    "Name it: a CircleCI schedule of the same name starts the workflow.",
+                    "Name it: each schedule needs its own name.",
                 ));
             } else if !names.insert(schedule.name.as_str()) {
                 errors.push(error(
@@ -192,9 +200,10 @@ fn github_on(triggers: &Triggers) -> Mapping {
         if let PullRequests::Bases(branches) = pull_requests {
             filters.insert("branches".into(), strings(branches));
         }
-        on.insert("pull_request".into(), Value::Mapping(filters));
+        on.insert("pull_request".into(), Value::Mapping(filters.clone()));
         // A merge queue waits for the required checks of its merge group, as the default does.
-        on.insert("merge_group".into(), Value::Mapping(Mapping::new()));
+        // Its `branches` match the branch it merges into, as a pull request's do.
+        on.insert("merge_group".into(), Value::Mapping(filters));
     }
     if !triggers.schedules.is_empty() {
         let crons = triggers
@@ -215,23 +224,93 @@ fn github_on(triggers: &Triggers) -> Mapping {
 }
 
 /// One warning for each workflow with a gate check whose `triggers:` leave out pull requests: the
-/// gate never reports on a pull request, so as a required check it blocks every merge.
+/// gate never reports on a pull request, so as a required check it blocks every merge. On GitHub
+/// Actions only a `skip: planner` workflow has a gate; on CircleCI every workflow does, and
+/// `pushes` that take every branch run it on a pull request's branch too. Each provider names the
+/// gate `cigen_gate`, or `cigen_gate_<workflow>` when it has several: GitHub counts the planned
+/// workflows, CircleCI every workflow.
 pub fn gate_warnings(config: &CigenConfig) -> Vec<String> {
-    let github = config.providers.iter().any(|provider| provider == "github");
+    let has = |provider: &str| config.providers.iter().any(|p| p == provider);
+    let planned = config
+        .workflows
+        .values()
+        .filter(|workflow| workflow.skip_mode() == SkipMode::Planner)
+        .count();
+    let gate = |name: &str, several: bool| {
+        if several {
+            format!("`cigen_gate_{name}`")
+        } else {
+            "`cigen_gate`".to_string()
+        }
+    };
+    let mut warnings = Vec::new();
+    for (name, workflow) in &config.workflows {
+        let Some(triggers) = &workflow.triggers else {
+            continue;
+        };
+        if triggers.pull_requests.is_some() {
+            continue;
+        }
+        let mut gates = Vec::new();
+        if has("github") && workflow.skip_mode() == SkipMode::Planner {
+            gates.push(format!("{} on GitHub Actions", gate(name, planned > 1)));
+        }
+        if has("circleci") && !every_branch(triggers.pushes.as_deref()) {
+            gates.push(format!(
+                "{} on CircleCI",
+                gate(name, config.workflows.len() > 1)
+            ));
+        }
+        if gates.is_empty() {
+            continue;
+        }
+        warnings.push(format!(
+            "workflow `{name}`'s gate check ({}) never reports on a pull request, because its `triggers:` leave pull requests out: don't make it a required check, or no pull request can merge",
+            gates.join(", and ")
+        ));
+    }
+    warnings
+}
+
+/// Whether `pushes` take every branch, as `'**'` does: then a CircleCI pipeline on a pull
+/// request's branch runs the workflow anyway.
+fn every_branch(pushes: Option<&[String]>) -> bool {
+    let Some(patterns) = pushes else {
+        return false;
+    };
+    let Ok(patterns) = Patterns::parse(patterns.iter().map(String::as_str)) else {
+        return false;
+    };
+    !patterns.iter().any(|pattern| pattern.is_negated())
+        && patterns.iter().any(|pattern| pattern.as_str() == "**")
+}
+
+/// The warning's stable code for base branches CircleCI can't filter on.
+pub const BASES_WARNING_CODE: &str = "circleci_ignores_pull_request_bases";
+
+/// One warning for each workflow whose `pull_requests` names base branches when the config
+/// generates CircleCI: a CircleCI pipeline builds a branch and knows no base, so there
+/// `pull_requests` runs the workflow on every branch.
+pub fn circleci_warnings(config: &CigenConfig) -> Vec<String> {
+    if !config
+        .providers
+        .iter()
+        .any(|provider| provider == "circleci")
+    {
+        return Vec::new();
+    }
     config
         .workflows
         .iter()
         .filter(|(_, workflow)| {
-            github
-                && workflow.skip_mode() == SkipMode::Planner
-                && workflow
-                    .triggers
-                    .as_ref()
-                    .is_some_and(|triggers| triggers.pull_requests.is_none())
+            matches!(
+                workflow.triggers.as_ref().and_then(|t| t.pull_requests.as_ref()),
+                Some(PullRequests::Bases(_))
+            )
         })
         .map(|(name, _)| {
             format!(
-                "workflow `{name}` has a `cigen_gate` check, but its `triggers:` leave out pull requests, so the check never reports on one: don't make it a required check, or no pull request can merge"
+                "workflow `{name}`'s `pull_requests` names base branches, which CircleCI can't filter on: there it runs on every branch's pipeline"
             )
         })
         .collect()
