@@ -26,6 +26,8 @@ mod job_if;
 mod local_action;
 mod oidc;
 mod permissions;
+#[cfg(test)]
+mod process_watch;
 mod report;
 mod rerun;
 mod runner;
