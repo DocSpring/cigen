@@ -19,10 +19,14 @@ mod bang;
 mod case;
 mod disk;
 mod gitlinks;
+mod snapshot;
 
 pub use case::CaseCheck;
 pub use disk::files_under;
 pub use gitlinks::{pins as submodule_pins, unchecked_submodule};
+pub use snapshot::Snapshot;
+#[cfg(test)]
+pub(crate) use snapshot::reads as git_reads;
 
 use disk::files_on_disk;
 
@@ -234,8 +238,20 @@ fn tracked_files(
     Ok(Some(names))
 }
 
-/// [`tracked_files`] as git prints them, each name's bytes.
+/// [`tracked_files`] as git prints them, each name's bytes, read once inside a [`Snapshot`].
 fn tracked_names(
+    base_dir: &Path,
+    pattern: &str,
+    globs: &[String; 2],
+    icase: bool,
+) -> Result<Option<Vec<Vec<u8>>>> {
+    snapshot::names(base_dir, globs, icase, || {
+        read_tracked_names(base_dir, pattern, globs, icase)
+    })
+}
+
+/// [`tracked_names`], from git.
+fn read_tracked_names(
     base_dir: &Path,
     pattern: &str,
     globs: &[String; 2],
