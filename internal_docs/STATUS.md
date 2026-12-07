@@ -211,6 +211,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   scalar YAML 1.1 reads differently (`src/yaml11/`, with saphyr-parser for scalar styles) means the config continues
   unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
   `cigen_` are config errors. The CircleCI provider's setup job calls both.
+  `cigen analyze [--format text|json] [--rule <id>]... [--path <file>] [--baseline <file>] [--write-baseline [--prune]]
+[--fail-on-new] [--fix <id>]... [--fix-safe]` (`src/analyze/`, `src/commands/analyze.rs`) reports the CI best practices
+  a repository's GitHub workflows miss, for any repository, cigen or not. Rules are data (`analyze/rules/<id>.yml`,
+  embedded by `build.rs`): CEL conditions (the `cel` crate, without chrono) over string-valued facts (`repo`,
+  `workflow`, `job`, `step`; `src/analyze/facts.rs`), templates, and `set`, `remove` and `pin` edits that cigen places by
+  line from saphyr-parser spans (`src/analyze/positions.rs`, `edits.rs`), keeping comments; an edit it can't place
+  exactly empties the finding's edits, leaving its prompt. Five static rules: `pr-concurrency-cancel`, `setup-cache`,
+  `pin-actions` (high confidence), `job-timeout` and `checkout-depth` (low). Findings carry a fingerprint id (rule, file,
+  job, step index and action; no line), evidence, a diff, a prompt, `verify` commands, confidence and assurance, sorted
+  by id; JSON is versioned (`analyze::SCHEMA`). `.cigen/analyze-baseline.yml` accepts (id, rule version) pairs, so only
+  others are `new`; `--fail-on-new` exits 1 on one. `--fix-safe` applies new high-confidence, same-assurance edits;
+  `pin` resolves refs as `cigen hash` does. Rules that need history are listed in `skipped_rules`; workflows serde
+  can't parse in `unreadable`.
   `cigen replay (<from>..<to> | --last N) [--config <path>] [--repo <dir>] [--workflow <name>] [--no-expiry]
 [--no-resolve] [--durations <file>] [--format text|json]` (`src/replay/`) estimates skipping from git history. It checks each
   first-parent commit out in a temporary worktree (locked with its pid; hooks off, `GIT_LFS_SKIP_SMUDGE=1`), hashes
@@ -989,6 +1002,12 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
   config (text, JSON and `generate`'s matching errors), and `validate`, `explain`, `hash --job` and `expand` on a
   small project. Refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage` and review the diff.
+- `tests/analyze_rules.rs`: every rule's `fires/` fixtures report exactly their `expected.txt` ids, each finding's
+  `--fix` removes it and leaves valid YAML, `quiet/` fixtures report nothing, and a rule with its condition negated
+  misses its `fires/` cases. `tests/analyze_command.rs`: the JSON report against `tests/golden/analyze_report.json`
+  (prose redacted), the baseline with `--fail-on-new`, and `--fix-safe` leaving low-confidence findings alone. Unit
+  tests in `src/analyze/*_tests.rs` cover positions, edits (comments kept, indentless sequences, declined flow
+  mappings) and rule loading.
 - `tests/replay.rs`: `cigen replay` over histories built in the test, with exact counts: an unchanged input skips, a
   change outside the inputs skips, a lockfile change (a derived input) runs, a revert skips, a job definition change
   runs, a marker expires after 7 idle days and a hit refreshes it, a range replays first-parent commits only,
@@ -1618,6 +1637,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs). It runs on every push. `GITHUB_ARTIFACT_FROM_SKIPPING_JOB` warns. `cigen replay` doesn't model which
     downloaders record, so it overstates their skips (#285). Let the planner plan the producer, or name it in
     `needs`.
+
+52. **`cigen analyze` can't place findings in a few workflows GitHub reads.** Its position parser (saphyr-parser) is
+    stricter than GitHub's in some layouts, such as a flow sequence whose `]` sits at its key's indent. Rules still run
+    on the values, but those findings have line 1 and no edits, so an agent follows the prompt.
 
 ## Next
 

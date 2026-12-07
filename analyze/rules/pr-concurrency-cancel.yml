@@ -1,0 +1,43 @@
+id: pr-concurrency-cancel
+version: 1
+title: Cancel superseded pull request runs
+category: speed
+providers: [github]
+cigen: recommends
+impact: high
+detection: static
+confidence: high
+assurance: same
+scope: workflow
+when: '"pull_request" in workflow.events'
+fires: workflow.concurrency == "" && workflow.jobs_with_concurrency == 0
+evidence:
+  at: ["on"]
+  text: "%{workflow.file} runs on pull_request with no concurrency group, so each push to a pull request leaves the previous run going"
+why: >
+  Every push to a pull request starts a new run of the workflow, and without a concurrency group the run for the
+  previous push keeps going to the end, using runners and minutes for a commit nobody will merge. A concurrency group
+  keyed by the pull request cancels it. Keyed by the ref on any other event, and cancelling only on pull requests, it
+  never cancels a run on the default branch, whose results the project may need for every commit.
+fix:
+  edits:
+    - op: set
+      path: [concurrency]
+      before: jobs
+      value:
+        group: "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
+        cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
+  prompt: >
+    Add a top-level `concurrency` block to %{workflow.file} that cancels a pull request's previous run when a new push
+    arrives, and never cancels runs on other events:
+
+      concurrency:
+        group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+        cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+    Put it before `jobs:`. If a job already sets its own `concurrency`, leave that job alone.
+verify:
+  - run: cigen analyze --rule pr-concurrency-cancel --path %{workflow.file}
+    expect: no_findings
+references:
+  - https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs

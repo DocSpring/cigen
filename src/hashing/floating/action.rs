@@ -79,6 +79,18 @@ pub fn key(uses: &str) -> Option<String> {
     (!is_commit(reference)).then(|| format!("{owner}/{repository}@{reference}"))
 }
 
+/// The commit an action ref (`owner/repo@ref`) points to now, as hashing would resolve it (the
+/// same requests, limits and stand-in file): `cigen analyze --fix` pins `uses:` with it.
+pub fn commit_now(key: &str) -> Result<String, String> {
+    let Some((repository, reference)) = key.rsplit_once('@') else {
+        return Err(format!("`{key}` isn't `owner/repo@ref`"));
+    };
+    if is_commit(reference) {
+        return Ok(reference.to_string());
+    }
+    cached(key, repository, reference)
+}
+
 /// How many requests this thread has sent to resolve action refs.
 #[cfg(test)]
 fn requests() -> usize {

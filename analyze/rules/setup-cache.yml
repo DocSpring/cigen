@@ -1,0 +1,54 @@
+id: setup-cache
+version: 1
+title: Cache dependencies in the setup action
+category: cache
+providers: [github]
+cigen: generates
+impact: high
+detection: static
+confidence: high
+assurance: same
+scope: step
+when: step.action in ["actions/setup-node", "actions/setup-python"] && !job.actions.exists(a, a == "actions/cache")
+fires: >-
+  !("cache" in step.with)
+  && !("package-manager-cache" in step.with)
+  && !(step.action == "actions/setup-node" && step.ref_major >= 5 && repo.node_package_manager.startsWith("npm"))
+evidence:
+  at: [uses]
+  text: "%{step.uses} in job `%{job.id}` installs dependencies without its `cache` option"
+why: >
+  `actions/setup-node` and `actions/setup-python` can cache the package manager's download cache, keyed by the
+  lockfile, with one option. Without it every run downloads every dependency again, which is often the slowest part of
+  a short job. cigen's node and python modules set this up for each job that uses them. setup-node v5 and later cache
+  npm on their own when `package.json` names npm as its package manager, and `package-manager-cache: false` turns
+  caching off on purpose (for a workflow with secrets, where a poisoned cache is a risk): the rule leaves both alone.
+fix:
+  edits:
+    - op: set
+      path: [with, cache]
+      when: step.action == "actions/setup-node" && repo.files.exists(f, f == "package-lock.json")
+      value: npm
+    - op: set
+      path: [with, cache]
+      when: step.action == "actions/setup-node" && repo.files.exists(f, f == "pnpm-lock.yaml")
+      value: pnpm
+    - op: set
+      path: [with, cache]
+      when: step.action == "actions/setup-node" && repo.files.exists(f, f == "yarn.lock")
+      value: yarn
+    - op: set
+      path: [with, cache]
+      when: step.action == "actions/setup-python" && repo.files.exists(f, f.endsWith("requirements.txt"))
+      value: pip
+  prompt: >
+    Add `cache:` to the `%{step.uses}` step in job `%{job.id}` of %{workflow.file}, naming the package manager the
+    project uses (npm, pnpm or yarn for setup-node; pip, pipenv or poetry for setup-python). If the lockfile isn't at
+    the repository root, add `cache-dependency-path:` with its path. Poetry must be installed before setup-python for
+    `cache: poetry`; for uv, use astral-sh/setup-uv with `enable-cache: true` instead.
+verify:
+  - run: cigen analyze --rule setup-cache --path %{workflow.file}
+    expect: no_findings
+references:
+  - https://github.com/actions/setup-node#caching-global-packages-data
+  - https://github.com/actions/setup-python#caching-packages-dependencies

@@ -1,0 +1,2 @@
+job-timeout:.github/workflows/ci.yml:build
+job-timeout:.github/workflows/ci.yml:test

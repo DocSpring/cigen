@@ -1,3 +1,4 @@
+pub mod analyze;
 pub mod checkout_options;
 pub mod config;
 pub mod gate;

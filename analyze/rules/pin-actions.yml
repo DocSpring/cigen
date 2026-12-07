@@ -1,0 +1,34 @@
+id: pin-actions
+version: 1
+title: Pin actions to a commit
+category: hygiene
+providers: [github]
+cigen: generates
+impact: low
+detection: static
+confidence: high
+assurance: same
+scope: step
+when: step.action != ""
+fires: '!step.ref.matches("^[0-9a-f]{40}$")'
+evidence:
+  at: [uses]
+  text: "`%{step.uses}` in job `%{job.id}` names a tag or branch, which its owner can move"
+why: >
+  A tag or branch can be moved to new code at any time, by the action's owner or by anyone who takes over their
+  account, and the next run executes it with the job's secrets. A commit SHA can't move. Pinned, a workflow runs the
+  same action until someone updates the pin in a reviewed change (Dependabot and Renovate update pins, keeping the tag
+  as a comment). cigen pins the actions it generates.
+fix:
+  edits:
+    - op: pin
+      path: [uses]
+  prompt: >
+    In job `%{job.id}` of %{workflow.file}, replace `%{step.uses}` with the same action at the full commit SHA its ref
+    points to now, and keep the ref as a comment: `uses: owner/repo@<40-hex sha> # <ref>`. `cigen analyze --fix
+    <finding id>` does this, resolving the ref over the network.
+verify:
+  - run: cigen analyze --rule pin-actions --path %{workflow.file}
+    expect: no_findings
+references:
+  - https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions

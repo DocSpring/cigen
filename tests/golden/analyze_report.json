@@ -1,0 +1,278 @@
+{
+  "cigen": "<version>",
+  "schema": 1,
+  "providers": [
+    "github"
+  ],
+  "rules": [
+    "checkout-depth",
+    "job-timeout",
+    "pin-actions",
+    "pr-concurrency-cancel",
+    "setup-cache"
+  ],
+  "skipped_rules": [],
+  "unreadable": [],
+  "findings": [
+    {
+      "id": "checkout-depth:.github/workflows/ci.yml:test:0:actions/checkout",
+      "rule": "checkout-depth",
+      "version": 1,
+      "title": "<text>",
+      "category": "speed",
+      "cigen": "generates",
+      "impact": "medium",
+      "detection": "static",
+      "confidence": "low",
+      "assurance": "same",
+      "evidence": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 9,
+          "text": "<text>"
+        }
+      ],
+      "edits": [
+        {
+          "op": "remove",
+          "file": ".github/workflows/ci.yml",
+          "path": [
+            "jobs",
+            "test",
+            "steps",
+            0,
+            "with",
+            "fetch-depth"
+          ]
+        }
+      ],
+      "diff": "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -5,7 +5,5 @@\n     runs-on: ubuntu-latest\n     steps:\n       - uses: actions/checkout@v4\n-        with:\n-          fetch-depth: 0\n       - uses: actions/setup-node@v4\n       - run: npm ci && npm test\n",
+      "prompt": "<text>",
+      "why": "<text>",
+      "verify": [
+        {
+          "run": "cigen analyze --rule checkout-depth --path .github/workflows/ci.yml",
+          "expect": "no_findings"
+        }
+      ],
+      "references": "<text>",
+      "new": true
+    },
+    {
+      "id": "job-timeout:.github/workflows/ci.yml:test",
+      "rule": "job-timeout",
+      "version": 1,
+      "title": "<text>",
+      "category": "cost",
+      "cigen": "recommends",
+      "impact": "low",
+      "detection": "static",
+      "confidence": "low",
+      "assurance": "same",
+      "evidence": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 4,
+          "text": "<text>"
+        }
+      ],
+      "edits": [
+        {
+          "op": "set",
+          "file": ".github/workflows/ci.yml",
+          "path": [
+            "jobs",
+            "test",
+            "timeout-minutes"
+          ],
+          "value": 30,
+          "before": "steps"
+        }
+      ],
+      "diff": "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -3,6 +3,7 @@\n jobs:\n   test:\n     runs-on: ubuntu-latest\n+    timeout-minutes: 30\n     steps:\n       - uses: actions/checkout@v4\n         with:\n",
+      "prompt": "<text>",
+      "why": "<text>",
+      "verify": [
+        {
+          "run": "cigen analyze --rule job-timeout --path .github/workflows/ci.yml",
+          "expect": "no_findings"
+        }
+      ],
+      "references": "<text>",
+      "new": true
+    },
+    {
+      "id": "pin-actions:.github/workflows/ci.yml:test:0:actions/checkout",
+      "rule": "pin-actions",
+      "version": 1,
+      "title": "<text>",
+      "category": "hygiene",
+      "cigen": "generates",
+      "impact": "low",
+      "detection": "static",
+      "confidence": "high",
+      "assurance": "same",
+      "evidence": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 7,
+          "text": "<text>"
+        }
+      ],
+      "edits": [
+        {
+          "op": "pin",
+          "file": ".github/workflows/ci.yml",
+          "path": [
+            "jobs",
+            "test",
+            "steps",
+            0,
+            "uses"
+          ]
+        }
+      ],
+      "prompt": "<text>",
+      "why": "<text>",
+      "verify": [
+        {
+          "run": "cigen analyze --rule pin-actions --path .github/workflows/ci.yml",
+          "expect": "no_findings"
+        }
+      ],
+      "references": "<text>",
+      "new": true
+    },
+    {
+      "id": "pin-actions:.github/workflows/ci.yml:test:1:actions/setup-node",
+      "rule": "pin-actions",
+      "version": 1,
+      "title": "<text>",
+      "category": "hygiene",
+      "cigen": "generates",
+      "impact": "low",
+      "detection": "static",
+      "confidence": "high",
+      "assurance": "same",
+      "evidence": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 10,
+          "text": "<text>"
+        }
+      ],
+      "edits": [
+        {
+          "op": "pin",
+          "file": ".github/workflows/ci.yml",
+          "path": [
+            "jobs",
+            "test",
+            "steps",
+            1,
+            "uses"
+          ]
+        }
+      ],
+      "prompt": "<text>",
+      "why": "<text>",
+      "verify": [
+        {
+          "run": "cigen analyze --rule pin-actions --path .github/workflows/ci.yml",
+          "expect": "no_findings"
+        }
+      ],
+      "references": "<text>",
+      "new": true
+    },
+    {
+      "id": "pr-concurrency-cancel:.github/workflows/ci.yml",
+      "rule": "pr-concurrency-cancel",
+      "version": 1,
+      "title": "<text>",
+      "category": "speed",
+      "cigen": "recommends",
+      "impact": "high",
+      "detection": "static",
+      "confidence": "high",
+      "assurance": "same",
+      "evidence": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 2,
+          "text": "<text>"
+        }
+      ],
+      "edits": [
+        {
+          "op": "set",
+          "file": ".github/workflows/ci.yml",
+          "path": [
+            "concurrency"
+          ],
+          "value": {
+            "group": "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+            "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"
+          },
+          "before": "jobs"
+        }
+      ],
+      "diff": "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -1,5 +1,8 @@\n name: CI\n on: [push, pull_request]\n+concurrency:\n+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n jobs:\n   test:\n     runs-on: ubuntu-latest\n",
+      "prompt": "<text>",
+      "why": "<text>",
+      "verify": [
+        {
+          "run": "cigen analyze --rule pr-concurrency-cancel --path .github/workflows/ci.yml",
+          "expect": "no_findings"
+        }
+      ],
+      "references": "<text>",
+      "new": true
+    },
+    {
+      "id": "setup-cache:.github/workflows/ci.yml:test:1:actions/setup-node",
+      "rule": "setup-cache",
+      "version": 1,
+      "title": "<text>",
+      "category": "cache",
+      "cigen": "generates",
+      "impact": "high",
+      "detection": "static",
+      "confidence": "high",
+      "assurance": "same",
+      "evidence": [
+        {
+          "file": ".github/workflows/ci.yml",
+          "line": 10,
+          "text": "<text>"
+        }
+      ],
+      "edits": [
+        {
+          "op": "set",
+          "file": ".github/workflows/ci.yml",
+          "path": [
+            "jobs",
+            "test",
+            "steps",
+            1,
+            "with",
+            "cache"
+          ],
+          "value": "npm"
+        }
+      ],
+      "diff": "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -8,4 +8,6 @@\n         with:\n           fetch-depth: 0\n       - uses: actions/setup-node@v4\n+        with:\n+          cache: npm\n       - run: npm ci && npm test\n",
+      "prompt": "<text>",
+      "why": "<text>",
+      "verify": [
+        {
+          "run": "cigen analyze --rule setup-cache --path .github/workflows/ci.yml",
+          "expect": "no_findings"
+        }
+      ],
+      "references": "<text>",
+      "new": true
+    }
+  ]
+}

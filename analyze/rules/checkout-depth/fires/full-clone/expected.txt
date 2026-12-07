@@ -1,0 +1,2 @@
+checkout-depth:.github/workflows/ci.yml:lint:0:actions/checkout
+checkout-depth:.github/workflows/ci.yml:test:0:actions/checkout
