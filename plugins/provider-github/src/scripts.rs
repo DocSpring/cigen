@@ -92,7 +92,7 @@ date > \"$MARKER\"
 /// Installs Node (and protoc) under `act`, whose images may lack them, for JavaScript actions.
 pub(crate) const ACT_NODE_SCRIPT: &str = ".github/cigen/act-node.sh";
 
-pub(crate) const ACT_NODE: &str = "set -e\nif ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then\n  apt-get update\n  apt-get install -y nodejs npm protobuf-compiler\nfi\n";
+pub(crate) const ACT_NODE: &str = "set -e\nif ! command -v node >/dev/null 2>&1; then\n  apt-get update\n  apt-get install -y nodejs\nfi\n";
 
 /// The shared files a set of workflows runs, by path, with their contents: each only when a
 /// step runs it. `install` is the install script's file, when jobs install a release.

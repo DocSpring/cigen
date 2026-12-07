@@ -91,6 +91,8 @@ message CigenSchema {
   uint32 pass_store_generation = 16;
   // Set when `pass_store_url` is `s3://<bucket>/<prefix>`: the bucket's settings
   S3PassStore pass_store_s3 = 17;
+  // `act: { node: true }`: give jobs whose actions need Node a step that installs it under `act`
+  bool act_node = 18;
 }
 
 // An S3-compatible bucket of passes (`pass_store: { s3 }`)

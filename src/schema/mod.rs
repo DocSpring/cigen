@@ -1,5 +1,6 @@
 //! Config types: jobs, workflows, commands and steps as written in a config, and the
 //! flattened `CigenConfig` the generator works from.
+mod act;
 mod command;
 mod config;
 mod default_runner;
@@ -24,6 +25,7 @@ mod triggers;
 mod vendor_labels;
 mod workflow;
 
+pub use act::ActConfig;
 pub use command::{CommandDefinition, CommandParameter};
 pub use config::CigenConfig;
 pub use document::{ConfigDocument, WorkflowDocument};
