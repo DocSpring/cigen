@@ -145,6 +145,21 @@ fn schedules_the_signal_cant_tell_apart_are_errors() {
             ),
             "`pipeline.trigger.type`",
         ),
+        (
+            config("pipeline.schedule_name", &[("nightly", &["nightly"])]),
+            "`scheduled_pipeline_signal: pipeline.schedule_name` isn't a value cigen knows",
+        ),
+        (
+            config(
+                "pipeline.schedule.name",
+                &[("nightly", &["'x << pipeline.id >>'"])],
+            ),
+            "has `<<`, `>>` or a quote",
+        ),
+        (
+            config("pipeline.schedule.name", &[("nightly", &["\"it's\""])]),
+            "has `<<`, `>>` or a quote",
+        ),
     ] {
         let (valid, errors) = validate(&text);
         assert!(!valid, "{text}");

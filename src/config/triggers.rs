@@ -122,13 +122,34 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     errors
 }
 
-/// `circleci: { scheduled_pipeline_signal }`, as the CircleCI provider reads it.
-fn scheduled_signal(config: &CigenConfig) -> Option<&str> {
-    config
+/// The values `circleci: { scheduled_pipeline_signal }` takes, the first the default.
+const SIGNALS: [&str; 3] = ["pipeline.trigger.type", "pipeline.schedule.name", "none"];
+
+/// `circleci: { scheduled_pipeline_signal }`, or the default when it's not set; `Err` holds what
+/// was written when it's none of `SIGNALS`.
+fn scheduled_signal(config: &CigenConfig) -> Result<&'static str, String> {
+    let Some(value) = config
         .circleci
         .as_ref()
         .and_then(|block| block.get("scheduled_pipeline_signal"))
-        .and_then(Value::as_str)
+    else {
+        return Ok(SIGNALS[0]);
+    };
+    value
+        .as_str()
+        .and_then(|written| SIGNALS.into_iter().find(|signal| *signal == written))
+        .ok_or_else(|| {
+            serde_yaml::to_string(value)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        })
+}
+
+/// What CircleCI pastes in raw where a `when` compares `<< pipeline.schedule.name >>`, so a
+/// schedule name can't hold it: `<<` and `>>` (another value, substituted) and quotes.
+fn unsafe_schedule_name(name: &str) -> bool {
+    name.contains("<<") || name.contains(">>") || name.contains(['\'', '"'])
 }
 
 /// Why CircleCI can't tell `workflow`'s schedules apart, if it can't: `none` reads no value, and
@@ -139,14 +160,30 @@ fn circleci_schedules(
     triggers: &Triggers,
 ) -> Option<(String, &'static str)> {
     match scheduled_signal(config) {
-        Some("none") => Some((
+        Err(written) => Some((
+            format!(
+                "workflow `{workflow}` has `triggers: {{ schedules }}`, but `scheduled_pipeline_signal: {written}` isn't a value cigen knows"
+            ),
+            "Set `circleci: { scheduled_pipeline_signal }` to `pipeline.trigger.type` (the default), `pipeline.schedule.name` or `none`.",
+        )),
+        Ok("none") => Some((
             format!(
                 "workflow `{workflow}` has `triggers: {{ schedules }}`, but `scheduled_pipeline_signal: none` can't tell a scheduled pipeline apart"
             ),
             "Leave `schedules` out, or set `circleci: { scheduled_pipeline_signal }` to a value your CircleCI pipelines define.",
         )),
-        Some("pipeline.schedule.name") => None,
-        _ => {
+        Ok("pipeline.schedule.name") => triggers
+            .schedules
+            .iter()
+            .find(|schedule| unsafe_schedule_name(&schedule.name))
+            .map(|schedule| (
+                format!(
+                    "workflow `{workflow}`'s schedule `{}` has `<<`, `>>` or a quote, which CircleCI would paste into the workflow's `when` as written, so the schedule would never run it",
+                    schedule.name
+                ),
+                "Rename the schedule, here and in the CircleCI project's settings, without `<<`, `>>` or quotes.",
+            )),
+        Ok(_) => {
             let names = |triggers: &Triggers| -> BTreeSet<String> {
                 triggers
                     .schedules
@@ -297,7 +334,11 @@ pub fn gate_warnings(config: &CigenConfig) -> Vec<String> {
         let Some(triggers) = &workflow.triggers else {
             continue;
         };
-        if triggers.pull_requests.is_some() {
+        // A workflow no push starts (only schedules or manual runs) has no gate on a branch's
+        // commits for anyone to require.
+        if triggers.pull_requests.is_some()
+            || (triggers.pushes.is_none() && triggers.tags.is_none())
+        {
             continue;
         }
         let mut gates = Vec::new();

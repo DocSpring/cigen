@@ -3,7 +3,7 @@
 - A workflow's `triggers:` works on CircleCI: `pushes` (GitHub's filter patterns, in order) and `manual` decide which
   pipelines run the continued workflow, as its `when:`, and `pull_requests` runs it on every branch, since a CircleCI
   pipeline knows no base branch (base branches are a warning). `manual: true` declares the boolean pipeline parameter
-  `run_<workflow>`, which runs the workflow on any branch. `tags` and `schedules` are errors on CircleCI for now. A
+  `run_<workflow>`, which runs the workflow on any branch. `tags` are an error on CircleCI for now. A
   workflow whose triggers leave out pull requests gets a warning: its `cigen_gate` never reports on a pull request's
   branch (#36).
 

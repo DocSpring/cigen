@@ -263,7 +263,8 @@ A workflow's settings are part of each of its jobs' hashes, so changing its trig
 with a gate (on GitHub Actions, one with `skip: planner`; on CircleCI, every workflow) whose triggers leave out pull
 requests gets a warning (`gate_without_pull_requests`) naming its gate (`cigen_gate`, or `cigen_gate_<workflow>` when
 the provider has several): the check never reports on a pull request, so as a required check it would block every
-merge. On CircleCI, `pushes: ['**']` runs on a pull request's branch too, so it gets no warning there.
+merge. A workflow no push starts (only `schedules` or `manual`) gets none, and neither does `pushes: ['**']` on
+CircleCI, which runs on a pull request's branch too.
 
 ## Provider blocks
 
