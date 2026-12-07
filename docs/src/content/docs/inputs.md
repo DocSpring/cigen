@@ -344,9 +344,17 @@ An entry must be a glob: an empty one, an input group (`@name`) or a Windows pat
 
 Globs are case-sensitive on every runner, as git is, so every runner hashes the same files. Windows and macOS open
 `README.MD` when git has `README.md`, so an input spelled in another case would match nothing while the build reads the
-file, and the job would skip when the file changes. A glob that matches no files, but matches some in another case, is
-an error that names git's spelling, when the config loads and when the job hashes. `cigen generate` warns about files
-that differ only in case where an input matches one: a Windows or macOS checkout keeps only one of them.
+file, and the job would skip when the file changes. A glob that matches no files, but matches some in another case that
+none of the job's other inputs hash, is an error that names git's spelling, when the config loads and when the job
+hashes; a submodule named in another case counts as a file. `['readme.md', 'README.md']` is fine: the second hashes what
+the first misses. An input group no job uses is checked on its own. `cigen generate` warns about files that differ only
+in case where an input matches one (a Windows or macOS checkout keeps only one of them), and about an input that
+matches some files only ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS build reads as
+one directory.
+
+Case is compared in ASCII only, as git's case-insensitive matching does: `É.md` and `é.md` count as different names, so
+an input in the wrong case of a non-ASCII name isn't caught. Outside a git checkout the check reads the files on disk
+that the project's `.gitignore` files don't ignore; without a `.gitignore`, files under `node_modules/` count too.
 
 ## See a job's hash
 

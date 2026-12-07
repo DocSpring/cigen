@@ -54,14 +54,13 @@ pub fn files_under(base_dir: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// The same globs, applied to the files on disk; `icase` ignores case.
+/// The same globs, applied to the files on disk.
 pub(super) fn files_on_disk(
     base_dir: &Path,
     pattern: &str,
     globs: &[String; 2],
-    icase: bool,
 ) -> Result<Vec<PathBuf>> {
-    let set = matcher(pattern, globs, icase)?;
+    let set = matcher(pattern, globs, false)?;
     let mut files = Vec::new();
     for entry in walkdir::WalkDir::new(base_dir)
         .into_iter()

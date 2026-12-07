@@ -3,86 +3,116 @@
 //!
 //! - A glob with a `\` that matches no files: `src\*.rs` or `docs\[guide]` is almost always a
 //!   Windows path, and as glob escapes they match nothing (`pathspec::check_matched`).
-//! - A glob that matches no files, but matches some in another case: Windows and macOS open
-//!   `README.MD` when git has `README.md`, so the build reads a file the job doesn't hash
-//!   (`pathspec::CaseCheck`, #301).
+//! - A glob that matches no files, but matches some in another case that none of the job's
+//!   other globs hash: Windows and macOS open `README.MD` when git has `README.md`, so the build
+//!   reads a file the job doesn't hash (`pathspec::CaseCheck`, #301). An input group no job uses
+//!   is checked alone.
 //!
-//! Files that differ only in case, where an input matches one, get a warning at generate time.
+//! Files that differ only in case, and globs that match more files ignoring case than as
+//! written, get a warning at generate time.
 use super::{ConfigError, ErrorCode};
 use crate::pathspec::CaseCheck;
 use crate::schema::CigenConfig;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// The warning's code, stable for `--format json`.
+/// The warnings' codes, stable for `--format json`.
 pub const CASE_COLLISION: &str = "inputs_differ_only_in_case";
+pub const CASE_PARTIAL: &str = "input_matches_more_ignoring_case";
 
-/// Each job input pattern, groups expanded, with the job's id and workflow.
-fn patterns(config: &CigenConfig) -> Vec<(&str, &str, String)> {
-    let mut found = Vec::new();
+/// Where a set of patterns is in the config, and the patterns, groups expanded: each job's
+/// inputs, then each input group no job uses.
+fn pattern_sets(config: &CigenConfig) -> Vec<(Vec<String>, Vec<String>)> {
+    let mut sets = Vec::new();
+    let mut used = BTreeSet::new();
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
+        let mut patterns = Vec::new();
         for entry in &job.inputs {
-            let patterns = match entry.strip_prefix('@') {
-                Some(group) => config.input_group_patterns(group).unwrap_or_default(),
-                None => vec![entry.clone()],
-            };
-            found.extend(
-                patterns
-                    .into_iter()
-                    .map(|pattern| (id.as_str(), workflow, pattern)),
-            );
+            match entry.strip_prefix('@') {
+                Some(group) => {
+                    used.insert(group.to_string());
+                    patterns.extend(config.input_group_patterns(group).unwrap_or_default());
+                }
+                None => patterns.push(entry.clone()),
+            }
+        }
+        if !patterns.is_empty() {
+            let at = ["workflows", workflow, "jobs", id, "inputs"];
+            sets.push((at.map(String::from).to_vec(), patterns));
         }
     }
-    found
+    for group in config
+        .input_groups
+        .keys()
+        .filter(|group| !used.contains(*group))
+    {
+        let patterns = config.input_group_patterns(group).unwrap_or_default();
+        // A group another group includes is checked through it.
+        let included = config
+            .input_groups
+            .values()
+            .flatten()
+            .any(|entry| entry == &format!("@{group}"));
+        if !patterns.is_empty() && !included {
+            sets.push((vec!["input_groups".to_string(), group.clone()], patterns));
+        }
+    }
+    sets
 }
 
 pub(super) fn check(config: &CigenConfig, project_dir: &Path) -> Vec<ConfigError> {
-    let patterns = patterns(config);
-    // Listed once, and only when some job has inputs. A project that can't be listed is
-    // reported when its inputs are hashed.
-    let case = if patterns.is_empty() {
-        None
-    } else {
-        CaseCheck::new(project_dir).ok()
+    let sets = pattern_sets(config);
+    if sets.is_empty() {
+        return Vec::new();
+    }
+    // Listed once, for every set.
+    let case = match CaseCheck::new(project_dir) {
+        Ok(case) => case,
+        Err(error) => {
+            let message =
+                format!("can't list the project's files to check the inputs' case: {error:#}");
+            return vec![ConfigError::new(ErrorCode::InvalidInput, message)];
+        }
     };
     let mut errors = Vec::new();
-    for (id, workflow, pattern) in &patterns {
-        let result = if pattern.contains('\\') {
-            crate::pathspec::list_files(project_dir, pattern).map(drop)
-        } else {
-            case.as_ref().map_or(Ok(()), |case| case.check(pattern))
-        };
-        if let Err(error) = result {
+    for (path, patterns) in &sets {
+        let mut result = Ok(());
+        for pattern in patterns.iter().filter(|pattern| pattern.contains('\\')) {
+            result = result.and(crate::pathspec::list_files(project_dir, pattern).map(drop));
+        }
+        let checked: Vec<&String> = patterns
+            .iter()
+            .filter(|pattern| !pattern.contains('\\'))
+            .collect();
+        if let Err(error) = result.and_then(|()| case.check(&checked)) {
             errors.push(
-                ConfigError::new(ErrorCode::InvalidInput, format!("{error:#}")).at(&[
-                    "workflows",
-                    workflow,
-                    "jobs",
-                    id,
-                    "inputs",
-                ]),
+                ConfigError::new(ErrorCode::InvalidInput, format!("{error:#}"))
+                    .at(&path.iter().map(String::as_str).collect::<Vec<_>>()),
             );
         }
     }
     errors
 }
 
-/// Warns about each set of files that differ only in case where a job's input matches one: a
+/// Warns about each set of files that differ only in case where a job's input matches one (a
 /// Windows or macOS checkout keeps only one of them, so a job there builds a different file
-/// than the one git hashed on Linux.
+/// than the one git hashed on Linux), and about each job input that matches some files only
+/// ignoring case (on Windows or macOS they're the same directory, so a change there skips).
 pub fn warn_case_collisions(config: &CigenConfig, project_dir: &Path) {
-    let patterns: BTreeSet<String> = patterns(config)
-        .into_iter()
-        .map(|(_, _, pattern)| pattern)
-        .collect();
-    if patterns.is_empty() {
+    let sets = pattern_sets(config);
+    if sets.is_empty() {
         return;
     }
     let Ok(case) = CaseCheck::new(project_dir) else {
         return;
     };
-    for files in case.collisions(patterns.iter().map(String::as_str)) {
+    let all: BTreeSet<&str> = sets
+        .iter()
+        .flat_map(|(_, patterns)| patterns)
+        .map(String::as_str)
+        .collect();
+    for files in case.collisions(all) {
         let named = files
             .iter()
             .map(|file| format!("`{file}`"))
@@ -96,5 +126,22 @@ pub fn warn_case_collisions(config: &CigenConfig, project_dir: &Path) {
             message.clone(),
             format!("warning: {message}"),
         );
+    }
+    let mut warned = BTreeSet::new();
+    for (_, patterns) in &sets {
+        for (pattern, missed) in case.partial(patterns) {
+            if !warned.insert((pattern.clone(), missed.clone())) {
+                continue;
+            }
+            let named = match missed.as_slice() {
+                [one] => format!("`{one}`"),
+                [first, rest @ ..] => format!("`{first}` and {} more", rest.len()),
+                [] => continue,
+            };
+            let message = format!(
+                "`{pattern}` matches {named} only ignoring case, so the job doesn't hash it, though a Windows or macOS build reads it under the same name; add an input in its spelling, or rename it"
+            );
+            crate::report::warn(CASE_PARTIAL, message.clone(), format!("warning: {message}"));
+        }
     }
 }

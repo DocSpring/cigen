@@ -30,63 +30,45 @@ use std::path::{Path, PathBuf};
 
 /// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
 pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, None, false)
+    list(base_dir, pattern, None)
 }
 
 /// What hashing `pattern` reads: [`list_files`], and every submodule the pattern could match a
 /// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]). A
-/// pattern the user wrote, so one that matches nothing but matches a file in another case is
-/// refused ([`case`]).
+/// pattern the user wrote: its case is checked with the job's other patterns ([`CaseCheck`]).
 pub fn list_inputs(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, Some(gitlinks::reaches_inside), true)
+    list(base_dir, pattern, Some(gitlinks::reaches_inside))
 }
 
 /// What hashing a pattern cigen adds itself reads (`**/package.json`, a module's lockfile):
 /// [`list_files`], and each submodule its literal leading segments reach inside
 /// ([`gitlinks`]), so a pattern that could match anywhere doesn't count every submodule's pin.
 pub fn list_derived(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, Some(gitlinks::reaches_literally), false)
+    list(base_dir, pattern, Some(gitlinks::reaches_literally))
 }
 
-/// `reaches` says which submodules the pattern counts by their pins: `None` for none. `case`
-/// refuses a pattern that matches nothing but matches a file in another case.
+/// `reaches` says which submodules the pattern counts by their pins: `None` for none.
 fn list(
     base_dir: &Path,
     pattern: &str,
     reaches: Option<gitlinks::Reaches>,
-    case: bool,
 ) -> Result<Vec<PathBuf>> {
     let globs = globs(pattern)?;
-    let in_git;
     let mut files = match tracked_files(base_dir, pattern, &globs, false)? {
         Some(mut files) => {
-            in_git = true;
             if let Some(reaches) = reaches {
                 files.extend(gitlinks::reached(base_dir, &globs, reaches)?);
             }
             files
         }
         None => {
-            in_git = false;
             gitlinks::refuse_outside_git(base_dir)?;
-            files_on_disk(base_dir, pattern, &globs, false)?
+            files_on_disk(base_dir, pattern, &globs)?
         }
     };
     files.sort();
     files.dedup();
     check_matched(pattern, &files)?;
-    if case && files.is_empty() {
-        let mut spellings = if in_git {
-            tracked_files(base_dir, pattern, &globs, true)?.unwrap_or_default()
-        } else {
-            files_on_disk(base_dir, pattern, &globs, true)?
-        };
-        spellings.sort();
-        case::refuse(
-            pattern,
-            &spellings.iter().map(|p| slash(p)).collect::<Vec<_>>(),
-        )?;
-    }
     Ok(files)
 }
 
@@ -205,13 +187,31 @@ fn git_glob(glob: &str) -> String {
 }
 
 /// `git ls-files` with glob magic (and `icase`, ignoring case), or `None` when `base_dir` isn't
-/// in a git repository.
+/// in a git repository. A path that isn't UTF-8 is an error: it can't be hashed or matched.
 fn tracked_files(
     base_dir: &Path,
     pattern: &str,
     globs: &[String; 2],
     icase: bool,
 ) -> Result<Option<Vec<PathBuf>>> {
+    let Some(names) = tracked_names(base_dir, pattern, globs, icase)? else {
+        return Ok(None);
+    };
+    let names = names
+        .into_iter()
+        .map(|name| String::from_utf8(name).map(PathBuf::from))
+        .collect::<Result<_, _>>()
+        .context("git ls-files printed a non-UTF-8 path")?;
+    Ok(Some(names))
+}
+
+/// [`tracked_files`] as git prints them, each name's bytes.
+fn tracked_names(
+    base_dir: &Path,
+    pattern: &str,
+    globs: &[String; 2],
+    icase: bool,
+) -> Result<Option<Vec<Vec<u8>>>> {
     let magic = if icase { "glob,icase" } else { "glob" };
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-z", "--"])
@@ -230,13 +230,12 @@ fn tracked_files(
             stderr.trim()
         );
     }
-    let stdout =
-        String::from_utf8(output.stdout).context("git ls-files printed a non-UTF-8 path")?;
     Ok(Some(
-        stdout
-            .split('\0')
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
+        output
+            .stdout
+            .split(|byte| *byte == 0)
+            .filter(|name| !name.is_empty())
+            .map(<[u8]>::to_vec)
             .collect(),
     ))
 }
