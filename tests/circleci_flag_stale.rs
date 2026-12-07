@@ -1,7 +1,8 @@
 //! Commit flags on CircleCI with generated files older than `.cigen/`, end to end in mockci. The
 //! plan refuses them (`plan_circleci/stale.rs`), and the setup job then stops before continuing:
 //! `ungated.yml` may be just as old, so nothing can say which jobs wait for a flag. No job runs,
-//! the job `.cigen/` gates included, and the pipeline is red until someone runs `cigen generate`.
+//! the job `.cigen/` gates included, and the pipeline is red until someone runs `cigen generate`,
+//! on a push and on a scheduled pipeline alike.
 
 mod support;
 
@@ -41,8 +42,9 @@ const MAIN: &str = ".circleci/main.yml";
 const UNGATED: &str = ".circleci/ungated.yml";
 
 /// A repository generated from `CONFIG`, then changed by `drift` (without regenerating, unless
-/// it does so itself), pushed with `subject`.
-fn pipeline(subject: &str, drift: impl FnOnce(&FixtureRepo)) -> PipelineReport {
+/// it does so itself), committed with `subject` and run as a push, or as a scheduled pipeline
+/// (which plans with no flags, from `none/`) when `scheduled`.
+fn pipeline(subject: &str, scheduled: bool, drift: impl FnOnce(&FixtureRepo)) -> PipelineReport {
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", CONFIG)
         .write("src/main.sh", "echo main\n")
@@ -52,11 +54,17 @@ fn pipeline(subject: &str, drift: impl FnOnce(&FixtureRepo)) -> PipelineReport {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
     sim.circleci_integration(CircleciIntegration::GithubApp);
-    sim.run_circleci(&Event::Push {
-        branch: "main".into(),
-        sha,
-    })
-    .expect("run the pipeline")
+    let branch = "main".to_string();
+    let event = if scheduled {
+        Event::OnBranch {
+            name: "schedule".into(),
+            branch,
+            sha,
+        }
+    } else {
+        Event::Push { branch, sha }
+    };
+    sim.run_circleci(&event).expect("run the pipeline")
 }
 
 fn read(repo: &FixtureRepo, path: &str) -> String {
@@ -160,10 +168,19 @@ fn generated_files_older_than_the_config_stop_the_pipeline() {
             }),
         ),
     ];
+    // A scheduled pipeline plans from `none/`, so its marker is there: it stops too.
+    let runs = [
+        ("A plain commit", false),
+        ("Check more [extra]", false),
+        ("Check more [extra]", true),
+    ];
     for (case, drift) in &cases {
-        for subject in ["A plain commit", "Check more [extra]"] {
-            let report = pipeline(subject, |repo| drift(repo));
-            stopped(&format!("{case}, {subject:?}"), &report);
+        for (subject, scheduled) in runs {
+            let report = pipeline(subject, scheduled, |repo| drift(repo));
+            stopped(
+                &format!("{case}, {subject:?}, scheduled {scheduled}"),
+                &report,
+            );
         }
     }
 }

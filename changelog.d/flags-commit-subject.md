@@ -7,7 +7,9 @@
   ignores flags unless one says `forks: true`. A job waiting for a flag runs only when the flag was read and set: if
   `cigen flags` fails, or the plan fails after a flag switched jobs on, the other jobs run from `.circleci/ungated.yml`,
   and the setup job and `cigen_gate` fail, saying so. Generated files older than `.cigen/` stop the setup job before
-  any job runs, saying to run `cigen generate` and push.
+  any job runs, saying to run `cigen generate` and push. Without `.circleci/ungated.yml` only part of that drift is
+  caught: a job removed from `.cigen/` or taken off its flag still runs from the old `main.yml`, though a job `.cigen/`
+  gates never does.
 
 ### Commands
 
