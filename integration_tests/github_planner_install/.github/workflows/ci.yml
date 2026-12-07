@@ -80,10 +80,6 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Prepare Node runtime for actions
-      if: ${{ env.ACT == 'true' }}
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - run: cargo build --release
     - uses: actions/upload-artifact@v4
       with:
@@ -114,11 +110,6 @@ jobs:
     - name: Prepare cigen binary
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
-      shell: bash
-    - name: Prepare Node runtime for actions
-      if: ${{ env.ACT == 'true' }}
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - run: echo images
     if: ${{ !cancelled() && (needs.lint.result == 'success' || needs.cigen_plan.outputs.plan_lint == 'skip') && needs.build_cigen.result == 'success' }}
@@ -156,10 +147,6 @@ jobs:
           --cache .cigen/cache/file-hashes.json
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_lint }}
-    - name: Prepare Node runtime for actions
-      if: ${{ env.ACT == 'true' }}
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - run: cargo clippy
     - name: Mark the job passed
       id: cigen_passed

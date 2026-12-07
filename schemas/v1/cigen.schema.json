@@ -13,6 +13,17 @@
       ],
       "default": null
     },
+    "act": {
+      "description": "Settings for running the generated GitHub workflows with `act`: `{ node: true }` adds a\nstep that installs Node for actions, under `act` only",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ActConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "cigen_install": {
       "description": "How generated workflows get cigen onto the runner: `release` (the default) or\n`{ job: <id> }`",
       "$ref": "#/$defs/CigenInstall"
@@ -113,6 +124,18 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "ActConfig": {
+      "description": "Settings for running the generated GitHub workflows locally with `act`.",
+      "type": "object",
+      "properties": {
+        "node": {
+          "description": "Give each job that skips, downloads an artifact or uses one of a fixed list of `actions/*`\nJavaScript actions (`is_node_action` in the GitHub provider) a step that installs Node, run only under `act`\n(`env.ACT`), for a job image without Node. GitHub's runners provide Node to actions\nthemselves, so it's off by default.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
     "AllModules": {
       "description": "The word `all`.",
       "type": "string",

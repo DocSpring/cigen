@@ -52,10 +52,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Connect to the job's services
       run: |
         host=${{ job.container.id && 'mysql' || '127.0.0.1' }}
@@ -132,10 +128,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Connect to the job's services
       run: |
         host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
