@@ -68,7 +68,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   config (`src/schema/pass_store.rs`; an HTTPS URL, or plain HTTP to `localhost`, and a GitHub workflow with
   `skip: planner`, or `cigen validate` fails), the planner's decide step looks up through it in place of its cache
   restores, and the gate installs cigen and runs one `cigen record` (`continue-on-error`, only under the five events)
-  in place of its cache saves, before the check step; both jobs get `id-token: write` (the planner also
+  in place of its cache saves, before the check step. Under `act` (`ACT=true`, #323) neither reaches the store:
+  `cigen plan --github-decide` reads no pass (every job runs), `cigen record` records nothing, and the record step
+  has `env.ACT != 'true'`, so a local run's pass never skips a job in CI; both jobs get `id-token: write` (the planner also
   `contents: read`, and `actions: read` with a `cigen_install` job). Without it, generation is unchanged (the goldens),
   and with it no job's hash or definition changes (`tests/github_pass_store.rs`).
   `pass_store: { s3: { bucket, region, endpoint?, prefix?, trusted_branches?, write_environment? } }` keeps the
@@ -337,7 +339,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     goes into the provider's raw config.
   - Job ids are unique across workflows. In a nested job, `needs: [compile]` names a sibling (`build/compile`) when one
     exists. With `stage_prefix` on, a job needs the instances of a job in its own stage when there are any, and every
-    instance in the other stages otherwise.
+    instance in the other stages otherwise. A `needs` or `after` entry may also name one instance of a matrix job
+    (`build-amd64`), and a matrix job's entry may read its own matrix (`build-${{ matrix.arch }}`), so each instance
+    waits for its pair (`src/schema/needs.rs` checks each instance's name, cleaned as instance names are, and that
+    `after` doesn't name an instance the paired needs wait for; the DAG resolves it). A job id that's also another job's
+    instance name is refused, since `hashed_needs` hands the hasher bare names. A job's hash folds in
+    only the instances it waits for when that isn't all of them (`orchestrator::hashed_needs`, one instance hashed by
+    `hashing::matrix::instance_digest`), and the whole job otherwise, as before. A hash step's view of the config,
+    where one instance replaces its matrix job, keeps the job's definition (`Job::matrix_source`), so the other jobs'
+    needs on its instances still resolve.
 - **JSON schemas** (`schemas/v1/`, generated from `src/schema/` by `src/schema/json.rs`): `cigen.schema.json` for a whole
   `cigen.yml` (and `.cigen/config.yml`, `.cigen/config/*.yml`), and `workflow`, `job` and `command` schemas for the
   other files of a `.cigen/` directory. They are as strict as the loader: unknown keys are errors except inside
@@ -780,6 +790,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   unchanged, a missing value is an error, and `plan` writes `cigen hash`'s hashes and keeps a job with a missing value and
   the jobs that need it; a use naming no job in the config (an instance's name, a run name, a typo) and a value given
   twice are errors, and a job that needs a cigen `matrix:` job using a value changes with it.
+- `tests/matrix_paired_needs.rs`: `needs: ['build-${{ matrix.arch }}']` gives each CircleCI and GitHub instance its
+  pair alone; a need can name one instance; a pair that doesn't exist, and a matrix read in a job without one, are
+  errors; in mockci, a change to the pair reruns the instance that needs it and the other instance skips, and a job that
+  needs every instance reruns when one does.
 - `tests/cigen_plan.rs`: `plan --hash-dir` matches `cigen hash --job` (and changes with an input), a job it can't hash
   gets a value nothing matches; `plan --circleci-continue` drops passed jobs and trims the gate, keeps a passed job a
   running job requires, and continues a config it can't plan unchanged; ids with `/` get subdirectories and none

@@ -45,6 +45,37 @@ pub use oidc::{CircleciOidcClaims, OidcClaims, OidcGrant, OidcProvider};
 pub use report::{JobReport, Outcome, RunReport, StepReport};
 pub use sim::Simulator;
 
+/// Writes `text` to `path` as an executable file, from a child process.
+///
+/// Linux refuses to run a file that any process holds open for writing ("Text file busy"). A
+/// test binary runs tests on many threads, and a thread that starts a command forks while
+/// another's file is open: the forked child keeps a copy of the handle until its own `exec`, so a
+/// script a test wrote with `std::fs::write` and runs right away can still be open for writing
+/// somewhere (#324). Written by a child, the file is never open for writing in this process, so
+/// no fork inherits it. Closing the file first, or renaming it into place, wouldn't help: the
+/// fork's copy is of the same file.
+pub fn write_executable(path: &std::path::Path, text: &str) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    {
+        use anyhow::Context;
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("sh")
+            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .context("starting sh to write an executable")?;
+        let mut stdin = child.stdin.take().context("sh's stdin")?;
+        stdin.write_all(text.as_bytes())?;
+        drop(stdin);
+        anyhow::ensure!(child.wait()?.success(), "couldn't write {}", path.display());
+    }
+    #[cfg(not(unix))]
+    std::fs::write(path, text)?;
+    Ok(())
+}
+
 /// Makes the file at `path` executable. mockci runs only on Unix hosts, but builds everywhere
 /// cigen's tests build: on Windows, where nothing is marked executable, it does nothing.
 pub(crate) fn make_executable(path: &std::path::Path) -> anyhow::Result<()> {

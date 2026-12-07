@@ -113,9 +113,11 @@ fn passed(planning: &Planning, name: &str) -> String {
 /// branch: the run that holds the write key). A job that didn't pass gets an empty hash, which
 /// `cigen record` skips. `continue-on-error`, so a record never fails the gate.
 fn store_steps(store: &PassStore, planning: &Planning) -> Vec<Value> {
+    // Never from a local `act` run: a pass from someone's machine, its tools and secrets, would
+    // skip the job in CI. `cigen record` refuses under `act` too.
     let condition = match &store.s3 {
-        Some(s3) => format!("${{{{ {} }}}}", s3.trusted_push()),
-        None => recording_event(),
+        Some(s3) => format!("${{{{ env.ACT != 'true' && {} }}}}", s3.trusted_push()),
+        None => format!("env.ACT != 'true' && {}", recording_event()),
     };
     let mut steps = Vec::new();
     let mut script = format!("cigen record {}", store.args());

@@ -2,7 +2,6 @@ use anyhow::Context;
 use serde_yaml::Mapping;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::config::suggest::closest;
 use crate::config::{ConfigError, ErrorCode};
 
 use super::command::CommandDefinition;
@@ -77,71 +76,7 @@ impl CigenConfig {
             );
         }
 
-        let ids: Vec<&str> = self.jobs.keys().map(String::as_str).collect();
-        for (job_id, job) in &self.jobs {
-            let workflow = job.workflow.as_deref().unwrap_or_default();
-            let at = ["workflows", workflow, "jobs", job_id, "needs"];
-            for needed_job in &job.needs {
-                if needed_job == job_id {
-                    errors.push(
-                        ConfigError::new(
-                            ErrorCode::NeedsItself,
-                            format!("job `{job_id}` needs itself"),
-                        )
-                        .at(&at)
-                        .suggest(format!("Remove `{job_id}` from its `needs`.")),
-                    );
-                } else if !self.jobs.contains_key(needed_job) && !broken.contains(needed_job) {
-                    let error = ConfigError::new(
-                        ErrorCode::UnknownNeed,
-                        format!("job `{job_id}` needs `{needed_job}`, which isn't a job"),
-                    )
-                    .at(&at);
-                    errors.push(match closest(needed_job, &ids) {
-                        Some(close) => error.suggest(format!("did you mean `{close}`?")),
-                        None => error.suggest(format!("Job ids: {}.", ids.join(", "))),
-                    });
-                }
-            }
-        }
-
-        for (job_id, job) in &self.jobs {
-            let workflow = job.workflow.as_deref().unwrap_or_default();
-            let at = ["workflows", workflow, "jobs", job_id, "after"];
-            for after in &job.after {
-                if after == job_id {
-                    errors.push(
-                        ConfigError::new(
-                            ErrorCode::NeedsItself,
-                            format!("job `{job_id}` has itself in its `after`"),
-                        )
-                        .at(&at)
-                        .suggest(format!("Remove `{job_id}` from its `after`.")),
-                    );
-                } else if job.needs.contains(after) {
-                    errors.push(
-                        ConfigError::new(
-                            ErrorCode::NeedsAndAfter,
-                            format!("job `{job_id}` has `{after}` in both its `needs` and its `after`"),
-                        )
-                        .at(&at)
-                        .suggest(format!(
-                            "Keep `{after}` in `needs` if `{job_id}` uses anything it produces, otherwise in `after` only."
-                        )),
-                    );
-                } else if !self.jobs.contains_key(after) && !broken.contains(after) {
-                    let error = ConfigError::new(
-                        ErrorCode::UnknownNeed,
-                        format!("job `{job_id}` has `{after}` in its `after`, which isn't a job"),
-                    )
-                    .at(&at);
-                    errors.push(match closest(after, &ids) {
-                        Some(close) => error.suggest(format!("did you mean `{close}`?")),
-                        None => error.suggest(format!("Job ids: {}.", ids.join(", "))),
-                    });
-                }
-            }
-        }
+        errors.extend(super::needs::validate(self, broken));
 
         for (job_id, job) in &self.jobs {
             let has_strategy = job
