@@ -109,7 +109,7 @@ pub(super) fn cache_steps(planning: &Planning) -> Vec<Value> {
         );
         // A record that can't be saved costs a rerun later, never the check.
         save.insert("continue-on-error".into(), Value::Bool(true));
-        save.insert("uses".into(), "actions/cache/save@v4".into());
+        save.insert("uses".into(), cigen::actions::CACHE_SAVE.into());
         save.insert("with".into(), Value::Mapping(with));
         steps.push(Value::Mapping(save));
     }

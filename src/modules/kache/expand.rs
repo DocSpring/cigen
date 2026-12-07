@@ -22,7 +22,7 @@ use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
 /// `kunobi-ninja/kache-action` v1.
-const ACTION: &str = "kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029";
+const ACTION: &str = crate::actions::KACHE;
 const STEP_ID: &str = "kache";
 
 /// A store kept with a `target/` from an earlier run (the rust module caches it) needs kache's
